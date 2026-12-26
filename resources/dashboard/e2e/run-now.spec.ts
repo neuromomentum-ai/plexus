@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { tokenOfPage } from './api'
 import { VIEWER } from './demo'
+import { BY_A_MAIL, filledFromTheMail, KEPT_MAIL } from './mail'
 import { changed, DECIDE_READ, FLOW_UNREAD, type Row, scan, sideways } from './page'
 
 // "Run now", on the flow's page: the button in the box that says how the flow is started, and the dialog behind it. A run
@@ -612,6 +613,19 @@ test('a flow that starts at a record is filled from a firing, and sends what it 
   await runButton(dialog).click()
   await expect.poll(() => sent.length).toBe(1)
   expect(sent[0]!.postDataJSON()).toEqual({ input: caught })
+})
+
+// Fails without: a mail's four fields in the dialog, filled from the kept mail with its text whole, though longer than the 255 characters the page shows of it.
+test('a flow a mail starts asks for the four fields of a mail, filled from the kept mail, and sends them whole', async ({ page }) => {
+  const sent = noteAsked(page, QUEUED, 'support-mail')
+  await noteOpened(page, 'support-mail', BY_A_MAIL)
+  const dialog = noteDialogOf(page, 'support-mail')
+  await expect(dialog.getByRole('textbox')).toHaveCount(4)
+
+  await filledFromTheMail(page, dialog)
+  await runButton(dialog).click()
+  await expect(page).toHaveURL(/\/plexus\/runs\/9001$/)
+  expect(sent.map((request) => request.postDataJSON())).toEqual([{ input: { mailbox: 'support', fields: KEPT_MAIL } }])
 })
 
 // Fails without: the sentence that nothing names the event's fields, in the place of a form or a box to type JSON in, and a button that is off.

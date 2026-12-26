@@ -31,6 +31,12 @@ class TriggerTypesTest extends TestCase
         return ['schedule' => ['trigger.schedule'], 'webhook' => ['trigger.webhook']];
     }
 
+    // Fails without: MailTrigger registered as a node type that is a trigger.
+    public function test_trigger_mail_is_a_registered_node_type(): void
+    {
+        $this->assertTrue($this->registry()->nodeType('trigger.mail')->trigger());
+    }
+
     /** A flow file written here: `start` of the type leads to `reply`, an output that greets the input's text. */
     private function file(string $type, string $slug = 'started'): array
     {

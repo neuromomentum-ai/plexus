@@ -396,6 +396,16 @@ class ListenersTest extends TestCase
         $this->assertSame([[$flow->getKey(), 'event', 'order-paid', 0, $now]], $this->rows());
     }
 
+    // Fails without: the mail's row in Trigger::KINDS, which Listeners::sync() reads the kind and the source from.
+    public function test_a_version_with_a_mail_trigger_writes_its_listener_row(): void
+    {
+        $this->freezeSecond();
+
+        $flow = $this->listeningToMail(mode: null);
+
+        $this->assertSame([[$flow->getKey(), 'mail', 'support', 0, now()->toDateTimeString()]], $this->rows());
+    }
+
     /** @return array<string, array{?string}> */
     public static function modesGiven(): array
     {
@@ -831,6 +841,6 @@ class ListenersTest extends TestCase
     {
         $seen = $this->withoutChainMigration(fn () => $this->draft($this->atFlow())->whyNotActivatableAsStored());
 
-        $this->assertSame('A version that starts at a record, an event or the end of a flow\'s run cannot be activated here yet: run the migrations.', $seen);
+        $this->assertSame('A version that starts at a record, an event, the end of a flow\'s run or a mail cannot be activated here yet: run the migrations.', $seen);
     }
 }

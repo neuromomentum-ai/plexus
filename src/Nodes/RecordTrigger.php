@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Nodes;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Triggers\Conditions;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
@@ -34,7 +35,7 @@ class RecordTrigger extends Node
 
     public function uses(array $config): array
     {
-        return is_string($config['record'] ?? null) ? ["record:{$config['record']}"] : [];
+        return is_string($config['record'] ?? null) ? [Trigger::prefix(StartedBy::RECORD).":{$config['record']}"] : [];
     }
 
     public function problems(array $config): array

@@ -48,7 +48,7 @@ final class StartsResource
 
         $firings = Firing::query()->where('flow_id', $flow->getKey())->where('state', Firing::TRIAL)
             ->orderByDesc('id')->limit(self::NEWEST)->get()->map(self::fromFiring(...))->all();
-        $starts = [...$this->runs($flow, array_values(Trigger::KINDS)), ...$firings];
+        $starts = [...$this->runs($flow, Trigger::words()), ...$firings];
         // Stored dates hold whole seconds, and a tie keeps its order: a run goes before a firing of the same second.
         usort($starts, fn (array $one, array $other) => strcmp((string) $other['at'], (string) $one['at']));
 
@@ -117,6 +117,7 @@ final class StartsResource
         return self::start($run->started_at, $run->triggered_by, $run->version === null ? null : (int) $run->version->number, $input, match ($run->triggered_by) {
             StartedBy::RECORD => [self::text($input, 'record'), self::text($input, 'event'), self::text($input, 'key')],
             StartedBy::EVENT => [self::text($input, 'event'), null, null],
+            StartedBy::MAIL => [self::text($input, 'mailbox'), null, null],
             StartedBy::FLOW => [self::text($input, 'flow'), self::text($input, 'status'), self::text($input, 'run')],
             StartedBy::SUBFLOW => [$callers[$run->origin_run_id ?? 0] ?? null, null, null],
             default => [null, null, null],
@@ -129,12 +130,12 @@ final class StartsResource
         return self::start($firing->created_at, $firing->kind, null, self::stored($firing), [
             $firing->source,
             $firing->event,
-            $firing->kind === StartedBy::EVENT ? null : $firing->subject,
+            $firing->kind === StartedBy::EVENT ? null : $firing->shownSubject(),
         ]);
     }
 
     /**
-     * @param  array{?string, ?string, ?string}  $caught  the source or the flow that called, the record's event or the flow's ending, and the record's key or the ended run's id
+     * @param  array{?string, ?string, ?string}  $caught  the source, a mailbox or the flow that called, the record's event or the flow's ending, and the record's key or the ended run's id
      * @return array<string, mixed>
      */
     private static function start(?CarbonInterface $at, string $by, ?int $version, mixed $input, array $caught): array

@@ -198,6 +198,15 @@ export async function added(page: Page, words: string, id: string): Promise<void
   await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
 }
 
+/** The open canvas's trigger `start` taken out and a new one of the type `words`, named `id`, in its place, leading to `done` and chosen. */
+export async function inPlaceOfStart(page: Page, words: string, id: string): Promise<void> {
+  await choose(page, 'start')
+  await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
+  await expect(cardOf(page, 'start')).toHaveCount(0)
+  await added(page, words, id)
+  await leadsTo(page, 'out').selectOption({ label: 'done' })
+}
+
 /** The read-only list of what a node of the package stores that no field draws. */
 export const alsoOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Also stored in this node', exact: true })
 

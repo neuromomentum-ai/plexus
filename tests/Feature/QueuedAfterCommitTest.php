@@ -127,6 +127,46 @@ class QueuedAfterCommitTest extends TestCase
         $this->assertSame(0, Run::query()->count());
     }
 
+    /** Hands one mail over to a flow that listens for it, inside a transaction that then does $then. */
+    private function mailedInTransaction(callable $then): void
+    {
+        $this->listeningToMail();
+        config(['plexus.queue.connection' => 'late']);
+
+        $this->inTransaction(function () use ($then) {
+            [$run] = $this->handOver();
+            Queue::assertNothingPushed();
+            $this->assertSame('queued', $run->status);
+            $then();
+        });
+    }
+
+    // Fails without: a mail's run asked for as Plexus::queue() asks, and not handed to the queue at once
+    public function test_a_mail_inside_a_transaction_is_handed_to_the_queue_at_commit(): void
+    {
+        Queue::fake();
+
+        $this->mailedInTransaction(fn () => null);
+
+        Queue::assertPushed(RunQueued::class, fn (RunQueued $job) => $job->run === Run::sole()->getKey());
+    }
+
+    // Fails without: a mail's job kept waiting for the commit
+    public function test_a_mail_inside_a_transaction_that_rolls_back_hands_nothing_over(): void
+    {
+        Queue::fake();
+
+        try {
+            $this->mailedInTransaction(fn () => throw new RuntimeException('rolled back'));
+            $this->fail('The transaction did not throw.');
+        } catch (RuntimeException $error) {
+            $this->assertSame('rolled back', $error->getMessage());
+        }
+
+        Queue::assertNothingPushed();
+        $this->assertSame(0, Run::query()->count());
+    }
+
     // A pin. Fails without: the condition on afterCommit() (a hand-over that always waits pushes nothing inside).
     public function test_a_connection_that_does_not_wait_hands_the_job_over_at_once_inside_a_transaction(): void
     {

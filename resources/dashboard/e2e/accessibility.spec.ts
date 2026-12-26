@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { MARKUP, VIEWER } from './demo'
 import { openSections } from './head'
+import { MAIL_FLOW } from './mail'
 import { articleNamed, scan } from './page'
 import { flowReadWithScheduler } from './scheduler'
 import { PATH } from './editable'
@@ -191,7 +192,7 @@ test('Schedules', async ({ page }) => {
 
 test('Triggers', async ({ page }) => {
   await page.goto('/plexus/triggers')
-  await expect(page.getByText(/^10 triggers: /)).toBeVisible()
+  await expect(page.getByText(/^11 triggers: /)).toBeVisible()
   await scan(page)
 })
 
@@ -408,6 +409,13 @@ test("the canvas of a flow that starts at a record, with its trigger's form open
   await scan(page)
 })
 
+// Fails without: ink dark enough for a kept mail and what is cut of it.
+test('the Versions of a flow a mail starts', async ({ page }) => {
+  await page.goto(`${MAIL_FLOW}/versions`)
+  await expect(page.getByText('Values longer than 255 characters are cut here. A run gets them whole.', { exact: true })).toBeVisible()
+  await scan(page)
+})
+
 // What the person answers is read only by one who may read a flow's cases; nothing is saved.
 async function caseThatWaits(page: Page): Promise<void> {
   await page.goto('/plexus/flows/reviewed/cases/published-at-the-second-draft')
@@ -576,7 +584,7 @@ test.describe('at the width of a phone', () => {
 
   test('Triggers', async ({ page }) => {
     await page.goto('/plexus/triggers')
-    await expect(page.getByText(/^10 triggers: /)).toBeVisible()
+    await expect(page.getByText(/^11 triggers: /)).toBeVisible()
     await scan(page)
   })
 

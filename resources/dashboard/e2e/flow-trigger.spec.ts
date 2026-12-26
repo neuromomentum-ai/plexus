@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setMode } from './api'
-import { added, cardOf, choose, chooseShown, dashedOf, drawnAndKnown, fieldOf, leadsTo, problemsOf, saveOf, typeOf, undoOf } from './canvas'
+import { cardOf, choose, chooseShown, dashedOf, drawnAndKnown, fieldOf, inPlaceOfStart, problemsOf, saveOf, typeOf, undoOf } from './canvas'
 import { ALL_WIDTHS, atEveryWidth, box as boxAt, panelGroupOf, panelOf, recordedOf, regionOf, said, scan, sidewaysOfPanel, triggerPartOf } from './page'
 
 // The trigger that starts a flow at the end of another flow's run: its box and its form, over the flows of `chained` in
@@ -73,14 +73,10 @@ test("the flow's page says which flow's end starts it and what it would have sta
 test('a flow trigger is set and saved by choices alone, but for the value its condition compares with', async ({ page }) => {
   await page.goto('/plexus/flows/audit-trail/versions/1')
   await drawnAndKnown(page)
-  await choose(page, 'start')
-  await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
-  await expect(cardOf(page, 'start')).toHaveCount(0)
 
   await test.step('a new one is not set, and says what it needs', async () => {
     await expect(typeOf(page, 'Flow trigger')).toHaveAccessibleDescription("The end of a flow's run starts a run")
-    await added(page, 'Flow trigger', 'flow')
-    await leadsTo(page, 'out').selectOption({ label: 'done' })
+    await inPlaceOfStart(page, 'Flow trigger', 'flow')
 
     await expect(problemsOf(page).getByRole('button')).toHaveText([`flow: ${NEEDS}`])
     await expect(panelOf(page).getByRole('region', { name: '1 problem', exact: true })).toContainText(NEEDS)

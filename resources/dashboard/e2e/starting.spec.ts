@@ -286,6 +286,26 @@ test('its latest runs with none, and with the read refused: the versions are sti
   await scan(page)
 })
 
+// Fails without: "mail" among the starts the runs are filtered by, and the words of who asked for a run a mail started.
+test('the runs a mail started are found by the filter, and the page of a refused one says for which mailbox the mail was', async ({ page }) => {
+  const byMail = { triggered_by: 'mail', caller: 'mailbox:support', queued_at: '2026-12-14T08:30:00+00:00', status: 'refused', failure: 'rate' }
+  await page.route(/\/plexus\/api\/runs\?.*triggered_by=mail/, async (route) => {
+    const real = await route.fetch({ url: route.request().url().replace('triggered_by=mail', 'flow=decide&triggered_by=manual') })
+    const body = (await real.json()) as { runs: Row[] }
+    await route.fulfill({ response: real, json: { ...body, runs: [{ ...body.runs[0], ...byMail }] } })
+  })
+  await page.route(/\/plexus\/api\/runs\/\d+$/, (route) => changed<{ run: Row }>(route, (body) => { Object.assign(body.run, byMail) }))
+  await page.goto('/plexus/runs')
+  await page.getByLabel('Triggered by').selectOption('mail')
+  await page.getByRole('button', { name: 'Show', exact: true }).click()
+
+  const row = page.getByRole('region', { name: 'The runs' }).getByRole('row').filter({ has: page.getByRole('cell') })
+  await expect(row).toHaveCount(1)
+  await expect(row.getByRole('cell', { name: 'mail', exact: true })).toBeVisible()
+  await row.getByRole('link', { name: /^Run \d+$/ }).click()
+  await expect(page.getByText(/^Asked for on 14 Dec 2026, 08:30 UTC by a mail for the mailbox support\./)).toBeVisible()
+})
+
 test('a flow whose answer is refused says so, and the versions are still shown', async ({ page }) => {
   await page.route(DECIDE_READ, (route) => route.fulfill({ status: 500, json: { message: 'no' } }))
   await page.goto('/plexus/flows/decide/versions')

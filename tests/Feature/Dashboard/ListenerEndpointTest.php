@@ -1185,28 +1185,30 @@ class ListenerEndpointTest extends TestCase
         $this->listening(mode: null);
         $this->listeningToEvent(null);
         $this->listeningToFlow(mode: null);
+        $this->listeningToMail(mode: null);
         $queue = fn (string $slug) => $this->getJson("/plexus/api/flows/{$slug}")->assertOk()->json('trigger.queue');
-        $this->assertSame([null, null, null], array_map($queue, ['follow-up', 'paid', 'after']));
+        $this->assertSame([null, null, null, null], array_map($queue, ['follow-up', 'paid', 'after', 'mailed']));
 
         config(['plexus.queue.connection' => null, 'queue.default' => 'sync']);
 
         $sentence = 'The trigger cannot start a run on this host: its queue would play the run inside the ';
         $this->assertSame([
-            "{$sentence}request that raised the event.", "{$sentence}request that raised the event.", "{$sentence}process that ended the run it listens to.",
-        ], array_map($queue, ['follow-up', 'paid', 'after']));
+            "{$sentence}request that raised the event.", "{$sentence}request that raised the event.", "{$sentence}process that ended the run it listens to.", null,
+        ], array_map($queue, ['follow-up', 'paid', 'after', 'mailed']));
     }
 
-    // Fails without: the three kinds among the words of what starts a flow.
+    // Fails without: each kind among the words of what starts a flow.
     public function test_tokens_asleep_say_what_starts_the_flow_in_their_place(): void
     {
         $tokens = $this->app->make(Tokens::class);
         $tokens->make($this->listening(mode: null), 'github', 'tests');
         $tokens->make($this->listeningToEvent(null), 'github', 'tests');
         $tokens->make($this->listeningToFlow(mode: null), 'github', 'tests');
+        $tokens->make($this->listeningToMail(mode: null), 'github', 'tests');
         $asleep = fn (string $slug) => $this->getJson("/plexus/api/flows/{$slug}")->assertOk()->json('trigger.asleep');
         $says = fn (string $by) => ["This flow holds 1 token, and its address answers nobody: its active version, 1, is started by {$by}, not by a webhook."];
 
-        $this->assertSame([$says("a record's event"), $says('an event'), $says("the end of a flow's run")], array_map($asleep, ['follow-up', 'paid', 'after']));
+        $this->assertSame([$says("a record's event"), $says('an event'), $says("the end of a flow's run"), $says('a mail')], array_map($asleep, ['follow-up', 'paid', 'after', 'mailed']));
     }
 
     // Fails without: a read of the trigger that sends selects alone.
@@ -1333,7 +1335,7 @@ class ListenerEndpointTest extends TestCase
 
         foreach (['by-hand', 'no-version'] as $slug) {
             $this->setMode('on', self::MARK, $slug)->assertStatus(409)
-                ->assertExactJson(['message' => "This flow's active version does not start at a record, an event or the end of a flow's run."]);
+                ->assertExactJson(['message' => "This flow's active version does not start at a record, an event, the end of a flow's run or a mail."]);
         }
     }
 
@@ -1588,5 +1590,55 @@ class ListenerEndpointTest extends TestCase
         $this->app->make(VersionResource::class)->summaries($back);
 
         $this->assertSame([['gone-a', 'gone-b', 'gone-c']], $named);
+    }
+
+    // Fails without: the mail's four names as the listener's `fields`, where it answered none.
+    public function test_a_mail_triggers_listener_hands_its_mailbox_and_four_fields(): void
+    {
+        $this->listeningToMail(mode: null);
+
+        $listener = $this->listener('mailed');
+
+        $this->assertSame(
+            ['mail', 'support', ['from', 'to', 'subject', 'text'], [], null, false, null],
+            [$listener['kind'], $listener['source'], $listener['fields'], $listener['events'], $listener['coalesce'], $listener['fixed'], $listener['note']],
+        );
+    }
+
+    // Fails without: a mail's note asking hasMailbox(); an event of the same name is read as the mailbox's source.
+    public function test_a_mail_triggers_listener_says_its_mailbox_is_gone(): void
+    {
+        $this->listeningToMail(mode: null);
+        $this->app->forgetInstance(Registry::class);
+        $this->app->make(Registry::class)->event('support', \stdClass::class, fn () => []);
+
+        $this->assertSame(
+            ['The application no longer registers support, so nothing starts this flow.', ['support'], true, 'trial'],
+            $this->noted('mailed'),
+        );
+    }
+
+    // Fails without: a kept mail's values bounded as every kept firing's are.
+    public function test_a_kept_mails_long_text_comes_back_cut(): void
+    {
+        $this->listeningToMail(mode: null);
+        $this->handOver(text: str_repeat('a', 300));
+
+        $firing = $this->listener('mailed')['firings'][0];
+
+        $this->assertSame([str_repeat('a', 255).'…', true], [$firing['fields']['text'], $firing['cut']]);
+    }
+
+    // Fails without: a mail firing's `subject` column, which holds the hashed key, left out of the answer.
+    public function test_a_mails_last_firing_hands_no_subject(): void
+    {
+        $this->listeningToMail(mode: null);
+        $this->handOver();
+
+        $answer = $this->getJson('/plexus/api/flows/mailed')->assertOk();
+        $firing = $answer->json('trigger.listener.firings.0');
+
+        $this->assertSame([null, 'Invoice 1042 is wrong'], [$firing['subject'], $firing['fields']['subject']]);
+        $this->assertNoHashedKey((string) $answer->getContent());
     }
 }

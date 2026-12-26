@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
-import { added, choose, fieldOf, typesUnread } from './canvas'
+import { added, choose, fieldOf, inPlaceOfStart, typesUnread } from './canvas'
 import { VIEWER } from './demo'
+import { openMailTrigger } from './mail'
 import { dialogOf, fileText, panelGroupOf, panelOf, type Row, violationsOf, WIDTHS } from './page'
 import { PATH } from './editable'
 
@@ -164,6 +165,20 @@ test('approval-limit', async ({ page }) => {
   await shoot(page, 'approval-limit', panelOf(page), fieldOf(page, 'Limit'))
 })
 
+test.describe('a mail trigger', () => {
+  test('mail-not-chosen', async ({ page }) => {
+    await opened(page, 'support-mail')
+    await inPlaceOfStart(page, 'Mail trigger', 'mail')
+    await expect(panelOf(page).getByRole('region', { name: '1 problem', exact: true })).toBeVisible()
+    await shoot(page, 'mail-not-chosen', panelOf(page))
+  })
+
+  test('mail-stored', async ({ page }) => {
+    await openMailTrigger(page)
+    await shoot(page, 'mail-stored', panelOf(page))
+  })
+})
+
 test.describe("an agent's structured answer", () => {
   const answerOf = (page: Page) => panelGroupOf(page, 'Structured answer')
   const answerRowOf = (page: Page, name: string) => answerOf(page).getByRole('group', { name, exact: true })
@@ -325,6 +340,11 @@ test.describe("a flow's input", () => {
 
 test.describe('as one who may only read', () => {
   test.use({ extraHTTPHeaders: VIEWER })
+
+  test('stored-mail-trigger', async ({ page }) => {
+    await openMailTrigger(page)
+    await shoot(page, 'stored-mail-trigger', panelOf(page))
+  })
 
   test('stored-agent-panel', async ({ page }) => {
     await storedWith(page, 'answer', THINKING)

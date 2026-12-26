@@ -454,7 +454,7 @@ final class VersionResource
                 // Asked as stored: a reading settles no mark.
                 $why = $version->whyNotActivatableAsStoredWith($built, $activeId);
                 // The built graph's trigger first, so a version that starts elsewhere is not read for it.
-                $kind = Trigger::KINDS[$built->trigger()['type']] ?? null;
+                $kind = Trigger::KINDS[$built->trigger()['type']]['word'] ?? null;
                 if ($followed[2] !== null && $kind !== null) {
                     $comesOn = Mode::comesOn($followed[2], $version, $this->registry);
                     $staysOff = Mode::staysOff($followed[2], $version);

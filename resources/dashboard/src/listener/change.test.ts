@@ -6,7 +6,7 @@ import { FLOW_UNREAD } from '../runNow'
 import { useTimeChanges } from '../schedules/change'
 import type { FlowListener, KeptFiring } from '../types'
 import { useListenerChanges } from './change'
-import { listenerOf } from './fixture'
+import { listenerOf, mailListenerOf } from './fixture'
 import { STALE_TRIGGER } from '../testing'
 
 const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
@@ -70,6 +70,21 @@ function held(call: typeof get) {
 
 const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve))
 const ids = (firings: KeptFiring[]): number[] => firings.map((firing) => firing.id)
+
+describe("useListenerChanges: a mail trigger", () => {
+  // Fails without: a mail trigger's mode set otherwise than a record trigger's, or not at all.
+  it("changes a mail trigger's mode as a record trigger's", async () => {
+    const { setMode, holds, asked, is } = page()
+    holds.value = mailListenerOf()
+    is.next = () => mailListenerOf()
+    await setMode('trial')
+    await setMode('off')
+    await setMode('on')
+    await asked[0]!.send()
+
+    expect(put.mock.calls).toEqual(['trial', 'off', 'on'].map((mode) => ['flows/order%2Ffollow-up/trigger', { mode, stamp: STAMP }]))
+  })
+})
 
 describe('useListenerChanges: turning on', () => {
   // Fails without: the question before turning on; a run may spend.

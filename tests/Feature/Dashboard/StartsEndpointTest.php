@@ -269,4 +269,30 @@ class StartsEndpointTest extends TestCase
 
         $this->assertSame([], $this->eventFields('follow-up', 'updated'));
     }
+
+    // Fails without: a kept mail's `subject` column, which holds the hashed key, left out of the start.
+    public function test_a_kept_mail_is_handed_with_its_input_and_no_subject(): void
+    {
+        $this->listeningToMail(mode: null);
+        $this->handOver();
+
+        $answer = $this->getJson('/plexus/api/flows/mailed/starts')->assertOk();
+
+        $this->assertSameStored([[
+            'at' => '2026-12-17T08:00:00+00:00', 'by' => 'mail', 'version' => null, 'source' => 'support', 'event' => null, 'subject' => null,
+            'input' => ['mailbox' => 'support', 'fields' => ['from' => 'ann@example.com', 'to' => 'support@example.com', 'subject' => 'Invoice 1042 is wrong', 'text' => 'Hello']],
+        ]], $answer->json('starts'));
+        $this->assertNoHashedKey((string) $answer->getContent());
+    }
+
+    // Fails without: the mail's arm of fromRun(), where the run's start names no source.
+    public function test_a_mails_run_is_a_start_of_its_mailbox(): void
+    {
+        $this->listeningToMail();
+        $this->handOver();
+
+        $start = $this->starts('mailed')[0];
+
+        $this->assertSame(['mail', 'support', null, null], [$start['by'], $start['source'], $start['event'], $start['subject']]);
+    }
 }

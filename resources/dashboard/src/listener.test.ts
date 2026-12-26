@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { askWords, buttons, conditionParts, eventsWords, facts, firingFacts, firingFields, footWords, lead, mayNotWords, modeWords, noteParts, pendingWords, pill, schedulerWords, windowWords, writeOutcome } from './listener'
-import { eventListenerOf, flowListenerOf, goneFlowListenerOf, listenerOf } from './listener/fixture'
+import { eventListenerOf, flowListenerOf, goneFlowListenerOf, listenerOf, mailListenerOf } from './listener/fixture'
+import { wordsOf } from './lineParts'
 import type { FlowListener, ListenerCondition } from './types'
 import { SCHEDULE_NEVER_RAN } from './testing'
 
@@ -291,6 +292,8 @@ describe('a trigger with conditions and a window', () => {
     [{ field: 'gift', is: 'equals', value: true }, { field: 'gift', words: 'is', values: ['true'] }],
     [{ field: 'paid_at', is: 'not_equals', value: null }, { field: 'paid_at', words: 'is not', values: ['null'] }],
     [{ field: 'size', is: 'in', value: ['5" wide', 'sent', 2] }, { field: 'size', words: 'is one of', values: ['"5\\" wide"', '"sent"', '2'] }],
+    [{ field: 'subject', is: 'contains', value: 'invoice' }, { field: 'subject', words: 'contains', values: ['"invoice"'] }],
+    [{ field: 'subject', is: 'not_contains', value: 'out of office' }, { field: 'subject', words: 'does not contain', values: ['"out of office"'] }],
   ])('says the condition %o in parts', (condition, parts) => {
     expect(conditionParts(condition)).toEqual(parts)
   })
@@ -533,5 +536,60 @@ describe('writeOutcome', () => {
   // Fails without: writeOutcome() answering any other status with the fixed sentence.
   it('says anything else could not be set', () => {
     expect(writeOutcome(500, {})).toEqual({ done: false, stale: false, alert: 'The trigger could not be set.' })
+  })
+})
+
+describe('a mail trigger', () => {
+  const tail = 'Its runs are in the list of runs.'
+
+  // Fails without: the mail's fact of sourceFacts().
+  it('describes a mail listener by its mailbox and its conditions', () => {
+    expect(facts(mailListenerOf())).toEqual([
+      { label: 'Mailbox', code: ['support'], words: null },
+      { label: 'Only when', code: [], words: null, lines: [[{ code: 'subject' }, ' contains ', { code: '"invoice"' }]] },
+    ])
+  })
+
+  // Fails without: a mail's arm of sourceFacts() naming no events and no fields.
+  it('gives a mail listener no window and no events', () => {
+    const listener = mailListenerOf({ when: [] })
+
+    expect(windowWords(listener)).toBeNull()
+    expect(facts(listener).map((fact) => fact.label)).toEqual(['Mailbox'])
+  })
+
+  // Fails without: the mail's lead, with the conditions only where there are some.
+  it('says what a mail starts, with conditions and without', () => {
+    const fences = " Each run is queued and meets this flow's fences."
+
+    expect(lead(mailListenerOf())).toEqual(['A run starts when the application hands over a mail for ', { code: 'support' }, ` and it meets the conditions.${fences}`])
+    expect(lead(mailListenerOf({ when: [] }))).toEqual(['A run starts when the application hands over a mail for ', { code: 'support' }, `.${fences}`])
+  })
+
+  // Fails without: the mail's question, and what watching would have started after it.
+  it('asks before a mail trigger is turned on, with conditions and without', () => {
+    const now = new Date('2026-12-13T14:20:00+00:00')
+    const asked = (when?: ListenerCondition[]) => wordsOf(askWords(mailListenerOf(when === undefined ? {} : { when }), null, now).text as string[])
+    const watched = ' While it watched, it would have started 1 run in 1 day.'
+
+    expect(asked()).toBe(`From now on each time the application hands over a mail for support and it meets the conditions, a run of this flow starts, and a run may spend.${watched}`)
+    expect(asked([])).toBe(`From now on each time the application hands over a mail for support, a run of this flow starts, and a run may spend.${watched}`)
+  })
+
+  // Fails without: firingFacts() taking a mail for a record, which would name the mailbox.
+  it('heads a kept mail with its date and time alone', () => {
+    const listener = mailListenerOf()
+
+    expect(firingFacts(listener, listener.firings[0]!)).toEqual([['13 Dec 2026, 09:12:44 UTC']])
+  })
+
+  // Fails without: the mail's sentences in onWords() and modeWords().
+  it('says what a mail trigger that is on or off does', () => {
+    const said = (over: Partial<FlowListener>) => modeWords(mailListenerOf(over))?.before
+
+    expect(said({ mode: 'on' })).toBe(`It starts a run for each mail that meets its conditions. ${tail}`)
+    expect(said({ mode: 'on', when: [] })).toBe(`It starts a run for each mail for its mailbox. ${tail}`)
+    expect(said({ mode: 'off' })).toBe('Mails start nothing and are not recorded.')
+    expect(modeWords(eventListenerOf({ mode: 'on', when: [{ field: 'total', is: 'changed', value: null }] }))?.before).toBe(`It starts a run for each event that meets its conditions. ${tail}`)
   })
 })

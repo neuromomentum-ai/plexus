@@ -125,7 +125,7 @@ test('triggers-page.png', async ({ page }) => {
     await route.fulfill({ response: answer, json: body })
   })
   await page.goto('/plexus/triggers')
-  await expect(page.getByText('10 triggers: 5 on, 3 watching only, 2 off.', { exact: true })).toBeVisible()
+  await expect(page.getByText('11 triggers: 5 on, 4 watching only, 2 off.', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Run 5131', exact: true })).toBeVisible()
   await page.waitForLoadState('networkidle')
   await page.screenshot({ path: `${DIR}/triggers-page.png`, animations: 'disabled', caret: 'hide', fullPage: true })

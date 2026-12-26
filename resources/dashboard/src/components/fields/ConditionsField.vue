@@ -3,10 +3,10 @@ import { computed } from 'vue'
 import type { PanelSource } from '../../startFields'
 import type { Field, TypedName } from '../../types'
 import { kindFor, kindOf, type Compared, type Kind } from '../../values/cases'
-import { compares, conditionsFrom, conditionsToStore, IS, type ConditionRow, type FieldKind, type Is } from '../../values/conditions'
+import { compares, conditionsFrom, conditionsToStore, IS, IS_WORDS, isText, type ConditionRow, type FieldKind, type Is } from '../../values/conditions'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
-import { neverEqualLines, rowLines } from './compared'
+import { neverEqualLines, noTextLines, rowLines } from './compared'
 import FieldGroup from './FieldGroup.vue'
 import { typeName } from './inputFields'
 import { useKeyedRows, type KeyedRow } from './keyedRows'
@@ -17,7 +17,7 @@ import { wrapClass } from '../../style'
 import ErrorLine from '../ErrorLine.vue'
 
 /**
- * The conditions of a record's, an event's or a flow's trigger, a row a condition, all of which must hold. Nothing is sent until a
+ * The conditions of a trigger that listens, a row a condition, all of which must hold. Nothing is sent until a
  * row is changed; a stored value rows cannot draw is shown as stored. `readOnly` draws each condition as words.
  */
 const props = defineProps<{
@@ -29,7 +29,7 @@ const props = defineProps<{
   /** The node's type, and the events a record trigger listens to: "changed" is offered only where they list updated. */
   trigger: string
   on: string[]
-  /** The record or the event the trigger has chosen, where it is registered, or the flow; `kept` what an event's newest kept start names. */
+  /** The record, the event or the mailbox the trigger has chosen, where it is registered, or the flow; `kept` what an event's newest kept start names. */
   source: PanelSource | null
   kept?: TypedName[]
   problems: string[]
@@ -43,7 +43,6 @@ const MOST_IN = 50
 /** The longest name of a field the server compares. */
 const LONGEST = 64
 
-const IS_WORDS: Record<Is, string> = { equals: 'is', not_equals: 'is not', in: 'is one of', changed: 'changed' }
 const KINDS: { value: FieldKind; label: string }[] = [
   { value: 'string', label: 'Text' },
   { value: 'number', label: 'Number' },
@@ -61,7 +60,7 @@ const read = computed(() => conditionsFrom(props.value) ?? [])
 const ofFlow = computed(() => props.trigger === 'trigger.flow')
 
 /**
- * The fields offered: the record's, or those the event's registration names, else those its newest kept start names, or
+ * The fields offered: the record's or the mailbox's, or those the event's registration names, else those its newest kept start names, or
  * the ticked ones of a flow that can be compared.
  */
 const named = computed((): TypedName[] => {
@@ -77,33 +76,38 @@ const named = computed((): TypedName[] => {
 })
 const typedOf = (field: string): TypedName | null => named.value.find((one) => one.name === field) ?? null
 const fixedOf = (one: Row): Kind | null => kindFor(typedOf(one.row.field))
-const offered = computed(() => compares(props.trigger, props.on))
-/** The ways the choice offers a row: those the trigger takes, and the one a stored condition has. */
-const isOf = (one: Row): Is[] => IS.filter((is) => offered.value.includes(is) || is === one.row.is)
+/** The ways the choice offers a row: those the trigger and its field take, and the one a stored condition has. */
+const isOf = (one: Row): Is[] => {
+  const offered = compares(props.trigger, props.on, fixedOf(one))
 
-const single = (is: Is): boolean => is === 'equals' || is === 'not_equals'
+  return IS.filter((is) => offered.includes(is) || is === one.row.is)
+}
+
+const single = (is: Is): boolean => is === 'equals' || is === 'not_equals' || isText(is)
 
 /** Another field chosen: a compared value nobody touched is drawn again for the field's type. */
 function chosen(one: Row, field: string): void {
+  const kind = kindFor(typedOf(field))
+  // A field that does not take the row's text word turns it to "is".
+  const way: Partial<ConditionRow> = isText(one.row.is) && !compares(props.trigger, props.on, kind).includes(one.row.is) ? { is: 'equals' } : {}
+
   if (!one.fresh) {
-    changeCondition(one.key, { field })
+    changeCondition(one.key, { field, ...way })
 
     return
   }
 
-  const kind = kindFor(typedOf(field))
-
-  changeCondition(one.key, { field, value: kind === 'string' || kind === null ? '' : one.row.value, values: [], none: true }, { drawn: undefined, epoch: one.epoch + 1, bad: false })
+  changeCondition(one.key, { field, ...way, value: kind === 'string' || kind === null ? '' : one.row.value, values: [], none: true }, { drawn: undefined, epoch: one.epoch + 1, bad: false })
 }
 
 /**
- * Another way of comparing: a value carried between "is", "is not" and "is one of", the others drawn new. "is one of"
- * gives its first value only while every value holds one, and never an empty text.
+ * Another way of comparing: a value carried between "is", "is not" and "is one of", a text alone into the two text
+ * words, the others drawn new. "is one of" gives its first value only while every value holds one, and never an empty text.
  */
 function compared(one: Row, is: Is): void {
   const { row } = one
 
-  if (single(is) && single(row.is)) {
+  if (single(is) && single(row.is) && (!isText(is) || isText(row.is))) {
     changeCondition(one.key, { is })
 
     return
@@ -121,7 +125,8 @@ function compared(one: Row, is: Is): void {
     return
   }
 
-  const carried = row.is === 'in' && !one.bad && row.values.length > 0 && row.values[0] !== '' ? row.values[0] : undefined
+  const held = one.bad || (row.is !== 'in' && row.none === true) || row.is === 'changed' ? undefined : row.is === 'in' ? row.values[0] : row.value
+  const carried = held === '' || (isText(is) && typeof held !== 'string') ? undefined : held
 
   changeCondition(one.key, { is, value: carried === undefined ? '' : carried, values: [], none: carried === undefined }, { drawn: carried, epoch: one.epoch + 1, bad: false })
 }
@@ -155,8 +160,8 @@ const conditionLines = (index: number): string[] =>
   rowLines(props.problems, 'condition', index).map((line) => `${line.replace(/^condition \d+(: )?/, (_, colon?: string) => (colon === undefined ? 'The condition' : ''))}.`)
 
 /**
- * A note for each compared value the field's type can never equal; none while a control holds no value, for a
- * field nothing names, or for null, which a field of any type may hold.
+ * The notes of a row: under a text word, that a field of a known type other than text never meets it; else each value
+ * the field's type can never equal. None while a control holds no value, for a field nothing names, or for null.
  */
 function neverLines(one: Row): string[] {
   const typed = typedOf(one.row.field)
@@ -165,7 +170,13 @@ function neverLines(one: Row): string[] {
     return []
   }
 
-  return neverEqualLines(one.row.field, typed, one.row.is === 'in' ? one.row.values : one.row.is === 'changed' || one.row.none === true ? [] : [one.row.value])
+  const held = one.row.is === 'in' ? one.row.values : one.row.is === 'changed' || one.row.none === true ? [] : [one.row.value]
+
+  if (isText(one.row.is)) {
+    return held.every((value) => value === '') ? [] : noTextLines(one.row.field, typed)
+  }
+
+  return neverEqualLines(one.row.field, typed, held)
 }
 
 /** What a stored condition is compared with, in words: each value with its kind, null as "Nothing". */
@@ -233,14 +244,15 @@ function comparedWords(row: ConditionRow): { value: string | null; kind: string 
         </select>
 
         <ComparedValue
-          v-if="one.row.is === 'equals' || one.row.is === 'not_equals'"
+          v-if="single(one.row.is)"
           :key="`${one.key}-${one.epoch}`"
           :id="controlId(one, 'value')"
           label="What it is compared with"
           kind-label="Kind of the compared value"
           :value="one.drawn"
           :kinds="KINDS"
-          :fixed="fixedOf(one)"
+          :fixed="isText(one.row.is) ? 'string' : fixedOf(one)"
+          :needs-text="isText(one.row.is)"
           @update="changeCondition(one.key, { value: $event, none: false }, { bad: false, fresh: false })"
           @none="noValue(one)"
           @invalid="mark(one.key, $event)"

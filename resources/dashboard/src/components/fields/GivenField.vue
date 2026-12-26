@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { sameConfig, type Graph } from '../../graph/edit'
+import { sourceKey } from '../../graph/shape'
 import { focusControlAfter } from '../../navigation'
 import { GIVEN } from '../../startFields'
 import { wrapClass } from '../../style'
@@ -151,7 +152,7 @@ const described = computed(() => ariaDescribedBy(...new Set([...props.describedB
 
     <div v-if="called.source !== null" class="flex min-w-0 flex-col gap-1">
       <span :class="wrapClass">
-        <code :class="fieldNameClass">{{ called.source.kind }}</code>{{ ' ' }}<span class="text-[13px] leading-[18px] text-muted">{{ GIVEN.always(called.source.name) }}</span>
+        <code :class="fieldNameClass">{{ sourceKey(called.source.kind) }}</code>{{ ' ' }}<span class="text-[13px] leading-[18px] text-muted">{{ GIVEN.always(called.source.name) }}</span>
       </span>
       <NothingNamed v-if="called.from === 'kept' && called.fields === null" :name="called.source.name" :unread="called.source.unread" />
       <p v-else-if="called.from === 'kept'" :class="[noteClass, 'text-muted']">{{ GIVEN.kept }}</p>

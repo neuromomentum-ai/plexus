@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Queued;
 
 use Illuminate\Contracts\Bus\Dispatcher;
+use Illuminate\Support\Arr;
 use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Evaluation\Worker;
@@ -65,7 +66,7 @@ class QueuedRuns
     public function ask(Flow $flow, #[\SensitiveParameter] array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false, ?Origin $origin = null, ?\Closure $refusedKey = null, bool $atOnce = false): Run
     {
         if (! in_array($by, StartedBy::QUEUED, true)) {
-            throw new \InvalidArgumentException('A queued run is manual, schedule, webhook, record, event or flow.');
+            throw new \InvalidArgumentException('A queued run is '.Arr::join(StartedBy::QUEUED, ', ', ' or ').'.');
         }
         self::assertKey($key);
 
@@ -223,10 +224,10 @@ class QueuedRuns
         }
     }
 
-    /** $failure; for a run a firing or a flow's end asked for, without what a statement was given: fields may be in that. */
+    /** $failure; for a run a firing, a flow's end or a mail asked for, without what a statement was given: fields may be in that. */
     private static function reportable(Run $run, \Throwable $failure): \Throwable
     {
-        return in_array($run->triggered_by, Trigger::KINDS, true) ? Reporting::withoutValues($failure) : $failure;
+        return in_array($run->triggered_by, Trigger::words(), true) ? Reporting::withoutValues($failure) : $failure;
     }
 
     /** Whether the host's queue connection hands jobs over after the commit, read as the queue's connectors read it. */

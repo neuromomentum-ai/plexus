@@ -27,6 +27,7 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\Config;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -34,6 +35,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 /** "Run now": one run of the flow's active version asked for on the queue, as manual, credited to who pressed. */
 class RunNowEndpointTest extends TestCase
 {
+    use ListeningFlow;
     use RefreshDatabase;
     use ScheduledFlow;
     use TakesInput;
@@ -472,5 +474,26 @@ class RunNowEndpointTest extends TestCase
         $this->assertSame(1, Run::query()->count());
         $this->assertSame([200, ['run' => $other->getKey(), 'status' => 'queued']], [$answer->getStatusCode(), $answer->json()]);
         Queue::assertNothingPushed();
+    }
+
+    // Fails without: the four fields under `input.fields` taken as sent and held by the run.
+    public function test_run_now_starts_a_mail_triggers_flow_with_the_four_fields(): void
+    {
+        $this->listeningToMail();
+        $input = ['mailbox' => 'support', 'fields' => ['from' => 'ann@example.com', 'to' => 'support@example.com', 'subject' => 'Invoice 1042 is wrong', 'text' => 'Hello']];
+
+        $this->send(json_encode(['input' => $input]), 'mailed')->assertStatus(202);
+
+        $this->assertSameStored($input, Run::query()->sole()->input);
+    }
+
+    // Fails without: none of a mail's four fields required of a run asked for by hand.
+    public function test_a_mail_triggers_run_now_requires_none_of_the_four(): void
+    {
+        $this->listeningToMail();
+
+        $this->send('{"input":{"mailbox":"support"}}', 'mailed')->assertStatus(202);
+
+        $this->assertSame(1, Run::query()->count());
     }
 }

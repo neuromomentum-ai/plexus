@@ -35,7 +35,7 @@ export async function saveMode(slug: string, mode: Mode, stamp: string): Promise
 }
 
 /**
- * The mode of a trigger at a record, an event or a flow's end, set with the stamp the page had when the button was
+ * The mode of a trigger at a record, an event, a flow's end or a mail, set with the stamp the page had when the button was
  * pressed or, for `on`, when its question was asked, and the kept firings shown: the read's own, with the earlier ones
  * asked for, until the flow is read again.
  */

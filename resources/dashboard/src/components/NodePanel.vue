@@ -151,7 +151,7 @@ const cardAt = computed(() => (card.value === null ? -1 : settings.value.findInd
 const flow = computed(() => (props.editing === true ? null : chosenFlow(shown.value, props.form ?? [])))
 const { read: returned, again: readReturnsAgain } = useReturns(() => flow.value, () => props.slug, () => props.versionNumber)
 
-/** A stored record's, event's or flow's trigger, read as the editor's form reads it; null for another node, or editing. */
+/** A stored record's, event's, flow's or mail's trigger, read as the editor's form reads it; null for another node, or editing. */
 const source = computed(() => (props.editing === true ? null : startSource(shown.value, props.form ?? [], props.registry ?? null, returned.value)))
 
 /** What the flow's newest kept start of the event names, where its registration names none; null while read. */

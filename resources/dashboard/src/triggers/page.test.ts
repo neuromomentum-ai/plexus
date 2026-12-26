@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { askWords } from '../listener'
-import { schedulerOf, triggerEventListenerOf, triggerFlowListenerOf, triggerListenerOf, triggersFlowOf } from './fixture'
+import { schedulerOf, triggerEventListenerOf, triggerFlowListenerOf, triggerListenerOf, triggerMailListenerOf, triggersFlowOf } from './fixture'
 import { actionsOf, askOf, countsWords, dayWords, emptyWords, listensWords, menuName, NOT_MIGRATED, NOTE, NOTHING, openLabel, QUEUE_NEXT, readerWords, saidOf, TRIGGERS, underWords } from './page'
 import { paid } from './testing'
+import { wordsOf } from '../lineParts'
 
 const gathering = { coalesce: { seconds: 30, subject: true } }
 
@@ -11,9 +12,9 @@ describe('the fixed words', () => {
   it('are the table', () => {
     expect(TRIGGERS).toEqual({ caption: "Triggers of every flow, by the flow's name", flow: 'Flow', listens: 'Listens to', mode: 'Mode', last: 'Last run', day: 'In the last 24 hours', actions: 'Actions', noRun: 'No run yet', none: 'None', open: 'Open the flow' })
     expect(QUEUE_NEXT).toBe('A trigger that watches still records. Set a queue connection that a worker plays.')
-    expect(NOTHING.strong).toBe("No flow starts at a record, an event or the end of a flow's run yet.")
-    expect(NOTHING.how).toBe('Give a flow a version that starts at a record trigger, an event trigger or a flow trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.')
-    expect(NOT_MIGRATED).toEqual({ strong: 'Triggers need tables that are not in this database yet.', before: 'Run ', code: 'php artisan migrate', after: ". Until then no record, no event and no flow's end starts a flow." })
+    expect(NOTHING.strong).toBe("No flow starts at a record, an event, the end of a flow's run or a mail yet.")
+    expect(NOTHING.how).toBe('Give a flow a version that starts at a record trigger, an event trigger, a flow trigger or a mail trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.')
+    expect(NOT_MIGRATED).toEqual({ strong: 'Triggers need tables that are not in this database yet.', before: 'Run ', code: 'php artisan migrate', after: ". Until then no record, no event, no flow's end and no mail starts a flow." })
   })
 })
 
@@ -265,25 +266,57 @@ describe('under the list', () => {
 describe('emptyWords', () => {
   // Fails without: a record's name alone.
   it('names one record', () => {
-    expect(emptyWords({ records: ['orders'], events: [] })).toEqual({ parts: ['Your application registers the record ', { code: 'orders' }, '.'] })
+    expect(emptyWords({ records: ['orders'], events: [], mailboxes: [] })).toEqual({ parts: ['Your application registers the record ', { code: 'orders' }, '.'] })
   })
 
   // Fails without: the joining of several records and events.
   it('names records and events', () => {
-    expect(emptyWords({ records: ['orders', 'products', 'invoices'], events: ['order-paid'] })).toEqual({
+    expect(emptyWords({ records: ['orders', 'products', 'invoices'], events: ['order-paid'], mailboxes: [] })).toEqual({
       parts: ['Your application registers the records ', { code: 'orders' }, ', ', { code: 'products' }, ' and ', { code: 'invoices' }, ' and the event ', { code: 'order-paid' }, '.'],
     })
   })
 
   // Fails without: a kind with none is left out, and two events are joined with "and".
   it('names events alone', () => {
-    expect(emptyWords({ records: [], events: ['a', 'b'] })).toEqual({ parts: ['Your application registers the events ', { code: 'a' }, ' and ', { code: 'b' }, '.'] })
+    expect(emptyWords({ records: [], events: ['a', 'b'], mailboxes: [] })).toEqual({ parts: ['Your application registers the events ', { code: 'a' }, ' and ', { code: 'b' }, '.'] })
   })
 
   // Fails without: null where nothing is registered, and the two calls to name instead.
   it('is null where nothing is registered, and NOTHING says the calls', () => {
-    expect(emptyWords({ records: [], events: [] })).toBeNull()
-    expect(NOTHING.none).toEqual({ parts: ['Your application registers no record and no event. It names them in its code with ', { code: 'Plexus::record()' }, ' and ', { code: 'Plexus::event()' }, '; then a flow can start at one. A flow trigger needs neither.'] })
+    expect(emptyWords({ records: [], events: [], mailboxes: [] })).toBeNull()
+    expect(NOTHING.none).toEqual({ parts: ['Your application registers no record, no event and no mailbox. It names them in its code with ', { code: 'Plexus::record()' }, ', ', { code: 'Plexus::event()' }, ' and ', { code: 'Plexus::mailbox()' }, '; then a flow can start at one. A flow trigger needs none of them.'] })
   })
 })
 
+describe('a mail trigger on the page', () => {
+  const mail = () => triggersFlowOf({ listener: triggerMailListenerOf() })
+
+  // Fails without: the mail's word in KINDS.
+  it('names the kind Mail', () => {
+    expect(listensWords(triggerMailListenerOf())).toEqual({ kind: 'Mail', source: 'support', events: '', line: '1 condition' })
+  })
+
+  // Fails without: the mailboxes in emptyWords(), counted also where nothing else is registered.
+  it('names the registered mailboxes last', () => {
+    expect(emptyWords({ records: [], events: [], mailboxes: ['support'] })).toEqual({ parts: ['Your application registers the mailbox ', { code: 'support' }, '.'] })
+    expect(emptyWords({ records: ['orders'], events: [], mailboxes: ['support', 'sales'] })).toEqual({
+      parts: ['Your application registers the record ', { code: 'orders' }, ' and the mailboxes ', { code: 'support' }, ' and ', { code: 'sales' }, '.'],
+    })
+  })
+
+  // Fails without: the commas in emptyWords().
+  it('joins three kinds with commas and one and', () => {
+    expect(emptyWords({ records: ['orders'], events: ['order-paid'], mailboxes: ['support'] })).toEqual({
+      parts: ['Your application registers the record ', { code: 'orders' }, ', the event ', { code: 'order-paid' }, ' and the mailbox ', { code: 'support' }, '.'],
+    })
+  })
+
+  // Fails without: the note of the list left out of a mail trigger's question.
+  it("asks a mail trigger's turning on with no queue note", () => {
+    const note = 'The queue is sync.'
+    const said = (flow: ReturnType<typeof mail>) => wordsOf(askOf(flow, note).text as string[])
+
+    expect(said(triggersFlowOf())).toContain(note)
+    expect(said(mail())).not.toContain(note)
+  })
+})

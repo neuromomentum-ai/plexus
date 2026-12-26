@@ -7,6 +7,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\VersionResource;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
@@ -15,11 +16,14 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\HoldsAToolGone;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Triggers\Mode;
 
 class VersionResourceTest extends TestCase
 {
     use HoldsAToolGone;
+    use ListeningFlow;
     use RefreshDatabase;
 
     private Version $version;
@@ -346,5 +350,25 @@ class VersionResourceTest extends TestCase
 
         $windowed = array_filter($connection->getQueryLog(), fn (array $query) => str_contains($query['query'], 'over ()'));
         $this->assertCount(1, $windowed, 'the evaluations are read in one query');
+    }
+
+    // Fails without: a mail's run asked for on any queue, so its trigger is not said to start none.
+    public function test_a_version_with_a_mail_trigger_is_not_said_to_start_no_run(): void
+    {
+        $said = [];
+        foreach ([$this->listeningToMail(), $this->listening()] as $flow) {
+            $listens = $flow->activeVersion;
+            $next = Version::draft($flow->fresh(), Graph::fromArray(['schema' => 1, 'nodes' => [
+                ['id' => 'start', 'type' => 'trigger.manual'],
+                ['id' => 'keep', 'type' => 'keeps'],
+            ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'keep']]], $this->app->make(Registry::class)));
+            $next->activate();
+            config(['plexus.queue.connection' => null, 'queue.default' => 'sync']);
+            $summary = $this->resource()->summary($listens->fresh());
+            $said[] = [$summary['trigger_on'], $summary['trigger_queue']];
+            config(['plexus.queue.connection' => 'database']);
+        }
+
+        $this->assertSame([[true, null], [true, Mode::NO_RUNS]], $said);
     }
 }

@@ -47,6 +47,11 @@ defineProps<{ type: string }>()
       <circle cx="4.9" cy="9" r="2.6" class="stroke-ink" />
       <path d="M7.5 9h7.6M11.8 5.6l3.4 3.4l-3.4 3.4" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
     </template>
+    <!-- A closed envelope for a mail an application hands over. -->
+    <template v-else-if="type === 'trigger.mail'">
+      <rect x="2" y="3.9" width="14" height="10.2" rx="1.6" class="stroke-ink" />
+      <path d="M2.6 5.2L9 10l6.4 -4.8" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
+    </template>
     <rect v-else-if="type === 'output'" x="2" y="5" width="14" height="8" rx="4" class="stroke-ink" />
     <template v-else-if="type === 'approval'">
       <circle cx="9" cy="6" r="3" class="stroke-ink [stroke-linecap:round]" />

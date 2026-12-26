@@ -225,7 +225,7 @@ class RegistryEndpointTest extends TestCase
     {
         $response = $this->getJson('/plexus/api/registry')->assertOk();
 
-        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge', 'records', 'events', 'event_details', 'flows', 'guard_details', 'providers', 'model_details', 'model_settings', 'can'], array_keys($response->json()));
+        $this->assertSame(['nodes', 'tools', 'guards', 'histories', 'sources', 'models', 'default_model', 'model_efforts', 'skills', 'tool_details', 'knowledge', 'records', 'events', 'event_details', 'mailboxes', 'flows', 'guard_details', 'providers', 'model_details', 'model_settings', 'can'], array_keys($response->json()));
     }
 
     public function test_the_skills_are_the_usable_ones_of_the_library_sorted_and_without_their_instructions(): void
@@ -540,5 +540,20 @@ class RegistryEndpointTest extends TestCase
 
         Gate::define('configurePlexus', fn (?Authenticatable $user) => false);
         $this->getJson('/plexus/api/registry')->assertOk()->assertJsonPath('can', ['configure' => false]);
+    }
+
+    // Fails without: `mailboxes` in the answer, each name with its four fields typed as text.
+    public function test_the_registry_hands_the_mailboxes(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $registry->mailbox('support');
+        $registry->mailbox('sales');
+
+        $fields = array_map(fn (string $name) => ['name' => $name, 'type' => 'string', 'list' => false], ['from', 'to', 'subject', 'text']);
+
+        $this->assertSame(
+            [['name' => 'sales', 'fields' => $fields], ['name' => 'support', 'fields' => $fields]],
+            $this->getJson('/plexus/api/registry')->assertOk()->json('mailboxes'),
+        );
     }
 }

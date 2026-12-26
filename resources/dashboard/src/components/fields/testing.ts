@@ -36,3 +36,9 @@ export const fieldsetAt = (root: HTMLElement, at: number): HTMLFieldSetElement =
 export type Step = (root: HTMLElement) => Promise<void>
 
 export const valueAdded: Step = (root) => press(fieldsetAt(root, -1), 'Add a value')
+
+/** The four texts of a mail, as the registry hands them with each mailbox. */
+export const MAIL_FIELDS: TypedName[] = ['from', 'to', 'subject', 'text'].map((name) => ({ name, type: 'string', list: false }))
+
+/** What the four are filled with in a test. */
+export const MAIL = { from: 'anna@example.com', to: 'support@example.com', subject: 'Invoice 1042 is wrong', text: 'It lists two chairs.' }

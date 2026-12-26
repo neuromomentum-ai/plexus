@@ -3,7 +3,8 @@ import { newestRun } from './api'
 import { barOf, chooseShown, chooseShownAndRead, checkAnswered, foldOf, graphOf, nodesOf, noteOf, saidOf, typesOf, typesUnread, wordsOf, zoomShown } from './canvas'
 import { MODEL, PATH, sentOf, withEfforts } from './editable'
 import { ARRANGER, MARKUP, VIEWER } from './demo'
-import { articleNamed, box, panelOf, scan } from './page'
+import { filledFromTheMail, MAIL_FLOW, mailBoxOf, openMailTrigger } from './mail'
+import { ALL_WIDTHS, articleNamed, atEveryWidth, box, dialogOf, panelOf, recordedOf, scan } from './page'
 import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE } from './knowledge'
 import { DRAFT_MESSAGE, NEW_SKILL, OFFICE_HOURS, OFFICE_HOURS_EDIT, SKILLS_PAGE } from './skills'
 
@@ -2183,3 +2184,60 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
     })
   })
 }
+
+// The pages a mail trigger is read, set, tried and found on, as one who may change sees them.
+const OF_A_MAIL: { name: string; open: (page: Page) => Promise<void> }[] = [
+  { name: "the canvas with a mail trigger's form open", open: openMailTrigger },
+  {
+    name: 'the Versions of a flow a mail starts, behind the question before its trigger is turned on',
+    open: async (page) => {
+      await page.goto(`${MAIL_FLOW}/versions`)
+      await expect(recordedOf(mailBoxOf(page)).getByRole('listitem')).toHaveCount(1)
+      await page.getByRole('button', { name: 'Turn on the trigger', exact: true }).click()
+      await expect(page.getByRole('dialog', { name: 'Turn the trigger on?', exact: true })).toBeVisible()
+    },
+  },
+  {
+    name: 'Run now, filled from a kept mail',
+    open: async (page) => {
+      await page.goto(`${MAIL_FLOW}/versions`)
+      await mailBoxOf(page).getByRole('button', { name: 'Run now', exact: true }).click()
+      await filledFromTheMail(page, dialogOf(page))
+    },
+  },
+  {
+    name: 'a case filled from a kept mail',
+    open: async (page) => {
+      await page.goto(`${MAIL_FLOW}/case-set`)
+      await filledFromTheMail(page, page.getByRole('group', { name: 'Turn 1', exact: true }))
+    },
+  },
+  {
+    name: 'the Runs filtered by mail',
+    open: async (page) => {
+      await page.goto('/plexus/runs?triggered_by=mail')
+      await expect(page.getByLabel('Triggered by')).toHaveValue('mail')
+      await expect(page.getByText('No runs match.')).toBeVisible()
+    },
+  },
+  {
+    name: 'the Triggers with a mail trigger',
+    open: async (page) => {
+      await page.goto('/plexus/triggers')
+      await expect(page.getByRole('link', { name: 'Support mail', exact: true }).filter({ visible: true })).toBeVisible()
+    },
+  },
+]
+
+test.describe('a mail trigger', () => {
+  test.use({ extraHTTPHeaders: {} })
+
+  for (const { name, open } of OF_A_MAIL) {
+    // Fails without: a kept mail, a mail's fields and the longest of the filter's options held to the width of the window or of its dialog, and what axe asks of each page.
+    test(`${name}: nothing scrolls sideways at any width`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 1040 })
+      await open(page)
+      await atEveryWidth(page, name, { height: 1040, widths: ALL_WIDTHS })
+    })
+  }
+})

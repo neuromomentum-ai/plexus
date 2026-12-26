@@ -5,6 +5,7 @@ import type { TypedName } from '../../types'
 import ConditionsField from './ConditionsField.vue'
 import { button, choose, invalidSentences, mountsApps, press, type, words } from '../../testing'
 import { COMPARE_SENTENCES, ORDER, type Step, WHEN, compareOf, fieldsetAt, fieldsets, valueAdded, valueRowOf } from './testing'
+import { borderOf } from './style'
 
 const RECORD: RegisteredSource = { kind: 'record', name: 'order', named: ORDER, on: ['created', 'updated'] }
 
@@ -150,11 +151,48 @@ describe('ConditionsField', () => {
     expect(sent).toEqual([])
   })
 
+  const NO_TEXT: RegisteredSource = {
+    ...RECORD,
+    named: [
+      { name: 'tags', type: 'string', list: true },
+      { name: 'total', type: 'number', list: false },
+      { name: 'paid', type: 'boolean', list: false },
+    ],
+  }
+
+  // Fails without: the note under a text word on a list, which the row offers the word for.
+  it('says that contains never holds for a list of texts', async () => {
+    const { root, sent } = await drawn([{ field: 'tags', contains: 'vip' }], { source: NO_TEXT })
+
+    expect(words(root)).toContain('tags is a list of texts, so this condition never holds.')
+    expect(sent).toEqual([])
+  })
+
+  // Fails without: the note under a stored text word whose field is a number or a yes or no now.
+  it('says that a stored text word never holds once its field is a number or a yes or no', async () => {
+    const { root } = await drawn([{ field: 'total', not_contains: '1' }, { field: 'paid', not_contains: 'yes' }], { source: NO_TEXT })
+
+    expect(words(fieldsets(root)[0]!)).toContain('total is a number, so this condition never holds.')
+    expect(words(fieldsets(root)[1]!)).toContain('paid is yes or no, so this condition never holds.')
+  })
+
+  // Fails without: the note kept off a text, a field of any type, one nothing names and a box with no value.
+  it('draws no such note for a text, an unknown type or an empty box', async () => {
+    const known = await drawn([{ field: 'status', contains: 'paid' }, { field: 'total', contains: '1' }, { field: 'gone', contains: 'x' }])
+
+    expect(words(known.root)).not.toContain('never holds')
+
+    const list = await drawn([{ field: 'tags', contains: 'vip' }], { source: NO_TEXT })
+    await type(valueOf(list.root)!, '')
+
+    expect(words(list.root)).not.toContain('never holds')
+  })
+
   // Fails without: "changed" offered only where the record's events list updated, as the server takes it.
   it('offers changed only to a record listening to updated', async () => {
     const { root } = await drawn([PAID], { on: ['created'] })
 
-    expect([...compareOf(root).options].map((option) => option.text)).toEqual(['is', 'is not', 'is one of'])
+    expect([...compareOf(root).options].map((option) => option.text)).toEqual(['is', 'is not', 'is one of', 'contains', 'does not contain'])
   })
 
   // Fails without: "is one of" drawn as a row a value, at most 50.
@@ -232,11 +270,11 @@ describe('ConditionsField', () => {
 
   // Fails without: a stored condition with no way of comparing drawn as a row of no value, not as stored, and written whole once given one.
   it('draws a stored condition with no way of comparing as a row, sends nothing, and writes it whole once a value is typed', async () => {
-    const { root, sent } = await drawn([{ field: 'id' }, PAID], { problems: ['condition 1 needs exactly one of changed, equals, not_equals and in'] })
+    const { root, sent } = await drawn([{ field: 'id' }, PAID], { problems: ['condition 1 needs exactly one of changed, equals, not_equals, in, contains and not_contains'] })
 
     expect(fieldOf(fieldsets(root)[0]!).value).toBe('id')
     expect(valueOf(fieldsets(root)[0]!)!.value).toBe('')
-    expect(problemsIn(fieldsets(root)[0]!)).toContain('The condition needs exactly one of changed, equals, not_equals and in.')
+    expect(problemsIn(fieldsets(root)[0]!)).toContain('The condition needs exactly one of changed, equals, not_equals, in, contains and not_contains.')
     expect(fieldsets(root)[0]!.textContent).not.toContain('never equal')
     expect(sent).toEqual([])
 
@@ -252,6 +290,60 @@ describe('ConditionsField', () => {
     await press(fieldsets(root)[0]!, 'Remove')
 
     expect(sent).toEqual([undefined])
+  })
+
+  // Fails without: a text word drawn as one text box with no choice of the value's kind, also for a field of no known type.
+  it.each(['status', 'total'])('draws one text box for a text word on %s', async (name) => {
+    const { root } = await drawn([{ field: name, contains: 'paid' }])
+
+    expect(compareOf(root).value).toBe('contains')
+    expect(valueOf(root)!.value).toBe('paid')
+    expect(kindOf(root)).toBeNull()
+  })
+
+  // Fails without: the choice of the value's kind still drawn under "is" for a field of no known type.
+  it('keeps the choice of the kind under "is" for a field of no known type', async () => {
+    const { root } = await drawn([{ field: 'total', contains: 'paid' }])
+
+    await choose(compareOf(root), 'equals')
+
+    expect(kindOf(root)!.value).toBe('string')
+  })
+
+  // Fails without: the list of ways in its order, and the two words left out for a whole number field.
+  it('offers the two words between "is one of" and "changed", and none for a number', async () => {
+    const { root } = await drawn([PAID, { field: 'id', equals: 7 }])
+
+    expect([...compareOf(fieldsets(root)[0]!).options].map((option) => option.text)).toEqual(['is', 'is not', 'is one of', 'contains', 'does not contain', 'changed'])
+    expect([...compareOf(fieldsets(root)[1]!).options].map((option) => option.text)).toEqual(['is', 'is not', 'is one of', 'changed'])
+  })
+
+  // Fails without: a stored word its field is not offered kept in the row's own list.
+  it('keeps a stored word that the field is not offered', async () => {
+    const { root } = await drawn([{ field: 'id', contains: '7' }])
+
+    expect(compareOf(root).value).toBe('contains')
+    expect(root.textContent).not.toContain('never equal')
+  })
+
+  // Fails without: the server's sentence of a bad text said by its row, for an empty text and for one too long.
+  it.each([['empty', ''], ['too long', 'a'.repeat(256)]])('says the error of a text word whose text is %s', async (_, text) => {
+    const { root } = await drawn([{ field: 'status', contains: text }], { problems: ['condition 1: contains must be a text of 1 to 255 characters'] })
+
+    expect(valueOf(root)!.value).toBe(text)
+    expect(problemsIn(fieldsets(root)[0]!)).toEqual(['contains must be a text of 1 to 255 characters.'])
+  })
+
+  // Fails without: an emptied box of a text word marked as a box in error is, and one of "is" left unmarked.
+  it('marks the emptied box of a text word, and not that of "is"', async () => {
+    const { root } = await drawn([{ field: 'status', contains: 'paid' }, PAID])
+
+    await type(valueOf(fieldsets(root)[0]!)!, '')
+    await type(valueOf(fieldsets(root)[1]!)!, '')
+
+    expect(valueOf(fieldsets(root)[0]!)!.getAttribute('aria-invalid')).toBe('true')
+    expect(valueOf(fieldsets(root)[0]!)!.className).toContain(borderOf(true))
+    expect(valueOf(fieldsets(root)[1]!)!.getAttribute('aria-invalid')).toBeNull()
   })
 
   // Fails without: the stored version's conditions drawn as words with nothing to press.
@@ -306,7 +398,7 @@ describe('ConditionsField of a flow trigger', () => {
 
     await press(root, 'Add a condition')
     expect(labels(fieldOf(root))).toEqual(['Choose', 'order.id (Whole number)', 'category (Text)', 'gone (Any value)'])
-    expect(labels(compareOf(root))).toEqual(['is', 'is not', 'is one of'])
+    expect(labels(compareOf(root))).toEqual(['is', 'is not', 'is one of', 'contains', 'does not contain'])
 
     await choose(fieldOf(root), 'gone')
     expect(kindOf(root)).not.toBeNull()
@@ -456,6 +548,18 @@ const ROUTES: Route[] = [
   { name: '20 a half-made row touched, another field chosen', source: MORE, steps: [added('total'), kind('null'), kind('string'), field('status')], sent: [{ field: 'status' }], sentence: TEXT, invalid: true },
   { name: '21 "a" given, is not, is', steps: [added('status'), typed('a'), is('not_equals'), is('equals')], sent: [{ field: 'status', equals: 'a' }], sentence: null, invalid: false },
   { name: '21 a half-made row, is not, is', steps: [added('status'), is('not_equals'), is('equals')], sent: [{ field: 'status' }], sentence: TEXT, invalid: true },
+  // Fails without: a value carried into a text word only where it is a text, and the row drawn again as one text box.
+  { name: 'a text word: "a" given, contains', steps: [added('total'), typed('a'), is('contains')], sent: [{ field: 'total', contains: 'a' }], sentence: null, invalid: false },
+  { name: 'a text word: Number, 7, contains', steps: [added('total'), kind('number'), typed('7'), is('contains')], sent: [{ field: 'total' }], sentence: TEXT, invalid: true, clean: true },
+  { name: 'a text word: Nothing, does not contain', steps: [added('total'), kind('null'), is('not_contains')], sent: [{ field: 'total' }], sentence: TEXT, invalid: true },
+  { name: 'a text word: Number with no number, contains, "a"', steps: [added('total'), kind('number'), is('contains'), typed('a')], sent: [{ field: 'total', contains: 'a' }], sentence: null, invalid: false },
+  { name: 'a text word: is one of "a", contains', steps: [added('total'), is('in'), valueAdded, valueTyped('a'), is('contains')], sent: [{ field: 'total', contains: 'a' }], sentence: null, invalid: false },
+  { name: 'a text word: a stored "a", does not contain', start: [{ field: 'total', contains: 'a' }], steps: [is('not_contains')], sent: [{ field: 'total', not_contains: 'a' }], sentence: null, invalid: [] },
+  // Fails without: a row whose new field is not offered its text word going to "is", a typed text kept.
+  { name: 'a number chosen for a fresh "contains" row', steps: [added('status'), is('contains'), field('id')], sent: [{ field: 'id' }], sentence: NUMBER, invalid: true },
+  { name: 'a number chosen for a "contains" row with a text', steps: [added('status'), typed('a'), is('contains'), field('id')], sent: [{ field: 'id', equals: 'a' }], sentence: null, invalid: false },
+  // Fails without: the value of "is one of" carried into "is" where its field was chosen after the way of comparing.
+  { name: 'is one of chosen before the field, "a" added, is', steps: [(root) => press(root, 'Add a condition'), is('in'), field('total'), valueAdded, valueTyped('a'), is('equals')], sent: [{ field: 'total', equals: 'a' }], sentence: null, invalid: false },
   { name: '22 a half-made row and a whole one, the half-made one removed', start: [{ field: 'status' }, PAID], steps: [removed(0)], sent: [PAID], sentence: null, invalid: [true, false] },
   // Fails without: compared() drawing "is" new and of no value when it leaves "changed".
   { name: 'r1 a new row, changed, is', steps: [added('total'), is('changed'), is('equals')], sent: [{ field: 'total' }], sentence: TEXT, invalid: true },

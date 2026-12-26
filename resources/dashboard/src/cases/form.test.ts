@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CaseData, CaseSetData } from '../types'
-import { recordFields, type StartSource } from '../startFields'
+import { recordFields, startForm, type StartSource } from '../startFields'
 import type { FormState, ItemsState } from '../runInputForm'
 import { fieldsFrom } from '../components/fields/inputFields'
 import { newCheck } from './checks'
@@ -563,5 +563,15 @@ describe('a group with no threshold', () => {
 
     form.groups[0]!.threshold = '0.5'
     expect(toSetPayload(form).groups).toEqual({ a: { kind: 'quality', threshold: 0.5 } })
+  })
+})
+
+describe('a turn of a flow that a mail starts', () => {
+  // Fails without: the source's own key left out of a case's keys, which for a mail is mailbox and no kind.
+  it("does not count a mail's mailbox among a case's keys", () => {
+    const source: StartSource = { kind: 'mail', name: 'support', named: [{ name: 'subject', type: 'string', list: false }], on: [] }
+    const fields = startForm(source, [])!
+
+    expect(turnUnshown(filledTurn({ mailbox: 'support', fields: { subject: 'Invoice' }, note: 'x' }, fields), fields, source)).toEqual(['note'])
   })
 })

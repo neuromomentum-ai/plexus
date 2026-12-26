@@ -11,7 +11,7 @@ import { actionsOf, dayWords, listensWords, menuName, openLabel, TRIGGERS, under
 import type { FlowListener, TriggersFlow } from '../types'
 import { listCellClass, captionClass, wrapClass } from '../style'
 
-// `queue`: the read's sentence of why this host cannot start a run; while it stands no button is filled.
+// `queue`: the read's sentence of why this host cannot start a run; while it stands no button is filled but a mail trigger's.
 const props = defineProps<{ flows: TriggersFlow[]; may: boolean; queue: string | null; busy?: boolean }>()
 const emit = defineEmits<{ set: [slug: string, mode: FlowListener['mode']] }>()
 

@@ -8,10 +8,10 @@ import { fieldsOf } from '../registry'
 import type { Field, GraphNode, GuardDetail, Registry, ReturnedField, TypedName } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
-import { NO_FALLBACK, button, choose, control, describing, linesOf, mountsApps, press, settle, settleTimers, type, typeNoNumber, NoLinkStub, AnchorStub, words } from '../testing'
+import { NO_FALLBACK, button, choicesOf, choose, control, describing, linesOf, mountsApps, press, settle, settleTimers, type, typeNoNumber, NoLinkStub, AnchorStub, words } from '../testing'
 import { stepNode, triggerNode } from '../graph/testing'
 import { GUARD_LIMIT, REGISTRY, WITHHOLD, classBox } from './testing'
-import { DURATION_LIMIT, WHEN } from './fields/testing'
+import { DURATION_LIMIT, MAIL_FIELDS, WHEN } from './fields/testing'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
@@ -291,6 +291,62 @@ describe('the conditions and the window of a trigger', () => {
 
     expect([...(control(root, 'Field') as HTMLSelectElement).options].map((option) => option.text)).toEqual(['who (Text)'])
     expect(get).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a mail trigger', () => {
+  const form: Field[] = [
+    { key: 'mailbox', label: 'Mailbox', kind: 'choice', help: 'One of the mailboxes your application registered in its code.', options: 'mailboxes' },
+    { ...WHEN, help: 'At most ten, all of which must hold. With none, every mail counts.' },
+  ]
+  const mailed = registry({ mailboxes: [{ name: 'support', fields: MAIL_FIELDS }] })
+  const row = [{ field: 'subject', contains: 'invoice' }]
+  const comparedBy = (root: HTMLElement): HTMLSelectElement => root.querySelector('[aria-label="How it is compared"]')!
+
+  // Fails without: the check's sentence of a mail trigger with no mailbox is not drawn.
+  it('shows the problem of a mail trigger with no mailbox chosen', async () => {
+    const { root } = await shown(triggerNode('trigger.mail', {}), form, mailed, undefined, undefined, ['no mailbox is registered as ""'])
+
+    expect(linesOf(root.querySelector('section')!)).toEqual(['no mailbox is registered as ""'])
+    expect(root.querySelector('section h3 svg')).not.toBeNull()
+    expect(select(root).selectedOptions[0]!.textContent).toBe('Not set')
+    expect(describing(root, select(root))).toContain('One of the mailboxes your application registered in its code.')
+    expect(group(root, GIVEN)).toBeNull()
+  })
+
+  // Fails without: with no mailbox registered the form says nothing of how to register one.
+  it('says that no mailbox is registered', async () => {
+    const { root } = await shown(triggerNode('trigger.mail', {}), form, registry({ mailboxes: [] }))
+    const sentence = [...root.querySelectorAll('p')].find((p) => p.textContent?.startsWith('No mailbox is registered.'))!
+
+    expect(sentence.textContent).toBe('No mailbox is registered. Your application registers one in its code with Plexus::mailbox().')
+    expect(sentence.querySelector('code, .font-mono')!.textContent).toBe('Plexus::mailbox()')
+    expect(choicesOf(select(root))).toEqual(['Not set'])
+    expect(describing(root, select(root))).toContain('No mailbox is registered.')
+    expect(group(root, GIVEN)).toBeNull()
+  })
+
+  // Fails without: a mailbox that is gone loses its name or its conditions, or the value asks for a kind.
+  it('keeps the stored conditions of a mailbox that is gone', async () => {
+    const drawn = await shown(triggerNode('trigger.mail', { mailbox: 'billing', when: row }), form, mailed)
+    const { root } = drawn
+
+    expect(select(root).selectedOptions[0]!.textContent).toBe('billing (not registered here)')
+    expect(control(root, 'Field').value).toBe('subject')
+    expect(comparedBy(root).value).toBe('contains')
+    expect(root.querySelector<HTMLInputElement>('[aria-label="What it is compared with"]')!.value).toBe('invoice')
+    expect(root.querySelector('[aria-label="Kind of the compared value"]')).toBeNull()
+    expect(drawn.changes).toEqual([])
+    expect(group(root, GIVEN)).toBeNull()
+  })
+
+  // Fails without: a mail's fields are typed by hand, or offered "changed".
+  it('offers the four fields of a mail as Text', async () => {
+    const { root } = await shown(triggerNode('trigger.mail', { mailbox: 'support', when: row }), form, mailed)
+
+    expect(choicesOf(control(root, 'Field'))).toEqual(['from (Text)', 'to (Text)', 'subject (Text)', 'text (Text)'])
+    expect(choicesOf(comparedBy(root))).toEqual(['is', 'is not', 'is one of', 'contains', 'does not contain'])
+    expect(linesOf(group(root, GIVEN)!)).toEqual(['mailbox Text, always support', 'fields › from Text', 'fields › to Text', 'fields › subject Text', 'fields › text Text'])
   })
 })
 

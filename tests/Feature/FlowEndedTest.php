@@ -416,7 +416,7 @@ class FlowEndedTest extends TestCase
     {
         $this->first();
         $after = $this->listeningToFlow(fields: ['category'], when: [['field' => 'category', 'equals' => 'complaint']]);
-        $after->update(['settings' => $after->settings + ['limits' => [['name' => 'each', 'by' => 'caller', 'max' => 1, 'per_hours' => 1]]]]);
+        $this->oneAnHour($after);
 
         foreach (['billing', 'complaint', 'praise', 'other', 'none'] as $category) {
             $this->output = ['category' => $category];
@@ -605,7 +605,7 @@ class FlowEndedTest extends TestCase
     public function test_a_flow_that_listens_to_its_own_refusal_stores_one_refusal_a_minute(): void
     {
         $flow = $this->listeningToFlow('after', ['refused']);
-        $flow->update(['settings' => $flow->settings + ['limits' => [['name' => 'each', 'by' => 'caller', 'max' => 1, 'per_hours' => 1]]]]);
+        $this->oneAnHour($flow);
         $ask = fn () => $this->app->make(QueuedRuns::class)->ask($flow, [], caller: 'flow:after', keepRefused: true);
         $keys = fn () => array_map(fn (Run $run) => $run->request_key, array_slice($this->runs($flow), 1));
 
@@ -626,7 +626,7 @@ class FlowEndedTest extends TestCase
     {
         $this->first();
         $after = $this->listeningToFlow();
-        $after->update(['settings' => $after->settings + ['limits' => [['name' => 'each', 'by' => 'caller', 'max' => 1, 'per_hours' => 1]]]]);
+        $this->oneAnHour($after);
         $told = $this->listeningToFlow('after', ['refused'], slug: 'told');
 
         $this->plexus()->run('first', []);
@@ -684,7 +684,7 @@ class FlowEndedTest extends TestCase
         $this->first();
         $this->app->extend(Firings::class, fn () => new class extends Firings
         {
-            public function handle(Fired $fired): void
+            public function handle(Fired $fired): array
             {
                 throw new RuntimeException('The listeners cannot be read.');
             }

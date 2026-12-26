@@ -15,8 +15,8 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 The trigger is planned to keep the rules that the triggers at a record, at a Laravel event and at the end of a flow's run keep today:
 
 - one event makes at most one run of a flow;
-- a run starts only after the database transaction that raised the event has committed;
-- only the fields you name go into the run's input;
+- a run starts only after the database transaction that raised the event has committed, and for a mail the `after_commit` setting of the queue connection decides this;
+- only the fields you name go into the run's input, and a mail's four always go;
 - a trigger belongs to a version of the flow and goes live with it through the same gate;
 - a new trigger only watches until a person turns it on;
 - a flow cannot set itself off without end;

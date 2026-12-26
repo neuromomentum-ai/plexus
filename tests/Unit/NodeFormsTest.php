@@ -12,13 +12,13 @@ class NodeFormsTest extends TestCase
 {
     private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes', 'returns', 'given'];
 
-    private const SOURCES = ['models', 'providers', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events', 'classes', 'flows'];
+    private const SOURCES = ['models', 'providers', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events', 'mailboxes', 'classes', 'flows'];
 
     /** @return array<string, array{0: string}> */
     public static function types(): array
     {
         $types = [];
-        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'subflow', 'output'] as $type) {
+        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'trigger.mail', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'subflow', 'output'] as $type) {
             $types[$type] = [$type];
         }
 
@@ -121,6 +121,10 @@ class NodeFormsTest extends TestCase
                 'flow' => ['choice', 'Flow', 'flows', null],
                 'on' => ['names', 'When its run ends', ['done' => 'Done', 'failed' => 'Failed', 'refused' => 'Refused'], null],
                 'fields' => ['returns', 'Fields of its output that may go', null, null],
+                'when' => ['conditions', 'Conditions', null, null],
+            ],
+            'trigger.mail' => [
+                'mailbox' => ['choice', 'Mailbox', 'mailboxes', null],
                 'when' => ['conditions', 'Conditions', null, null],
             ],
             'agent' => [
@@ -264,6 +268,8 @@ class NodeFormsTest extends TestCase
             'condition.cases' => 'Tried in order. The first that holds names the port the run leaves by. Required.',
             'trigger.record.when' => $when,
             'trigger.event.when' => $when,
+            'trigger.mail.mailbox' => 'One of the mailboxes your application registered in its code.',
+            'trigger.mail.when' => 'At most ten, all of which must hold. With none, every mail counts.',
             'trigger.flow.when' => 'At most ten, all of which must hold. With none, every ending counts.',
             'trigger.flow.fields' => 'A run is given the ended run\'s flow, run, status and failure, and the ticked fields under fields. Nothing else of its output goes into a run. At most 20.',
         ];

@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Database\DatabaseTransactionRecord;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Arr;
 use JsonException;
 use NeuroMomentum\Plexus\Engine\Playing;
@@ -30,8 +31,9 @@ use Throwable;
 use UnexpectedValueException;
 
 /**
- * From an event of a registered source, or the end of a run, to its handling after the commit. What is thrown on the
- * way is reported. Its constructor takes nothing: made inside the host's save, no catch would hold what that throws.
+ * From an event of a registered source or the end of a run, after its commit, and from a mail handed over, to what each
+ * listening trigger does with it. What an event or an end throws on the way is reported. Its constructor takes nothing:
+ * made inside the host's save, no catch would hold what that throws.
  */
 class Firings
 {
@@ -50,6 +52,12 @@ class Firings
         } finally {
             $this->silent--;
         }
+    }
+
+    /** Whether a without() is running. */
+    public function silenced(): bool
+    {
+        return $this->silent > 0;
     }
 
     /**
@@ -107,6 +115,31 @@ class Firings
         }
     }
 
+    /**
+     * A mail handed over for a registered mailbox. Answers the runs asked for, or found under the mail's key, as each
+     * stands once every listening flow was asked. One gone by then is left out. A schema that cannot be asked throws.
+     *
+     * @param  array{from: string, to: string, subject: string, text: string}  $fields
+     * @param  string  $key  the application's own, of any length
+     * @return list<Run>
+     */
+    public function ofMail(string $mailbox, #[\SensitiveParameter] array $fields, #[\SensitiveParameter] string $key): array
+    {
+        $fired = new Fired(
+            StartedBy::MAIL, $mailbox, null, null, ['mailbox' => $mailbox, 'fields' => $fields], app(Playing::class)->origin(),
+            key: 'mail:'.hash('sha256', "{$mailbox}\n{$key}"),
+        );
+
+        return $this->whileHandling(function () use ($fired) {
+            // migrated() answers no for a database it could not ask too: [] would then lose the mail.
+            if (! Listener::migrated() && ! Listener::inSchema()) {
+                return [];
+            }
+
+            return array_values(array_filter($this->handle($fired), self::readAgain(...)));
+        });
+    }
+
     /** What this trigger's run is given for the firing: a flow trigger's named fields are added to what was captured. */
     public function inputOf(#[\SensitiveParameter] Fired $fired, Trigger $trigger): array
     {
@@ -128,37 +161,55 @@ class Firings
         return $fired->input + ['fields' => $fields];
     }
 
-    /** What becomes of one firing once its event's change is committed: the mode of each listening trigger says. */
-    public function handle(#[\SensitiveParameter] Fired $fired): void
+    /**
+     * What becomes of one firing once its event's change is committed: the mode of each listening trigger says. Answers
+     * the runs asked for or found; a flow whose asking throws is reported and has none among them.
+     *
+     * @return list<Run>
+     */
+    public function handle(#[\SensitiveParameter] Fired $fired): array
     {
+        $runs = [];
         foreach (Listeners::of($fired->kind, $fired->source) as $row) {
             try {
-                $this->handleFor($row, $fired);
+                $runs[] = $this->handleFor($row, $fired);
             } catch (Throwable $failure) {
                 $this->report($failure);
             }
         }
+
+        return array_values(array_filter($runs));
     }
 
-    private function handleFor(Listener $row, #[\SensitiveParameter] Fired $fired): void
+    /** Reads the run again into the model given. Whether it is still there. */
+    private static function readAgain(Run $run): bool
+    {
+        try {
+            return $run->refresh()->exists;
+        } catch (ModelNotFoundException) {
+            return false;
+        }
+    }
+
+    /** The run this flow is asked for, or null where none is. */
+    private function handleFor(Listener $row, #[\SensitiveParameter] Fired $fired): ?Run
     {
         $flow = Flow::query()->with('activeVersion')->find($row->flow_id);
         $version = $flow?->activeVersion;
         $trigger = $version === null ? null : Trigger::of($version);
         // The row may be behind the version: it is read before it, and a host may write active_version_id itself.
         if ($trigger === null || [$trigger->kind, $trigger->source] !== [$fired->kind, $fired->source]) {
-            return;
+            return null;
         }
-        // A trigger at a Laravel event lists none.
-        if ($fired->kind !== StartedBy::EVENT && ! in_array($fired->event, $trigger->on, true)) {
-            return;
+        if (Trigger::lists($trigger->kind) && ! in_array($fired->event, $trigger->on, true)) {
+            return null;
         }
         $fired = $fired->withInput($this->inputOf($fired, $trigger));
         if (! $trigger->holds($fired->input)) {
-            return;
+            return null;
         }
 
-        match (Mode::of($flow, $trigger, app(Registry::class))) {
+        return match (Mode::of($flow, $trigger, app(Registry::class))) {
             Mode::ON => $this->ask($flow, $version, $trigger, $fired),
             Mode::TRIAL => $this->record($row, $flow, $version, $trigger, $fired),
             Mode::OFF => null,
@@ -173,12 +224,13 @@ class Firings
 
     /**
      * Keeps the firing to wait where the trigger gathers it, else asks for a run; of the starts refused for one reason
-     * in a minute, the first is stored and its ending raised.
+     * in a minute, the first is stored and its ending raised. One with a key is asked for as Plexus::queue() asks.
      */
-    private function ask(Flow $flow, Version $version, Trigger $trigger, #[\SensitiveParameter] Fired $fired): void
+    private function ask(Flow $flow, Version $version, Trigger $trigger, #[\SensitiveParameter] Fired $fired): ?Run
     {
-        if (! Worker::works(RunQueued::class)) {
-            return;
+        $keyed = $fired->key !== null;
+        if (! $keyed && ! Worker::works(RunQueued::class)) {
+            return null;
         }
         // A run too deep, or of a chain that spent its budget, is refused now, under the minute's key. Kept, it would
         // take the place of one that waits, and what a listener saves at its refusal's ending would wait and be refused
@@ -186,23 +238,27 @@ class Firings
         if (self::gathers($trigger, $fired) && Chain::refusal($fired->origin) === null) {
             app(Pending::class)->keep($flow, $version, $trigger, $fired);
 
-            return;
+            return null;
         }
 
-        app(QueuedRuns::class)->ask(
-            $flow, $fired->input, $fired->kind, $trigger->caller(), origin: $fired->origin, atOnce: true,
-            refusedKey: $trigger->refusedKey(...),
+        return app(QueuedRuns::class)->ask(
+            $flow, $fired->input, $fired->kind, $trigger->caller(), key: $fired->key, origin: $fired->origin,
+            refusedKey: $trigger->refusedKey(...), atOnce: ! $keyed,
         );
     }
 
     /**
      * Keeps the firing as one that a trigger in trial would have started a run with, counts it and trims the kept. One
-     * that falls within the window of a kept one is put in its place, uncounted.
+     * that falls within the window of a kept one is put in its place, uncounted; one whose key is kept is left out.
      */
     private function record(Listener $row, Flow $flow, Version $version, Trigger $trigger, #[\SensitiveParameter] Fired $fired): void
     {
-        $firing = Firing::of($flow, $version, $fired)->fill(['state' => Firing::TRIAL]);
-        $within = self::gathers($trigger, $fired) ? self::recordedWithin($trigger->coalesce, $row, $firing->subject) : null;
+        $firing = Firing::of($flow, $version, $fired)->fill(['state' => Firing::TRIAL] + ($fired->key === null ? [] : ['subject' => $fired->key]));
+        // One with a key is kept once within a watch.
+        if ($fired->key !== null && self::kept($row, $firing->subject) !== null) {
+            return;
+        }
+        $within = self::gathers($trigger, $fired) ? self::kept($row, $firing->subject, $trigger->coalesce) : null;
         if ($within !== null) {
             Firing::query()->whereKey($within)->update(Arr::only($firing->getAttributes(), ['event', 'input']));
 
@@ -214,18 +270,19 @@ class Firings
     }
 
     /**
-     * The id of the newest firing this watch recorded of $subject (as the column keeps it) less than $seconds ago, or
-     * null. The database narrows and PHP decides: MariaDB and MySQL usually hold ABC and abc equal, Pending::key() not.
+     * The id of the newest firing this watch recorded of $subject (as the column keeps it), less than $seconds ago where
+     * they are given, or null. The database narrows and PHP decides: MariaDB and MySQL usually hold ABC and abc equal,
+     * Pending::key() not.
      */
-    private static function recordedWithin(int $seconds, Listener $row, #[\SensitiveParameter] string $subject): ?int
+    private static function kept(Listener $row, #[\SensitiveParameter] string $subject, ?int $seconds = null): ?int
     {
         if ($row->watched_since === null) {
             return null;
         }
 
         return Firing::query()->useWritePdo()->where('flow_id', $row->flow_id)->where('state', Firing::TRIAL)
-            ->where('subject', $subject)
-            ->where('created_at', '>', now()->subSeconds($seconds))->where('created_at', '>=', $row->watched_since)
+            ->where('subject', $subject)->where('created_at', '>=', $row->watched_since)
+            ->when($seconds !== null, fn ($firings) => $firings->where('created_at', '>', now()->subSeconds($seconds)))
             ->orderByDesc('id')->get(['id', 'subject'])
             ->first(fn (Firing $firing) => $firing->subject === $subject)?->getKey();
     }
@@ -386,11 +443,7 @@ class Firings
                 return;
             }
 
-            $this->whileHandling(function () use ($fired) {
-                if (Listener::migrated()) {
-                    $this->handle($fired);
-                }
-            });
+            $this->whileHandling(fn () => Listener::migrated() ? $this->handle($fired) : []);
         } catch (Throwable $failure) {
             $this->report($failure);
         }

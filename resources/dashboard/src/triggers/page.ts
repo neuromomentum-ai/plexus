@@ -31,7 +31,7 @@ export function toldApart(flows: TriggersFlow[]): TriggersFlow[] {
   return flows.map((flow) => ({ ...flow, name: labels.get(flow.slug) ?? flow.name }))
 }
 
-const KINDS = { record: 'Record', event: 'Event', flow: 'Flow' } as const
+const KINDS = { record: 'Record', event: 'Event', flow: 'Flow', mail: 'Mail' } as const
 
 /** What a trigger listens to: its kind, its source, a record's `: created, updated` or a flow's `: done, failed`, and its conditions and window. */
 export function listensWords(listener: FlowListener): { kind: (typeof KINDS)[FlowListener['kind']]; source: string; events: string; line: string | null } {
@@ -87,14 +87,17 @@ export function dayWords(day: TriggersFlow['day']): string | null {
 
 const ACTION_LABELS = (name: string): Record<Mode, string> => ({ on: `Turn on the trigger of ${name}`, off: `Turn off the trigger of ${name}`, trial: `Have the trigger of ${name} watch only` })
 
+/** Why a row's trigger starts no run on this host: the list's note, but for a mail trigger, whose mail is still asked for. */
+const queueOf = (flow: TriggersFlow, queue: string | null): string | null => (flow.listener.kind === 'mail' ? null : queue)
+
 /**
  * The flow page's buttons with this page's names for a screen reader, none where the trigger is fixed; only Turn on
- * asks. `queue` is why this host cannot start a run.
+ * asks. `queue` is the list's note of why this host cannot start a run.
  */
 export function actionsOf(flow: TriggersFlow, may: boolean, queue: string | null): { mode: Mode; word: string; label: string; filled: boolean; asks: boolean }[] {
   const labels = ACTION_LABELS(flow.name)
 
-  return buttons(flow.listener, may && !flow.listener.fixed, queue).map((button) => ({ ...button, label: labels[button.mode], asks: button.mode === 'on' }))
+  return buttons(flow.listener, may && !flow.listener.fixed, queueOf(flow, queue)).map((button) => ({ ...button, label: labels[button.mode], asks: button.mode === 'on' }))
 }
 
 export const menuName = (name: string): string => `Actions for the trigger of ${name}`
@@ -103,7 +106,7 @@ export const openLabel = (name: string): string => `${TRIGGERS.open} ${name}`
 
 /** The question before a trigger is turned on: the flow page's body under this page's heading. */
 export function askOf(flow: TriggersFlow, queue: string | null, now: Date = new Date()): AskWords {
-  return { ...askWords(flow.listener, queue, now), heading: `Turn the trigger of ${flow.name} on?` }
+  return { ...askWords(flow.listener, queueOf(flow, queue), now), heading: `Turn the trigger of ${flow.name} on?` }
 }
 
 export function saidOf(name: string, mode: Mode): string {
@@ -133,30 +136,29 @@ export function readerWords(): { before: string; code: string; after: string } {
 }
 
 /**
- * Which records and events the application registers, in parts where a part with `code` is drawn in the mono face; null
- * where it registers none.
+ * Which records, events and mailboxes the application registers, in parts where a part with `code` is drawn in the mono
+ * face; null where it registers none.
  */
-export function emptyWords(registered: TriggersRead['registered']): { parts: LinePart[] } | null {
-  const { records, events } = registered
+export function emptyWords({ records, events, mailboxes }: TriggersRead['registered']): { parts: LinePart[] } | null {
+  const kinds = ([['record', 'records', records], ['event', 'events', events], ['mailbox', 'mailboxes', mailboxes]] as const)
+    .filter(([, , names]) => names.length > 0)
+    .map(([one, many, names]): LinePart[] => [`the ${names.length === 1 ? one : many} `, ...namesInCode(names)])
 
-  if (records.length + events.length === 0) {
+  if (kinds.length === 0) {
     return null
   }
 
-  const kinds = [
-    records.length === 0 ? [] : [records.length === 1 ? 'the record ' : 'the records ', ...namesInCode(records)],
-    events.length === 0 ? [] : [events.length === 1 ? 'the event ' : 'the events ', ...namesInCode(events)],
-  ].filter((kind) => kind.length > 0)
+  const between = (i: number): string => (i === 0 ? '' : i === kinds.length - 1 ? ' and ' : ', ')
 
-  return { parts: joinedParts(['Your application registers ', ...kinds.flatMap((kind, i): LinePart[] => (i === 0 ? kind : [' and ', ...kind])), '.']) }
+  return { parts: joinedParts(['Your application registers ', ...kinds.flatMap((kind, i): LinePart[] => [between(i), ...kind]), '.']) }
 }
 
 export const NOTHING = {
-  strong: "No flow starts at a record, an event or the end of a flow's run yet.",
-  how: 'Give a flow a version that starts at a record trigger, an event trigger or a flow trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.',
-  none: { parts: ['Your application registers no record and no event. It names them in its code with ', { code: 'Plexus::record()' }, ' and ', { code: 'Plexus::event()' }, '; then a flow can start at one. A flow trigger needs neither.'] as LinePart[] },
+  strong: "No flow starts at a record, an event, the end of a flow's run or a mail yet.",
+  how: 'Give a flow a version that starts at a record trigger, an event trigger, a flow trigger or a mail trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.',
+  none: { parts: ['Your application registers no record, no event and no mailbox. It names them in its code with ', { code: 'Plexus::record()' }, ', ', { code: 'Plexus::event()' }, ' and ', { code: 'Plexus::mailbox()' }, '; then a flow can start at one. A flow trigger needs none of them.'] as LinePart[] },
 }
 
 export const QUEUE_NEXT = 'A trigger that watches still records. Set a queue connection that a worker plays.'
 
-export const NOT_MIGRATED = { strong: 'Triggers need tables that are not in this database yet.', before: 'Run ', code: 'php artisan migrate', after: ". Until then no record, no event and no flow's end starts a flow." }
+export const NOT_MIGRATED = { strong: 'Triggers need tables that are not in this database yet.', before: 'Run ', code: 'php artisan migrate', after: ". Until then no record, no event, no flow's end and no mail starts a flow." }

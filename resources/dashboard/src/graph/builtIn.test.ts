@@ -19,11 +19,11 @@ describe('BUILT_IN_TYPES', () => {
     }
   })
 
-  // Fails without: the two triggers of records and events missing from the table, or the flow trigger; or one placed anywhere but after the webhook's and before the output.
-  it('offers the record, the event and the flow trigger between the webhook trigger and the output', () => {
+  // Fails without: one of the triggers of records, events, a flow's end or mails missing from the table, or placed anywhere but after the webhook's and before the output.
+  it('offers the record, the event, the flow and the mail trigger between the webhook trigger and the output', () => {
     const types = BUILT_IN_TYPES.map((row) => row.type)
 
-    expect(types.slice(types.indexOf('trigger.webhook'), types.indexOf('output') + 1)).toEqual(['trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'output'])
+    expect(types.slice(types.indexOf('trigger.webhook'), types.indexOf('output') + 1)).toEqual(['trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'trigger.mail', 'output'])
     expect(BUILT_IN_TYPES.filter((row) => ['trigger.record', 'trigger.event', 'trigger.flow'].includes(row.type))).toEqual([
       { type: 'trigger.record', words: 'Record trigger', group: 'Start and end', line: "A record's event starts a run" },
       { type: 'trigger.event', words: 'Event trigger', group: 'Start and end', line: 'A Laravel event starts a run' },
@@ -46,5 +46,10 @@ describe('BUILT_IN_TYPES', () => {
       { type: 'delay', words: 'Delay', group: 'People and time', line: 'Waits a set time', waits: true },
     ])
     expect(BUILT_IN_TYPES.filter((row) => row.waits === true)).toHaveLength(2)
+  })
+
+  // Fails without: the mail trigger missing from the palette, or worded otherwise.
+  it('words the mail trigger among the triggers', () => {
+    expect(BUILT_IN_TYPES.find((row) => row.type === 'trigger.mail')).toEqual({ type: 'trigger.mail', words: 'Mail trigger', group: 'Start and end', line: 'A mail your app hands over starts a run' })
   })
 })

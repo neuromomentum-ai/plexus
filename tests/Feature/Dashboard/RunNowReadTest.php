@@ -126,6 +126,27 @@ class RunNowReadTest extends TestCase
         ], $this->getJson('/plexus/api/flows/paid')->assertOk()->json('run_now.takes'));
     }
 
+    // Fails without: a mail's arm in InputFields::taken() that needs no registered mailbox, and the source read under the row's `key`.
+    public function test_a_mail_flow_takes_the_four_fields_as_texts(): void
+    {
+        $this->listeningToMail();
+        $takes = fn () => $this->getJson('/plexus/api/flows/mailed')->assertOk()->json('run_now.takes');
+        $named = array_map(fn (string $name) => ['name' => $name, 'type' => 'string', 'list' => false], ['from', 'to', 'subject', 'text']);
+        $expected = ['version' => 1, 'trigger' => 'trigger.mail', 'source' => 'support', 'on' => [], 'named' => $named, 'fields' => null];
+
+        $this->assertSame($expected, $takes());
+
+        $this->app->forgetInstance(Registry::class);
+        $this->assertSame($expected, $takes());
+
+        $graph = $this->version->fresh()->graph;
+        foreach ($graph['nodes'] as $at => $node) {
+            unset($graph['nodes'][$at]['config']['mailbox']);
+        }
+        DB::table('plexus_versions')->where('id', $this->version->getKey())->update(['graph' => json_encode($graph)]);
+        $this->assertSame([...$expected, 'source' => null, 'named' => []], $takes());
+    }
+
     // Fails without: a flow trigger's flow, its endings in their order and its ticked paths as the newest version returns them
     public function test_a_flow_that_starts_at_a_flows_end_takes_what_that_flow_returns(): void
     {

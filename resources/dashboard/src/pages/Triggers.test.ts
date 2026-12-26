@@ -11,8 +11,8 @@ const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, put }))
 
-const NOTHING = "No flow starts at a record, an event or the end of a flow's run yet."
-const HOW = 'Give a flow a version that starts at a record trigger, an event trigger or a flow trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.'
+const NOTHING = "No flow starts at a record, an event, the end of a flow's run or a mail yet."
+const HOW = 'Give a flow a version that starts at a record trigger, an event trigger, a flow trigger or a mail trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.'
 const READER = "A trigger is turned on by someone who may set a flow's times, or with php artisan plexus:settings {flow} --trigger=on."
 const FIELDS = 'The fields of orders differ.'
 
@@ -101,9 +101,9 @@ describe('Triggers', () => {
   })
 
   it('says in the place of the list that the tables are not there', async () => {
-    await opened(triggersReadOf({ migrated: false, registered: { records: [], events: [] }, flows: [] }))
+    await opened(triggersReadOf({ migrated: false, registered: { records: [], events: [], mailboxes: [] }, flows: [] }))
 
-    expect(sentences()).toEqual(['Triggers need tables that are not in this database yet.', "Run php artisan migrate. Until then no record, no event and no flow's end starts a flow."])
+    expect(sentences()).toEqual(['Triggers need tables that are not in this database yet.', "Run php artisan migrate. Until then no record, no event, no flow's end and no mail starts a flow."])
     expect([...root.querySelectorAll('code')].map(words)).toEqual(['php artisan migrate'])
   })
 
@@ -111,7 +111,7 @@ describe('Triggers', () => {
   it.each([
     [
       'names what the application registers, and how a trigger comes to be,',
-      { records: ['orders', 'products', 'invoices'], events: ['order-paid'] },
+      { records: ['orders', 'products', 'invoices'], events: ['order-paid'], mailboxes: [] },
       [
         HOW,
         'Your application registers the records orders, products and invoices and the event order-paid.',
@@ -120,9 +120,9 @@ describe('Triggers', () => {
     ],
     [
       'says how a trigger comes to be, and how a record and an event are registered, where none is,',
-      { records: [], events: [] },
-      [HOW, 'Your application registers no record and no event. It names them in its code with Plexus::record() and Plexus::event(); then a flow can start at one. A flow trigger needs neither.'],
-      ['Plexus::record()', 'Plexus::event()'],
+      { records: [], events: [], mailboxes: [] },
+      [HOW, 'Your application registers no record, no event and no mailbox. It names them in its code with Plexus::record(), Plexus::event() and Plexus::mailbox(); then a flow can start at one. A flow trigger needs none of them.'],
+      ['Plexus::record()', 'Plexus::event()', 'Plexus::mailbox()'],
     ],
   ])('%s when there is nothing to list', async (_, registered, text, codes) => {
     for (const trigger of [true, false]) {

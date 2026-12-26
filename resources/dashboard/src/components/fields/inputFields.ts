@@ -148,8 +148,12 @@ export function typeName(type: string, list = false): string {
   return type === 'any' ? 'Any value' : (TYPE_WORDS[list ? `${type}[]` : type] ?? type)
 }
 
-/** The type in words inside a sentence: `a whole number`, `a list of texts`, and `yes or no` with no "a". */
+/** The type in words inside a sentence: `a whole number`, `a list of texts`, `a list` of any values, `yes or no`. */
 export function typeInSentence(type: string, list = false): string {
+  if (type === 'any' && list) {
+    return 'a list'
+  }
+
   const words = typeName(type, list).toLowerCase()
 
   return type === 'boolean' && !list ? words : `a ${words}`

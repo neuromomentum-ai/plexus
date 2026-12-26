@@ -461,8 +461,8 @@ class RunsEndpointTest extends TestCase
             '?status[]=done' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             '?status[]=expired' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             '?status=Unwell' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow or unattended.',
-            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow or unattended.',
+            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.',
+            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.',
             '?from=yesterday' => 'from must be a date as YYYY-MM-DD.',
             '?from=2026-02-30' => 'from must be a date as YYYY-MM-DD.',
             '?to=2026-13-01' => 'to must be a date as YYYY-MM-DD.',
@@ -1294,5 +1294,16 @@ class RunsEndpointTest extends TestCase
 
         $run->update(['status' => 'done']);
         $this->assertNull($late());
+    }
+
+    // Fails without: StartedBy::MAIL in StartedBy::ALL and StartedBy::UNATTENDED, which the filter reads
+    public function test_the_runs_list_filters_by_mail(): void
+    {
+        $version = $this->decide();
+        $this->addRun($version, ['triggered_by' => 'manual']);
+        $mailed = $this->addRun($version, ['triggered_by' => 'mail']);
+
+        $this->assertSame([$mailed->getKey()], $this->ids('?triggered_by=mail'));
+        $this->assertSame([$mailed->getKey()], $this->ids('?triggered_by=unattended'));
     }
 }

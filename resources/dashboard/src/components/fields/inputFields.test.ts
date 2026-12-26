@@ -86,12 +86,13 @@ describe('the types', () => {
 
   // Fails without: the type inside a sentence in lower case, with "a" before it save for a yes or no.
   it('names each type inside a sentence in lower case', () => {
-    expect([typeInSentence('string'), typeInSentence('number'), typeInSentence('integer'), typeInSentence('boolean'), typeInSentence('string', true)]).toEqual([
+    expect([typeInSentence('string'), typeInSentence('number'), typeInSentence('integer'), typeInSentence('boolean'), typeInSentence('string', true), typeInSentence('any', true)]).toEqual([
       'a text',
       'a number',
       'a whole number',
       'yes or no',
       'a list of texts',
+      'a list',
     ])
   })
 

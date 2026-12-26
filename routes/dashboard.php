@@ -84,8 +84,8 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     Route::put('api/flows/{slug}/fences', [FencesController::class, 'save'])
         ->middleware(['plexus.can:fencePlexus', 'plexus.credits'])
         ->name('plexus.api.flows.fences.update');
-    // What a trigger at a record, an event or the end of a flow's run recorded while it watches, twenty a page, newest
-    // first; ?before=<id> answers those older than it. Every reader may read them.
+    // What a trigger at a record, an event, the end of a flow's run or a mail recorded while it watches, twenty a page,
+    // newest first; ?before=<id> answers those older than it. Every reader may read them.
     Route::get('api/flows/{slug}/firings', [ListenerController::class, 'firings'])->name('plexus.api.flows.firings');
     // What the flow's trigger caught, twenty with their inputs whole, newest first, for one whom runPlexus or casePlexus
     // allows: no gate in front of a route can say "or", so the controller asks both, each by its own name.
@@ -95,16 +95,16 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     Route::get('api/flows/{slug}/event-fields/{name}', [StartsController::class, 'eventFields'])->name('plexus.api.flows.event-fields');
     // What the flow's newest version returns, as names and types, and no value of any run; every reader may read it.
     Route::get('api/flows/{slug}/returns', ReturnsController::class)->name('plexus.api.flows.returns');
-    // Sets the mode of a flow's trigger at a record, an event or the end of a flow's run from the stamp the page read: a
-    // setting of the flow, which changes no version.
+    // Sets the mode of a flow's trigger at a record, an event, the end of a flow's run or a mail from the stamp the page
+    // read: a setting of the flow, which changes no version.
     Route::put('api/flows/{slug}/trigger', [ListenerController::class, 'save'])
         ->middleware(['plexus.can:triggerPlexus', 'plexus.credits'])
         ->name('plexus.api.flows.trigger.update');
     // Every flow's times, when the scheduler last ran and what keeps the times from running; every reader may read
     // them, and its `can` says who may set them.
     Route::get('api/schedules', [SchedulesController::class, 'index'])->name('plexus.api.schedules');
-    // Every flow that starts at a record, an event or the end of a flow's run, with its listener, its last run and its day;
-    // every reader may read them, and its `can` says who may set a trigger.
+    // Every flow that starts at a record, an event, the end of a flow's run or a mail, with its listener, its last run and
+    // its day; every reader may read them, and its `can` says who may set a trigger.
     Route::get('api/triggers', [TriggersController::class, 'index'])->name('plexus.api.triggers');
     // Says a typed time in words with its next three times, or what is wrong with it; writes nothing.
     Route::post('api/schedules/check', [SchedulesController::class, 'check'])

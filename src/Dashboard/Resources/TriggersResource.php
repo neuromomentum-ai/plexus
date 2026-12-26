@@ -5,29 +5,30 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
-use NeuroMomentum\Plexus\Evaluation\Worker;
-use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\NamedFlows;
 use NeuroMomentum\Plexus\Triggers\Pending;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
- * Every flow that starts at a record, an event or the end of a flow's run: its listener as its own page has it, its
- * last run and its day.
+ * Every flow that starts at a record, an event, the end of a flow's run or a mail: its listener as its own page has it,
+ * its last run and its day.
  */
 final class TriggersResource
 {
     public const QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the process that asked for it.';
 
+    public const QUEUE_BUT_MAIL = 'Only a mail trigger can start a run on this host: its queue would play any other trigger\'s run inside the process that asked for it.';
+
     public function __construct(private readonly Registry $registry, private readonly ListenerResource $listener) {}
 
-    /** @return array{migrated: bool, queue: ?string, can: array{trigger: bool}, registered: array{records: list<string>, events: list<string>}, flows: list<array<string, mixed>>} */
+    /** @return array{migrated: bool, queue: ?string, can: array{trigger: bool}, registered: array{records: list<string>, events: list<string>, mailboxes: list<string>}, flows: list<array<string, mixed>>} */
     public function of(Request $request): array
     {
         $migrated = Listener::migrated();
@@ -35,11 +36,28 @@ final class TriggersResource
 
         return [
             'migrated' => $migrated,
-            'queue' => $flows === [] || Worker::works(RunQueued::class) ? null : self::QUEUE,
+            'queue' => self::queue($flows),
             'can' => ['trigger' => Abilities::allows($request, 'triggerPlexus')],
-            'registered' => ['records' => $this->registry->records(), 'events' => $this->registry->events()],
+            'registered' => ['records' => $this->registry->records(), 'events' => $this->registry->events(), 'mailboxes' => $this->registry->mailboxes()],
             'flows' => $flows,
         ];
+    }
+
+    /**
+     * Why no listed trigger, or a mail's alone, can start a run on this host, or null.
+     *
+     * @param  list<array{listener: array<string, mixed>, ...}>  $flows
+     */
+    private static function queue(array $flows): ?string
+    {
+        $kinds = array_unique(array_column(array_column($flows, 'listener'), 'kind'));
+        $stopped = array_filter($kinds, fn (string $kind) => Mode::noRuns($kind) !== null);
+
+        return match (true) {
+            $stopped === [] => null,
+            count($stopped) === count($kinds) => self::QUEUE,
+            default => self::QUEUE_BUT_MAIL,
+        };
     }
 
     /**
@@ -123,7 +141,7 @@ final class TriggersResource
     private static function days(array $ids): array
     {
         $edge = now()->subHours(24);
-        $groups = Run::query()->whereIn('flow_id', $ids)->whereIn('triggered_by', Trigger::KINDS)
+        $groups = Run::query()->whereIn('flow_id', $ids)->whereIn('triggered_by', Trigger::words())
             ->where('queued_at', '>=', $edge)
             // started_at has the index, so the day alone is read. It is asked two hours wider: a worker's clock
             // writes it, and one that runs behind, or the hour autumn repeats, stores a start before the asking.
@@ -157,7 +175,7 @@ final class TriggersResource
             // Grouped by the whole of an index, of which MariaDB and MySQL then read the last entry of each group.
             // MySQL does so only where the values are written into the statement: for bound ones it reads every entry.
             $groups = Run::query()->whereIntegerInRaw('flow_id', $quiet)
-                ->whereRaw("triggered_by in ('".implode("', '", Trigger::KINDS)."')")
+                ->whereRaw("triggered_by in ('".implode("', '", Trigger::words())."')")
                 ->groupBy('flow_id', 'triggered_by', 'status')->selectRaw('flow_id, max(id) as newest')
                 ->toBase()->get();
             foreach ($groups as $group) {

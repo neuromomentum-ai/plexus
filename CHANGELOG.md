@@ -6,6 +6,34 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A mail can start a flow, and a trigger's condition can ask whether a text contains another.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. The mail trigger uses the tables of the other triggers, so there is no migration.
+
+### Before you update
+
+- If your application replaces `NeuroMomentum\Plexus\Triggers\Firings` with a class of its own, change its `handle()`. It is now `public function handle(Fired $fired): array` and returns the list of the runs that were asked for or found. It returned `void`.
+- If your application registers a node type of its own named `trigger.mail`, yours is the one that runs. Where it is a trigger and its config has a `mailbox` that holds a name, Plexus reads it as a mail trigger with a mode.
+
+The rest happens only once one of your flows has a mail trigger or one of the two new operators.
+
+- A run's `triggered_by` can be `mail`, with the caller `mailbox:<name>` and a key that starts with `mail:`. Let it through where your code reads this value.
+- Runs that a mail asked for count among those of `triggered_by=unattended` in the list of runs, and in the number on a flow's card of runs that did not end well.
+- A condition in a trigger's `when` can hold `contains` or `not_contains`. Let both through where your code reads stored conditions.
+
+### Added
+
+- The node `trigger.mail`, "Mail trigger" on the canvas, starts a flow with a mail. Your application names a mailbox with `Plexus::mailbox()` and hands over each mail it receives with `Plexus::received()`, which returns the runs it asked for. The sender, the recipient, the subject and the text go into the run's input. A mail has a key, and the same key handed over twice is one run of a flow. The trigger takes conditions, only watches until a person turns it on, and is listed on the Triggers page with the others. See [When a mail arrives](docs/guides/triggers.md#when-a-mail-arrives).
+- A trigger's condition can compare with `contains` and `not_contains`, "contains" and "does not contain" on the canvas: whether a text field has a text of 1 to 255 characters in it. Letter case is ignored, and a value that is no text meets neither. The triggers at a record, an event, the end of a flow's run and a mail all take them. See [Only some events start a run](docs/guides/triggers.md#only-some-events-start-a-run).
+- `GET api/registry` gives `mailboxes`, each registered mailbox with a mail's four fields, and the `registered` of `GET api/triggers` names the mailboxes too. A `choice` in a node type's `form()` may take its list from `mailboxes`.
+
+### Changed
+
+- The sentences that name what a trigger starts at now name a mail too, as `A version that starts at a record, an event, the end of a flow's run or a mail cannot be activated here yet: run the migrations.` and the refusals of `plexus:settings --trigger` and of a trigger's mode in the dashboard. Code of yours that compares them needs the new words.
+- For `GET api/runs` an unknown trigger is refused with `triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.`, and a condition with no operator, or with two, has the problem `condition 1 needs exactly one of changed, equals, not_equals, in, contains and not_contains`.
+- The `InvalidArgumentException` for a run queued under any other trigger says `A queued run is manual, schedule, webhook, record, event, flow or mail.`
+- On a host with no worker, `queue` of `GET api/triggers` is `null` where every listed trigger is a mail's, and reads `Only a mail trigger can start a run on this host: its queue would play any other trigger's run inside the process that asked for it.` where a mail trigger is listed beside a trigger of another kind.
+
 ## [0.5.6] - 2026-12-26
 
 A flow can call another flow at one of its steps and go on with what that flow returned.

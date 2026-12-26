@@ -1,18 +1,20 @@
 # Triggers
 
-This page describes how a flow is started by something that happens in your application: a record is created, updated or deleted, a Laravel event is raised, or a run of a flow ends. It covers how your code names what a flow may start at, what goes into the run, which events count and which of them make one run together, how a new trigger watches before it starts anything, and what is not heard. It is for the developer who connects a flow to the application and for the person who turns its trigger on.
+This page describes how a flow is started by something that happens in your application: a record is created, updated or deleted, a Laravel event is raised, a run of a flow ends, or your application hands over a mail. It covers how your code names what a flow may start at, what goes into the run, which events count and which of them make one run together, how a new trigger watches before it starts anything, and what is not heard. It is for the developer who connects a flow to the application and for the person who turns its trigger on.
 
-## A flow started by a record, an event or a flow's end
+## A flow started by a record, an event, a flow's end or a mail
 
 A record is an Eloquent model. Plexus calls it a record, since a node's `model` is the AI model it calls. Your code names the record, or the Laravel event, and the fields that may go into a run. A flow's trigger picks that name, and each event then asks for one run of the flow on the queue. A trigger may also hold [conditions](#only-some-events-start-a-run), so that only some events count, and a [window](#one-run-for-several-events), so that the events of one record within a few seconds make one run.
 
 The end of a flow's run can start a flow too. Your code names nothing for it: the trigger names the flow it listens to and the fields of its output that may go into a run (see [When a flow's run ends](#when-a-flows-run-ends)). Such an ending is an event like the others on this page, except that it has no window.
 
+A mail can start a flow as well. Your application receives it and hands it over with `Plexus::received()`, and each flow that listens to its mailbox is asked. [When a mail arrives](#when-a-mail-arrives) says how, and where a mail differs from the events on this page.
+
 A node of another flow can play a flow that starts at any of these, whether its trigger is on or only watches. Such a run's `triggered_by` is `subflow`, and its `caller` is `flow:<slug>`, the slug of the flow that calls (see [A flow that calls a flow](building-a-flow.md#a-flow-that-calls-a-flow)).
 
 A new trigger only watches. It records what it would have started, and starts nothing until a person turns it on (see [A new trigger only watches](#a-new-trigger-only-watches)).
 
-You need a queue with a worker (see [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus)) and the migration `2026_12_14_000001_create_plexus_listeners_and_firings_and_add_chain_run_id_to_plexus_runs` (see [Installing](../reference/installation.md#installing)). Until it has run, no event is heard, and a version that starts at one is not activated: `A version that starts at a record, an event or the end of a flow's run cannot be activated here yet: run the migrations.` A trigger with a window also needs your application's scheduler to run `plexus:schedule` every minute (see [Housekeeping](../reference/housekeeping.md#housekeeping)).
+You need a queue with a worker (see [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus)) and the migration `2026_12_14_000001_create_plexus_listeners_and_firings_and_add_chain_run_id_to_plexus_runs` (see [Installing](../reference/installation.md#installing)). Until it has run, no event is heard, `Plexus::received()` answers an empty list, and a version with one of these triggers is not activated: `A version that starts at a record, an event, the end of a flow's run or a mail cannot be activated here yet: run the migrations.` A trigger with a window also needs your application's scheduler to run `plexus:schedule` every minute (see [Housekeeping](../reference/housekeeping.md#housekeeping)).
 
 ### Naming a record and an event
 
@@ -52,7 +54,7 @@ Both calls take the same first four arguments, and an event may have two more:
 
 A name, a field or a type that does not fit throws `\InvalidArgumentException` with one of these sentences:
 
-- `A source's name is 1 to 64 of A-Z, a-z, 0-9, _ and -: "paid orders".` A source is a record or an event that your code has named.
+- `A source's name is 1 to 64 of A-Z, a-z, 0-9, _ and -: "paid orders".` A source is a record, an event or a mailbox that your code has named.
 - `A record names at least one field.`
 - `A field's name is a letter or _ and then letters, digits or _, 64 at most: "first name".`
 - `A field's type is string, number, integer or boolean, with [] after it for a list: "int" for id.`
@@ -123,7 +125,7 @@ Such a version goes live as any other does, evaluated first when it calls a mode
  "fields": {"id": 4711, "status": "paid", "total": 129.5}, "changed": ["status"]}
 ```
 
-Every turn must have a `text`. Leave it empty, since no run that a trigger starts has one, and the evaluation then asks what the live run will ask. For a flow trigger the rest of the turn is the input shown under [When a flow's run ends](#when-a-flows-run-ends).
+Every turn must have a `text`. Leave it empty, since no run that a trigger starts has one, and the evaluation then asks what the live run will ask. For a flow trigger the rest of the turn is the input shown under [When a flow's run ends](#when-a-flows-run-ends), and for a mail trigger the one under [When a mail arrives](#when-a-mail-arrives).
 
 ### When a run starts
 
@@ -133,9 +135,9 @@ Each event asks for one run of every flow whose active version listens to it and
 
 An update is an event whichever column it changed. When it changed only columns you did not name, `changed` is empty, and a trigger without conditions starts a run all the same.
 
-The run is a queued run, so everything said of one in [Running a flow in the background](background-runs.md#running-a-flow-in-the-background) holds. Its `triggered_by` is `record`, `event` or `flow`. Its `caller` names the source: `record:orders`, `event:order-paid` or, by the slug of the flow whose run ended, `flow:orders`. The run of a trigger without a window has no key, so two events are two runs. A run that a window gathered events for has the key `firing:{id}`, and a run refused as the trigger asked for it has a key too (see [What a run records](../reference/run-records.md#what-a-run-records)).
+The run is a queued run, so everything said of one in [Running a flow in the background](background-runs.md#running-a-flow-in-the-background) holds. Its `triggered_by` is `record`, `event` or `flow`. Its `caller` names the source: `record:orders`, `event:order-paid` or, by the slug of the flow whose run ended, `flow:orders`. The run of a mail trigger has `mail` and `mailbox:support`, and its key is made from the mail's (see [When a mail arrives](#when-a-mail-arrives)). The run of another trigger without a window has no key, so two events are two runs. A run that a window gathered events for has the key `firing:{id}`, and a run refused as the trigger asked for it has a key too (see [What a run records](../reference/run-records.md#what-a-run-records)).
 
-On a queue connection that no worker plays, such as `sync`, which would play the run inside your request, a trigger that is on starts nothing and stores nothing. [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus) names the drivers. A trigger that only watches records its events there too.
+On a queue connection that no worker plays, such as `sync`, which would play the run inside your request, a trigger that is on starts nothing and stores nothing. A mail trigger still asks for its run there (see [When a mail arrives](#when-a-mail-arrives)). [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus) names the drivers. A trigger that only watches records its events there too.
 
 ### What an event costs
 
@@ -168,7 +170,7 @@ A trigger has one of three modes. One that nobody has set is in `trial`. An even
 
 The newest 100 recorded events of each flow are kept. Other pages, and what `plexus:prune` prints, call such an event a firing. The count says how many there were since the trigger was last set to watch or, where nobody has set it, since the flow went over to this trigger. A new version with the same trigger goes on with the count.
 
-The flow's page in the dashboard shows the count and the recorded events, the newest first. It shows both only while the trigger watches and your code names the record or the event as it did when the version was made (see "What a watching trigger recorded" in [The dashboard](dashboard.md)). For a flow trigger it shows them while the flow it names is there. Read them before you turn the trigger on, to see what would go out and how often.
+The flow's page in the dashboard shows the count and the recorded events, the newest first. It shows both only while the trigger watches and your code names the record or the event as it did when the version was made (see "What a watching trigger recorded" in [The dashboard](dashboard.md)). For a flow trigger it shows them while the flow it names is there, and for a mail trigger while its mailbox is registered. Read them before you turn the trigger on, to see what would go out and how often.
 
 A trigger that is on spends money with nobody pressing anything. Its events then start runs, and a run that calls a model costs money. Set a limit and a budget on the flow first (see [The fences and the chain](#the-fences-and-the-chain)).
 
@@ -183,7 +185,7 @@ The mode is kept in the flow's settings, under `settings.trigger` (see [The flow
 
 A mode belongs to the trigger it was given to. A new version with the same trigger keeps it, so a trigger that is on stays on when you change an agent's instructions, and an earlier version whose trigger was on turns it on again as it goes live, which the dialog that activates it says. A new version whose trigger differs watches until a person turns it on, also when the earlier one was off. A trigger differs when:
 
-- the node names another record, event or flow, or lists other events or endings in `on` (the same ones in another order too);
+- the node names another record, event, flow or mailbox, or lists other events or endings in `on` (the same ones in another order too);
 - the node of a flow trigger lists other `fields` (the same ones in another order too);
 - the node has other conditions (the same ones in another order too), or another window, or has gained or lost either;
 - your code names the record with another class, other fields or another `version`;
@@ -198,6 +200,8 @@ The same goes for a record whose accessor or cast you rewrite. Its fields are co
 A version whose conditions name a field needs your code to go on naming it. When `Plexus::record()` no longer does, that version can no longer be played at all: "Run now" fails, an evaluation is refused, and a run of it that waits at a node fails when it goes on. Make a version without that condition and activate it before you deploy such a change.
 
 A flow trigger is compared by its settings alone. A new version of the flow it names does not send it back to watching, and a field that flow no longer returns is left out of the input. While no flow has the slug it names, a trigger that was on counts as watching, and turning it on is refused: `The flow this trigger listens to is no longer here, so it cannot be turned on.` Once a flow with that slug is made again, a trigger that was on is on again by itself.
+
+A mail trigger is compared by its settings alone too, since a mailbox has no version. While your code does not register the mailbox, a trigger that was on counts as watching, and turning it on is refused with the sentence above that asks for a new version. No mail reaches it then, because `Plexus::received()` throws for that mailbox. Once your code registers the mailbox again, a trigger that was on is on again by itself.
 
 When you activate an earlier version again, its trigger has the mode it was given, unless another trigger of the flow has been set since.
 
@@ -217,7 +221,7 @@ A trigger's `when` lists 1 to 10 conditions, and all of them must hold. This tri
 }}
 ```
 
-A condition names a field that your code gives and one of the operators `changed`, `equals`, `not_equals` and `in`. [Node types](../reference/node-types.md#triggerrecord) has an example of each.
+A condition names a field that your code gives and one of the operators `changed`, `equals`, `not_equals`, `in`, `contains` and `not_contains`. [Node types](../reference/node-types.md#triggerrecord) has an example of each.
 
 An event that does not meet the conditions leaves nothing behind. It starts no run, and a trigger that only watches neither records nor counts it. So what a new trigger records while it watches shows you which events its conditions let through.
 
@@ -228,6 +232,7 @@ A value is compared as the run's input writes it:
 - A `decimal` cast gives a string such as `"129.50"`, and a string never equals a number. Write `"equals": "129.50"`.
 - A date is a string too, in ISO 8601 and in UTC, such as `"2026-12-13T22:00:00.000000Z"`.
 - Two numbers are compared by their value, so `129` and `129.0` are the same.
+- `contains` holds when the value is a text with your text somewhere in it, and `not_contains` when it is a text without it. Your text has 1 to 255 characters. Letter case is ignored, in every alphabet. The characters must otherwise be the same. `ss` does not match `ß`, `i` does not match the Turkish `İ`, and your text is not found where the value writes an accented letter as a letter and a separate accent, has a no-break space where you wrote a space, or has a line break that a mail program put inside your text. `not_contains` holds for such a value, so a mail you meant to keep out can start a run. A part of a word is enough: `"contains": "paid"` holds for `unpaid` too. A value that is no text meets neither, whether it is a number, a list or null. Where the dashboard knows that a field's type is no text, it writes under such a condition that the condition never holds.
 
 Two cases are easy to miss:
 
@@ -292,7 +297,7 @@ This is the input of the run it starts:
 
 On the canvas you tick these fields. The panel lists what the newest version of the named flow returns, also when an older one is active. The fields of a node type of your own are listed when the type says them with `gives()` (see [Extending](../reference/extending.md#extending)).
 
-A condition of a flow trigger compares a path that `fields` lists, as `{"field": "order.id", "equals": 4711}` does. It takes `equals`, `not_equals` or `in`. A run that ended without that field does not meet it, whichever of the three it is, so a trigger with a condition starts nothing at a failed run.
+A condition of a flow trigger compares a path that `fields` lists, as `{"field": "order.id", "equals": 4711}` does. It takes `equals`, `not_equals`, `in`, `contains` or `not_contains`. A run that ended without that field does not meet it, whichever of the five it is, so a trigger with a condition starts nothing at a failed run.
 
 Every stored run of the named flow counts when it ends, whatever started it: your code, a chat, a schedule, a webhook, another trigger or a call from another flow. A run that waits at a node has not ended. These start nothing and are not recorded:
 
@@ -315,9 +320,92 @@ Where one does, the rest happens inside the request too, before the person has t
 
 The answer to the person stays the same, and so does what is stored of the turn. When something goes wrong on the way it is reported, and the turn goes on. A worker plays the run that was started.
 
+### When a mail arrives
+
+Plexus receives no mail itself. Your application gets it, from a mail service's webhook for example, and hands it over. Name the mailbox in a service provider's `boot()`:
+
+<!-- sample: name-a-mailbox -->
+```php
+<?php
+
+use NeuroMomentum\Plexus\Facades\Plexus;
+
+Plexus::mailbox('support');
+```
+
+The name is 1 to 64 letters, digits, `-` and `_`. A record or an event may have the same name. Then hand over each mail as it comes, here from a `$mail` your own code has read:
+
+<!-- sample: hand-a-mail-over -->
+```php
+<?php
+
+use NeuroMomentum\Plexus\Facades\Plexus;
+
+$runs = Plexus::received(
+    'support',
+    from: $mail->from,
+    to: $mail->to,
+    subject: $mail->subject,
+    text: $mail->text,
+    key: $mail->messageId,
+);
+```
+
+All five after the mailbox are texts. Any but `key` may be empty, so give `''` for a part the mail does not have. Plexus sets no length on `text`. A byte that is not valid UTF-8 is replaced. Join several recipients into one `to`. Headers, HTML and attachments have no place in the call.
+
+This trigger listens to the mailbox and leaves out automatic replies:
+
+<!-- node: mail -->
+```json
+{"id": "start", "type": "trigger.mail", "config": {
+  "mailbox": "support",
+  "when": [{"field": "subject", "not_contains": "out of office"}]
+}}
+```
+
+`when` works as in [Only some events start a run](#only-some-events-start-a-run), on the fields `from`, `to`, `subject` and `text`. `changed` is not among its operators, and there is no window: each mail is a run of its own. [Node types](../reference/node-types.md#triggermail) has every setting.
+
+This is the input of the run it starts:
+
+<!-- input: mail -->
+```json
+{ "mailbox": "support",
+  "fields": { "from": "ann@example.com", "to": "support@example.com",
+              "subject": "Invoice 1042", "text": "The total is wrong." } }
+```
+
+All four fields always go in, so what a person wrote to you is stored with the run and reaches the model your prompts send it to. A reply often quotes the mails before it. Cut those from `text` in your application if they should stay out. With `plexus.redact_steps` on, addresses and phone numbers are masked in what the run's steps store of their input, and the run's own input stays as it was given (see [What a run records](../reference/run-records.md#what-a-run-records)). The input has no `text` beside `fields`, so write the prompts of the nodes as [the trigger in a flow](#the-trigger-in-a-flow) says, for example `{{ input.fields.text }}`.
+
+A new mail trigger only watches until a person turns it on, as any trigger does (see [A new trigger only watches](#a-new-trigger-only-watches)). It records a mail with the same key once while it watches. Two calls at the same moment may both be recorded, and so may a mail whose record is no longer among the newest 100.
+
+#### What the call answers
+
+`Plexus::received()` returns a list of runs, at most one for each flow that listens. A run in it is one the call has queued, one that was refused before it was queued, or the one that already has this mail's key. A flow whose trigger is off or only watches adds nothing, and neither does one whose conditions the mail does not meet. So the list may be empty.
+
+It may also be empty or shorter because something went wrong for a flow. That is passed to Laravel's `report()`, and the other flows are still asked. When Plexus cannot look up which flows listen, the exception reaches your code, no flow was asked, and you can hand the same mail over again. Two mistakes throw an `InvalidArgumentException`:
+
+- `No mailbox sales is registered.`
+- `A mail needs a key.`
+
+#### The key of a mail
+
+`key` is a text of any length that is the same each time you hand over the same mail, such as its Message-ID. The same key handed over twice is one run of a flow: as long as the first run is stored, the second call starts nothing. It returns that run if the flow's trigger is still on and the mail meets its conditions. The same key in another mailbox is another mail. If a mail has no id, make one.
+
+A run that failed keeps the key, and so does one that the worker refused, that waited on the queue past its minutes or that never reached the queue. The mail handed over again returns that run. To play it once more, press "Run now" with the same fields or hand the mail over under a new key.
+
+A fence may refuse a mail before its run is queued, and so may the depth or the budget of its chain. Then its key is still free, and you can hand it over again later. The refusal is stored as for any trigger, at most once for each flow, reason and minute. Every other mail that the flow's trigger is refused for that reason in that minute is answered with the run of the first, whose input is the first mail's.
+
+#### The queue and transactions
+
+A mail is asked for as `Plexus::queue()` asks for a run, on any queue connection. On `sync` the run plays inside your call, and the call returns when it has ended or waits. On `null` the job is dropped, and the run stays `queued` until it expires.
+
+Hand a mail over outside a database transaction of yours. On PostgreSQL, where your transaction is on the connection Plexus stores on, a statement that fails for one flow can abort it, and with it the runs of the other flows and your own work. On a queue connection with `after_commit` the jobs are handed over at your commit, and one that fails there keeps those after it from being handed over (see [Running a flow in the background](background-runs.md#running-a-flow-in-the-background)).
+
+A mail handed over inside `Plexus::withoutTriggers()`, while an evaluation plays a run or while a check is called starts nothing and is not recorded, and the call returns an empty list. One handed over while another run is played joins that run's chain (see [The fences and the chain](#the-fences-and-the-chain)).
+
 ### The fences and the chain
 
-A run that a trigger asks for meets [the flow's fences](fences.md) as every queued run does. All the runs that one named record, one event or the ends of one flow's runs start have the same `caller`, so a limit `by: caller` counts all orders together: with `max` 20 and `per_hours` 1, the next order within the hour starts nothing once 20 runs are counted, whichever orders they are for. A run that failed is not counted, though the model calls it made were paid for, so set a budget beside the limit.
+A run that a trigger asks for meets [the flow's fences](fences.md) as every queued run does. All the runs that one named record, one event, the ends of one flow's runs or the mails of one mailbox start have the same `caller`, so a limit `by: caller` counts all orders together: with `max` 20 and `per_hours` 1, the next order within the hour starts nothing once 20 runs are counted, whichever orders they are for. A run that failed is not counted, though the model calls it made were paid for, so set a budget beside the limit.
 
 A start that a fence refuses is stored as a run with the status `refused` and its reason in `failure`, at most one for each flow, reason and minute. `RunEnded` is raised for each one stored. Five hundred saves in a minute, all refused by a spent budget, leave one row, so the refused runs do not tell how many events were refused. A run that was queued and is refused as its job takes it is a row of its own each time.
 
@@ -329,7 +417,7 @@ Do not name the events that Laravel raises as it works, such as `QueryExecuted`,
 
 ### What is not heard
 
-- What happens inside `Plexus::withoutTriggers()`. Use it for a seeder or an import that touches many rows: `Plexus::withoutTriggers(fn () => $import->run())`. It returns what the closure returns. A job that the closure puts on the queue is heard when a worker plays it.
+- What happens inside `Plexus::withoutTriggers()`. Use it for a seeder or an import that touches many rows: `Plexus::withoutTriggers(fn () => $import->run())`. It returns what the closure returns. A job that the closure puts on the queue is heard when a worker plays it. A mail handed over inside it starts nothing either.
 - A change for which Eloquent raises no event: one made inside `Order::withoutEvents()`, a quiet one such as `saveQuietly()`, a query's `update()`, `delete()` or `insert()`, rows that the database deletes or changes by a foreign key, and whatever another program writes to it.
 - A subclass of the class you named. Name it as well when its events should start a flow.
 - The events `restored` and `forceDeleted`. Restoring a record saves it and is heard as `updated`. Deleting one for good is heard as `deleted`, and so is a soft delete.

@@ -6,9 +6,10 @@ import type { LinePart } from './lineParts'
 import { LATE_MS } from './schedules/page'
 import { problemsWithApplication } from './triggerWrite'
 import type { FlowListener, KeptFiring, ListenerCondition } from './types'
+import { IS_WORDS } from './values/conditions'
 import { isSessionEnded, messageOf, SESSION_ENDED } from './api'
 
-/** The words of a trigger at a record, an event or a flow's end on the flow's page: pure functions of what the flow's answer holds. */
+/** The words of a trigger at a record, an event, a flow's end or a mail on the flow's page: pure functions of what the flow's answer holds. */
 
 type Mode = FlowListener['mode']
 
@@ -28,6 +29,10 @@ export function eventsWords(events: string[]): string {
 }
 
 const hasConditions = (listener: FlowListener): boolean => (listener.when ?? []).length > 0
+
+/** What stands after the name of an event or a mailbox where its trigger has conditions. */
+const itMeets = (listener: FlowListener): string => (hasConditions(listener) ? ' and it meets the conditions' : '')
+const meets = (listener: FlowListener): string => (hasConditions(listener) ? ' and meets the conditions' : '')
 
 /** What a trigger gathers by and for how long; null where it has no window, and for an event that gives no subject. */
 function windowOf(listener: FlowListener): { one: string; within: string } | null {
@@ -50,13 +55,11 @@ export function windowWords(listener: FlowListener, met = ''): string | null {
 /** Before the count of a trigger that gathers: events it counted apart may make one run. */
 export const atMost = (listener: FlowListener): string => (windowOf(listener) === null ? '' : 'at most ')
 
-const OPERATOR_WORDS: Record<ListenerCondition['is'], string> = { changed: 'changed', equals: 'is', not_equals: 'is not', in: 'is one of' }
-
 /** A condition in parts: its field, the words after it, and its values, each as JSON writes it. */
 export function conditionParts({ field, is, value }: ListenerCondition): { field: string; words: string; values: string[] } {
   const values = is === 'changed' ? [] : is === 'in' && Array.isArray(value) ? value : [value]
 
-  return { field, words: OPERATOR_WORDS[is], values: values.map(line) }
+  return { field, words: IS_WORDS[is], values: values.map(line) }
 }
 
 /** The flow a flow trigger names, by its slug where it is gone. */
@@ -68,16 +71,16 @@ const flowPage = ({ flow }: FlowListener): RouteLocationRaw | undefined => (flow
 /** The sentence under the heading. */
 export function lead(listener: FlowListener): LinePart[] {
   const fences = "Each run is queued and meets this flow's fences."
-  const conditions = hasConditions(listener)
-  const meets = conditions ? ' and meets the conditions' : ''
 
   switch (listener.kind) {
     case 'record':
-      return ['A run starts when a record of ', { code: listener.source }, ` is ${eventsWords(listener.events)}${meets}, once the change is committed. ${fences}`]
+      return ['A run starts when a record of ', { code: listener.source }, ` is ${eventsWords(listener.events)}${meets(listener)}, once the change is committed. ${fences}`]
     case 'event':
-      return ['A run starts when the application raises ', { code: listener.source }, `${conditions ? ' and it meets the conditions' : ''}, once an open transaction is committed. ${fences}`]
+      return ['A run starts when the application raises ', { code: listener.source }, `${itMeets(listener)}, once an open transaction is committed. ${fences}`]
     case 'flow':
-      return ['A run starts when a run of ', { text: namedFlow(listener), strong: true, to: flowPage(listener) }, ` ends ${eventsWords(listener.events)}${meets}, however that run was started. ${fences}`]
+      return ['A run starts when a run of ', { text: namedFlow(listener), strong: true, to: flowPage(listener) }, ` ends ${eventsWords(listener.events)}${meets(listener)}, however that run was started. ${fences}`]
+    case 'mail':
+      return ['A run starts when the application hands over a mail for ', { code: listener.source }, `${itMeets(listener)}. ${fences}`]
   }
 }
 
@@ -127,6 +130,8 @@ function sourceFacts(listener: FlowListener): ListenerFact[] {
   const fields = listener.fields ?? []
 
   switch (listener.kind) {
+    case 'mail':
+      return [{ label: 'Mailbox', code: [listener.source], words: null }]
     case 'record':
       return [
         { label: 'Record', code: [listener.source], words: null },
@@ -155,6 +160,12 @@ function onWords(listener: FlowListener): string {
     return `It starts one run for ${window}, within a minute after them. Its runs are in the list of runs.`
   }
 
+  if (listener.kind === 'mail') {
+    return conditions
+      ? 'It starts a run for each mail that meets its conditions. Its runs are in the list of runs.'
+      : 'It starts a run for each mail for its mailbox. Its runs are in the list of runs.'
+  }
+
   return conditions
     ? 'It starts a run for each event that meets its conditions. Its runs are in the list of runs.'
     : 'It starts a run for each event it listens to. Its runs are in the list of runs.'
@@ -171,7 +182,7 @@ export function modeWords(listener: FlowListener, queue: string | null = null): 
   }
 
   if (listener.mode === 'off') {
-    return { before: 'Events start nothing and are not recorded.', strong: null, after: '' }
+    return { before: listener.kind === 'mail' ? 'Mails start nothing and are not recorded.' : 'Events start nothing and are not recorded.', strong: null, after: '' }
   }
 
   const starts = listener.note === null ? 'It starts nothing. ' : ''
@@ -281,14 +292,16 @@ export function askWords(listener: FlowListener, queue: string | null = null, no
 
 /** What the question says, `after` being what follows its first sentence. */
 function askedText(listener: FlowListener, after: string): AskWords['text'] {
-  const conditions = hasConditions(listener)
-  const starts = `${eventsWords(listener.events)}${conditions ? ' and meets the conditions' : ''} starts a run of this flow, and a run may spend.${after}`
+  const starts = `${eventsWords(listener.events)}${meets(listener)} starts a run of this flow, and a run may spend.${after}`
+  const thenStarts = `${itMeets(listener)}, a run of this flow starts, and a run may spend.${after}`
 
   switch (listener.kind) {
     case 'record':
       return ['From now on each event of ', { code: listener.source }, ` that is ${starts}`]
     case 'event':
-      return ['From now on each time the application raises ', { code: listener.source }, `${conditions ? ' and it meets the conditions' : ''}, a run of this flow starts, and a run may spend.${after}`]
+      return ['From now on each time the application raises ', { code: listener.source }, thenStarts]
+    case 'mail':
+      return ['From now on each time the application hands over a mail for ', { code: listener.source }, thenStarts]
     case 'flow':
       return [`From now on each run of ${namedFlow(listener)} that ends ${starts}`]
   }
@@ -297,7 +310,7 @@ function askedText(listener: FlowListener, after: string): AskWords['text'] {
 /** A run that ended, as a trigger at the end of a flow's run names what it caught: the run, `of` its flow where one is given, then how it ended. */
 export const endedWords = (run: string, ending: string, of: string | null = null): [string, string] => [`Run ${run}`, `${of === null ? '' : ` of ${of}`} ended ${ending}`]
 
-/** What a kept row says before its fields: when, then for a record the event, the record and what changed; for a flow's run, the run and how it ended, then when. */
+/** What a kept row says before its fields: when, then for a record the event, the record and what changed; for a flow's run, the run and how it ended, then when. An event's and a mail's say when alone. */
 export function firingFacts(listener: FlowListener, firing: KeptFiring): LinePart[][] {
   const at = date(firing.at, true)
 
@@ -308,7 +321,7 @@ export function firingFacts(listener: FlowListener, firing: KeptFiring): LinePar
   }
 
   const of =
-    listener.kind === 'event'
+    listener.kind !== 'record'
       ? []
       : [firing.event ?? '', firing.subject === null ? listener.source : `${listener.source} ${firing.subject}`, firing.changed.length > 0 ? `changed: ${firing.changed.join(', ')}` : '']
 

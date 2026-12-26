@@ -263,4 +263,14 @@ class InputFieldsTest extends TestCase
         }
         $this->addToAssertionCount(2);
     }
+
+    // Fails without: of() reading a list only from the triggers of InputFields::TRIGGERS, which a mail's is not one of.
+    public function test_a_mail_triggers_input_is_its_mailbox_and_four_texts(): void
+    {
+        $version = (new Version)->setRawAttributes(['graph' => json_encode($this->graph('trigger.mail', ['mailbox' => 'support', 'input' => [['name' => 'order', 'type' => 'integer', 'required' => true]]])), 'number' => 1], true);
+
+        InputFields::check($version, ['mailbox' => 'support', 'fields' => ['from' => 'a@example.com', 'to' => 'support@example.com', 'subject' => '', 'text' => 'Hello']]);
+
+        $this->assertNull(InputFields::of($version->graph));
+    }
 }

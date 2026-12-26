@@ -15,8 +15,10 @@ use NeuroMomentum\Plexus\Nodes\Fields;
 use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Nodes\Waits;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Triggers\EventSource;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 
 class Registry
 {
@@ -49,6 +51,9 @@ class Registry
 
     /** @var array<string, EventSource> */
     private array $eventSources = [];
+
+    /** @var array<string, true> by name */
+    private array $mailboxes = [];
 
     private ?Closure $actor = null;
 
@@ -279,18 +284,13 @@ class Registry
     /** The version of the source a `record:<name>` or `event:<name>` use names, when it is registered and has one. */
     private function sourceVersion(string $use): ?string
     {
-        if (str_starts_with($use, 'record:')) {
-            $source = $this->recordSources[substr($use, 7)] ?? null;
+        [$prefix, $name] = [...explode(':', $use, 2), ''];
 
-            return $source?->version();
-        }
-        if (str_starts_with($use, 'event:')) {
-            $source = $this->eventSources[substr($use, 6)] ?? null;
-
-            return $source?->version();
-        }
-
-        return null;
+        return match ($prefix) {
+            Trigger::prefix(StartedBy::RECORD) => ($this->recordSources[$name] ?? null)?->version(),
+            Trigger::prefix(StartedBy::EVENT) => ($this->eventSources[$name] ?? null)?->version(),
+            default => null,
+        };
     }
 
     /**
@@ -327,6 +327,18 @@ class Registry
         $this->eventSources[$name] = new EventSource($name, $class, $fields, $version, $subject, RecordSource::named($holds));
     }
 
+    /** @throws InvalidArgumentException when the name does not fit */
+    public function mailbox(string $name): void
+    {
+        $this->checkSourceName($name);
+        $this->mailboxes[$name] = true;
+    }
+
+    public function hasMailbox(string $name): bool
+    {
+        return isset($this->mailboxes[$name]);
+    }
+
     public function hasRecord(string $name): bool
     {
         return isset($this->recordSources[$name]);
@@ -340,19 +352,19 @@ class Registry
     /** @return list<string> sorted */
     public function records(): array
     {
-        $names = array_map('strval', array_keys($this->recordSources));
-        sort($names);
-
-        return $names;
+        return $this->sorted($this->recordSources);
     }
 
     /** @return list<string> sorted */
     public function events(): array
     {
-        $names = array_map('strval', array_keys($this->eventSources));
-        sort($names);
+        return $this->sorted($this->eventSources);
+    }
 
-        return $names;
+    /** @return list<string> sorted */
+    public function mailboxes(): array
+    {
+        return $this->sorted($this->mailboxes);
     }
 
     public function recordSource(string $name): RecordSource
@@ -375,6 +387,15 @@ class Registry
     public function eventsOf(string $class): array
     {
         return array_values(array_filter($this->eventSources, fn (EventSource $source) => $source->class === $class));
+    }
+
+    /** @return list<string> the names a list is kept by, sorted */
+    private function sorted(array $byName): array
+    {
+        $names = array_map('strval', array_keys($byName));
+        sort($names);
+
+        return $names;
     }
 
     private function checkSourceName(string $name): void

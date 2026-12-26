@@ -517,10 +517,15 @@ class SubflowNodeTest extends TestCase
                 ['run' => $order, 'status' => 'done', 'failure' => $order, 'fields' => ['fields' => ['structured' => ['fields' => ['order' => ['fields' => ['id' => $order, 'count' => $order]]]]]]],
                 ['flow' => 'orders', 'run' => 7, 'status' => 'done', 'failure' => '7', 'fields' => ['structured' => ['order' => ['id' => '7', 'count' => 7]]]],
             ],
+            'a mail' => [
+                fn (self $test) => $test->listeningToMail()->slug,
+                ['mailbox' => 'another', 'fields' => ['fields' => ['from' => $order, 'subject' => '{{ input.nothing }}']]],
+                ['mailbox' => 'support', 'fields' => ['from' => '7']],
+            ],
         ];
     }
 
-    // Fails without: the source's name put in by the node, and the types of what such a flow is given read from its trigger
+    // Fails without: the source's name put in by the node under the row's key, and the types of what it gives read from its trigger
     #[DataProvider('sources')]
     public function test_a_called_flow_that_starts_at_a_record_or_an_event_is_given_its_name(Closure $called, array $input, array $expected): void
     {
@@ -660,6 +665,7 @@ class SubflowNodeTest extends TestCase
             'trigger.chat' => ['trigger.chat', []],
             'trigger.event' => ['trigger.event', ['event' => 'order-paid']],
             'trigger.flow' => ['trigger.flow', ['flow' => 'orders', 'on' => ['done']]],
+            'trigger.mail' => ['trigger.mail', ['mailbox' => 'support']],
             'trigger.manual' => ['trigger.manual', []],
             'trigger.record' => ['trigger.record', ['record' => 'orders', 'on' => ['created']]],
             'trigger.schedule' => ['trigger.schedule', []],
@@ -677,6 +683,7 @@ class SubflowNodeTest extends TestCase
         $this->assertSame($types, array_keys(self::triggers()));
         $registry->record('orders', Order::class, ['id']);
         $registry->event('order-paid', OrderPaid::class, fn () => []);
+        $registry->mailbox('support');
         $this->customerNote($config, trigger: $trigger);
         $this->thanks(['text' => 'Hello.']);
 

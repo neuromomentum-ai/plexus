@@ -12,13 +12,17 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Triggers\Mode;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /** The two trigger abilities, each asked by its own name, and what a flow's answer says of them and of who reads. */
 class TriggerAbilitiesTest extends TestCase
 {
+    use ListeningFlow;
     use RefreshDatabase;
     use ScheduledFlow;
 
@@ -207,5 +211,31 @@ class TriggerAbilitiesTest extends TestCase
         Gate::define($ability, fn (?Authenticatable $user) => true);
         $this->assertNotSame(403, $this->json($method, $uri, $body)->getStatusCode());
         $ability === 'runPlexus' ? Queue::assertPushed(RunQueued::class, 1) : Queue::assertNothingPushed();
+    }
+
+    // Fails without: a mail trigger's mode set by triggerPlexus alone, as every trigger's is.
+    public function test_a_mail_triggers_mode_is_changed_under_the_same_ability(): void
+    {
+        $this->listeningToMail(mode: 'off');
+        $this->app['env'] = 'testing';
+        $on = fn () => $this->putJson('/plexus/api/flows/mailed/trigger', ['mode' => 'on', 'stamp' => $this->getJson('/plexus/api/flows/mailed')->json('trigger.listener.stamp')]);
+
+        Gate::define('triggerPlexus', fn (?Authenticatable $user) => false);
+        $on()->assertForbidden();
+
+        Gate::define('triggerPlexus', fn (?Authenticatable $user) => true);
+        $on()->assertOk();
+    }
+
+    // Fails without: a mail trigger whose mailbox is gone refused `on`.
+    public function test_a_mail_triggers_mailbox_gone_is_refused_on(): void
+    {
+        $this->listeningToMail(mode: 'off');
+        Gate::define('triggerPlexus', fn (?Authenticatable $user) => true);
+        $this->app->forgetInstance(Registry::class);
+        $stamp = $this->getJson('/plexus/api/flows/mailed')->assertOk()->json('trigger.listener.stamp');
+
+        $this->putJson('/plexus/api/flows/mailed/trigger', ['mode' => 'on', 'stamp' => $stamp])
+            ->assertStatus(422)->assertJsonPath('message', Mode::FIXED);
     }
 }

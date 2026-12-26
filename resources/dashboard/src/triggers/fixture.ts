@@ -1,4 +1,4 @@
-import { eventListenerOf, flowListenerOf, listenerOf } from '../listener/fixture'
+import { eventListenerOf, flowListenerOf, listenerOf, mailListenerOf } from '../listener/fixture'
 import type { ScheduleLast, SchedulesRead, TriggersFlow, TriggersRead } from '../types'
 
 const LISTENER_KEYS: Pick<TriggersFlow['listener'], 'flow' | 'config' | 'when' | 'coalesce' | 'pending'> = { flow: null, config: {}, when: [], coalesce: null, pending: 0 }
@@ -14,6 +14,9 @@ export const triggerListenerOf = (over: Partial<TriggersFlow['listener']> = {}):
 
 /** An event trigger as `GET api/triggers` gives it. */
 export const triggerEventListenerOf = (over: Partial<TriggersFlow['listener']> = {}): TriggersFlow['listener'] => ({ ...eventListenerOf(), ...LISTENER_KEYS, ...schedulerFor(over), ...over })
+
+/** A mail trigger as `GET api/triggers` gives it. */
+export const triggerMailListenerOf = (over: Partial<TriggersFlow['listener']> = {}): TriggersFlow['listener'] => ({ ...listenerOf(), ...LISTENER_KEYS, ...mailListenerOf(), scheduler: null, ...over })
 
 /** A trigger at the end of a flow's run as `GET api/triggers` gives it. */
 export const triggerFlowListenerOf = (over: Partial<TriggersFlow['listener']> = {}): TriggersFlow['listener'] => ({ ...listenerOf(), ...LISTENER_KEYS, ...flowListenerOf(), flow: { slug: 'order-follow-up', name: 'Order follow-up' }, scheduler: null, ...over })
@@ -46,7 +49,7 @@ export const triggersReadOf = (over: Partial<TriggersRead> = {}): TriggersRead =
   migrated: true,
   queue: null,
   can: { trigger: true },
-  registered: { records: ['orders', 'products', 'invoices'], events: ['order-paid'] },
+  registered: { records: ['orders', 'products', 'invoices'], events: ['order-paid'], mailboxes: [] },
   flows: statesOf(),
   ...over,
 })

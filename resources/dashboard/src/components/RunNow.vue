@@ -46,7 +46,7 @@ const read = ref<RunNowRead | null>(null)
 const kind = ref<string | null>(null)
 const actor = ref<string | null>(null)
 const typed = ref('')
-// A trigger at a record, an event or a flow's end, whose run is given what it caught; null for another.
+// A trigger at a record, an event, a flow's end or a mail, whose run is given what it caught; null for another.
 const source = computed(() => startOf(read.value?.takes))
 // What the flow's newest kept start of the event names, read where its registration names nothing.
 const kept = ref<KeptRead>([])
@@ -113,7 +113,7 @@ function stateEdited(next: FormState): void {
   state.value = next
 }
 
-/** What the run is given: the box's text, the form's input, or what a record, an event or a flow's end gives with its name. */
+/** What the run is given: the box's text, the form's input, or what a record, an event, a flow's end or a mail gives with its name. */
 function givenInput(): Record<string, unknown> {
   if (fields.value === null) {
     return inputOf(typed.value)

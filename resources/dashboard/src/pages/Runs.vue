@@ -198,7 +198,8 @@ const noneAsked = 'No text was asked.'
         <option :value="STARTED_BY.event">event</option>
         <option :value="STARTED_BY.flow">flow</option>
         <option :value="STARTED_BY.subflow">subflow</option>
-        <option value="unattended">schedule, webhook, record, event, flow or subflow</option>
+        <option :value="STARTED_BY.mail">mail</option>
+        <option value="unattended">schedule, webhook, record, event, flow, subflow or mail</option>
       </select>
     </label>
     <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">

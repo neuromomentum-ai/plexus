@@ -75,11 +75,13 @@ class FiringCaptureTest extends TestCase
         {
             public function __construct(private readonly Closure $handle) {}
 
-            public function handle(Fired $fired): void
+            public function handle(Fired $fired): array
             {
                 if ($fired->kind !== StartedBy::FLOW) {
                     ($this->handle)($fired);
                 }
+
+                return [];
             }
         });
     }

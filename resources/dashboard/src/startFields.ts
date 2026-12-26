@@ -1,20 +1,20 @@
 import type { Ref } from 'vue'
 import { ApiError, get } from './api'
 import { takenWords, typeName, type InputField, type TakenLine } from './components/fields/inputFields'
-import { SOURCE_KEY, type SourceKind } from './graph/shape'
+import { SOURCES, sourceKey, type SourceKind } from './graph/shape'
 import { useLatest } from './latest'
 import { formFieldsOf } from './runInputForm'
 import type { InputTakes, ReturnedType, TypedName } from './types'
 
 /**
- * What a run of a flow that starts at a record, an event or the end of a flow's run is given, as the form of a list
- * draws it: `{record, event, key, fields, changed}`, `{event, fields}` or `{flow, run, status, failure, fields}`. The
- * name of the record, the event or the flow is written, never asked for.
+ * What a run of a flow that starts at a record, an event, the end of a flow's run or a mail is given, as the form of a
+ * list draws it: `{record, event, key, fields, changed}`, `{event, fields}`, `{flow, run, status, failure, fields}` or
+ * `{mailbox, fields}`. The name of the source is written, never asked for.
  */
 
 /**
- * What a version that starts at a record, an event or a flow's end listens to: its name, the fields that go into a run,
- * a flow's by their paths, and the record's events or the flow's endings.
+ * What a version that starts at a record, an event, a flow's end or a mail listens to: its name, the fields that go into
+ * a run, a flow's by their paths, and the record's events or the flow's endings.
  */
 export interface StartSource {
   kind: SourceKind
@@ -25,8 +25,8 @@ export interface StartSource {
   unread?: boolean
 }
 
-/** A record or an event as the application registers it. */
-export type RegisteredSource = StartSource & { kind: 'record' | 'event' }
+/** A record, an event or a mailbox as the application registers it. */
+export type RegisteredSource = StartSource & { kind: 'record' | 'event' | 'mail' }
 
 /** A flow trigger: the flow it names, the ticked fields by their paths, a group among them, and the endings it listens to. */
 export interface FlowSource {
@@ -38,7 +38,7 @@ export interface FlowSource {
   reading: boolean
 }
 
-/** What a trigger's panel shows as chosen: a record, an event or a flow. */
+/** What a trigger's panel shows as chosen. */
 export type PanelSource = RegisteredSource | FlowSource
 
 const fieldOf = (typed: FlowSource['named'][number]): InputField => ({ name: typed.name, type: typed.type, list: typed.list, required: false, values: [], fields: [] })
@@ -93,9 +93,9 @@ function nested(named: readonly TypedName[]): InputField[] {
   return fields
 }
 
-/** The record's, the event's or the flow's trigger of what a version takes; null for another trigger, or one that names no source. */
+/** The source of what a version takes; null for a trigger that does not listen, or one that names no source. */
 export function startOf(takes: InputTakes | null | undefined): StartSource | null {
-  const kind = SOURCE_KEY[takes?.trigger ?? '']
+  const kind = SOURCES[takes?.trigger ?? '']?.kind
 
   if (kind === undefined || typeof takes?.source !== 'string') {
     return null
@@ -113,17 +113,19 @@ export function startForm(source: StartSource, kept: readonly TypedName[]): Inpu
       return eventFields(source.named, kept)
     case 'flow':
       return [...endedFields(source.on), group('fields', nested(source.named))]
+    case 'mail':
+      return [fieldsGroup(source.named)]
   }
 }
 
-/** The input with the name of the record, the event or the flow as its first key, over any the input holds. */
+/** The input with the name of its source as its first key, over any the input holds. */
 export function withSource(source: StartSource, input: Record<string, unknown>): Record<string, unknown> {
-  const name = { [source.kind]: source.name }
+  const name = { [sourceKey(source.kind)]: source.name }
 
   return { ...name, ...input, ...name }
 }
 
-/** The words of what a run is given in the panel of a record's, an event's or a flow's trigger. */
+/** The words of what a run is given in the panel of a trigger that listens. */
 export const GIVEN = {
   heading: 'What a run is given',
   record: 'Named where your application registers the record, and read here.',
@@ -153,13 +155,15 @@ export function givenLines(source: PanelSource, kept: KeptRead | null): { note: 
   }
 
   const fields = startForm(source, Array.isArray(kept) ? kept : []) ?? []
-  const note =
-    source.kind === 'record' ? GIVEN.record : source.named.length > 0 ? GIVEN.event : kept === null ? undefined : kept === UNREAD ? `${KEPT_UNREAD.before}${source.name}${KEPT_UNREAD.after}` : fields.length > 0 ? GIVEN.kept : GIVEN.unknown
+  const eventNote = (): string | undefined =>
+    source.named.length > 0 ? GIVEN.event : kept === null ? undefined : kept === UNREAD ? `${KEPT_UNREAD.before}${source.name}${KEPT_UNREAD.after}` : fields.length > 0 ? GIVEN.kept : GIVEN.unknown
+  // A mail's four fields are the same for every mailbox, so nothing is said of where they are named.
+  const note = source.kind === 'record' ? GIVEN.record : source.kind === 'mail' ? undefined : eventNote()
 
   return {
     note,
     lines: [
-      { path: source.kind, words: GIVEN.always(source.name) },
+      { path: sourceKey(source.kind), words: GIVEN.always(source.name) },
       ...fields.flatMap((field) => (field.type === 'group' ? field.fields.map((inner) => lineOf(inner, `${field.name} › ${inner.name}`)) : [lineOf(field, field.name)])),
     ],
   }
@@ -195,7 +199,7 @@ export const NOTHING_NAMED = {
 export const KEPT_UNREAD = { before: 'The fields of the event ', after: ' could not be read: try once more, or reload the page.' }
 
 /**
- * The fields a form of what a version takes draws, null for a text box, and the record, event or flow whose name it
+ * The fields a form of what a version takes draws, null for a text box, and the source whose name it
  * writes; the source is marked `unread` where its kept fields could not be read.
  */
 export function formOfTakes(takes: InputTakes | null | undefined, kept: KeptRead): { fields: InputField[] | null; source: StartSource | null } {

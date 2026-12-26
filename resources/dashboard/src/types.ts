@@ -1,5 +1,8 @@
 /** The API's shapes, as the resource classes under src/Dashboard/Resources give them. Dates are ISO 8601 in UTC, money decimal strings. */
 
+import type { SourceKind } from './graph/shape'
+import type { Is } from './values/conditions'
+
 export interface GateGroup {
   name: string
   kind: string | null
@@ -91,7 +94,7 @@ export interface VersionSummary {
   /** Why the version may not be made the active one, as stored; null when it may, or is the active one. */
   why_not_activatable: string | null
   /**
-   * True only where activating this version turns its trigger on: it starts at a record, an event or a flow, its trigger
+   * True only where activating this version turns its trigger on: it starts at a record, an event, a flow or a mail, its trigger
    * was set on, its source does not differ, and the active version has not the same trigger. False otherwise; absent from an older server.
    */
   trigger_on?: boolean
@@ -210,7 +213,7 @@ export interface FlowSummary {
   last_evaluated: { version: { id: number; number: number }; evaluation: EvaluationSummary } | null
 }
 
-/** A flow as the list has it: the summary and the runs a schedule, a webhook, a record, an event or a flow's end asked for that did not end well in the window. */
+/** A flow as the list has it: the summary and the runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail asked for that did not end well in the window. */
 export interface ListedFlow extends FlowSummary {
   unattended_unwell: number
 }
@@ -749,7 +752,7 @@ export interface VersionDetail extends ListedVersion {
 }
 
 /** The names a choice or a list of names may draw from. */
-export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowledge' | 'skills' | 'records' | 'events' | 'providers' | 'classes' | 'flows'
+export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowledge' | 'skills' | 'records' | 'events' | 'mailboxes' | 'providers' | 'classes' | 'flows'
 
 /** One setting of a node type, as `Node::form()` describes it. */
 export interface Field {
@@ -853,6 +856,8 @@ export interface Registry {
   events?: string[]
   /** Each event of `events`, in its order, with the fields the application says it holds; absent from an older answer. */
   event_details?: EventDetail[]
+  /** The mailboxes the application registered, each with the fields of a mail; absent from an older answer. */
+  mailboxes?: RegistryMailbox[]
   /** Each guard of `guards`, in its order, with what its options are; absent from an older answer. */
   guard_details?: GuardDetail[]
   /** The providers of `config/ai.php`, as Settings reads them; absent from an older answer. */
@@ -874,7 +879,12 @@ export interface RegistryRecord {
   typed: TypedName[]
 }
 
-/** A field a record, an event or a flow names, with the type the application gave it: `any` where it gave none, and `list` for a list of that type. */
+export interface RegistryMailbox {
+  name: string
+  fields: TypedName[]
+}
+
+/** A field a record, an event, a flow or a mailbox names, with the type the application gave it: `any` where it gave none, and `list` for a list of that type. */
 export interface TypedName {
   name: string
   type: 'string' | 'number' | 'integer' | 'boolean' | 'any'
@@ -908,7 +918,7 @@ export interface EventDetail {
 }
 
 /**
- * What a version takes, as the reads give it: its number, its trigger's type, the name of the record or the event or the
+ * What a version takes, as the reads give it: its number, its trigger's type, the name of the record, the event, the mailbox or the
  * flow's slug, the events or endings the trigger listens to, the fields the source names, and those its trigger names as
  * stored; null where it names none.
  */
@@ -1190,8 +1200,8 @@ export interface ListedToken {
 
 /**
  * A start of a flow kept with what it was given, as `GET flows/{slug}/starts` answers it: how it started, the number of
- * its version (none for a trial's firing), the name, event and subject of a record, an event or a flow whose run ended
- * (of a run another flow called, `source` is that flow's slug), and its whole input.
+ * its version (none for a trial's firing), the name, event and subject of a record, an event, a flow whose run ended or a
+ * mailbox (of a run another flow called, `source` is that flow's slug), and its whole input.
  */
 export interface FlowStart {
   at: string | null
@@ -1218,13 +1228,13 @@ export interface KeptFiring {
 /** A condition of a trigger as the server reads it: `value` is a list for `in`, and null for `changed`. */
 export interface ListenerCondition {
   field: string
-  is: 'changed' | 'equals' | 'not_equals' | 'in'
+  is: Is
   value: unknown
 }
 
-/** What a trigger at a record, an event or a flow's end listens to, its mode, and what it recorded while it watched; `watched` and `watched_since` are null while `fixed`. An older server leaves out the optional keys. */
+/** What a trigger at a record, an event, a flow's end or a mail listens to, its mode, and what it recorded while it watched; `watched` and `watched_since` are null while `fixed`. An older server leaves out the optional keys. */
 export interface FlowListener {
-  kind: 'record' | 'event' | 'flow'
+  kind: SourceKind
   source: string
   /** The flow a flow trigger names; null where it is gone, and for the other kinds. */
   flow?: { slug: string; name: string } | null
@@ -1671,6 +1681,6 @@ export interface TriggersRead {
   migrated: boolean
   queue: string | null
   can: { trigger: boolean }
-  registered: { records: string[]; events: string[] }
+  registered: { records: string[]; events: string[]; mailboxes: string[] }
   flows: TriggersFlow[]
 }

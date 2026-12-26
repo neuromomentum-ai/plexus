@@ -20,6 +20,8 @@ const props = defineProps<{
   kinds: { value: Kind | 'null'; label: string }[]
   fixed: Kind | null
   disabled?: boolean
+  /** An empty text is marked as a box in error is. */
+  needsText?: boolean
 }>()
 /** `none`: the control holds no value after a change to it, so its row holds none of what it held. */
 const emit = defineEmits<{ update: [value: Compared | null]; invalid: [invalid: boolean]; none: [] }>()
@@ -47,6 +49,8 @@ const held = computed((): Compared | null | undefined => {
   return read(kind.value === 'boolean' ? choice.value : text.value, kind.value) ?? undefined
 })
 const bad = computed(() => held.value === undefined)
+/** Whether the text box is marked: it holds no value, or an empty text where a text is needed. */
+const marked = computed(() => bad.value || (props.needsText === true && held.value === ''))
 /** The sentence under a control that holds no value, by its kind. */
 const sentence = computed(() => (!bad.value ? null : { string: 'Type the text to compare with.', number: 'This is not a number.', boolean: 'Choose yes or no.', null: null }[kind.value]))
 const showsKind = computed(() => props.fixed === null || kind.value !== props.fixed)
@@ -148,13 +152,13 @@ const boxClass = 'h-8 min-w-0 rounded-lg border bg-surface px-2 text-ink'
         :inputmode="kind === 'number' ? 'decimal' : undefined"
         :value="text"
         :aria-label="label"
-        :aria-invalid="bad ? 'true' : undefined"
+        :aria-invalid="marked ? 'true' : undefined"
         :aria-describedby="bad ? errorId : undefined"
         :disabled="disabled"
         spellcheck="false"
         autocomplete="off"
         autocapitalize="off"
-        :class="[boxClass, borderOf(bad), 'min-w-24 flex-1 text-[13px]', kind === 'string' ? 'font-mono' : '']"
+        :class="[boxClass, borderOf(marked), 'min-w-24 flex-1 text-[13px]', kind === 'string' ? 'font-mono' : '']"
         @input="typed"
       />
     </div>

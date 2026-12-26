@@ -182,6 +182,7 @@ class NodeGivesEverythingTest extends TestCase
     {
         $this->registry()->record('order', 'App\\Order', ['id' => 'integer', 'status' => 'string']);
         $this->registry()->event('paid', 'App\\Paid', fn () => [], holds: ['total' => 'number']);
+        $this->registry()->mailbox('support');
         $list = ['input' => [['name' => 'order', 'type' => 'integer'], ['name' => 'note', 'type' => 'string']]];
         $listed = ['order' => 7, 'note' => 'Soon.'];
         $starts = [
@@ -198,6 +199,10 @@ class NodeGivesEverythingTest extends TestCase
             ]],
             ['trigger.event', ['event' => 'paid'], ['event' => 'paid', 'fields' => ['total' => 12.5]]],
             ['trigger.flow', ['flow' => 'orders', 'on' => ['done'], 'fields' => ['order.id']], ['flow' => 'orders', 'run' => 7, 'status' => 'done', 'failure' => null, 'fields' => ['order' => ['id' => 7]]]],
+            ['trigger.mail', ['mailbox' => 'support'], [
+                'mailbox' => 'support',
+                'fields' => ['from' => 'ann@example.com', 'to' => 'support@example.com', 'subject' => 'Invoice', 'text' => 'Hello'],
+            ]],
         ];
 
         foreach ($starts as [$type, $config, $input]) {

@@ -101,6 +101,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Fields;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\CronWords;
@@ -406,7 +407,7 @@ class DocumentationTest extends TestCase
         $registry->event('order-paid', OrderPaid::class, fn () => []);
         $sections = [
             'trigger.record' => [$this->between('### `trigger.record`', '### `trigger.event`', 'docs/reference/node-types.md'), ['record' => 'orders', 'on' => ['updated']], Conditions::OPERATORS],
-            'trigger.event' => [$this->between('### `trigger.event`', '### `trigger.flow`', 'docs/reference/node-types.md'), ['event' => 'order-paid'], ['equals', 'not_equals', 'in']],
+            'trigger.event' => [$this->between('### `trigger.event`', '### `trigger.flow`', 'docs/reference/node-types.md'), ['event' => 'order-paid'], ['equals', 'not_equals', 'in', 'contains', 'not_contains']],
         ];
 
         foreach ($sections as $type => [$text, $config, $operators]) {
@@ -438,7 +439,7 @@ class DocumentationTest extends TestCase
     public function test_the_flow_trigger_section_says_what_the_node_checks_and_what_a_run_is_given()
     {
         $node = $this->app->make(Registry::class)->nodeType('trigger.flow');
-        $section = $this->between('### `trigger.flow`', '### `agent`', 'docs/reference/node-types.md');
+        $section = $this->between('### `trigger.flow`', '### `trigger.mail`', 'docs/reference/node-types.md');
         $sound = ['flow' => 'orders', 'on' => ['done'], 'fields' => ['summary', 'order.id']];
 
         $problems = [
@@ -489,9 +490,11 @@ class DocumentationTest extends TestCase
         {
             public function __construct(private readonly \ArrayObject $fired) {}
 
-            public function handle(Fired $fired): void
+            public function handle(Fired $fired): array
             {
                 $this->fired[] = $fired;
+
+                return [];
             }
         });
 
@@ -527,8 +530,9 @@ class DocumentationTest extends TestCase
             $this->assertSame($port, $this->app->make(Registry::class)->nodeType('condition')->run($condition['config'], new RunContext($heard[$at]))->port);
         }
 
+        eval($this->sample('name-a-mailbox'));
         $nodes = $shown('node');
-        $this->assertSame(['record', 'event', 'gathered', 'flow', 'changed'], array_keys($nodes));
+        $this->assertSame(['record', 'event', 'gathered', 'flow', 'mail', 'changed'], array_keys($nodes));
         foreach ($nodes as $node) {
             $this->assertSame([], $this->app->make(Registry::class)->nodeType($node['type'])->problems($node['config']));
         }
@@ -655,9 +659,6 @@ class DocumentationTest extends TestCase
     {
         $part = $this->between('### Only some events start a run', "\n### ", 'docs/guides/triggers.md');
         $this->assertStringContainsString('1 to '.Conditions::MOST.' conditions, and all of them must hold', $part);
-        foreach (Conditions::OPERATORS as $operator) {
-            $this->assertStringContainsString("`{$operator}`", $part);
-        }
         $this->assertStringContainsString('neither records nor counts', $part);
 
         // The example is met by the update the guide shows, and not by one of another field or to another status.
@@ -682,6 +683,69 @@ class DocumentationTest extends TestCase
 
         $this->assertStringContainsString('other conditions (the same ones in another order too)', $this->between('### When it watches again', "\n### ", 'docs/guides/triggers.md'));
         $this->assertStringContainsString('above 2^53', $this->between('### `trigger.record`', '### `trigger.event`', 'docs/reference/node-types.md'));
+    }
+
+    // Fails without: each operator in the guide's part on conditions, and what the two that ask about a text do with letter case, a part of a word and a value that is no text
+    public function test_the_triggers_guide_names_every_operator(): void
+    {
+        $part = $this->between('### Only some events start a run', "\n### ", 'docs/guides/triggers.md');
+        foreach (Conditions::OPERATORS as $operator) {
+            $this->assertStringContainsString("`{$operator}`", $part);
+        }
+
+        $holds = fn (string $operator, string $text, array $fields): bool => Conditions::hold([['field' => 'status', $operator => $text]], ['fields' => $fields]);
+        foreach ([
+            ['Letter case is ignored, in every alphabet', $holds('contains', 'sąskaita', ['status' => 'SĄSKAITA 1042']), true],
+            ['`"contains": "paid"` holds for `unpaid` too', $holds('contains', 'paid', ['status' => 'unpaid']), true],
+            ['A value that is no text meets neither', $holds('contains', '1', ['status' => 1]) || $holds('not_contains', '1', ['status' => null]), false],
+        ] as [$sentence, $answer, $expected]) {
+            $this->assertStringContainsString($sentence, $part);
+            $this->assertSame($expected, $answer, $sentence);
+        }
+    }
+
+    // Fails without: the guide's part on a mail: its two samples, the input they give, and what the same key, a refusal, an empty key and a name nobody registered do
+    public function test_the_triggers_guide_tells_how_a_mail_is_handed_over(): void
+    {
+        Queue::fake();
+        $part = $this->between('### When a mail arrives', "\n### ", 'docs/guides/triggers.md');
+        $this->assertStringContainsString('Plexus::mailbox(', $this->sample('name-a-mailbox'));
+        $this->assertStringContainsString('Plexus::received(', $this->sample('hand-a-mail-over'));
+
+        eval($this->sample('name-a-mailbox'));
+        $flow = $this->listeningToMail();
+        $mail = (object) ['from' => 'ann@example.com', 'to' => 'support@example.com', 'subject' => 'Invoice 1042', 'text' => 'The total is wrong.', 'messageId' => 'm-1'];
+        $answers = [];
+        foreach ([1, 2] as $time) {
+            eval($this->sample('hand-a-mail-over'));
+            $answers[] = array_map(fn (Run $run) => $run->getKey(), $runs);
+        }
+        $this->assertSame([[Run::query()->sole()->getKey()], $answers[0]], [$answers[0], $answers[1]]);
+        $this->assertStringContainsString('The same key handed over twice is one run of a flow', $part);
+        $this->assertSameStored(json_decode($this->marked('input')['mail'][1], true, flags: JSON_THROW_ON_ERROR), Run::query()->sole()->input);
+
+        // What a call refuses, as it says it.
+        foreach ([['m-2', 'sales'], ['', 'support']] as [$key, $mailbox]) {
+            try {
+                $this->handOver($key, mailbox: $mailbox);
+                $this->fail('The mail was taken.');
+            } catch (\InvalidArgumentException $fault) {
+                $this->assertStringContainsString("`{$fault->getMessage()}`", $part);
+            }
+        }
+
+        // A refused mail's key stays free, and a second refusal of its minute answers the first one's run.
+        $this->travelTo(now()->startOfMinute());
+        $this->oneAnHour($flow);
+        [$first, $second] = [$this->handOver('m-3')[0], $this->handOver('m-4')[0]];
+        $this->assertSame(['rate', $first->getKey()], [$second->failure, $second->getKey()]);
+        $this->assertStringContainsString('answered with the run of the first', $part);
+        $this->assertStringContainsString('its key is still free', $part);
+
+        // A run that failed keeps the key.
+        Run::query()->whereKey($answers[0])->update(['status' => 'failed', 'failure' => RunFailure::NODE, 'finished_at' => now()]);
+        $this->assertSame($answers[0], array_map(fn (Run $run) => $run->getKey(), $this->handOver('m-1')));
+        $this->assertStringContainsString('A run that failed keeps the key', $part);
     }
 
     // Fails without: the guide's part on a window: its bounds, which event the run gets and when, what becomes of one that waits
@@ -893,11 +957,38 @@ class DocumentationTest extends TestCase
     // Fails without: each section saying that a new trigger only watches, with the way to the guide
     public function test_the_trigger_sections_say_that_a_new_trigger_only_watches()
     {
-        foreach (['### `trigger.record`' => '### `trigger.event`', '### `trigger.event`' => '### `trigger.flow`', '### `trigger.flow`' => '### `agent`'] as $section => $next) {
+        foreach (['### `trigger.record`' => '### `trigger.event`', '### `trigger.event`' => '### `trigger.flow`', '### `trigger.flow`' => '### `trigger.mail`', '### `trigger.mail`' => '### `agent`'] as $section => $next) {
             $text = $this->between($section, $next, 'docs/reference/node-types.md');
             $this->assertStringContainsString('A new trigger only watches', $text);
             $this->assertStringContainsString('(../guides/triggers.md', $text);
         }
+    }
+
+    // Fails without: the mail trigger's section naming its settings, what it gives, the call that hands a mail over and the node's problems
+    public function test_the_node_types_page_describes_the_mail_trigger(): void
+    {
+        $plexus = $this->app->make(Plexus::class);
+        $node = $this->app->make(Registry::class)->nodeType('trigger.mail');
+        $section = $this->between('### `trigger.mail`', '### `agent`', 'docs/reference/node-types.md');
+
+        $problems = $node->problems(['mailbox' => 'support']);
+        $plexus->mailbox('support');
+        array_push($problems, ...$node->problems(['mailbox' => 'support', 'when' => [['field' => 'body', 'equals' => 1]]]));
+        $this->assertCount(2, $problems);
+        foreach ($problems as $problem) {
+            $this->assertStringContainsString("`{$problem}`", $section);
+        }
+        foreach (['mailbox', 'when'] as $setting) {
+            $this->assertStringContainsString("| `{$setting}` |", $section);
+        }
+        foreach (['mailbox', 'fields', ...MailTrigger::FIELDS] as $name) {
+            $this->assertStringContainsString("`{$name}`", $section);
+        }
+        $this->assertStringContainsString('`Plexus::received()`', $section);
+
+        // A field the run was not given is a text all the same in what the node puts out.
+        $this->assertSame('', $node->run([], new RunContext(['mailbox' => 'support']))->output['fields']['subject']);
+        $this->assertStringContainsString('`input.fields.subject` may be absent', $section);
     }
 
     // Fails without: `skills`, `records` and `events` among the lists a field's `options` may name
@@ -921,7 +1012,7 @@ class DocumentationTest extends TestCase
     {
         $part = $this->between('### A record or an event that starts a flow', "\n### ", 'docs/reference/extending.md');
 
-        foreach (['record', 'event', 'withoutTriggers'] as $method) {
+        foreach (['record', 'event', 'mailbox', 'received', 'withoutTriggers'] as $method) {
             $arguments = array_map(fn (\ReflectionParameter $argument) => '$'.$argument->getName(), (new \ReflectionMethod(Plexus::class, $method))->getParameters());
             $this->assertStringContainsString("`Plexus::{$method}(".implode(', ', $arguments).')`', $part);
         }
@@ -1185,7 +1276,7 @@ class DocumentationTest extends TestCase
 
         $this->assertStringContainsString("Plexus raises `RunEnded` when a scheduled run's row is final (see [The event](background-runs.md)).", $part);
         $this->assertStringContainsString("A webhook's run is told the same way, with `'webhook'` for `'schedule'`.", $part);
-        $this->assertStringContainsString('how many runs a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow asked for did not end well in the last seven days', $part);
+        $this->assertStringContainsString('how many runs a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail asked for did not end well in the last seven days', $part);
         $this->assertStringContainsString('sends no mail when a scheduled run fails (see the sample above)', $this->page('docs/guides/schedules.md'));
     }
 
@@ -1274,7 +1365,7 @@ class DocumentationTest extends TestCase
     // Fails without: the key of a gathered run on each page that says a trigger's run has none, and who asks for such a run
     public function test_the_pages_name_the_key_of_a_gathered_run()
     {
-        $asked = $this->between("**From a record, an event or a flow's end.**", "\n", 'docs/guides/background-runs.md');
+        $asked = $this->between("**From a record, an event, a flow's end or a mail.**", "\n", 'docs/guides/background-runs.md');
         $parts = [
             $this->between('Every run is a row in `plexus_runs`', "\n", 'docs/reference/run-records.md'),
             $this->between('### When a run starts', "\n### ", 'docs/guides/triggers.md'),
@@ -2164,7 +2255,19 @@ class DocumentationTest extends TestCase
 
         // The library and the framework ask for the same range, as the package's own requirement says.
         $this->assertStringContainsString('`dragonmantank/cron-expression` (`^3.4`)', $this->page('docs/reference/installation.md'));
-        $this->assertStringContainsString('(`triggered_by`, `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow` or `subflow`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
+        $this->assertStringContainsString('(`triggered_by`, `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow` or `mail`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
+    }
+
+    // Fails without: the page saying what the key of a mail's run is made of, and the key of its refusal
+    public function test_the_run_records_page_names_a_mails_key(): void
+    {
+        Queue::fake();
+        $this->listeningToMail();
+        $this->assertSame('mail:'.hash('sha256', "support\nm-1"), $this->handOver('m-1')[0]->request_key);
+
+        $runs = $this->between('Every run is a row in `plexus_runs`', "\n", 'docs/reference/run-records.md');
+        $this->assertStringContainsString('`mail` a run a mail trigger asked for, whose `caller` is `mailbox:<name>` and whose key is `mail:` and the SHA-256 of the mailbox\'s name, a line break and the key your code gave', $runs);
+        $this->assertStringContainsString('or the same with `event`, `flow` or `mailbox`', $this->page('docs/reference/run-records.md'));
     }
 
     // Fails without: the kind `run` and the answer `ended` in the table of a wait's columns, and the caller of a called run
@@ -2809,8 +2912,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_runs_filter_names_every_value_of_triggered_by_the_dashboard_takes()
     {
-        $this->assertStringContainsString('who triggered them (`manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow` or `unattended`)', $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString('offers `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow` and `unattended`', $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md'));
+        $this->assertStringContainsString('who triggered them (`manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail` or `unattended`)', $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('offers `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail` and `unattended`', $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md'));
     }
 
     /**
@@ -3096,11 +3199,11 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString("There is no \"Turn on\" then, and one button is left: \"{$watches}\" on a trigger that watches, \"{$isOff}\" on one that is off.", $part);
     }
 
-    // Fails without: the two facts, the sentences of a trigger that gathers or has conditions, of a scheduler that does not run, and "at most", as listener.ts writes them
+    // Fails without: the two facts, the sentences of a trigger that gathers or has conditions, of a scheduler that does not run, and "at most", as listener.ts and values/conditions.ts write them
     public function test_the_dashboard_part_quotes_the_words_of_a_triggers_conditions_and_window_as_the_dashboard_writes_them()
     {
         $part = $this->started();
-        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/listener.ts');
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/listener.ts').file_get_contents(__DIR__.'/../../resources/dashboard/src/values/conditions.ts');
 
         foreach ([
             "label: 'Only when'" => ['"Only when"'],
@@ -3287,8 +3390,8 @@ class DocumentationTest extends TestCase
 
         $this->assertStringContainsString('each as `{'.implode(', ', array_keys($listener['when'][0])).'}`', $keys);
         $this->assertStringContainsString('or `{'.implode(', ', array_keys($listener['coalesce'])).'}`', $keys);
-        [$changed, $equals, $notEquals, $in] = array_column($listener['when'], 'is');
-        $this->assertStringContainsString("`is` is `{$changed}`, `{$equals}`, `{$notEquals}` or `{$in}`, and `value` is null for `{$changed}`", $keys);
+        [$changed, $equals, $notEquals, $in, $contains, $notContains] = array_column($listener['when'], 'is');
+        $this->assertStringContainsString("`is` is `{$changed}`, `{$equals}`, `{$notEquals}`, `{$in}`, `{$contains}` or `{$notContains}`, and `value` is null for `{$changed}`", $keys);
         $this->assertNull($listener['when'][0]['value']);
         $this->assertStringContainsString('`subject` is true for a record, and for a Laravel event it says whether your code gives one now', $keys);
     }
@@ -3355,7 +3458,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('every version but the active one says `Watches first.`', $line);
         $this->assertStringContainsString('`order-follow-up: done, failed, on`', $line);
         foreach (['dashboard.md', 'building-a-flow.md'] as $guide) {
-            $this->assertStringContainsString('Beside a trigger at a schedule, a webhook, a record, an event or the end of a flow\'s run the canvas', $this->page("docs/guides/{$guide}"));
+            $this->assertStringContainsString('Beside a trigger at a schedule, a webhook, a record, an event, the end of a flow\'s run or a mail the canvas', $this->page("docs/guides/{$guide}"));
         }
         $this->assertStringContainsString('the same events in another order, other conditions or another window', $line);
         $this->assertStringContainsString('The line does not see that an older version was made with other fields.', $line);
@@ -3367,8 +3470,8 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString("'{$sentence}'", $source);
             $this->assertStringContainsString("`{$sentence}`", $line);
         }
-        $this->assertSame(1, preg_match("/STARTED_AT.*'trigger\.record': \"(.+?)\", 'trigger\.event': '(.+?)', 'trigger\.flow': \"(.+?)\"/", $source, $at));
-        $this->assertStringContainsString("(`Asleep: the active version does not start at {$at[1]}.`, `at {$at[2]}.` or `at {$at[3]}.`)", $line);
+        $this->assertSame(1, preg_match("/STARTED_AT.*'trigger\.record': \"(.+?)\", 'trigger\.event': '(.+?)', 'trigger\.flow': \"(.+?)\", 'trigger\.mail': '(.+?)'/", $source, $at));
+        $this->assertStringContainsString("(`Asleep: the active version does not start at {$at[1]}.`, `at {$at[2]}.`, `at {$at[3]}.` or `at {$at[4]}.`)", $line);
 
         // Back to the version whose trigger was turned on, over one that listens to other events and was given no mode.
         $flow = $this->listening(mode: 'on');
@@ -3547,9 +3650,9 @@ class DocumentationTest extends TestCase
     {
         $page = $this->page('docs/guides/dashboard.md');
 
-        $this->assertStringContainsString("the mode of a trigger at a record, an event or the end of a flow's run", $this->between('and for nineteen things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event or the end of a flow's run", $this->between('The dashboard stores nineteen things', "\n", 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString("and setting the mode of its trigger at a record, an event or the end of a flow's run", $this->between('`triggerPlexus` allows setting how a flow is started', '`fencePlexus` allows', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a trigger at a record, an event, the end of a flow's run or a mail", $this->between('and for nineteen things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event, the end of a flow's run or a mail", $this->between('The dashboard stores nineteen things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("and setting the mode of its trigger at a record, an event, the end of a flow's run or a mail", $this->between('`triggerPlexus` allows setting how a flow is started', '`fencePlexus` allows', 'docs/guides/dashboard.md'));
 
         $keys = (new \ReflectionClassConstant(FenceResource::class, 'KEYS'))->getValue();
         $last = array_pop($keys);
@@ -3571,7 +3674,7 @@ class DocumentationTest extends TestCase
         }
 
         $statuses = $this->between('**Statuses of runs.**', "\n\n", 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('takes `unattended` for the runs a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow asked for', $statuses);
+        $this->assertStringContainsString('takes `unattended` for the runs a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail asked for', $statuses);
         $runs = file_get_contents(__DIR__.'/../../resources/dashboard/src/runs.ts');
         foreach (['by an event of the record ${name}' => '"by an event of the record orders"', 'by the event ${name}' => '"by the event order-paid"', 'by the end of a run of the flow ${name}' => '"by the end of a run of the flow order-follow-up"', 'by a call from the flow ${name}' => '"by a call from the flow order-checker"'] as $written => $quoted) {
             $this->assertStringContainsString($written, $runs);
@@ -3611,7 +3714,7 @@ class DocumentationTest extends TestCase
 
         $this->assertStringContainsString('A `before` that is no id is a 422, `'.$this->getJson($path.'firings?before=last')->assertUnprocessable()->json('message').'`', $part);
         $this->assertStringContainsString('twenty of the firings recorded since `watched_since`', $part);
-        $this->assertStringContainsString('`event`, the record\'s event, null for a Laravel event; `subject`, the record\'s key, or the subject your code gives a Laravel event, null where it gives none', $part);
+        $this->assertStringContainsString('`event`, the record\'s event, null for a Laravel event and a mail; `subject`, the record\'s key, or the subject your code gives a Laravel event, null where it gives none and for a mail', $part);
         $this->assertStringContainsString('without it, or with it empty', $part);
         $this->assertSame('{"firings":[],"more":false}', $this->getJson($path.'firings?before=')->assertOk()->getContent());
         $this->assertStringContainsString('`{"firings": [], "more": false}`', $part);
@@ -4001,7 +4104,7 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString('offers `running`, `done` and `failed` only', $this->documentation());
         $this->getJson('/plexus/api/runs?status=expired')->assertOk();
         $trigger = $this->getJson('/plexus/api/runs?triggered_by=nothing')->assertStatus(422)->json('message');
-        $this->assertSame('triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow or unattended.', $trigger);
+        $this->assertSame('triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.', $trigger);
         $this->assertStringContainsString('`'.$trigger.'`', $this->between('**Statuses of runs.**', "\n\n", 'docs/guides/dashboard.md'));
         $this->getJson('/plexus/api/runs?status=unwell&triggered_by=unattended')->assertOk();
     }
@@ -4856,11 +4959,11 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('by their start (when their play began, or when they were asked for if it never began)', $flows);
         $this->assertStringContainsString("A webhook's refusal at asking is not stored, so it is not counted", $flows);
 
-        $this->assertStringContainsString('("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow did not end well.")', $flows);
+        $this->assertStringContainsString('("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail did not end well.")', $flows);
         $this->assertStringContainsString('"Show these runs"', $flows);
         $this->assertStringContainsString('`unattended_unwell`', $flows);
         $this->assertStringContainsString('`unattended_since`', $flows);
-        $this->assertStringContainsString('asked for by a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow did not end well.', file_get_contents(__DIR__.'/../../resources/dashboard/src/format.ts'));
+        $this->assertStringContainsString('asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail did not end well.', file_get_contents(__DIR__.'/../../resources/dashboard/src/format.ts'));
     }
 
     public function test_the_dashboard_page_names_the_runs_filters_by_who_triggered_a_run_as_the_runs_page_writes_them()
@@ -4869,8 +4972,8 @@ class DocumentationTest extends TestCase
         $runs = $this->between('- **Runs** lists', 'A run\'s page shows what was asked', 'docs/guides/dashboard.md');
         $page = file_get_contents(__DIR__.'/../../resources/dashboard/src/pages/Runs.vue');
 
-        $this->assertStringContainsString('"schedule, webhook, record, event, flow or subflow"', $runs);
-        $this->assertStringContainsString('<option value="unattended">schedule, webhook, record, event, flow or subflow</option>', $page);
+        $this->assertStringContainsString('"schedule, webhook, record, event, flow, subflow or mail"', $runs);
+        $this->assertStringContainsString('<option value="unattended">schedule, webhook, record, event, flow, subflow or mail</option>', $page);
 
         // The line of a list narrowed to one chain, as the page writes it.
         $this->assertStringContainsString('Runs of the chain that run ${id} began.', $page);
@@ -6618,7 +6721,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('Each change you save to the graph is a new version', $does);
         $this->assertStringContainsString('Changing a flow needs no deploy.', $does);
         // Fails without: the limits said in front of the runs that ask them; an evaluation's plays do not, so "every run" was untrue.
-        $this->assertStringContainsString('When your code, the queue, a schedule, a webhook, an event in your application or the end of another flow\'s run starts a flow, Plexus first checks the limits you set.', $does);
+        $this->assertStringContainsString('When your code, the queue, a schedule, a webhook, an event in your application, the end of another flow\'s run or a mail starts a flow, Plexus first checks the limits you set.', $does);
         // Fails without: a rate limit counted per caller or per conversation, as Fences::who() counts it; there is no cap for the whole flow.
         $this->assertStringContainsString('how many runs one caller or one conversation may start', $does);
         $this->assertStringNotContainsString('every run', $this->page('README.md'));
@@ -6662,7 +6765,7 @@ class DocumentationTest extends TestCase
         foreach (['a record (an Eloquent model) is created, updated or deleted', 'a Laravel event', 'A new trigger only watches', '[Triggers](docs/guides/triggers.md)'] as $said) {
             $this->assertStringContainsString($said, $does);
         }
-        $this->assertStringContainsString('a schedule, a webhook, a record that changes, a Laravel event or the end of a flow\'s run (see [Triggers](guides/triggers.md))', $this->page('docs/the-ideas.md'));
+        $this->assertStringContainsString('a schedule, a webhook, a record that changes, a Laravel event, the end of a flow\'s run or a mail your application hands over (see [Triggers](guides/triggers.md))', $this->page('docs/the-ideas.md'));
     }
 
     public function test_why_plexus_says_why_it_was_built_how_it_sits_beside_what_a_reader_has_and_when_it_is_not_needed()
@@ -7291,11 +7394,11 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString("test('triggers-page.png'", file_get_contents(__DIR__.'/../../resources/dashboard/e2e/docs-shots.spec.ts'));
         }
 
-        // Fails without: the three kinds of trigger a row names, and what the page says with nothing to list, as the page's source writes it.
+        // Fails without: the rows of a record, an event and a flow trigger, and what the page says with nothing to list, as the page's source writes it.
         foreach (['`Record orders: created, updated`', '`Event order-paid`', '`Flow order-follow-up: done, failed`'] as $row) {
             $this->assertStringContainsString($row, $part);
         }
-        foreach (["No flow starts at a record, an event or the end of a flow's run yet.", 'A flow trigger needs neither.', "Until then no record, no event and no flow's end starts a flow."] as $sentence) {
+        foreach (["No flow starts at a record, an event, the end of a flow's run or a mail yet.", 'A flow trigger needs none of them.', "Until then no record, no event, no flow's end and no mail starts a flow."] as $sentence) {
             $this->assertStringContainsString($sentence, $words);
             $this->assertStringContainsString($sentence.'`', $part);
         }
@@ -7558,15 +7661,15 @@ class DocumentationTest extends TestCase
     // Fails without: the two callers of a trigger's run on both pages, and the refusal that is stored and not answered
     public function test_the_pages_say_what_a_triggers_run_is_and_that_its_refusal_is_stored()
     {
-        $asked = $this->between("**From a record, an event or a flow's end.**", "\n", 'docs/guides/background-runs.md');
+        $asked = $this->between("**From a record, an event, a flow's end or a mail.**", "\n", 'docs/guides/background-runs.md');
         $parts = ['(triggers.md)' => $asked, '(../guides/triggers.md)' => $this->between('Every run is a row in `plexus_runs`', "\n", 'docs/reference/run-records.md')];
         foreach ($parts as $link => $part) {
-            foreach ([...array_map(fn (string $kind) => "`{$kind}:<name>`", Trigger::KINDS), $link] as $said) {
+            foreach ([...array_map(fn (array $kind) => "`{$kind['prefix']}:<name>`", Trigger::KINDS), $link] as $said) {
                 $this->assertStringContainsString($said, $part);
             }
         }
 
-        $this->assertStringContainsString('unless a schedule asked for it, or a trigger at a record, an event or the end of a flow\'s run, whose refusals are stored at most once for each flow, reason and minute (see [Schedules](schedules.md) and [Triggers](triggers.md))', $this->between('**The states.**', "\n", 'docs/guides/background-runs.md'));
+        $this->assertStringContainsString('unless a schedule asked for it, or a trigger at a record, an event, the end of a flow\'s run or a mail, whose refusals are stored at most once for each flow, reason and minute (see [Schedules](schedules.md) and [Triggers](triggers.md))', $this->between('**The states.**', "\n", 'docs/guides/background-runs.md'));
 
         // A run that is asked for has no key; one refused at the asking has one.
         foreach ($parts as $part) {
@@ -7574,7 +7677,7 @@ class DocumentationTest extends TestCase
         }
         $counted = $this->between('It refuses a run, reason `rate`,', "\n", 'docs/guides/fences.md');
         foreach (Trigger::KINDS as $kind) {
-            $this->assertStringContainsString("`{$kind}:<name>`", $counted);
+            $this->assertStringContainsString("`{$kind['prefix']}:<name>`", $counted);
         }
         $this->assertStringContainsString('what a watching trigger recorded, `plexus_firings.input`', $this->between('**Privacy.**', "\n", 'docs/reference/run-records.md'));
 
@@ -7872,7 +7975,7 @@ class DocumentationTest extends TestCase
             'The trigger of {$flow->slug} is {$mode}.' => 'The trigger of <slug> is <mode>.',
             'Give a file or --trigger, not both.' => 'Give a file or --trigger, not both.',
             '--trigger takes on, off or trial.' => '--trigger takes on, off or trial.',
-            '{$flow->slug} has no active version that starts at a record, an event or the end of a flow\'s run.' => '<slug> has no active version that starts at a record, an event or the end of a flow\'s run.',
+            '{$flow->slug} has no active version that starts at a record, an event, the end of a flow\'s run or a mail.' => '<slug> has no active version that starts at a record, an event, the end of a flow\'s run or a mail.',
         ];
 
         foreach ($sentences as $written => $shown) {
@@ -8747,6 +8850,12 @@ class DocumentationTest extends TestCase
         foreach (['`RunWaiting`', '`Plexus::waiting()`', '`'.WaitKind::RUN.'`', '`Plexus::stop()`', '`RunEnded`', '`'.RunFailure::INPUT.'`', '`'.StartedBy::SUBFLOW.'`', '`Version::delete()`', 'a passed evaluation', 'whose `kind` is not `person`', 'A node type of your own named `subflow`', '(docs/reference/installation.md#going-back-to-055)'] as $said) {
             $this->assertStringContainsString($said, $before);
         }
+    }
+
+    // Fails without: the entry's own sentence that the mail trigger brings no migration
+    public function test_the_changelog_says_that_a_mails_trigger_needs_no_migration(): void
+    {
+        $this->assertStringContainsString('The mail trigger uses the tables of the other triggers, so there is no migration.', $this->page('CHANGELOG.md'));
     }
 
     /** The words the dashboard says of a failure, as resources/dashboard/src/runs/failures.ts has them. */

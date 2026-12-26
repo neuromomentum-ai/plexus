@@ -9,7 +9,7 @@ import WarningLine from './WarningLine.vue'
 import { codeClass, wrapClass } from '../style'
 import { ariaDescribedBy } from './fields/ids'
 
-/** A trigger at a record, an event or a flow's end in the box that says how a flow is started: what it listens to, its mode and what it recorded. */
+/** A trigger at a record, an event, a flow's end or a mail in the box that says how a flow is started: what it listens to, its mode and what it recorded. */
 const props = defineProps<{ listener: FlowListener; slug: string; may: boolean; queue: string | null; busy?: boolean; firings: KeptFiring[]; more: boolean; loading?: boolean }>()
 const emit = defineEmits<{ set: [mode: FlowListener['mode']]; more: [] }>()
 

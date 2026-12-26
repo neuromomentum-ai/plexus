@@ -6,6 +6,7 @@ use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Triggers\NamedFlows;
@@ -193,9 +194,9 @@ final class InputFields
     }
 
     /**
-     * What a form of this version's input draws, for a page that reads no registry: the four give the list; the others
-     * their source, what they listen to of it, and the fields the application registered or ticked() says. At
-     * most two statements for a flow trigger that names a path, once a request for each flow; none for another.
+     * What a form of this version's input draws: the four give the list; the others their source, what they listen to
+     * of it and their typed fields, a mail's also where its mailbox is gone. At most two statements for a flow trigger
+     * that names a path, once a request for each flow; none for another.
      *
      * @return array{version: int, trigger: ?string, source: ?string, on: list<string>, named: list<array{name: string, type: string, list: bool}>, fields: ?list<array<string, mixed>>}
      */
@@ -203,7 +204,8 @@ final class InputFields
     {
         $graph = is_array($version->graph) ? $version->graph : [];
         $trigger = $version->startsAt($registry);
-        $kind = Trigger::KINDS[$trigger ?? ''] ?? null;
+        $row = Trigger::KINDS[$trigger ?? ''] ?? null;
+        $kind = $row['word'] ?? null;
         $config = [];
         foreach ($kind === null || ! is_array($graph['nodes'] ?? null) ? [] : $graph['nodes'] as $node) {
             if (is_array($node) && ($node['type'] ?? null) === $trigger && is_array($node['config'] ?? null)) {
@@ -211,7 +213,7 @@ final class InputFields
             }
         }
 
-        $source = $kind !== null && is_string($config[$kind] ?? null) ? $config[$kind] : null;
+        $source = $row !== null && is_string($config[$row['key']] ?? null) ? $config[$row['key']] : null;
         $on = $kind === StartedBy::RECORD ? $config['on'] ?? null : null;
         $named = [];
         if ($source !== null && $kind === StartedBy::RECORD && $registry->hasRecord($source)) {
@@ -220,6 +222,8 @@ final class InputFields
         } elseif ($source !== null && $kind === StartedBy::EVENT && $registry->hasEvent($source)) {
             $holds = $registry->eventSource($source)->holds;
             $named = RecordSource::typedAll(array_keys($holds), $holds);
+        } elseif ($source !== null && $kind === StartedBy::MAIL) {
+            $named = MailTrigger::typed();
         } elseif ($kind === StartedBy::FLOW && ($starts = Trigger::of($version)) !== null) {
             $on = $starts->on;
             $named = $starts->paths === [] ? [] : self::ticked($starts->paths, app(NamedFlows::class)->returns($starts->source, $registry));

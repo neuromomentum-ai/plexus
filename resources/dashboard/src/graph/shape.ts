@@ -55,17 +55,25 @@ export function inEventOrder(type: string, value: unknown): unknown {
 }
 
 /** What a trigger that listens names as its source. */
-export type SourceKind = 'record' | 'event' | 'flow'
+export type SourceKind = 'record' | 'event' | 'flow' | 'mail'
 
-/** The key under which each trigger that listens names its source, by the trigger's type. */
-export const SOURCE_KEY: Record<string, SourceKind> = { 'trigger.record': 'record', 'trigger.event': 'event', 'trigger.flow': 'flow' }
+/** Each trigger that listens, by its type: its kind, and the key under which its config and its input name the source. */
+export const SOURCES: Record<string, { kind: SourceKind; key: string }> = {
+  'trigger.record': { kind: 'record', key: 'record' },
+  'trigger.event': { kind: 'event', key: 'event' },
+  'trigger.flow': { kind: 'flow', key: 'flow' },
+  'trigger.mail': { kind: 'mail', key: 'mailbox' },
+}
+
+/** The key of a kind's source. */
+export const sourceKey = (kind: SourceKind): string => SOURCES[`trigger.${kind}`]!.key
 
 /**
- * What a record, an event or a flow trigger listens to: its source, null where none is named, and a record's events as
- * stored or the endings of a flow's run in their order, none without a source. Null for any other type.
+ * What a trigger that listens names: its source, null where none is named, and a record's events as stored or the
+ * endings of a flow's run in their order, none without a source. Null for any other type.
  */
 export function listensTo(type: string, config: GraphNode['config']): { source: string | null; events: string[] } | null {
-  const key = SOURCE_KEY[type]
+  const key = SOURCES[type]?.key
 
   if (key === undefined) {
     return null
@@ -74,7 +82,7 @@ export function listensTo(type: string, config: GraphNode['config']): { source: 
   const source = sentence(config[key])
   const on = type === 'trigger.flow' ? inEventOrder(type, config.on) : config.on
 
-  return { source, events: source === null || type === 'trigger.event' ? [] : strings(on) }
+  return { source, events: source === null || ON_ORDER[type] === undefined ? [] : strings(on) }
 }
 
 function triggerLine(type: string, config: GraphNode['config']): string | null {

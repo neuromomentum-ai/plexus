@@ -41,6 +41,12 @@ describe('cardSize', () => {
 describe('cardLine', () => {
   const trigger = (type: string, config: Record<string, unknown>) => node('t', ['out'], { type, trigger: true, config })
 
+  // Fails without: a mail trigger's card says nothing of the mailbox, or no `Not set` where none is chosen.
+  it("names the mailbox on a mail trigger's card", () => {
+    expect(cardLine(trigger('trigger.mail', { mailbox: 'support', when: [] }))).toBe('support')
+    expect(cardLine(trigger('trigger.mail', { mailbox: '' }))).toBe('Not set')
+  })
+
   // Fails without: a record trigger's card says nothing of the record and the events it listens to.
   it('says the record and its events on a record trigger, and the record alone when no event is ticked', () => {
     expect(cardLine(trigger('trigger.record', { record: 'orders', on: ['created', 'updated'] }))).toBe('orders: created, updated')

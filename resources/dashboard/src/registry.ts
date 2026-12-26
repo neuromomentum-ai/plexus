@@ -149,6 +149,8 @@ function namesOf(source: string, context: OptionContext): string[] {
       return (registry?.records ?? []).map((record) => record.name)
     case 'events':
       return registry?.events ?? []
+    case 'mailboxes':
+      return (registry?.mailboxes ?? []).map((mailbox) => mailbox.name)
     case 'classes': {
       const classes = context.config?.classes
 

@@ -1,12 +1,14 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { cardOf, dashedOf } from './canvas'
+import { KEPT_MAIL, MAIL_FLOW, mailBoxOf } from './mail'
 import { ALL_WIDTHS, recordedOf, regionOf, triggerPartOf, type Row } from './page'
 import { flowReadWithScheduler, OTHER_FIELDS_NOTE, ranAgo } from './scheduler'
 import { fits } from './tables'
 
-// The trigger of a flow that starts at a record or at a Laravel event, as it is read, over the flows of `listened` in
-// workbench/database/seeders/DemoSeeder.php: `order-follow-up` watches a record, `paid-thanks` is on for an event and
-// `paid-order-thanks` for a record. What the demo has no row for is the real answer changed; it writes nothing.
+// The trigger of a flow that starts at a record, a Laravel event or a mail, as it is read, over the flows of `listened` and
+// `mailed` in workbench/database/seeders/DemoSeeder.php: `order-follow-up` watches a record and `support-mail` a mailbox,
+// `paid-thanks` is on for an event and `paid-order-thanks` for a record. What the demo has no row for is the real answer
+// changed; it writes nothing.
 
 const RECORD = "How this flow is started: by a record's event"
 const EVENT = 'How this flow is started: by an event'
@@ -89,6 +91,19 @@ test.describe('on a window of 1280 px', () => {
     await expect(part.getByText('It starts a run for each event it listens to. Its runs are in the list of runs.', { exact: true })).toBeVisible()
     await expect(part.getByRole('button')).toHaveText(['Watch only', 'Turn off'])
     await expect(box.getByText(/^What it would have started/)).toHaveCount(0)
+  })
+
+  // Fails without: the box of a mail's trigger: its lead, its mailbox, its condition in words, and the mail it kept.
+  test("a mail's trigger that only watches says which mailbox it listens to, what the mail must contain and which mail it kept", async ({ page }) => {
+    await page.goto(`${MAIL_FLOW}/versions`)
+    const box = mailBoxOf(page)
+
+    await expect(box.getByText("A run starts when the application hands over a mail for support and it meets the conditions. Each run is queued and meets this flow's fences.", { exact: true })).toBeVisible()
+    await expect(box.getByRole('definition')).toHaveText(['support', 'subject contains "invoice"'])
+    await expect(triggerPartOf(box).getByText('It starts nothing. It records what it would have started: 1 run since 12 Dec 2026, 09:10 UTC.', { exact: true })).toBeVisible()
+    const kept = recordedOf(box).getByRole('listitem')
+    await expect(kept).toHaveCount(1)
+    await expect(kept).toContainText(KEPT_MAIL.subject)
   })
 
   // Fails without: the conditions and the window of the stored trigger in the box, and the number of firings that wait, as the server reads them.

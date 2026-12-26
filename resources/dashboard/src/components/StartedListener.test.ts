@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { h, nextTick, reactive, ref } from 'vue'
-import { eventListenerOf, flowListenerOf, goneFlowListenerOf, listenerOf } from '../listener/fixture'
+import { eventListenerOf, flowListenerOf, goneFlowListenerOf, listenerOf, mailListenerOf } from '../listener/fixture'
 import type { FlowListener } from '../types'
 import StartedListener from './StartedListener.vue'
 import { PlaceStub, SCHEDULE_NEVER_RAN, TRIGGER_QUEUE, mountsApps } from '../testing'
@@ -93,6 +93,39 @@ describe('StartedListener', () => {
 
     expect(factsOf(root)).toEqual([['Event', 'order-paid'], ['Fields that may go', "what the application's code answers for this event"]])
     expect(root.querySelectorAll('li')).toHaveLength(2)
+  })
+
+  // Fails without: a mail's lead and facts in the box.
+  it("shows a mail trigger's mailbox and conditions", () => {
+    const { root } = draw({ listener: mailListenerOf() })
+
+    expect(trimmedWords(root.querySelector('p')!)).toBe("A run starts when the application hands over a mail for support and it meets the conditions. Each run is queued and meets this flow's fences.")
+    expect(root.querySelector('p code')?.textContent).toBe('support')
+    expect(factsOf(root)).toEqual([['Mailbox', 'support'], ['Only when', 'subject contains "invoice"']])
+  })
+
+  // Fails without: the kept mail drawn under its date, with its fields as one line.
+  it("shows a kept mail's four fields", () => {
+    const { root } = draw({ listener: mailListenerOf() })
+
+    expect([...root.querySelectorAll('li span')].map(trimmedWords)).toEqual(['13 Dec 2026, 09:12:44 UTC'])
+    expect(root.querySelector('li code')?.textContent).toBe('{ "from": "anna@example.com", "to": "support@example.com", "subject": "Invoice 1042 is wrong", "text": "Hello" }')
+  })
+
+  // Fails without: a mail's arm of the sentence of a trigger that is on.
+  it('says that a mail trigger that is on starts a run for each mail', () => {
+    const { root } = draw({ listener: mailListenerOf({ mode: 'on' }) })
+
+    expect(drawn(root).said).toEqual(['It starts a run for each mail that meets its conditions. Its runs are in the list of runs.'])
+    expect(root.querySelector('.text-warn-ink')).toBeNull()
+  })
+
+  // Fails without: the note of a mailbox that is gone, drawn with no way to turn the trigger on.
+  it('shows the sign of a mailbox that is gone', () => {
+    const gone = mailListenerOf({ fixed: true, watched: null, watched_since: null, note: { words: 'The application no longer registers support, so nothing starts this flow.', names: ['support'] } })
+    const { root } = draw({ listener: gone })
+
+    expect(drawn(root)).toEqual({ pill: 'Watching only', said: ['The application no longer registers *support*, so nothing starts this flow.'], buttons: ['Turn off'], rows: 0 })
   })
 
   // Fails without: the parts of the lead, the fact and the row that lead somewhere drawn as links, the flow's name in semibold and its slug in code.

@@ -48,6 +48,7 @@ use NeuroMomentum\Plexus\Nodes\EventTrigger;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\GuardNode;
 use NeuroMomentum\Plexus\Nodes\JudgeNode;
+use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Nodes\ManualTrigger;
 use NeuroMomentum\Plexus\Nodes\OutputNode;
 use NeuroMomentum\Plexus\Nodes\RecordTrigger;
@@ -116,6 +117,7 @@ class PlexusServiceProvider extends ServiceProvider
             $registry->node(new RecordTrigger($registry));
             $registry->node(new EventTrigger($registry));
             $registry->node(new FlowTrigger);
+            $registry->node(new MailTrigger($registry));
             $registry->node(new OutputNode);
             $registry->node(new ConditionNode);
             $registry->node(new GuardNode($registry));

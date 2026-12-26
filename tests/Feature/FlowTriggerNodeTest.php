@@ -189,7 +189,7 @@ class FlowTriggerNodeTest extends TestCase
 
         $this->assertSame([
             'start: condition 1: changed needs a record whose events list updated',
-            'start: condition 2 needs exactly one of changed, equals, not_equals and in',
+            'start: condition 2 needs exactly one of changed, equals, not_equals, in, contains and not_contains',
             'start: condition 3 must be an object',
         ], $this->problemsOf($this->graphOf($this->trigger(['fields' => ['summary'], 'when' => $when]))));
     }

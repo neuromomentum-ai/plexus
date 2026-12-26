@@ -44,6 +44,11 @@ describe('askedBy', () => {
     expect(askedBy('event', null)).toBe('')
   })
 
+  // Fails without: the prefix `mailbox:` and the words of a mail in askedBy().
+  it("says which mailbox a mail's run came from", () => {
+    expect(askedBy('mail', 'mailbox:support')).toBe('by a mail for the mailbox support')
+  })
+
   // Fails without: the flow kind in both maps of askedBy().
   it('says which flow ended of a run a flow started, and nothing of a caller of another shape', () => {
     expect(askedBy('flow', 'flow:order-follow-up')).toBe('by the end of a run of the flow order-follow-up')

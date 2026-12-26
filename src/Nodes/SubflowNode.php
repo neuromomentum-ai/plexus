@@ -126,26 +126,27 @@ class SubflowNode extends Node implements Waits
     }
 
     /**
-     * What the called run is given. The name of the record, the event or the flow it starts at stands first, over an
+     * What the called run is given. The name of the record, event, flow or mailbox it starts at stands first, over an
      * entry of that name.
      *
      * @param  array<string, mixed>  $taken  as InputFields::taken() answers it
      */
     private function input(array $entries, array $taken, RunContext $context): array
     {
-        $kind = Trigger::KINDS[$taken['trigger'] ?? ''] ?? null;
-        $source = $kind === null || $taken['source'] === null ? [] : [$kind => $taken['source']];
+        $row = Trigger::KINDS[$taken['trigger'] ?? ''] ?? null;
+        $source = $row === null || $taken['source'] === null ? [] : [$row['key'] => $taken['source']];
         // A chat flow that names fields takes its own text though it is empty.
         $kept = $taken['trigger'] === 'trigger.chat' && $taken['fields'] !== null ? 'text' : null;
 
-        return $source + self::built($entries, '', $this->types($taken, $kind, $source), $kept, $context);
+        return $source + self::built($entries, '', $this->types($taken, $row['word'] ?? null, $source), $kept, $context);
     }
 
     /**
      * The type of each field the called version takes, by its dot path; `list` for a list of any type. A version that
-     * names no field takes a text, `text`. What starts at a record, an event or a flow's end ($kind) says its own keys.
+     * names no field takes a text, `text`. What starts at a record, an event, a flow's end or a mail ($kind) says its
+     * own keys.
      *
-     * @param  array<string, string>  $source  its name, by $kind
+     * @param  array<string, string>  $source  its name, by the config's key
      * @return array<string, string>
      */
     private function types(array $taken, ?string $kind, array $source): array

@@ -10,7 +10,7 @@ import { givingNode, link, stepNode } from '../../graph/testing'
 import { useCalledForm } from './calledForm'
 import GivenField from './GivenField.vue'
 import { fieldsToStore, type InputField } from './inputFields'
-import { inputField } from './testing'
+import { inputField, MAIL_FIELDS } from './testing'
 import { nodeForm } from '../testing'
 import type { Unsent } from './unsent'
 
@@ -665,5 +665,14 @@ describe('a text the section Input cannot send', () => {
 
     await press(root, `Remove the text typed for "Input › ${field.name}"`)
     expect(map.value.size).toBe(0)
+  })
+})
+
+describe('the section Input of a sub-flow node that calls a flow a mail starts', () => {
+  // Fails without: the key of the mailbox named beside its sentence, which for a mail is no word of its kind.
+  it('names the mailbox a called flow is always given', async () => {
+    const { root } = await drawn(takes(null, { trigger: 'trigger.mail', source: 'support', named: MAIL_FIELDS }))
+
+    expect(words(root)).toContain('mailbox Text, always support')
   })
 })

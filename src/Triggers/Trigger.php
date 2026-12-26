@@ -11,11 +11,20 @@ use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Canonical;
 use Throwable;
 
-/** The trigger a version starts at, when it is a record's, an event's or a flow's end. Read from the stored graph and components. */
+/** The trigger a version starts at, when it is a record's, an event's, a flow's end or a mail's, read from the stored version. */
 final class Trigger
 {
-    /** Node type to kind; a kind is also the run's triggered_by, and the config's key that names the source. */
-    public const KINDS = ['trigger.record' => StartedBy::RECORD, 'trigger.event' => StartedBy::EVENT, 'trigger.flow' => StartedBy::FLOW];
+    /**
+     * The kinds by node type: the run's triggered_by, the config's key that names the source, the prefix of the run's
+     * caller and, for a record and an event, of the source among the components, and whether the config's `on` lists
+     * what the trigger hears.
+     */
+    public const KINDS = [
+        'trigger.record' => ['word' => StartedBy::RECORD, 'key' => 'record', 'prefix' => 'record', 'lists' => true],
+        'trigger.event' => ['word' => StartedBy::EVENT, 'key' => 'event', 'prefix' => 'event', 'lists' => false],
+        'trigger.flow' => ['word' => StartedBy::FLOW, 'key' => 'flow', 'prefix' => 'flow', 'lists' => true],
+        'trigger.mail' => ['word' => StartedBy::MAIL, 'key' => 'mailbox', 'prefix' => 'mailbox', 'lists' => false],
+    ];
 
     /** The fewest and the most seconds whose events a trigger may make one run of. */
     public const WINDOW_LEAST = 1;
@@ -26,7 +35,7 @@ final class Trigger
 
     /**
      * @param  array<string, mixed>  $config  the node's config as stored
-     * @param  list<string>  $on  a record's events, or a flow's endings in FlowTrigger::ENDINGS' order; [] for an event
+     * @param  list<string>  $on  a record's events, or a flow's endings in FlowTrigger::ENDINGS' order; [] for the other kinds
      * @param  list<mixed>  $when  the conditions as stored; [] when there are none or they are no list
      * @param  list<string>  $paths  the paths of a flow's output that may go; [] for the other kinds
      */
@@ -41,14 +50,39 @@ final class Trigger
         public readonly array $paths,
     ) {}
 
+    /** @return list<string> the words of the kinds, in the table's order */
+    public static function words(): array
+    {
+        return array_column(self::KINDS, 'word');
+    }
+
+    /** The prefix of a kind's callers, by its word. */
+    public static function prefix(string $word): string
+    {
+        return self::KINDS[self::type($word)]['prefix'];
+    }
+
+    /** The node type of a kind, by its word. */
+    public static function type(string $word): string
+    {
+        return array_combine(self::words(), array_keys(self::KINDS))[$word];
+    }
+
+    /** Whether a trigger of the kind lists the events or endings it hears, by its word. */
+    public static function lists(string $word): bool
+    {
+        return self::KINDS[self::type($word)]['lists'];
+    }
+
     /** Null when the version starts at another kind of trigger or its stored graph cannot be read. Never throws. */
     public static function of(Version $version): ?self
     {
         $type = $version->startsAt(app(Registry::class));
-        $kind = self::KINDS[$type ?? ''] ?? null;
-        if ($kind === null) {
+        $row = self::KINDS[$type ?? ''] ?? null;
+        if ($row === null) {
             return null;
         }
+        $kind = $row['word'];
 
         $config = null;
         foreach ($version->graph['nodes'] as $node) {
@@ -56,7 +90,7 @@ final class Trigger
                 $config = $node['config'] ?? null;
             }
         }
-        $source = is_array($config) ? ($config[$kind] ?? null) : null;
+        $source = is_array($config) ? ($config[$row['key']] ?? null) : null;
         if (! is_string($source) || $source === '') {
             return null;
         }
@@ -75,8 +109,9 @@ final class Trigger
             return null;
         }
         $flow = $kind === StartedBy::FLOW;
-        // A flow trigger takes nothing from the components: `flow:<slug>` there is a flow this version calls, or a host's own.
-        $held = ! $flow && is_array($host) ? ($host["{$kind}:{$source}"] ?? null) : null;
+        // A flow or a mail takes nothing from the components: `flow:<slug>` there is a flow this version calls, and either
+        // spelling may be a host's own global.
+        $held = self::hasVersion($kind) && is_array($host) ? ($host["{$row['prefix']}:{$source}"] ?? null) : null;
 
         $when = $config['when'] ?? null;
         $fields = $config['fields'] ?? null;
@@ -88,7 +123,7 @@ final class Trigger
             $on,
             is_string($held) ? $held : null,
             is_array($when) && array_is_list($when) ? $when : [],
-            $flow ? null : self::window($config['coalesce_seconds'] ?? null),
+            self::hasVersion($kind) ? self::window($config['coalesce_seconds'] ?? null) : null,
             $flow && is_array($fields) && array_is_list($fields) ? array_values(array_filter($fields, is_string(...))) : [],
         );
     }
@@ -137,16 +172,16 @@ final class Trigger
     public function mark(): string
     {
         return hash('sha256', Canonical::json([
-            'type' => array_search($this->kind, self::KINDS, true),
+            'type' => self::type($this->kind),
             'config' => $this->config,
             'source' => $this->held,
         ]));
     }
 
-    /** "record:orders", "event:order-paid", "flow:orders": the run's caller, and a source's name among the components. */
+    /** "record:orders", "event:order-paid", "flow:orders", "mailbox:support": the run's caller. A record's or event's is its name among the components too. */
     public function caller(): string
     {
-        return "{$this->kind}:{$this->source}";
+        return self::prefix($this->kind).":{$this->source}";
     }
 
     /** The key a refused run of this trigger is stored under: one a reason and a minute, in UTC. */
@@ -158,23 +193,34 @@ final class Trigger
     /** The source's version as a draft made now would hold it; null when it would hold none. */
     public function current(Registry $registry): ?string
     {
-        if ($this->kind === StartedBy::FLOW) {
+        if (! self::hasVersion($this->kind)) {
             return null;
         }
 
         return $registry->versionsFor([$this->caller()])[$this->caller()] ?? null;
     }
 
-    /** The source is not registered now or a draft would hold another version of it; for a flow, no flow has the slug. */
+    /** Whether the source is there to be heard: registered, or for a flow, a flow has the slug. */
+    public function registered(Registry $registry): bool
+    {
+        return match ($this->kind) {
+            StartedBy::FLOW => app(NamedFlows::class)->of($this->source) !== null,
+            StartedBy::RECORD => $registry->hasRecord($this->source),
+            StartedBy::EVENT => $registry->hasEvent($this->source),
+            StartedBy::MAIL => $registry->hasMailbox($this->source),
+        };
+    }
+
+    /** The source is not there to be heard, or a draft made now would hold another version of it. */
     public function differs(Registry $registry): bool
     {
-        if ($this->kind === StartedBy::FLOW) {
-            return app(NamedFlows::class)->of($this->source) === null;
-        }
+        return ! $this->registered($registry) || (self::hasVersion($this->kind) && $this->current($registry) !== $this->held);
+    }
 
-        $registered = $this->kind === StartedBy::RECORD ? $registry->hasRecord($this->source) : $registry->hasEvent($this->source);
-
-        return ! $registered || $this->current($registry) !== $this->held;
+    /** Whether a source of the kind has a version, which the components hold and a window of events is gathered for. */
+    private static function hasVersion(string $kind): bool
+    {
+        return $kind === StartedBy::RECORD || $kind === StartedBy::EVENT;
     }
 
     /** @return list<string>|null the endings in FlowTrigger::ENDINGS' order; null when it names none of them */

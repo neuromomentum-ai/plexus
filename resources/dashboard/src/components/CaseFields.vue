@@ -138,7 +138,7 @@ function removeTurn(at: number): void {
 /** Whose fields the turns are, said above them; null where a turn is a text box. */
 const whose = computed(() => (props.form.fields !== null && props.takes !== null && props.takes !== undefined ? TIME.fieldsOf(props.takes.version) : null))
 
-/** A turn of a flow started by hand, at a time or by a webhook may be filled from an earlier run; one started at a record, an event or a flow's end, from a firing. */
+/** A turn of a flow started by hand, at a time or by a webhook may be filled from an earlier run; one started at a record, an event, a flow's end or a mail, from a firing. */
 const fillKind = computed(() => {
   const trigger = props.takes?.trigger ?? ''
 

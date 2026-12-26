@@ -231,8 +231,9 @@ class DemoSeeder extends Seeder
         // None of these has a run.
         $this->taking($plexus, (new Flow)->getConnection());
 
-        // Last of every demo's flows, so that each before it keeps its id; it has no run.
+        // Last of every demo's flows, so that each before them keeps its id; neither has a run.
         $this->rated($plexus);
+        $this->mailed($plexus);
 
         if (config('demo.subflow') === true) {
             $this->called($plexus, (new Flow)->getConnection());
@@ -433,6 +434,28 @@ class DemoSeeder extends Seeder
         $version->activate();
 
         return $version;
+    }
+
+    /**
+     * The flow `support-mail`, which a mail for the demo's mailbox starts, and one mail it would have started at: it only
+     * watches, so it has no run. The mail's text is longer than a page shows of a value.
+     */
+    private function mailed(Plexus $plexus): void
+    {
+        $this->at('2026-12-12 09:10:00', fn () => $this->saysDone($plexus, 'support-mail', 'Support mail', ['type' => 'trigger.mail', 'config' => [
+            'mailbox' => 'support', 'when' => [['field' => 'subject', 'contains' => 'invoice']],
+        ]]));
+
+        $this->at('2026-12-13 09:12:44', fn () => $plexus->received(
+            mailbox: 'support',
+            from: 'anna@example.com',
+            to: 'support@example.com',
+            subject: 'Invoice 1042 is wrong',
+            text: 'Hello, invoice 1042 lists two chairs, but we ordered and were sent only one. The delivery note of 9 December says one chair too. '
+                .'Please send us a corrected invoice for one chair, so that we can pay it before the end of the month. Our order number is 7315, and the '
+                .'invoice should name the same delivery address as before. Thank you for looking into it.',
+            key: 'invoice-1042-is-wrong@example.com',
+        ));
     }
 
     /** What $work answers with the clock at this time (UTC), put back at the end: a test that fixed it before seeding keeps it. */

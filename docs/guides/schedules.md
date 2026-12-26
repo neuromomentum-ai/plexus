@@ -111,6 +111,6 @@ Event::listen(function (RunEnded $event) {
 });
 ```
 
-A webhook's run is told the same way, with `'webhook'` for `'schedule'`. The Flows page also says, on the flow's card, how many runs a schedule, a webhook, a record, an event, a flow's end or a call from a flow asked for did not end well in the last seven days.
+A webhook's run is told the same way, with `'webhook'` for `'schedule'`. The Flows page also says, on the flow's card, how many runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail asked for did not end well in the last seven days.
 
 What it does not do: it does nothing finer than a minute, catches up no minute it missed, sends no mail when a scheduled run fails (see the sample above), and its dashboard sets the times only on a flow whose active version starts at a schedule trigger (see [Setting a flow's times](dashboard.md)).

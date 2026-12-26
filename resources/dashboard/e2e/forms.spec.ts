@@ -1,12 +1,12 @@
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
 import { tokenOfPage } from './api'
-import { added, alsoOf, choose, fieldOf, leadsTo, problemsOf, saveOf, typesUnread } from './canvas'
+import { added, alsoOf, choose, fieldOf, inPlaceOfStart, leadsTo, problemsOf, saveOf, typesUnread } from './canvas'
 import { VIEWER } from './demo'
-import { atEveryWidth, panelOf, type Row, scan } from './page'
+import { ALL_WIDTHS, atEveryWidth, panelGroupOf, panelOf, type Row, scan } from './page'
 import { PATH } from './editable'
 
-// A node's panel walked as a person walks it, on the seeded flows `editable`, `reviewed` and `paused`, and the models
-// of Settings (PLEXUS_DEMO_FORMS gives demo-agent a highest temperature). It saves and adds models: project `forms`.
+// A node's panel walked as a person walks it, on the seeded flows `editable`, `reviewed`, `paused` and `audit-trail`, and the
+// models of Settings (PLEXUS_DEMO_FORMS gives demo-agent a highest temperature). It saves and adds models: project `forms`.
 // Each state a journey reaches is drawn at five widths: the page never scrolls sideways, and axe finds nothing.
 test.use({ viewport: { width: 1920, height: 1080 } })
 
@@ -325,6 +325,37 @@ test.describe('waits', () => {
     await fieldOf(page, 'Wait for, unit').selectOption('minute')
     const wait = await saved(page)
     expect(configOf(await savedGraphOf(page.request, 'paused', wait), 'wait').for).toBe('30 minutes')
+  })
+})
+
+test.describe('a mail trigger', () => {
+  // Fails without: the mailbox chosen from those the application registers, or a condition that asks whether a text contains another, kept by a save.
+  test('a mailbox chosen and a condition that the subject contains a text, saved and drawn again', async ({ page }) => {
+    const conditions = panelGroupOf(page, 'Conditions')
+    const compared = conditions.getByRole('combobox', { name: 'How it is compared', exact: true })
+    const text = conditions.getByRole('textbox', { name: 'What it is compared with', exact: true })
+    await opened(page, 'audit-trail')
+    await inPlaceOfStart(page, 'Mail trigger', 'mail')
+    await expect(problemsOf(page).getByRole('button')).toHaveText(['mail: no mailbox is registered as ""'])
+
+    await fieldOf(page, 'Mailbox').selectOption('support')
+    await expect(problemsOf(page)).toHaveCount(0)
+    await expect(panelOf(page).getByRole('region', { name: '1 problem', exact: true })).toHaveCount(0)
+
+    await conditions.getByRole('button', { name: 'Add a condition', exact: true }).click()
+    await conditions.getByRole('combobox', { name: 'Field', exact: true }).selectOption({ label: 'subject (Text)' })
+    await compared.selectOption({ label: 'contains' })
+    await text.fill('invoice')
+    await atEveryWidth(page, 'a mail trigger with a condition', { widths: ALL_WIDTHS })
+
+    const number = await saved(page)
+    expect(configOf(await savedGraphOf(page.request, 'audit-trail', number), 'mail')).toEqual({ mailbox: 'support', when: [{ field: 'subject', contains: 'invoice' }] })
+
+    await opened(page, 'audit-trail', number)
+    await choose(page, 'mail')
+    await expect(fieldOf(page, 'Mailbox')).toHaveValue('support')
+    await expect(compared.locator('option:checked')).toHaveText('contains')
+    await expect(text).toHaveValue('invoice')
   })
 })
 

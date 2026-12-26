@@ -55,8 +55,8 @@ class ConditionsTest extends TestCase
             'a field of 64 characters of two bytes' => [[['field' => str_repeat('é', 64), 'equals' => 'paid']], ['condition 1: "'.str_repeat('é', 64).'" is not among the record\'s registered fields']],
             'a key it does not know' => [[['field' => 'status', 'equals' => 'paid', 'path' => 'x']], ['condition 1 has a key it does not know: "path"']],
             'a field not registered' => [[['field' => 'colour', 'equals' => 'paid']], ['condition 1: "colour" is not among the record\'s registered fields']],
-            'two operators' => [[['field' => 'status', 'equals' => 'a', 'in' => ['a']]], ['condition 1 needs exactly one of changed, equals, not_equals and in']],
-            'no operator' => [[['field' => 'status']], ['condition 1 needs exactly one of changed, equals, not_equals and in']],
+            'two operators' => [[['field' => 'status', 'equals' => 'a', 'in' => ['a']]], ['condition 1 needs exactly one of changed, equals, not_equals, in, contains and not_contains']],
+            'no operator' => [[['field' => 'status']], ['condition 1 needs exactly one of changed, equals, not_equals, in, contains and not_contains']],
             'changed false' => [[['field' => 'status', 'changed' => false]], ['condition 1: changed must be true']],
             'changed not true' => [[['field' => 'status', 'changed' => 1]], ['condition 1: changed must be true']],
             'changed on a record without updated' => [[['field' => 'status', 'changed' => true]], ['condition 1: changed needs a record whose events list updated'], self::FIELDS, ['created']],
@@ -68,10 +68,10 @@ class ConditionsTest extends TestCase
             'in an object' => [[['field' => 'status', 'in' => ['a' => 1]]], ['condition 1: in must list 1 to 50 values, each a string, a number, true, false or null']],
             'in holding an array' => [[['field' => 'status', 'in' => ['a', ['b']]]], ['condition 1: in must list 1 to 50 values, each a string, a number, true, false or null']],
             'an object as a value' => [[['field' => 'status', 'equals' => new stdClass]], ['condition 1: equals must be a string, a number, true, false or null']],
-            'the second is counted as 2' => [[$paid, ['field' => 'status']], ['condition 2 needs exactly one of changed, equals, not_equals and in']],
+            'the second is counted as 2' => [[$paid, ['field' => 'status']], ['condition 2 needs exactly one of changed, equals, not_equals, in, contains and not_contains']],
             'a key and a missing field, in the order of the sentences' => [[['path' => 'x', 'equals' => 'paid']], ['condition 1 needs a field', 'condition 1 has a key it does not know: "path"']],
-            'an unknown key and a field not registered and no operator' => [[['field' => 'colour', 'path' => 'x']], ['condition 1 has a key it does not know: "path"', 'condition 1: "colour" is not among the record\'s registered fields', 'condition 1 needs exactly one of changed, equals, not_equals and in']],
-            'a list as a condition' => [[['status', 'paid']], ['condition 1 needs a field', 'condition 1 has a key it does not know: "0"', 'condition 1 has a key it does not know: "1"', 'condition 1 needs exactly one of changed, equals, not_equals and in']],
+            'an unknown key and a field not registered and no operator' => [[['field' => 'colour', 'path' => 'x']], ['condition 1 has a key it does not know: "path"', 'condition 1: "colour" is not among the record\'s registered fields', 'condition 1 needs exactly one of changed, equals, not_equals, in, contains and not_contains']],
+            'a list as a condition' => [[['status', 'paid']], ['condition 1 needs a field', 'condition 1 has a key it does not know: "0"', 'condition 1 has a key it does not know: "1"', 'condition 1 needs exactly one of changed, equals, not_equals, in, contains and not_contains']],
         ];
     }
 
@@ -284,6 +284,7 @@ class ConditionsTest extends TestCase
             'the input a trigger is asked of' => [Trigger::class, 'holds', 'input'],
             'the input the conditions are asked of' => [Conditions::class, 'hold', 'input'],
             'the input one condition is asked of' => [Conditions::class, 'holds', 'input'],
+            'a text a part is looked for in' => [Conditions::class, 'has', 'text'],
             'a value looked for in a list' => [Conditions::class, 'among', 'stored'],
             'a value compared' => [Conditions::class, 'same', 'stored'],
             'a value compared as a whole number' => [Conditions::class, 'intEqualsFloat', 'whole'],
@@ -296,5 +297,73 @@ class ConditionsTest extends TestCase
     public function test_a_records_values_are_kept_out_of_a_trace(string $class, string $method, string $parameter)
     {
         $this->assertCount(1, (new ReflectionParameter([$class, $method], $parameter))->getAttributes(SensitiveParameter::class));
+    }
+
+    /** Whether one condition on `subject` holds for an input whose subject is the value given. */
+    private function subjectHolds(string $operator, string $part, mixed $subject): bool
+    {
+        return Conditions::hold([['field' => 'subject', $operator => $part]], $this->updated(['subject' => $subject]));
+    }
+
+    // Fails without: `contains` holding for a text that has the value in it, and for no other.
+    public function test_contains_holds_for_a_text_that_has_the_value_in_it()
+    {
+        $this->assertTrue($this->subjectHolds('contains', 'invoice', 'Invoice 1042 is wrong'));
+        $this->assertFalse($this->subjectHolds('contains', 'refund', 'Invoice 1042 is wrong'));
+    }
+
+    // Fails without: letter case being ignored beyond ASCII.
+    public function test_contains_ignores_letter_case_in_every_alphabet()
+    {
+        $this->assertTrue($this->subjectHolds('contains', 'sąskaita', 'SĄSKAITA 1042'));
+    }
+
+    // Fails without: `not_contains` holding for a text without the value, the empty text among them.
+    public function test_not_contains_holds_for_a_text_without_the_value()
+    {
+        $this->assertTrue($this->subjectHolds('not_contains', 'out of office', 'Re: order'));
+        $this->assertFalse($this->subjectHolds('not_contains', 'out of office', 'Out of Office: back Monday'));
+        $this->assertTrue($this->subjectHolds('not_contains', 'out of office', ''));
+    }
+
+    // Fails without: neither word holding for a number, a boolean, a list or null.
+    public function test_a_value_that_is_no_text_holds_for_neither_word()
+    {
+        foreach ([null, 5, true, ['paid']] as $value) {
+            $this->assertFalse($this->subjectHolds('contains', 'paid', $value), json_encode($value));
+            $this->assertFalse($this->subjectHolds('not_contains', 'paid', $value), json_encode($value));
+        }
+    }
+
+    // Fails without: a field missing from the input holding for neither word.
+    public function test_an_absent_field_holds_for_neither_word()
+    {
+        foreach (['contains', 'not_contains'] as $operator) {
+            $this->assertFalse(Conditions::hold([['field' => 'subject', $operator => 'paid']], $this->updated(['total' => 1])), $operator);
+        }
+    }
+
+    // Fails without: `contains` counting as an operator of its own beside `equals`.
+    public function test_a_condition_names_exactly_one_of_six_operators()
+    {
+        $this->assertSame(
+            ['condition 1 needs exactly one of changed, equals, not_equals, in, contains and not_contains'],
+            Conditions::problems([['field' => 'status', 'equals' => 'a', 'contains' => 'a']], self::FIELDS, self::ON),
+        );
+    }
+
+    // Fails without: the value of either word being checked as a text of 1 to 255 characters.
+    public function test_the_value_of_contains_is_a_text_of_1_to_255_characters()
+    {
+        foreach (['contains', 'not_contains'] as $operator) {
+            foreach (['', str_repeat('ą', 256), 5, ['a']] as $value) {
+                $this->assertSame(
+                    ["condition 1: {$operator} must be a text of 1 to 255 characters"],
+                    Conditions::problems([['field' => 'status', $operator => $value]], self::FIELDS, self::ON),
+                    json_encode($value),
+                );
+            }
+            $this->assertSame([], Conditions::problems([['field' => 'status', $operator => str_repeat('ą', 255)]], self::FIELDS, self::ON));
+        }
     }
 }

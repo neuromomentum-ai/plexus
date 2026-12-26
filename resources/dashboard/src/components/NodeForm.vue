@@ -826,7 +826,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
       />
     </template>
 
-    <!-- What a run of the chosen record, event or flow is given, as its registration, a kept start or the flow's returns name it: read, never edited here. -->
+    <!-- What a run of the chosen record, event, mailbox or flow is given, as its registration, a kept start or the flow's returns name it: read, never edited here. -->
     <TakenFields v-if="given !== null" :heading="GIVEN.heading" :note="given.note" :lines="given.lines" />
 
     <p v-if="noSettings" :class="[note, 'text-muted']">A trigger has no settings.</p>

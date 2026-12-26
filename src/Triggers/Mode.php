@@ -77,10 +77,10 @@ final class Mode
         return $trigger !== null && self::given($flow, $trigger) === self::OFF && Listener::migrated();
     }
 
-    /** Why a trigger of this kind that is on starts no run on this host, or null when its queue plays a run elsewhere. */
+    /** Why a trigger of this kind that is on starts no run on this host, or null. A mail's run is asked for on any queue. */
     public static function noRuns(string $kind): ?string
     {
-        if (Worker::works(RunQueued::class)) {
+        if ($kind === StartedBy::MAIL || Worker::works(RunQueued::class)) {
             return null;
         }
 

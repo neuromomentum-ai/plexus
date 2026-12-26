@@ -2,6 +2,8 @@
 
 namespace NeuroMomentum\Plexus\Triggers;
 
+use NeuroMomentum\Plexus\Support\Lengths;
+
 /** The conditions a trigger's config may name under `when`, and whether they hold for a firing's input. */
 final class Conditions
 {
@@ -9,7 +11,7 @@ final class Conditions
 
     public const MOST_IN = 50;
 
-    public const OPERATORS = ['changed', 'equals', 'not_equals', 'in'];
+    public const OPERATORS = ['changed', 'equals', 'not_equals', 'in', 'contains', 'not_contains'];
 
     public const FIELD_LENGTH = 64;
 
@@ -101,7 +103,9 @@ final class Conditions
 
         $given = self::operatorsOf($condition);
         if (count($given) !== 1) {
-            $problems[] = "{$label} needs exactly one of changed, equals, not_equals and in";
+            $names = self::OPERATORS;
+            $last = array_pop($names);
+            $problems[] = "{$label} needs exactly one of ".implode(', ', $names)." and {$last}";
 
             return $problems;
         }
@@ -117,6 +121,10 @@ final class Conditions
         } elseif ($operator === 'in') {
             if (! is_array($value) || ! array_is_list($value) || $value === [] || count($value) > self::MOST_IN || array_filter($value, fn (mixed $each) => ! self::isValue($each)) !== []) {
                 $problems[] = "{$label}: in must list 1 to ".self::MOST_IN.' values, each '.self::VALUE;
+            }
+        } elseif ($operator === 'contains' || $operator === 'not_contains') {
+            if (! is_string($value) || $value === '' || mb_strlen($value) > Lengths::LINE) {
+                $problems[] = "{$label}: {$operator} must be a text of 1 to ".Lengths::LINE.' characters';
             }
         } elseif (! self::isValue($value)) {
             $problems[] = "{$label}: {$operator} must be ".self::VALUE;
@@ -151,7 +159,15 @@ final class Conditions
             'equals' => self::same($stored, $condition['equals']),
             'not_equals' => ! self::same($stored, $condition['not_equals']),
             'in' => self::among($stored, $condition['in']),
+            'contains' => is_string($stored) && self::has($stored, $condition['contains']),
+            'not_contains' => is_string($stored) && ! self::has($stored, $condition['not_contains']),
         };
+    }
+
+    /** Whether a text has the part in it, letter case ignored. */
+    private static function has(#[\SensitiveParameter] string $text, string $part): bool
+    {
+        return mb_stripos($text, $part, 0, 'UTF-8') !== false;
     }
 
     /** @param  array<array-key, mixed>  $values */

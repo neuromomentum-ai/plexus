@@ -1,15 +1,16 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { setMode, type Mode } from './api'
-import { FLOW_UNREAD, said, triggerPartOf } from './page'
+import { MAIL_FLOW, mailBoxOf } from './mail'
+import { FLOW_UNREAD, recordedOf, said, triggerPartOf } from './page'
 import { OTHER_FIELDS_NOTE } from './scheduler'
 
-// The mode of a record's trigger, set for real on the flow's page and, at the end of this file, on the Triggers page: the
-// question before it is turned on, the way back to watching, and what a save from an old read and a refusal say. It writes
-// the modes of the demo's flows `order-follow-up`, from its own page, and `order-archive`, from the Triggers page, and
-// after each test has the first watch again and the second off, also when one fails. Each mode it sets, by a press or in
-// putting it back, leaves a line in that flow's history of settings, which stays. The seeded count of 4,012 and the seeded
-// firings are the first test's alone: a trigger that watches again counts from then, and no write brings the earlier watch
-// back. It shares the demo of triggers-writing.spec.ts, which reads the flow `decide` alone.
+// The mode of a record's trigger and of a mail's, set for real on the flow's page and, at the end of this file, on the Triggers
+// page: the question before it is turned on, the way back to watching, and what a save from an old read and a refusal say. It
+// writes the modes of the demo's flows `order-follow-up`, from its own page, `order-archive`, from the Triggers page, and
+// `support-mail`, from both, and after each test has the first and the last watch again and the second off, also when one
+// fails. Each mode it sets, by a press or in putting it back, leaves a line in that flow's history of settings, which stays.
+// The seeded counts and firings are the first test's of each flow alone: a trigger that watches again counts from then, and no
+// write brings the earlier watch back. It shares the demo of triggers-writing.spec.ts, which reads the flow `decide` alone.
 // How the box looks is listener.spec.ts's, and how the Triggers page does triggers-page.spec.ts's.
 
 const PAGE = '/plexus/flows/order-follow-up/versions'
@@ -21,6 +22,7 @@ test.afterEach(async ({ page, request }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await setMode(request, 'order-follow-up', 'trial')
   await setMode(request, 'order-archive', 'off')
+  await setMode(request, 'support-mail', 'trial')
 })
 
 test.use({ viewport: { width: 1280, height: 1040 } })
@@ -218,26 +220,59 @@ test('a refusal stands in the question, the box behind it is read again, and aft
   await expect(partOf(page)).toBeFocused()
 })
 
-// Fails without: the write of the Triggers page, its sentence, the list read again after it and the focus kept in the row.
-test('on the Triggers page a trigger is turned on after the question and turned off, and its row says so', async ({ page }) => {
-  await page.goto('/plexus/triggers')
-  const row = page.getByRole('region', { name: 'The triggers', exact: true }).getByRole('row').filter({ has: page.getByRole('link', { name: 'Order archive', exact: true }) })
-  const modeOf = row.getByRole('cell').nth(2)
-  await expect(modeOf).toHaveText('Off')
+// It alone reads the count and the mail of `support-mail` as seeded.
+// Fails without: the question of a mail's trigger with its count, or the words of one that is on, on the flow's page.
+test("a mail's trigger is turned on after the question and set to watch again", async ({ page }) => {
+  // The question counts the days from the browser's clock.
+  await page.clock.setFixedTime(new Date('2026-12-13T09:10:00Z'))
+  await page.goto(`${MAIL_FLOW}/versions`)
+  const box = mailBoxOf(page)
+  const part = triggerPartOf(box)
+  await expect(recordedOf(box).getByRole('listitem')).toHaveCount(1)
 
-  await row.getByRole('button', { name: 'Turn on the trigger of Order archive', exact: true }).click()
-  const question = page.getByRole('dialog', { name: 'Turn the trigger of Order archive on?', exact: true })
-  await expect(question).toContainText('From now on each event of orders that is deleted starts a run of this flow, and a run may spend.')
-  await question.getByRole('button', { name: 'Turn on', exact: true }).click()
+  await part.getByRole('button', { name: 'Turn on the trigger', exact: true }).click()
+  await expect(questionOf(page)).toContainText('From now on each time the application hands over a mail for support and it meets the conditions, a run of this flow starts, and a run may spend. While it watched, it would have started 1 run in 1 day.')
+  await questionOf(page).getByRole('button', { name: 'Turn on', exact: true }).click()
+  await expect(part.getByText('On', { exact: true })).toBeVisible()
+  await expect(part.getByText('It starts a run for each mail that meets its conditions. Its runs are in the list of runs.', { exact: true })).toBeVisible()
+  await expect(recordedOf(box)).toHaveCount(0)
 
-  await expect(question).toBeHidden()
-  await expect(said(page, 'The trigger of Order archive is on.')).toBeVisible()
-  await expect(modeOf).toHaveText('On')
-  await expect(row.getByRole('button')).toHaveText(['Watch only', 'Turn off'])
-  await expect(row.getByRole('button', { name: 'Have the trigger of Order archive watch only', exact: true })).toBeFocused()
-
-  await row.getByRole('button', { name: 'Turn off the trigger of Order archive', exact: true }).click()
-  await expect(said(page, 'The trigger of Order archive is off.')).toBeVisible()
-  await expect(modeOf).toHaveText('Off')
-  await expect(row.getByRole('button')).toHaveText(['Watch only', 'Turn on'])
+  await part.getByRole('button', { name: 'Have the trigger watch only', exact: true }).click()
+  await expect(part.getByText('Watching only', { exact: true })).toBeVisible()
+  await expect(said(page, 'The trigger watches only.')).toBeVisible()
 })
+
+// Fails without: the write of the Triggers page, its sentence, the list read again after it and the focus kept in the row.
+for (const { name, before, asks, back, saidBack, buttons } of [
+  {
+    name: 'Order archive', before: /^Off$/, asks: 'From now on each event of orders that is deleted starts a run of this flow, and a run may spend.',
+    back: 'Turn off the trigger of Order archive', saidBack: 'The trigger of Order archive is off.', buttons: ['Watch only', 'Turn on'],
+  },
+  {
+    name: 'Support mail', before: /^Watching only/, asks: 'From now on each time the application hands over a mail for support and it meets the conditions, a run of this flow starts, and a run may spend.',
+    back: 'Have the trigger of Support mail watch only', saidBack: 'The trigger of Support mail watches only.', buttons: ['Turn on', 'Turn off'],
+  },
+]) {
+  test(`on the Triggers page the trigger of ${name} is turned on after the question and put back, and its row says so`, async ({ page }) => {
+    await page.goto('/plexus/triggers')
+    const row = page.getByRole('region', { name: 'The triggers', exact: true }).getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) })
+    const modeOf = row.getByRole('cell').nth(2)
+    await expect(modeOf).toHaveText(before)
+
+    await row.getByRole('button', { name: `Turn on the trigger of ${name}`, exact: true }).click()
+    const question = page.getByRole('dialog', { name: `Turn the trigger of ${name} on?`, exact: true })
+    await expect(question).toContainText(asks)
+    await question.getByRole('button', { name: 'Turn on', exact: true }).click()
+
+    await expect(question).toBeHidden()
+    await expect(said(page, `The trigger of ${name} is on.`)).toBeVisible()
+    await expect(modeOf).toHaveText('On')
+    await expect(row.getByRole('button')).toHaveText(['Watch only', 'Turn off'])
+    await expect(row.getByRole('button', { name: `Have the trigger of ${name} watch only`, exact: true })).toBeFocused()
+
+    await row.getByRole('button', { name: back, exact: true }).click()
+    await expect(said(page, saidBack)).toBeVisible()
+    await expect(modeOf).toHaveText(before)
+    await expect(row.getByRole('button')).toHaveText(buttons)
+  })
+}

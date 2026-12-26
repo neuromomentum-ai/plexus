@@ -2,9 +2,12 @@
 
 namespace NeuroMomentum\Plexus\Tests\Support;
 
+use Closure;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
@@ -12,7 +15,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
-/** A flow whose active version listens to the host's record `orders`, its event `order-paid` or a flow's end. */
+/** A flow whose active version listens to the host's record `orders`, its event `order-paid`, a flow's end or a mail. */
 trait ListeningFlow
 {
     use OrdersTable;
@@ -64,6 +67,36 @@ trait ListeningFlow
         return $this->flowAt(['type' => 'trigger.flow', 'config' => $config], $mode, $slug);
     }
 
+    /**
+     * @param  ?string  $mode  the mode given to the trigger; null for a trigger nobody set
+     * @param  list<array<string, mixed>>  $when  the trigger's conditions; [] writes none
+     */
+    private function listeningToMail(?string $mode = 'on', array $when = [], string $slug = 'mailed'): Flow
+    {
+        $this->app->make(Plexus::class)->mailbox('support');
+
+        return $this->flowAt(['type' => 'trigger.mail', 'config' => ['mailbox' => 'support'] + self::asked($when, null)], $mode, $slug);
+    }
+
+    /**
+     * Hands a mail over with Plexus::received().
+     *
+     * @return list<Run>
+     */
+    private function handOver(string $key = 'm-1', string $subject = 'Invoice 1042 is wrong', string $mailbox = 'support', string $text = 'Hello'): array
+    {
+        return $this->app->make(Plexus::class)->received($mailbox, from: 'ann@example.com', to: 'support@example.com', subject: $subject, text: $text, key: $key);
+    }
+
+    /** The answer holds neither the key a mail's firing is kept under nor anything of its form. */
+    private function assertNoHashedKey(string $body): void
+    {
+        $key = (string) Firing::query()->sole()->subject;
+        $this->assertMatchesRegularExpression('/^mail:[0-9a-f]{64}$/', $key);
+        $this->assertStringNotContainsString(substr($key, 5), $body);
+        $this->assertDoesNotMatchRegularExpression('/mail:[0-9a-f]{64}/', $body);
+    }
+
     /** @return array<string, mixed> the two keys of a trigger's config, each where it is given */
     private static function asked(array $when, ?int $coalesce): array
     {
@@ -91,6 +124,22 @@ trait ListeningFlow
         }
 
         return $this->flow = $this->version->flow()->first();
+    }
+
+    /** The node after each flow's trigger does $does, in the place of keeping what it was given. */
+    private function theNodeDoes(Closure $does): void
+    {
+        $this->app->make(Registry::class)->node(new ClosureNode('keeps', function () use ($does) {
+            $does();
+
+            return new Outcome('out', ['text' => 'Done.']);
+        }));
+    }
+
+    /** One start an hour of each caller. */
+    private function oneAnHour(Flow $flow): void
+    {
+        $flow->update(['settings' => $flow->settings + ['limits' => [['name' => 'each', 'by' => 'caller', 'max' => 1, 'per_hours' => 1]]]]);
     }
 
     /** Gives the mode to the version's trigger as a person would: the history tells of it and trial counts from now. */

@@ -1,9 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { changed, type Row } from './page'
+import { MAIL_FLOW, mailBoxOf, openMailTrigger } from './mail'
+import { changed, panelOf, recordedOf, type Row } from './page'
 import { fits, oneDrawing } from './tables'
 
-// A table that does not fit its window is shown as a list of rows that says all the table says. What the demo's seed holds
-// nothing of (a run that waits, an evaluation at its limit) is the real answer changed in the test, never the HTML. It writes nothing.
+// A table that does not fit its window is shown as a list of rows that says all the table says, and the boxes of a mail
+// trigger, which hold no table, end inside a phone's window. What the demo's seed holds nothing of (a run that waits, an
+// evaluation at its limit) is the real answer changed in the test, never the HTML. It writes nothing.
 
 // A read the page sends through a route may still be on its way when a test ends: it is let go of, so that it throws into no other test.
 test.afterEach(async ({ page }) => {
@@ -634,4 +636,15 @@ test('the table of node types fits a phone, with the sides of its cells as they 
     await fits(page, box)
     expect(await box.locator('th, td').evaluateAll((cells) => [...new Set(cells.flatMap((cell) => [getComputedStyle(cell).paddingLeft, getComputedStyle(cell).paddingRight]))])).toEqual([`${side}px`])
   }
+})
+
+// Fails without: the values of a kept mail, and the rows of a mail trigger's conditions, wrapped inside their boxes on a phone.
+test("a mail trigger's form and its box on the flow's page end inside a phone's window", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 1040 })
+  await page.goto(`${MAIL_FLOW}/versions`)
+  await expect(recordedOf(mailBoxOf(page)).getByRole('listitem')).toHaveCount(1)
+  await fits(page, mailBoxOf(page))
+
+  await openMailTrigger(page)
+  await fits(page, panelOf(page))
 })

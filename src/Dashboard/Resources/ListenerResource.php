@@ -10,6 +10,7 @@ use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Nodes\RecordTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -23,9 +24,9 @@ use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
- * A flow's trigger at a record, an event or a flow's end, as the dashboard reads it: what it listens to, its mode, why
- * it watches again, what it recorded since its counter last started, how many of its firings wait, and when the scheduler
- * that asks for their runs last ran. A read: it sends selects alone.
+ * A flow's trigger at a record, an event, a flow's end or a mail, as the dashboard reads it: what it listens to, its
+ * mode, why it watches again, what it recorded since its counter last started, how many of its firings wait, and when
+ * the scheduler that asks for their runs last ran. A read: it sends selects alone.
  */
 final class ListenerResource
 {
@@ -123,7 +124,7 @@ final class ListenerResource
         return ['firings' => array_map(self::firing(...), array_slice($rows, 0, self::PAGE)), 'more' => count($rows) > self::PAGE];
     }
 
-    /** The trigger of the flow's active version, when it is a record's, an event's or a flow's end. */
+    /** The trigger of the flow's active version, when it is a record's, an event's, a flow's end or a mail's. */
     public static function trigger(Flow $flow): ?Trigger
     {
         $version = $flow->active_version_id === null ? null : $flow->activeVersion;
@@ -180,7 +181,7 @@ final class ListenerResource
             'id' => $firing->getKey(),
             'at' => EvaluationResource::date($firing->created_at),
             'event' => $firing->event,
-            'subject' => $firing->subject,
+            'subject' => $firing->shownSubject(),
             'changed' => $input['changed'] ?? [],
             'fields' => $fields === [] ? new \stdClass : $fields,
             'cut' => $cut,
@@ -252,15 +253,15 @@ final class ListenerResource
         };
     }
 
-    /** @return list<string> a record's events, or a flow's endings, in their one order; [] for an event */
+    /** @return list<string> a record's events, or a flow's endings, in their one order; [] for an event or a mail */
     private static function events(Trigger $trigger): array
     {
         return $trigger->kind === StartedBy::FLOW ? $trigger->on : array_values(array_intersect(RecordTrigger::EVENTS, $trigger->on));
     }
 
     /**
-     * The record's fields as the version holds them, or the paths of a flow's output that may go; [] where there is none
-     * that can be read.
+     * The record's fields as the version holds them, a mail's four, or the paths of a flow's output that may go; [] where
+     * there is none that can be read.
      *
      * @return list<string>
      */
@@ -268,6 +269,7 @@ final class ListenerResource
     {
         return match ($trigger->kind) {
             StartedBy::RECORD => $trigger->held === null ? [] : RecordSource::fieldsOf($trigger->held),
+            StartedBy::MAIL => MailTrigger::FIELDS,
             default => $trigger->paths,
         };
     }
@@ -291,8 +293,7 @@ final class ListenerResource
         if ($trigger->kind === StartedBy::FLOW) {
             return ['words' => "No flow is named {$trigger->source} here any more, so nothing starts this flow.", 'names' => [$trigger->source]];
         }
-        $record = $trigger->kind === StartedBy::RECORD;
-        if (! ($record ? $this->registry->hasRecord($trigger->source) : $this->registry->hasEvent($trigger->source))) {
+        if (! $trigger->registered($this->registry)) {
             return ['words' => "The application no longer registers {$trigger->source}, so nothing starts this flow.", 'names' => [$trigger->source]];
         }
 

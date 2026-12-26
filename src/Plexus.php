@@ -116,9 +116,45 @@ class Plexus
         app(Listening::class)->event($class);
     }
 
+    /** Names a mailbox whose mails the application hands over with received(). Call it in a service provider. */
+    public function mailbox(string $name): void
+    {
+        $this->registry->mailbox($name);
+    }
+
+    /**
+     * Hands over a mail: asks for a run of each flow whose trigger lets it through, or finds the one under $key, the
+     * mail's id. A fault of one flow is reported and left out; a failed look-up of the flows throws. Inside
+     * withoutTriggers() and during an evaluation it starts nothing and answers [].
+     *
+     * @return list<Run>
+     *
+     * @throws \InvalidArgumentException when the mailbox is not registered or $key is empty
+     */
+    public function received(string $mailbox, #[\SensitiveParameter] string $from, #[\SensitiveParameter] string $to, #[\SensitiveParameter] string $subject, #[\SensitiveParameter] string $text, #[\SensitiveParameter] string $key): array
+    {
+        if (! $this->registry->hasMailbox($mailbox)) {
+            throw new \InvalidArgumentException("No mailbox {$mailbox} is registered.");
+        }
+        if ($key === '') {
+            throw new \InvalidArgumentException('A mail needs a key.');
+        }
+        if (app(Firings::class)->silenced() || $this->evaluating()) {
+            return [];
+        }
+        $fields = [
+            'from' => mb_scrub($from, 'UTF-8'),
+            'to' => mb_scrub($to, 'UTF-8'),
+            'subject' => mb_scrub($subject, 'UTF-8'),
+            'text' => mb_scrub($text, 'UTF-8'),
+        ];
+
+        return app(Firings::class)->ofMail($mailbox, $fields, $key);
+    }
+
     /**
      * Runs $work, an import or a seeder that touches many rows: no firing of a record, an event or a run's end raised
-     * inside it is heard. Answers what $work answers.
+     * inside it is heard, and no mail handed over there starts anything. Answers what $work answers.
      */
     public function withoutTriggers(Closure $work): mixed
     {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, startingConfig } from './registry'
 import type { Field, GraphNode, Registry } from './types'
+import { startSource } from './components/fields/registered'
+import { MAIL_FIELDS } from './components/fields/testing'
+import { triggerNode } from './graph/testing'
 
 const form: Field[] = [{ key: 'instructions', label: 'Instructions', kind: 'long_text' }]
 
@@ -32,6 +35,15 @@ function node(id: string, config: Record<string, unknown>): GraphNode {
 const graph = { nodes: [node('a', { model: 'claude-b' }), node('b', { model: 'custom' }), node('c', {}), node('d', { model: 5 })], edges: [] }
 const context = { registry, knowledge: ['site', 'faq'], skills: [] as string[], graph }
 const choice = (options: Field['options'], also?: Field['also']): Field => ({ key: 'k', label: 'K', kind: 'choice', options, also })
+
+describe('the mailboxes', () => {
+  // Fails without: the answer's mailboxes not read, so a chosen one names no field.
+  it('holds the fields of a mailbox the registry answer hands', () => {
+    const held = { ...registry, mailboxes: [{ name: 'support', fields: MAIL_FIELDS }] }
+
+    expect(startSource(triggerNode('trigger.mail', { mailbox: 'support' }), [{ key: 'mailbox', label: 'Mailbox', kind: 'choice', options: 'mailboxes' }], held)).toEqual({ kind: 'mail', name: 'support', named: MAIL_FIELDS, on: [] })
+  })
+})
 
 describe('fieldsOf', () => {
   it('gives the form of a type', () => {

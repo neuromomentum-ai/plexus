@@ -40,6 +40,7 @@ final class TriggerResource
     private const BY = [
         'trigger.chat' => 'a chat', 'trigger.manual' => 'hand', 'trigger.schedule' => 'a schedule',
         'trigger.record' => "a record's event", 'trigger.event' => 'an event', 'trigger.flow' => "the end of a flow's run",
+        'trigger.mail' => 'a mail',
     ];
 
     public function __construct(
@@ -452,7 +453,7 @@ final class TriggerResource
         return match (true) {
             $kind === Schedules::TRIGGER => $this->scheduleQueue(),
             $kind === 'trigger.webhook' => Worker::works(RunQueued::class) ? null : 'The address cannot start a run on this host: its queue would play the run inside the request.',
-            isset(Trigger::KINDS[$kind ?? '']) => Mode::noRuns(Trigger::KINDS[$kind]),
+            isset(Trigger::KINDS[$kind ?? '']) => Mode::noRuns(Trigger::KINDS[$kind]['word']),
             default => null,
         };
     }

@@ -142,5 +142,6 @@ class DemoServiceProvider extends ServiceProvider
         $plexus->record('orders', DemoOrder::class, fields: ['id' => 'integer', 'status' => 'string', 'total']);
         $plexus->record('products', DemoProduct::class, fields: ['id' => 'integer', 'stock' => 'integer']);
         $plexus->event('order-paid', DemoOrderPaid::class, fn (DemoOrderPaid $event) => ['order' => $event->order, 'total' => $event->total], version: '1');
+        $plexus->mailbox('support');
     }
 }

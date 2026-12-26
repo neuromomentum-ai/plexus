@@ -4,7 +4,8 @@ import { NO_NODES, toForm, toCase, type CaseForm, type CaseNodes } from '../case
 import { formOfTakes } from '../startFields'
 import type { CheckDetail, FlowStart, InputTakes } from '../types'
 import CaseFields from './CaseFields.vue'
-import { button, choose, controlNamed, describing, mountsApps, settle, words } from '../testing'
+import { button, choose, controlNamed, describing, mountsApps, settle, type, words } from '../testing'
+import { MAIL, MAIL_FIELDS } from './fields/testing'
 import { askedAt, caseOf, LEFT_BY } from '../cases/testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
@@ -656,5 +657,19 @@ describe('CaseFields: what a called flow answers', () => {
     expect(box.getAttribute('aria-invalid')).toBe('true')
     expect(describing(root, box)).toBe('Result 2 is wrong.')
     expect(describing(root, root.querySelector('#case-subflows')!)).toBe('The part is wrong.')
+  })
+})
+
+describe("CaseFields: a case of a mail trigger's flow", () => {
+  // Fails without: the four fields of a mail drawn for its turn, and the mailbox written with what they hold.
+  it("fills a case of a mail trigger's flow through the four fields", async () => {
+    const { root, form } = await drawn([{ mailbox: 'support' }], { version: 5, trigger: 'trigger.mail', source: 'support', on: [], named: MAIL_FIELDS, fields: null })
+
+    for (const [name, value] of Object.entries(MAIL)) {
+      await type(controlNamed(turnsOf(root), name) as HTMLElement, value)
+    }
+
+    expect(toCase(form).turns).toEqual([{ mailbox: 'support', fields: MAIL }])
+    expect(turnsOf(root).textContent).not.toContain('The run is also given')
   })
 })

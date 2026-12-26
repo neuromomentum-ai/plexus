@@ -217,6 +217,25 @@ class QueuedRunsTest extends TestCase
         Event::assertDispatchedTimes(RunEnded::class, 1);
     }
 
+    // Fails without: `mail` among Trigger::words(), for which notHanded() reports a listener's failure without its values.
+    public function test_a_mails_failed_hand_over_carries_no_value(): void
+    {
+        Exceptions::fake();
+        config(['plexus.queue.connection' => 'missing']);
+        Event::listen(RunEnded::class, function (RunEnded $event) {
+            throw new QueryException('testing', 'insert into "seen" ("input") values (?)', [json_encode($event->run->input)], new \PDOException('No such table.'));
+        });
+
+        try {
+            $this->app->make(QueuedRuns::class)->ask($this->flow, ['mailbox' => 'support', 'fields' => ['subject' => 'SECRET-4711'], 'text' => 'Hi'], 'mail');
+            $this->fail('The exception of the queue was not let out.');
+        } catch (\InvalidArgumentException) {
+        }
+
+        [$reported] = Exceptions::reported();
+        $this->assertStringNotContainsString('SECRET-4711', (string) $reported);
+    }
+
     public function test_the_exception_of_the_queue_is_the_one_let_out_when_a_listener_throws_as_the_run_is_closed()
     {
         Exceptions::fake();
@@ -351,13 +370,32 @@ class QueuedRunsTest extends TestCase
             try {
                 $runs->ask($this->flow, ['text' => 'Hi'], $by);
                 $this->fail('Another kind of start was accepted.');
-            } catch (\InvalidArgumentException $error) {
-                $this->assertSame('A queued run is manual, schedule, webhook, record, event or flow.', $error->getMessage());
+            } catch (\InvalidArgumentException) {
             }
         }
 
         $this->assertSame(0, Run::count());
         Queue::assertNothingPushed();
+    }
+
+    // Fails without: StartedBy::MAIL in StartedBy::QUEUED
+    public function test_a_queued_run_can_be_started_by_a_mail()
+    {
+        Queue::fake();
+
+        $this->app->make(QueuedRuns::class)->ask($this->flow, ['text' => 'Hi'], StartedBy::MAIL);
+
+        $this->assertSame(['mail', 'queued'], [Run::sole()->triggered_by, Run::sole()->status]);
+    }
+
+    // Fails without: the sentence of a queued run's kinds composed from StartedBy::QUEUED
+    public function test_an_unknown_kind_is_refused_with_the_queued_kinds_named()
+    {
+        Queue::fake();
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('A queued run is manual, schedule, webhook, record, event, flow or mail.');
+
+        $this->app->make(QueuedRuns::class)->ask($this->flow, ['text' => 'Hi'], 'cron');
     }
 
     // Fails without: StartedBy::FLOW in StartedBy::QUEUED

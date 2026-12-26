@@ -308,6 +308,7 @@ function notOnOffer(source: Field['options']): string | null {
     case 'histories':
     case 'records':
     case 'events':
+    case 'mailboxes':
       return 'not registered here'
     case 'knowledge':
       return 'not in this version'

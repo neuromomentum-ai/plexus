@@ -6,6 +6,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
@@ -270,7 +271,7 @@ class TriggerNodesTest extends TestCase
 
         $this->assertSame([
             'start: no record is registered as "orders"',
-            'start: condition 2 needs exactly one of changed, equals, not_equals and in',
+            'start: condition 2 needs exactly one of changed, equals, not_equals, in, contains and not_contains',
         ], $this->problemsOf($this->graphOf($trigger)));
     }
 
@@ -470,5 +471,103 @@ class TriggerNodesTest extends TestCase
             ],
             $nodes['trigger.event']['form'],
         );
+    }
+
+    private function mailProblems(array $config): array
+    {
+        $this->registry()->mailbox('support');
+
+        return $this->problemsOf($this->mailGraph($config));
+    }
+
+    private function mailGraph(array $config): array
+    {
+        return [
+            'schema' => 1,
+            'nodes' => [
+                ['id' => 'start', 'type' => 'trigger.mail', 'config' => $config],
+                ['id' => 'end', 'type' => 'output', 'config' => ['text' => 'About {{ input.fields.subject }}']],
+            ],
+            'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'end']],
+        ];
+    }
+
+    // Fails without: MailTrigger::uses() giving mailbox:<name>, and problems() letting a registered mailbox through.
+    public function test_a_mail_trigger_names_a_registered_mailbox(): void
+    {
+        $this->registry()->mailbox('support');
+
+        $graph = Graph::fromArray($this->mailGraph(['mailbox' => 'support']), $this->registry());
+
+        $this->assertContains('mailbox:support', $graph->uses());
+    }
+
+    // Fails without: a mail trigger with no mailbox chosen being a problem.
+    public function test_a_mail_trigger_with_no_mailbox_says_so(): void
+    {
+        $this->assertSame(['start: no mailbox is registered as ""'], $this->mailProblems([]));
+    }
+
+    // Fails without: the mailbox being the first of the node's problems.
+    public function test_a_mail_trigger_of_an_unregistered_mailbox_says_so(): void
+    {
+        $problems = $this->mailProblems(['mailbox' => 'sales', 'when' => []]);
+
+        $this->assertSame('start: no mailbox is registered as "sales"', $problems[0]);
+    }
+
+    // Fails without: the conditions checked against MailTrigger::FIELDS, with no list of events.
+    public function test_a_mail_triggers_conditions_are_checked_against_the_four_fields(): void
+    {
+        $when = [['field' => 'body', 'equals' => 'x'], ['field' => 'subject', 'changed' => true]];
+
+        $this->assertSame([
+            'start: condition 1: "body" is not among the mail\'s fields',
+            'start: condition 2: changed needs a record whose events list updated',
+        ], $this->mailProblems(['mailbox' => 'support', 'when' => $when]));
+    }
+
+    // Fails without: MailTrigger::gives() listing the mailbox and the four texts under fields.
+    public function test_a_mail_trigger_gives_its_mailbox_and_four_texts(): void
+    {
+        $this->registry()->mailbox('support');
+
+        $this->assertSame([
+            ['path' => 'mailbox', 'type' => 'string'],
+            ['path' => 'fields', 'type' => 'group'],
+            ['path' => 'fields.from', 'type' => 'string'],
+            ['path' => 'fields.to', 'type' => 'string'],
+            ['path' => 'fields.subject', 'type' => 'string'],
+            ['path' => 'fields.text', 'type' => 'string'],
+        ], $this->registry()->nodeType('trigger.mail')->gives(['mailbox' => 'support']));
+    }
+
+    // Fails without: gives() answering null for a mailbox nobody registered.
+    public function test_a_mail_trigger_of_an_unregistered_mailbox_gives_nothing(): void
+    {
+        $this->assertNull($this->registry()->nodeType('trigger.mail')->gives(['mailbox' => 'sales']));
+    }
+
+    private function mailOutput(array $input): array
+    {
+        return $this->registry()->nodeType('trigger.mail')->run(['mailbox' => 'support'], new RunContext($input))->output;
+    }
+
+    // Fails without: run() putting out the four fields alone, each that the input holds no text for as ''.
+    public function test_a_mail_trigger_puts_out_four_texts_whatever_it_is_given(): void
+    {
+        $empty = ['from' => '', 'to' => '', 'subject' => '', 'text' => ''];
+
+        $this->assertSame(
+            ['mailbox' => 'support', 'fields' => ['from' => 'ann@example.com'] + $empty],
+            $this->mailOutput(['mailbox' => 'support', 'fields' => ['from' => 'ann@example.com', 'subject' => 1042, 'cc' => 'x']]),
+        );
+        $this->assertSame(['mailbox' => 'support', 'fields' => $empty], $this->mailOutput(['mailbox' => 'support']));
+    }
+
+    // Fails without: run() filling the mailbox the input does not hold.
+    public function test_a_mail_trigger_puts_out_an_empty_mailbox_where_it_is_given_none(): void
+    {
+        $this->assertSame('', $this->mailOutput(['text' => 'Hello'])['mailbox']);
     }
 }

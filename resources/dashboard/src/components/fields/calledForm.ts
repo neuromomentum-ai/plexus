@@ -10,7 +10,7 @@ export interface CalledForm {
   version: number
   /** The fields to draw, one text where the version names none; null where nothing names those of its event, they are being read, or the form cannot show them. */
   fields: InputField[] | null
-  /** The record, the event or the flow whose name the run is given. */
+  /** The record, the event, the flow or the mailbox whose name the run is given. */
   source: StartSource | null
   /** Where the fields come from: the version, no field named by it, fields it names that the form cannot show, the newest start the called flow kept, or a read under way. */
   from: 'version' | 'text' | 'unshown' | 'kept' | 'reading'

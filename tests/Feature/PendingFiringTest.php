@@ -148,11 +148,6 @@ class PendingFiringTest extends TestCase
         return $next;
     }
 
-    private function oneAnHour(Flow $flow): void
-    {
-        $flow->update(['settings' => $flow->settings + ['limits' => [['name' => 'each', 'by' => 'caller', 'max' => 1, 'per_hours' => 1]]]]);
-    }
-
     /** What a tick's sweep counted, less each 0 and no fault. */
     private function sweep(): array
     {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { NOTHING_SAID, type ReturnsRead } from '../../returns'
 import type { Field, Registry, ReturnedField } from '../../types'
+import { optionsOf } from '../../registry'
 import { startSource } from './registered'
+import { choiceOptions } from './values'
 import { triggerNode } from '../../graph/testing'
 
 describe('startSource', () => {
@@ -67,5 +69,23 @@ describe('startSource', () => {
       expect(of({ fields: ['id'] }, null)).toBeNull()
       expect(of({ flow: '' }, null)).toBeNull()
     })
+  })
+})
+
+describe('the choice of a mailbox', () => {
+  const field: Field = { key: 'mailbox', label: 'Mailbox', kind: 'choice', options: 'mailboxes' }
+  const offered = (...names: string[]) => optionsOf(field, { registry: { mailboxes: names.map((name) => ({ name, fields: [] })) } as unknown as Registry, knowledge: [], skills: [], graph: { nodes: [] } })
+
+  // Fails without: a mailbox field offers nothing, or sorts what the registry hands in its own order.
+  it('offers the registered mailboxes for a mailbox field', () => {
+    expect(offered('support', 'sales').map((option) => option.value)).toEqual(['support', 'sales'])
+  })
+
+  // Fails without: a stored mailbox that is gone is dropped from the list, or said as a value outside a fixed one.
+  it('keeps a stored mailbox that is not registered, marked as gone', () => {
+    expect(choiceOptions('billing', offered('support'), 'mailboxes')).toEqual([
+      { value: 'support', label: 'support' },
+      { value: 'billing', label: 'billing (not registered here)' },
+    ])
   })
 })

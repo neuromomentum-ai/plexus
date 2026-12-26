@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { VIEWER } from './demo'
+import { filledFromTheMail, MAIL_FLOW } from './mail'
 import { changed, field, fileText, groupOf, regionOf, type Row, recordsDialogs, said, saveCase, scan, sideways } from './page'
 import { DISCARD, pressLine, servedAs } from './kept'
 
@@ -1183,6 +1184,14 @@ test.describe("a case's turn, drawn by what the newest version takes", () => {
 
     await expect(page.getByRole('combobox', { name: 'Fill it from an earlier run', exact: true })).toHaveCount(0)
     await expect(page.getByText(KEPT, { exact: true })).toHaveCount(0)
+  })
+
+  // Fails without: the four fields of a mail as a turn's, and the kept mail among what fills them.
+  test('the first case of a flow a mail starts is filled from the mail its trigger kept', async ({ page }) => {
+    await page.goto(`${MAIL_FLOW}/case-set`)
+    await expect(turnOf(page).getByRole('textbox')).toHaveCount(4)
+
+    await filledFromTheMail(page, turnOf(page))
   })
 
   test("examples/news.json's first case opens with its three items under items, and a save with no change sends the turn as stored", async ({ page }) => {

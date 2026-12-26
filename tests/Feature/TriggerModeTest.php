@@ -787,6 +787,35 @@ class TriggerModeTest extends TestCase
         ], [Mode::noRuns('flow'), Mode::noRuns('record')]);
     }
 
+    // Fails without: noRuns() answering null for a mail before it asks whether a worker plays the queue.
+    public function test_a_mail_trigger_names_no_reason_on_a_host_with_no_worker(): void
+    {
+        config(['plexus.queue.connection' => 'sync']);
+
+        $this->assertSame([null, Mode::NO_RUNS], [Mode::noRuns('mail'), Mode::noRuns('record')]);
+    }
+
+    // Fails without: the mail's row in Trigger::KINDS, which gives whyNot() a trigger to refuse.
+    public function test_a_mail_trigger_whose_mailbox_is_gone_cannot_be_turned_on(): void
+    {
+        $trigger = $this->trigger($this->listeningToMail(mode: null));
+        $this->app->forgetInstance(Registry::class);
+
+        $this->assertSame([Mode::FIXED, null, null], array_map(fn (string $mode) => Mode::whyNot($trigger, $mode, $this->registry()), Mode::ALL));
+    }
+
+    // Fails without: differs() reading the registry as it is now for a mail.
+    public function test_a_mail_trigger_can_be_turned_on_once_its_mailbox_is_registered_again(): void
+    {
+        $trigger = $this->trigger($this->listeningToMail(mode: null));
+        $this->app->forgetInstance(Registry::class);
+        $this->assertSame(Mode::FIXED, Mode::whyNot($trigger, Mode::ON, $this->registry()));
+
+        $this->registry()->mailbox('support');
+
+        $this->assertNull(Mode::whyNot($trigger, Mode::ON, $this->registry()));
+    }
+
     // Fails without: each refusal of --trigger ahead of the save.
     public function test_the_command_refuses_what_cannot_be_set_and_changes_nothing(): void
     {
@@ -794,7 +823,7 @@ class TriggerModeTest extends TestCase
         Flow::create(['slug' => 'empty', 'name' => 'Empty']);
         $this->flowAt(['type' => 'trigger.manual'], null, 'by-hand');
         $file = $this->tmp(['time_limit' => 60]);
-        $none = " has no active version that starts at a record, an event or the end of a flow's run.";
+        $none = " has no active version that starts at a record, an event, the end of a flow's run or a mail.";
 
         $this->assertSame([1, 'Give a file or --trigger, not both.'], $this->command(['file' => $file, '--trigger' => 'on']));
         $this->assertSame([1, '--trigger takes on, off or trial.'], $this->command(['--trigger' => 'ON']));
@@ -840,7 +869,7 @@ class TriggerModeTest extends TestCase
         $this->betweenTheReadAndTheSave(fn () => DB::table('plexus_flows')->where('id', $flow->getKey())->update(['active_version_id' => null]));
 
         $this->assertSame(
-            [1, "follow-up has no active version that starts at a record, an event or the end of a flow's run."],
+            [1, "follow-up has no active version that starts at a record, an event, the end of a flow's run or a mail."],
             $this->command(['--trigger' => 'on']),
         );
 

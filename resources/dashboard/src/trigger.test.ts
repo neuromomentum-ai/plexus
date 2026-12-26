@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ADDRESS_WORDS, canvasLine, WATCHING_WORDS, entryWords, missedWords, NEVER_WORDS, leadWords, NO_TIME, NO_TOKEN, REVOKE_WORDS, earliestNext, rereadDelay, startedHeading, tokenWords } from './trigger'
+import { listensTo } from './graph/shape'
+import { startOf } from './startFields'
 import { eventListenerOf, listenerOf } from './listener/fixture'
 import type { FlowTrigger, ListedToken, ScheduleEntry } from './types'
 import { TIMES_QUEUE, TRIGGER_QUEUE } from './testing'
@@ -580,5 +582,21 @@ describe('canvasLine of a record trigger and an event trigger', () => {
 
     expect(canvasLine(waiting, 'trigger.flow', 4, ENDED)).toMatchObject({ strong: 'order-follow-up', rest: ': done, failed, on', word: null, said: ': done, failed. On.' })
     expect(canvasLine(flow({ kind: 'trigger.chat' }), 'trigger.flow', 4, ENDED)?.notes).toEqual(["Asleep: the active version does not start at the end of a flow's run."])
+  })
+})
+
+describe('of a mail trigger', () => {
+  const takes = { version: 4, trigger: 'trigger.mail', source: 'support', on: [], named: [], fields: null }
+
+  // Fails without: a mail trigger is read as one that listens to nothing.
+  it("reads a mail trigger's kind and source", () => {
+    expect(startOf(takes)).toMatchObject({ kind: 'mail', name: 'support' })
+    expect(listensTo('trigger.mail', { mailbox: 'support', on: ['done'] })).toEqual({ source: 'support', events: [] })
+  })
+
+  // Fails without: the box and the canvas know no words for a mail trigger.
+  it('says a flow is started by a mail', () => {
+    expect(startedHeading('trigger.mail', 4)).toEqual({ text: `${P}: by a mail`, code: null })
+    expect(canvasLine(flow({ kind: 'trigger.record', schedules: [] }), 'trigger.mail', 4, { mailbox: 'support' })?.notes).toEqual(['Asleep: the active version does not start at a mail.'])
   })
 })

@@ -452,6 +452,22 @@ class PiecesTest extends TestCase
         $this->assertSame(['reads input.event.x, and start gives no event.x'], $pieces['gone']['end']);
     }
 
+    // Fails without: a mail trigger judging its mailbox and its fields, which hold the four texts alone.
+    public function test_a_mail_triggers_pieces_start_at_mailbox_or_fields()
+    {
+        $this->registry()->mailbox('support');
+        $paths = ['input.mailbox', 'input.fields.subject', 'input.fields.cc', 'input.text'];
+
+        $pieces = $this->pieces([GraphTest::node('start', 'trigger.mail', ['mailbox' => 'support']), $this->reader($paths)]);
+
+        $this->assertSame([
+            'input.mailbox' => Pieces::KNOWN,
+            'input.fields.subject' => Pieces::KNOWN,
+            'input.fields.cc' => Pieces::GONE,
+            'input.text' => Pieces::UNSAID,
+        ], $pieces['states']['end']);
+    }
+
     // Fails without: a flow trigger's input being judged by its keys and the paths that may go.
     public function test_a_flow_triggers_input_is_judged_by_its_keys_and_named_paths()
     {

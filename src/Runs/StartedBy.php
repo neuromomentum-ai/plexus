@@ -25,12 +25,14 @@ final class StartedBy
 
     public const string SUBFLOW = 'subflow';
 
+    public const string MAIL = 'mail';
+
     /** Every kind of start a run's row can hold, in the order the runs' filter accepts them. */
-    public const array ALL = [self::MANUAL, self::CHAT, self::EVALUATION, self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT, self::FLOW, self::SUBFLOW];
+    public const array ALL = [self::MANUAL, self::CHAT, self::EVALUATION, self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT, self::FLOW, self::SUBFLOW, self::MAIL];
 
     /** The kinds a queued run can be asked by. */
-    public const array QUEUED = [self::MANUAL, self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT, self::FLOW];
+    public const array QUEUED = [self::MANUAL, self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT, self::FLOW, self::MAIL];
 
     /** The kinds no one was watching. */
-    public const array UNATTENDED = [self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT, self::FLOW, self::SUBFLOW];
+    public const array UNATTENDED = [self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT, self::FLOW, self::SUBFLOW, self::MAIL];
 }

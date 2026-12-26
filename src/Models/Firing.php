@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Runs\Origin;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Triggers\Fired;
 
@@ -46,6 +47,12 @@ final class Firing extends Model
             'subject' => $fired->subject === null ? null : mb_substr($fired->subject, 0, Lengths::KEY),
             'input' => $fired->input,
         ] + ($fired->origin?->columns() ?? ['origin_run_id' => null, 'origin_depth' => 0, 'chain_run_id' => null]));
+    }
+
+    /** The subject a page may see; null for a mail, whose stored subject is its hashed key. */
+    public function shownSubject(): ?string
+    {
+        return $this->kind === StartedBy::MAIL ? null : $this->subject;
     }
 
     /** The run being played as the event was raised, as of() stored it; null when none was. */

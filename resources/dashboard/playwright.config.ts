@@ -25,10 +25,10 @@ import { defineConfig } from '@playwright/test'
 // lists, and deletes every token it made (`e2e-…`), also when a test fails.
 // schedules-setting.spec.ts (triggers-writing) sets times of the flows `stock-check` and `daily-news` from the
 // Schedules page, and puts back the times of both, also when a test fails.
-// listener-setting.spec.ts (triggers-writing) sets the modes of the triggers of the flows `order-follow-up`, which it has
-// watch again, and `order-archive`, which it turns off again, also when a test fails; the watch the first was seeded with,
-// its count and its firings, does not come back, and each mode it sets, by a press or in putting it back, leaves a line in
-// the flow's history of settings, which stays.
+// listener-setting.spec.ts (triggers-writing) sets the modes of the triggers of the flows `order-follow-up` and `support-mail`,
+// which it has watch again, and `order-archive`, which it turns off again, also when a test fails; the watches the first two
+// were seeded with, their counts and firings, do not come back, and each mode it sets, by a press or in putting it back,
+// leaves a line in the flow's history of settings, which stays.
 // flow-trigger.spec.ts (triggers-writing) saves versions of the flow `audit-trail`, which stay and are never activated, and
 // sets the mode of the trigger of `paid-thanks-digest`, which it has watch again, also when a test fails; the watch it was
 // seeded with does not come back.
@@ -46,8 +46,8 @@ import { defineConfig } from '@playwright/test'
 // editing.spec.ts saves and whose Save button they read: so they stand in a project with a demo of its own.
 // rows.spec.ts (values) saves versions of the flow `rated`, and untouched.spec.ts (values) of the flow `shapable`, whose
 // versions shape.spec.ts saves in the `dashboard` project.
-// forms.spec.ts (forms) saves versions of the flows `editable`, `reviewed` and `paused` and adds two models to the catalog,
-// which every node's Model list offers.
+// forms.spec.ts (forms) saves versions of the flows `editable`, `reviewed`, `paused` and `audit-trail` and adds two models to the
+// catalog, which every node's Model list offers.
 // subflow.spec.ts (subflow) saves and activates a version of the flow `customer-note`, drafts and saves versions of
 // `paid-order-thanks`, whose cases it edits, answers the run that waits, and starts one more and stops it; its demo
 // alone is seeded with the flows that call flows.

@@ -294,4 +294,59 @@ class RegistryTest extends TestCase
 
         (new Registry)->event('paid', 'App\\Paid', fn () => [], holds: $holds);
     }
+
+    // Fails without: Registry::mailbox() keeping the name for hasMailbox() and mailboxes() to answer
+    public function test_a_mailbox_is_registered_by_name(): void
+    {
+        $registry = new Registry;
+        $registry->mailbox('support');
+
+        $this->assertTrue($registry->hasMailbox('support'));
+        $this->assertFalse($registry->hasMailbox('sales'));
+        $this->assertSame(['support'], $registry->mailboxes());
+    }
+
+    // Fails without: Registry::mailbox() checking the name as record() checks a record's
+    public function test_a_mailbox_name_is_checked_as_a_source_name_is(): void
+    {
+        foreach (['no spaces', '', str_repeat('a', 65)] as $name) {
+            try {
+                (new Registry)->mailbox($name);
+                $this->fail("The name \"{$name}\" was accepted.");
+            } catch (InvalidArgumentException $error) {
+                $this->assertSame("A source's name is 1 to 64 of A-Z, a-z, 0-9, _ and -: \"{$name}\".", $error->getMessage());
+            }
+        }
+    }
+
+    // Fails without: the mailboxes kept by name, so a name registered again stays one
+    public function test_the_same_mailbox_twice_is_listed_once(): void
+    {
+        $registry = new Registry;
+        $registry->mailbox('support');
+        $registry->mailbox('support');
+
+        $this->assertSame(['support'], $registry->mailboxes());
+    }
+
+    // Fails without: mailboxes() sorting the names, as records() does
+    public function test_the_mailboxes_are_sorted(): void
+    {
+        $registry = new Registry;
+        $registry->mailbox('support');
+        $registry->mailbox('sales');
+
+        $this->assertSame(['sales', 'support'], $registry->mailboxes());
+    }
+
+    // Fails without: the mailboxes kept apart from the records
+    public function test_a_mailbox_and_a_record_may_share_a_name(): void
+    {
+        $registry = new Registry;
+        $registry->record('orders', 'App\\Order', ['id']);
+        $registry->mailbox('orders');
+
+        $this->assertTrue($registry->hasRecord('orders'));
+        $this->assertTrue($registry->hasMailbox('orders'));
+    }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { h, nextTick, ref, shallowReactive } from 'vue'
-import { lastOf, triggerEventListenerOf, triggerListenerOf, triggersFlowOf } from '../triggers/fixture'
+import { lastOf, triggerEventListenerOf, triggerListenerOf, triggerMailListenerOf, triggersFlowOf } from '../triggers/fixture'
 import type { TriggersFlow } from '../types'
 import TriggersOfFlows from './TriggersOfFlows.vue'
 import { NO_TRIGGER_QUEUE, mountsApps, words, LinkStub } from '../testing'
@@ -462,5 +462,24 @@ describe('TriggersOfFlows: the focus', () => {
     list().focusList()
     expect(document.activeElement).toBe(root.querySelector('section[aria-label="The triggers"]'))
     expect(list().holdsFocus()).toBe(true)
+  })
+})
+
+describe('a mail trigger in the list', () => {
+  const mail = triggersFlowOf({ slug: 'support-mail', name: 'Support mail', listener: triggerMailListenerOf(), last: null, day: none })
+
+  // Fails without: the mail's word in KINDS of the page.
+  it("draws a mail trigger's row with its kind and the mailbox", () => {
+    const { rows } = draw({ flows: [mail] })
+
+    expect(pieces(rows[0]!.children[1]!)).toBe('Mail support 1 condition')
+  })
+
+  // Fails without: the note of the list left out of a mail trigger's row.
+  it("fills a mail trigger's Turn on though the list has a note", () => {
+    const { rows } = draw({ flows: [mail, triggersFlowOf()], queue: NO_TRIGGER_QUEUE })
+    const filled = rows.map((row) => row.querySelector('button')!.classList.contains('primary-action'))
+
+    expect(filled).toEqual([true, false])
   })
 })

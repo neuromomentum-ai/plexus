@@ -142,7 +142,7 @@ class TriggersEndpointTest extends TestCase
             'migrated' => true,
             'queue' => null,
             'can' => ['trigger' => true],
-            'registered' => ['records' => ['invoices', 'orders'], 'events' => ['order-paid']],
+            'registered' => ['records' => ['invoices', 'orders'], 'events' => ['order-paid'], 'mailboxes' => []],
             'flows' => [],
         ], $this->triggers());
     }
@@ -222,7 +222,7 @@ class TriggersEndpointTest extends TestCase
         $this->assertNull($last['none']);
     }
 
-    // Fails without: the quiet flows' ids and each kind of Trigger::KINDS written into the statement for the last runs
+    // Fails without: the quiet flows' ids and each of Trigger::words() written into the statement for the last runs
     public function test_the_last_runs_of_flows_quiet_for_the_day_are_asked_for_with_no_bound_value(): void
     {
         $this->ranAt($this->listening(slug: 'one'), now()->subDays(2));
@@ -232,7 +232,7 @@ class TriggersEndpointTest extends TestCase
 
         $this->assertCount(1, $older);
         $this->assertStringNotContainsString('?', $older[0]);
-        $this->assertStringContainsString("triggered_by in ('".implode("', '", Trigger::KINDS)."')", $older[0]);
+        $this->assertStringContainsString("triggered_by in ('".implode("', '", Trigger::words())."')", $older[0]);
     }
 
     // Fails without: the kinds of a trigger alone counted, the refused ones apart
@@ -365,7 +365,7 @@ class TriggersEndpointTest extends TestCase
             $this->assertSame([], self::on('plexus_listeners', $statements));
             $this->assertSame([], self::on('plexus_firings', $statements));
             $this->assertSame([
-                'migrated' => false, 'queue' => null, 'can' => ['trigger' => true], 'registered' => ['records' => ['orders'], 'events' => []], 'flows' => [],
+                'migrated' => false, 'queue' => null, 'can' => ['trigger' => true], 'registered' => ['records' => ['orders'], 'events' => [], 'mailboxes' => []], 'flows' => [],
             ], $this->triggers());
         });
     }
@@ -408,26 +408,27 @@ class TriggersEndpointTest extends TestCase
     }
 
     // Fails without: the flows, their versions, their runs and what waits each read in one statement for all the flows
-    public function test_ten_flows_make_no_more_statements_than_two(): void
+    public function test_fifteen_flows_make_no_more_statements_than_three(): void
     {
-        // Of each two one gathers and ran today, and the other ran before the day.
-        $two = function (int $number): void {
+        // Of each three one gathers and ran today, one ran before the day and one starts at a mail.
+        $three = function (int $number): void {
             $this->ran($this->listening(slug: "gathers-{$number}", coalesce: 30));
             $this->ranAt($this->listening(mode: 'trial', slug: "watches-{$number}"), now()->subDays(2));
+            $this->ran($this->listeningToMail(slug: "mails-{$number}"), 'mail');
         };
-        $two(1);
+        $three(1);
         $this->statements();
-        $ofTwo = $this->statements();
+        $ofThree = $this->statements();
 
         foreach (range(2, 5) as $number) {
-            $two($number);
+            $three($number);
         }
-        $ofTen = $this->statements();
+        $ofFifteen = $this->statements();
 
-        $this->assertCount(10, $this->triggers()['flows']);
-        $this->assertNotEmpty($ofTwo);
-        $this->assertSame(count($ofTwo), count($ofTen), implode("\n", $ofTen));
-        $this->assertStringNotContainsString('cases', implode("\n", self::on('plexus_flows', $ofTen)));
+        $this->assertCount(15, $this->triggers()['flows']);
+        $this->assertNotEmpty($ofThree);
+        $this->assertSame(count($ofThree), count($ofFifteen), implode("\n", $ofFifteen));
+        $this->assertStringNotContainsString('cases', implode("\n", self::on('plexus_flows', $ofFifteen)));
     }
 
     // Fails without: a flow trigger's flow listed as any, with its conditions, and the runs of the kind `flow` its last and its day's
@@ -485,5 +486,47 @@ class TriggersEndpointTest extends TestCase
         foreach ($statements as $sql) {
             $this->assertStringStartsWith('select', strtolower(ltrim($sql, '( ')), $sql);
         }
+    }
+
+    // Fails without: a row, a last run and a day for a flow that a mail starts.
+    public function test_a_mail_trigger_is_listed(): void
+    {
+        $this->listeningToMail();
+        $this->handOver();
+
+        $row = $this->row('mailed');
+
+        $this->assertSame(['mail', 'support'], [$row['listener']['kind'], $row['listener']['source']]);
+        $this->assertSame([Run::query()->sole()->getKey(), ['started' => 1, 'refused' => 0]], [$row['last']['id'], $row['day']]);
+    }
+
+    // Fails without: `mailboxes` among the registered names.
+    public function test_the_registered_mailboxes_are_handed_sorted(): void
+    {
+        $plexus = $this->app->make(Plexus::class);
+        $plexus->mailbox('support');
+        $plexus->mailbox('sales');
+
+        $this->assertSame(['sales', 'support'], $this->triggers()['registered']['mailboxes']);
+    }
+
+    // Fails without: the note left out where every listed trigger is a mail's.
+    public function test_a_host_with_no_worker_gets_no_note_for_mail_triggers_alone(): void
+    {
+        $this->listeningToMail();
+        config(['plexus.queue.connection' => null, 'queue.default' => 'sync']);
+
+        $this->assertCount(1, $this->triggers()['flows']);
+        $this->assertNull($this->triggers()['queue']);
+    }
+
+    // Fails without: the sentence of a list that holds a mail trigger beside another kind.
+    public function test_a_host_with_no_worker_says_that_only_a_mail_trigger_can_start_a_run(): void
+    {
+        $this->listeningToMail();
+        $this->listening();
+        config(['plexus.queue.connection' => null, 'queue.default' => 'sync']);
+
+        $this->assertSame("Only a mail trigger can start a run on this host: its queue would play any other trigger's run inside the process that asked for it.", $this->triggers()['queue']);
     }
 }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api'
 import { eventFields, type FlowSource, formOfTakes, givenLines, keptFields, recordFields, startForm, startOf, withSource } from './startFields'
 import type { InputTakes, TypedName } from './types'
-import { ORDER } from './components/fields/testing'
+import { MAIL_FIELDS, ORDER } from './components/fields/testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -82,6 +82,29 @@ describe('startOf and startForm', () => {
   it("writes the record's or the event's name first, over one the input holds", () => {
     expect(withSource({ kind: 'record', name: 'orders', named: [], on: [] }, { key: '1042', record: 'carts' })).toEqual({ record: 'orders', key: '1042' })
     expect(Object.keys(withSource({ kind: 'event', name: 'order-paid', named: [], on: [] }, { fields: {} }))).toEqual(['event', 'fields'])
+  })
+})
+
+describe("a mail trigger's start", () => {
+  const mail = () => startOf(takes({ trigger: 'trigger.mail', source: 'support', named: MAIL_FIELDS }))!
+
+  // Fails without: a mail trigger read as no start, so Run now and a case are given a text box.
+  it("gives a mail trigger's start the four text fields in order", () => {
+    expect(startForm(mail(), [])).toEqual([field('fields', { type: 'group', fields: ['from', 'to', 'subject', 'text'].map((name) => field(name)) })])
+  })
+
+  // Fails without: the mailbox written under the kind's word, which the input does not hold.
+  it("writes a mail trigger's mailbox under its own key", () => {
+    expect(withSource(mail(), { fields: {} })).toEqual({ mailbox: 'support', fields: {} })
+  })
+
+  // Fails without: the panel names the source `mail`, or says the fields are named where an event is registered.
+  it('names the mailbox first among what a run is given', () => {
+    const { note, lines } = givenLines({ kind: 'mail', name: 'support', named: MAIL_FIELDS, on: [] }, [])
+
+    expect(note).toBeUndefined()
+    expect(lines.map((line) => line.path)).toEqual(['mailbox', 'fields › from', 'fields › to', 'fields › subject', 'fields › text'])
+    expect(lines[0]!.words).toBe('Text, always support')
   })
 })
 

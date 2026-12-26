@@ -120,7 +120,8 @@ final class Pieces
 
     /**
      * A key of a trigger's input. The four that pass their input on never refuse one; a record's firing and a flow's
-     * end are judged whole, an event's by its event and fields alone; a host's own trigger says nothing of it.
+     * end are judged whole, an event's by its event and fields alone, a mail's by its mailbox and fields; a host's
+     * own trigger says nothing of it.
      *
      * @param  array{type: mixed, config: array<string, mixed>, node: ?Node}  $trigger
      * @param  ?list<array{path: string, type: string, list?: true}>  $given
@@ -142,6 +143,7 @@ final class Pieces
         $judged = match ($type) {
             'trigger.record' => in_array($first, self::FIRING, true),
             'trigger.event' => in_array($first, ['event', 'fields'], true),
+            'trigger.mail' => in_array($first, ['mailbox', 'fields'], true),
             'trigger.flow' => isset(FlowTrigger::GIVEN[$first]),
             default => false,
         };

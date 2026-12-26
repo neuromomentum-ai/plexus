@@ -20,12 +20,10 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
-use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Tests\Support\ClosureFlow;
-use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
@@ -81,21 +79,6 @@ class FiringTest extends TestCase
         $this->makeOrdersTable();
 
         return Order::withoutEvents(fn () => $this->order());
-    }
-
-    /** The node after the trigger does $does, in the place of keeping what it was given. */
-    private function theNodeDoes(Closure $does): void
-    {
-        $this->app->make(Registry::class)->node(new ClosureNode('keeps', function () use ($does) {
-            $does();
-
-            return new Outcome('out', ['text' => 'Done.']);
-        }));
-    }
-
-    private function oneAnHour(Flow $flow): void
-    {
-        $flow->update(['settings' => $flow->settings + ['limits' => [['name' => 'each', 'by' => 'caller', 'max' => 1, 'per_hours' => 1]]]]);
     }
 
     /** Plays the queued runs one after another, those they queue too. */

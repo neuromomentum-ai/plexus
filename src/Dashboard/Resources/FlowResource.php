@@ -30,8 +30,8 @@ final class FlowResource
     }
 
     /**
-     * The runs a schedule, a webhook, a record, an event, a flow's end or a call from a flow asked for that did not
-     * end well, since the day, of each flow: one grouped query for the whole list, none for no flow. The bound is the
+     * The runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail asked for that did
+     * not end well, since the day, of each flow: one grouped query for the whole list, none for no flow. The bound is the
      * one the runs list applies for `from`, so a card's number and the list its link opens are one.
      *
      * @param  list<int>  $flowIds

@@ -20,7 +20,7 @@ use Workbench\App\DemoProduct;
 use Workbench\App\Providers\DemoServiceProvider;
 use Workbench\Database\Seeders\DemoSeeder;
 
-/** The demo's flows that start at a record and at an event: what listener.spec.ts, listener-setting.spec.ts and triggers-page.spec.ts of resources/dashboard/e2e stand on. */
+/** The demo's flows that start at a record, at an event and at a mail: what listener.spec.ts, listener-setting.spec.ts and triggers-page.spec.ts of resources/dashboard/e2e stand on. */
 class DemoListenersTest extends TestCase
 {
     use RefreshDatabase;
@@ -160,8 +160,8 @@ class DemoListenersTest extends TestCase
         }
     }
 
-    // Fails without: the ten flows of the Triggers page: two off, and the runs of each within the day, the last of one with a cost.
-    public function test_the_triggers_page_lists_ten_flows_with_their_last_runs_and_their_day(): void
+    // Fails without: the eleven flows of the Triggers page: two off, and the runs of each within the day, the last of one with a cost.
+    public function test_the_triggers_page_lists_eleven_flows_with_their_last_runs_and_their_day(): void
     {
         $read = $this->getJson('/plexus/api/triggers')->assertOk()->json();
 
@@ -176,11 +176,22 @@ class DemoListenersTest extends TestCase
             ['refund-note', ['done'], 'trial', null, ['started' => 0, 'refused' => 0]],
             ['restock', ['updated'], 'on', ['done', null, '0.002200'], ['started' => 0, 'refused' => 0]],
             ['supplier-follow-up', ['done'], 'on', ['refused', 'chain_budget', null], ['started' => 0, 'refused' => 0]],
+            ['support-mail', [], 'trial', null, ['started' => 0, 'refused' => 0]],
             ['thanks-note', [], 'off', null, ['started' => 0, 'refused' => 0]],
         ], array_map(fn (array $flow) => [
             $flow['slug'], $flow['listener']['events'], $flow['listener']['mode'],
             $flow['last'] === null ? null : [$flow['last']['status'], $flow['last']['failure'], $flow['last']['cost_usd']], $flow['day'],
         ], $read['flows']));
+    }
+
+    // Fails without: the demo's mailbox, the flow that listens to it, and the mail handed over while it watched.
+    public function test_the_demo_has_a_mail_trigger_with_a_kept_mail(): void
+    {
+        $listener = $this->getJson('/plexus/api/flows/support-mail')->assertOk()->json('trigger.listener');
+        $starts = $this->getJson('/plexus/api/flows/support-mail/starts')->assertOk()->json('starts');
+
+        $this->assertSame(['mail', 'support', 'trial', 1], [$listener['kind'], $listener['source'], $listener['mode'], $listener['kept']]);
+        $this->assertSame(['Invoice 1042 is wrong'], array_column(array_column(array_column($starts, 'input'), 'fields'), 'subject'));
     }
 
     // Fails without: a refusal for the rate stored as Firings::ask() stores one.

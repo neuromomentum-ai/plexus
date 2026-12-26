@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Nodes;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Triggers\Conditions;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
@@ -31,7 +32,7 @@ class EventTrigger extends Node
 
     public function uses(array $config): array
     {
-        return is_string($config['event'] ?? null) ? ["event:{$config['event']}"] : [];
+        return is_string($config['event'] ?? null) ? [Trigger::prefix(StartedBy::EVENT).":{$config['event']}"] : [];
     }
 
     public function problems(array $config): array

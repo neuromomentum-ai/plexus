@@ -3,7 +3,8 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { ApiError } from '../api'
 import type { RunNowRead } from '../types'
 import RunNow from './RunNow.vue'
-import { button, controlNamed, duplicateIds, mountsApps } from '../testing'
+import { button, controlNamed, duplicateIds, mountsApps, type } from '../testing'
+import { MAIL, MAIL_FIELDS } from './fields/testing'
 
 const { get, postKeyed } = vi.hoisted(() => ({ get: vi.fn(), postKeyed: vi.fn() }))
 
@@ -295,5 +296,33 @@ describe("RunNow: a flow that starts at a record, an event or the end of a flow'
     expect(root.textContent).toContain('The fields of the event order-paid could not be read: try once more, or reload the page.')
     expect(root.textContent).not.toContain('none has been caught yet')
     expect(run.getAttribute('aria-disabled')).toBe('true')
+  })
+})
+
+describe('RunNow: a flow that a mail starts', () => {
+  async function typed(values: Record<string, string>): Promise<Element> {
+    const { root } = await opened({ ...read(null), takes: { version: 4, trigger: 'trigger.mail', source: 'support', on: [], named: MAIL_FIELDS, fields: null } })
+
+    for (const [name, value] of Object.entries(values)) {
+      await type(controlNamed(root, name) as HTMLElement, value)
+    }
+    await press(root)
+
+    return root
+  }
+
+  // Fails without: the four fields of a mail drawn by startForm(), and its mailbox written as the input's name.
+  it('sends the four fields of a mail', async () => {
+    await typed(MAIL)
+
+    expect(postKeyed.mock.calls[0]![1]).toEqual({ input: { mailbox: 'support', fields: MAIL } })
+  })
+
+  // Fails without: an empty box left out of what is sent.
+  it('leaves an empty subject out', async () => {
+    const { subject, ...rest } = MAIL
+    await typed({ ...rest, subject: '' })
+
+    expect(postKeyed.mock.calls[0]![1]).toEqual({ input: { mailbox: 'support', fields: rest } })
   })
 })

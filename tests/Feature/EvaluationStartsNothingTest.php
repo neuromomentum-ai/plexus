@@ -14,6 +14,7 @@ use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
+use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
@@ -94,6 +95,30 @@ class EvaluationStartsNothingTest extends TestCase
         $this->assertSame(1, Run::query()->count());
         Queue::assertNotPushed(RunQueued::class);
         Event::assertDispatchedTimes(RunEnded::class, 0);
+    }
+
+    // Fails without: received() asking, after its two checks, whether an evaluation plays a run
+    public function test_a_mail_handed_over_during_an_evaluation_starts_nothing()
+    {
+        $this->listeningToMail();
+        $this->listeningToMail(mode: 'trial', slug: 'watching');
+        $answered = $refused = null;
+        $first = $this->flowThat('first', function () use (&$answered, &$refused) {
+            $answered = $this->handOver();
+            foreach ([fn () => $this->handOver(mailbox: 'sales'), fn () => $this->handOver('')] as $faulty) {
+                try {
+                    $faulty();
+                } catch (\InvalidArgumentException $error) {
+                    $refused[] = $error->getMessage();
+                }
+            }
+        });
+
+        $this->evaluated($first);
+
+        $this->assertSame([[], ['No mailbox sales is registered.', 'A mail needs a key.']], [$answered, $refused]);
+        $this->assertSame([1, 0], [Run::query()->count(), Firing::query()->count()]);
+        Queue::assertNotPushed(RunQueued::class);
     }
 
     // Fails without: queue() refusing inside an evaluation before it looks for the run that holds the key

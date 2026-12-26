@@ -5848,7 +5848,7 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: 0.5.6's own heading and its first sentence under it, and v0.5.7 alone under the roadmap's Now with v0.6.0 first under Next.
+    // Fails without: 0.5.6's own heading and its first sentence under it, and v0.5.7 alone under the roadmap's Now with v0.5.8 first under Next, before v0.6.0.
     public function test_the_changelog_dates_0_5_6_and_the_roadmap_goes_on_from_v0_5_7(): void
     {
         $this->assertStringContainsString("\n\n## [0.5.6] - 2026-12-26\n\nA flow can call another flow at one of its steps ", $this->page('CHANGELOG.md'));
@@ -5856,7 +5856,7 @@ class DocumentationTest extends TestCase
         $now = $this->between('## Now', '## Next', 'ROADMAP.md');
         $this->assertStringStartsWith("## Now\n\n### v0.5.7: A mail starts a flow\n", $now);
         $this->assertSame(1, substr_count($now, "\n### "));
-        $this->assertStringContainsString("\n## Next\n\n### v0.6.0: ", $this->page('ROADMAP.md'));
+        $this->assertMatchesRegularExpression('/\A## Next\n\n### v0\.5\.8: A better approval mail\n[^#]+\z/', $this->between('## Next', '### v0.6.0: ', 'ROADMAP.md'));
     }
 
     // Fails without: 0.5.5's own heading and its first sentence under it, and the roadmap's part of v0.5.5 taken away.

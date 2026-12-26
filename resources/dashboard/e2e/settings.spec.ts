@@ -30,6 +30,7 @@ const READ_ONLY = 'You may read these settings; changing them is for one the con
 const STALE = 'These settings were saved after you opened them: read them again.'
 const KEPT = 'Runs are kept, days'
 const WAITS = 'A wait for a person is mailed to'
+const SHOWN = "The most a wait's mail shows, in characters"
 const STEPS = 'The most steps a run may take'
 const NAMED = `${E2E_MODEL} is named by decide v2 (answer) and decide's case set: it can only be turned off.`
 
@@ -193,6 +194,8 @@ test.describe('the page', () => {
       await expect(settingEntryOf(page, name).getByText('Off in config/plexus.php', { exact: true }), name).toBeVisible()
     }
     await expect(field(page, 'Evaluations may spend a month, USD')).toHaveAccessibleDescription(/spent this month/)
+    await expect(field(page, SHOWN)).toHaveValue('20000')
+    await expect(besideField(page, SHOWN).getByText('config', { exact: true })).toBeVisible()
 
     // The wiring, read only.
     const wiring = regionOf(page, "The application's wiring")

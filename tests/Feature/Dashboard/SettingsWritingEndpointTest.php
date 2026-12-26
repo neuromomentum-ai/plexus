@@ -216,6 +216,29 @@ class SettingsWritingEndpointTest extends TestCase
         $this->assertSame(['waits.to' => 'a@x.io, b@x.io'], $this->stored());
     }
 
+    // Fails without: 'waits.shown_characters' in Options::OVERRIDABLE.
+    public function test_the_most_a_waits_mail_shows_is_saved_and_read_back()
+    {
+        $this->saveValues(['waits.shown_characters' => 5000])->assertOk();
+
+        $this->assertSame(['waits.shown_characters' => 5000], $this->stored());
+        $this->assertSame(5000, $this->app->make(Options::class)->shownCharacters());
+    }
+
+    // Fails without: the key in SettingsWriting::WHOLE and its label in SettingsWriting::LABELS.
+    public function test_the_most_a_waits_mail_shows_is_a_whole_number_above_zero_and_never_turned_off()
+    {
+        $refused = fn (mixed $value, string $sentence) => $this->saveValues(['waits.shown_characters' => $value])
+            ->assertStatus(422)->assertJsonPath('problems', ['waits.shown_characters' => [$sentence]]);
+
+        $refused(1.5, "The most a wait's mail shows, in characters must be a whole number above zero.");
+        foreach ([0, ''] as $value) {
+            $refused($value, "The most a wait's mail shows is changed here, never turned off: set a value, or go back to the value in config/plexus.php.");
+        }
+
+        $this->assertSame([], $this->stored());
+    }
+
     // Fails without: $problems[$key] = ["{$key} is not a known key."]; (SettingsWriting::valueProblems)
     public function test_a_key_that_cannot_be_set_here_or_values_that_are_no_object_are_named()
     {

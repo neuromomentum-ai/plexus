@@ -30,6 +30,7 @@ class OptionsTest extends TestCase
         'abandoned_minutes' => 20,
         'digest.to' => 'ops@example.com',
         'waits.to' => 'editor@example.com',
+        'waits.shown_characters' => 500,
     ];
 
     // Fails without: return $row === null ? config("plexus.{$key}") : $row->value; (Options::get, the config's side)
@@ -82,6 +83,26 @@ class OptionsTest extends TestCase
         $this->assertSame(['a@x.io', 'b@x.io'], $read(['a@x.io', ' b@x.io ']));
         $this->assertSame([], $read(null));
         $this->assertSame([], $read(5));
+    }
+
+    // Fails without: PositiveInt::of($this->get('waits.shown_characters')) ?? self::SHOWN_CHARACTERS
+    public function test_the_most_a_waits_mail_shows_is_20000_unless_a_whole_number_above_zero_is_set()
+    {
+        $read = fn () => $this->app->make(Options::class)->shownCharacters();
+        config(['plexus.waits' => ['to' => 'a@example.com']]);
+        $this->assertSame(20000, $read(), 'A config published with no key.');
+
+        foreach ([null, 0, -5, 'many', 1.5] as $value) {
+            config(['plexus.waits.shown_characters' => $value]);
+            $this->assertSame(20000, $read(), var_export($value, true));
+        }
+        config(['plexus.waits.shown_characters' => 500]);
+        $this->assertSame(500, $read());
+
+        Option::create(['key' => 'waits.shown_characters', 'value' => 7, 'via' => 'code']);
+        // The row is read by the next request.
+        $this->app->forgetScopedInstances();
+        $this->assertSame(7, $read());
     }
 
     // Fails without: if (! in_array($key, self::OVERRIDABLE, true)) { throw new \InvalidArgumentException(...); } (Options::row)

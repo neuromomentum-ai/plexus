@@ -95,6 +95,9 @@ final class SettingsResource
         // the sum is only the least spent.
         $month = Spending::thisMonth();
         $values['evaluations.monthly_limit_usd']['spent'] = ['usd' => $month['usd'], 'partial' => $month['partial']];
+        // Where the file holds no positive whole number, config is the default, never null.
+        $values['waits.shown_characters']['value'] = $this->options->shownCharacters();
+        $values['waits.shown_characters']['config'] = Options::shownFrom($values['waits.shown_characters']['config']);
 
         return $values;
     }

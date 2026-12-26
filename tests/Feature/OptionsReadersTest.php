@@ -229,7 +229,7 @@ class OptionsReadersTest extends TestCase
     public function test_a_stored_digest_to_mails_it()
     {
         $version = $this->decide();
-        config(['mail.default' => 'array', 'plexus.digest.to' => 'config@example.com', 'plexus.digest.per_mail' => 200, 'plexus.digest.mails' => 5]);
+        config(['mail.default' => 'array', 'plexus.digest.to' => 'config@example.com', 'plexus.digest.per_mail' => 50, 'plexus.digest.mails' => 20]);
         $run = Run::create([
             'flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done',
             'input' => ['text' => 'What do you build?'], 'output' => ['text' => 'Agent flows.', 'fixed' => false],

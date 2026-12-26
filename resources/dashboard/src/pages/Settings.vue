@@ -61,7 +61,7 @@ const { data, state, reload } = useResource<PlexusSettings>(() => 'settings')
 
 const mayChange = computed(() => data.value !== null && data.value.can.configure && data.value.migrated)
 
-const blank: ValuesForm = { max_prompt_bytes: '', max_steps: '', 'evaluations.monthly_limit_usd': '', retention_days: '', abandoned_minutes: '', 'digest.to': '', 'waits.to': '' }
+const blank: ValuesForm = { max_prompt_bytes: '', max_steps: '', 'evaluations.monthly_limit_usd': '', retention_days: '', abandoned_minutes: '', 'digest.to': '', 'waits.to': '', 'waits.shown_characters': '' }
 const opened = ref<ValuesForm>({ ...blank })
 const form = ref<ValuesForm>({ ...blank })
 const back = ref<Partial<Record<SettingKey, boolean>>>({})
@@ -165,7 +165,9 @@ const helpOf = (key: SettingKey): string => {
           ? [SETTINGS.retentionHelp]
           : ADDRESS_KEYS.includes(key)
             ? [key === 'digest.to' ? SETTINGS.digestHelp : SETTINGS.waitsHelp]
-            : []
+            : key === 'waits.shown_characters'
+              ? [SETTINGS.shownHelp]
+              : []
 
   return spoken([back.value[key] === true ? SETTINGS.backOnSave : '', ...help])
 }

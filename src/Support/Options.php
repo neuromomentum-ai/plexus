@@ -16,10 +16,13 @@ use Throwable;
 final class Options
 {
     /** The keys under config('plexus') that may be set here. */
-    public const OVERRIDABLE = ['max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd', 'retention_days', 'abandoned_minutes', 'digest.to', 'waits.to'];
+    public const OVERRIDABLE = ['max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd', 'retention_days', 'abandoned_minutes', 'digest.to', 'waits.to', 'waits.shown_characters'];
 
     /** The minutes after which a run, or an evaluation, with no ending is abandoned when the setting is not a positive whole number. */
     public const int ABANDONED_MINUTES = 15;
+
+    /** The characters of a text the mail of a wait holds when the setting is not a positive whole number. */
+    public const int SHOWN_CHARACTERS = 20000;
 
     private ?bool $migrated = null;
 
@@ -62,6 +65,18 @@ final class Options
     public function abandonedMinutes(): int
     {
         return PositiveInt::of($this->get('abandoned_minutes')) ?? self::ABANDONED_MINUTES;
+    }
+
+    /** A value of waits.shown_characters as it is read: a positive whole number, else 20000. */
+    public static function shownFrom(mixed $value): int
+    {
+        return PositiveInt::of($value) ?? self::SHOWN_CHARACTERS;
+    }
+
+    /** The most characters of a text the mail of a wait holds: waits.shown_characters, or 20000 when it is not a positive whole number. */
+    public function shownCharacters(): int
+    {
+        return self::shownFrom($this->get('waits.shown_characters'));
     }
 
     /**

@@ -7,7 +7,7 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\Log;
 use NeuroMomentum\Plexus\Models\Run;
 
-/** One mail of the digest. Every value in it came from a run's input or a model, so the view escapes all of it. */
+/** One mail of the digest. Every value in it came from a run's input or a model, so the HTML view escapes all of it. */
 class Digest extends Mailable
 {
     /** The most characters of one text that the mail shows. */
@@ -24,6 +24,7 @@ class Digest extends Mailable
             'rows' => $this->runs->each(self::reportOddData(...))->map(fn (Run $run) => [
                 'time' => $run->started_at->copy()->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s T'),
                 'flow' => $run->flow->slug,
+                'flow_name' => $run->flow->name,
                 'input' => self::shown($run->input),
                 'output' => self::shown($run->output),
                 'fixed' => (is_array($run->output) && ($run->output['fixed'] ?? false) === true) ? 'yes' : 'no',
@@ -31,7 +32,8 @@ class Digest extends Mailable
             ])->all(),
             'part' => $this->part,
             'of' => $this->of,
-        ]);
+            'app_name' => config('app.name'),
+        ])->text('plexus::digest_text');
     }
 
     /** A run whose stored input or output is not an array (a hand-written row) is shown as having none, and said once in the log. */

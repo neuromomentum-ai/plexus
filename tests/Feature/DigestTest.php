@@ -9,6 +9,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\View;
+use NeuroMomentum\Plexus\Mail\Digest;
+use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
@@ -29,8 +32,8 @@ class DigestTest extends TestCase
         config([
             'mail.default' => 'array',
             'plexus.digest.to' => 'owner@example.com',
-            'plexus.digest.per_mail' => 200,
-            'plexus.digest.mails' => 5,
+            'plexus.digest.per_mail' => 50,
+            'plexus.digest.mails' => 20,
         ]);
     }
 
@@ -64,6 +67,19 @@ class DigestTest extends TestCase
     private function body(int $index = 0): string
     {
         return $this->sent()[$index]->getOriginalMessage()->getHtmlBody();
+    }
+
+    private function text(int $index = 0): string
+    {
+        return $this->sent()[$index]->getOriginalMessage()->getTextBody();
+    }
+
+    // Fails without: `per_mail` 50 and `mails` 20 in the package's config.
+    public function test_the_packages_config_puts_50_exchanges_in_a_mail_and_20_mails_in_a_run()
+    {
+        $digest = (require __DIR__.'/../../config/plexus.php')['digest'];
+
+        $this->assertSame([50, 20], [$digest['per_mail'], $digest['mails']]);
     }
 
     public function test_it_mails_a_waiting_run_and_marks_it()
@@ -138,6 +154,10 @@ class DigestTest extends TestCase
         $this->assertStringContainsString('question 2', $this->body(0));
         $this->assertStringContainsString('question 3', $this->body(1));
         $this->assertStringContainsString('question 5', $this->body(2));
+        foreach ([0 => 'Mail 1 of 3.', 2 => 'Mail 3 of 3.'] as $index => $part) {
+            $this->assertStringContainsString('not mailed before. '.$part, $this->body($index));
+            $this->assertStringContainsString('not mailed before. '.$part, $this->text($index));
+        }
         $this->assertSame(0, Run::query()->whereNull('digested_at')->count());
     }
 
@@ -288,6 +308,8 @@ class DigestTest extends TestCase
         $this->assertStringNotContainsString('<script>', $this->body());
         $this->assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $this->body());
         $this->assertStringNotContainsString('<b>bold</b>', $this->body());
+        $this->assertStringContainsString('<script>alert(1)</script>', $this->text());
+        $this->assertStringContainsString('<b>bold</b>', $this->text());
     }
 
     public function test_a_run_without_text_a_fixed_reply_and_no_cost_show_as_they_are()
@@ -296,11 +318,9 @@ class DigestTest extends TestCase
 
         $this->artisan('plexus:digest')->assertExitCode(0);
 
-        $body = $this->body();
-        $this->assertStringContainsString('Input: -', $body);
-        $this->assertStringContainsString('Output: -', $body);
-        $this->assertStringContainsString('Fixed: yes', $body);
-        $this->assertStringContainsString('Cost: -', $body);
+        $this->assertStringContainsString('Fixed: yes', $this->body());
+        $this->assertStringContainsString('Cost: -', $this->body());
+        $this->assertMatchesRegularExpression('/Input\s+-\s+Output\s+-/', $this->text());
     }
 
     public function test_the_time_is_shown_in_the_applications_zone_with_the_zone_named()
@@ -459,8 +479,130 @@ class DigestTest extends TestCase
         $this->artisan('plexus:digest')->assertExitCode(0);
 
         $this->assertSame('Plexus digest: 1 exchange', $this->sent()[0]->getOriginalMessage()->getSubject());
-        $this->assertStringContainsString('1 exchange that a flow', $this->body());
-        $this->assertStringNotContainsString('1 exchanges', $this->body());
+        foreach ([$this->body(), $this->text()] as $part) {
+            $this->assertStringContainsString('1 exchange that a flow had with a model', $part);
+            $this->assertStringContainsString('It was not mailed before.', $part);
+            $this->assertStringNotContainsString('They were', $part);
+            $this->assertStringNotContainsString('Mail 1 of', $part);
+        }
+    }
+
+    // Fails without: the heading and the lead of several exchanges.
+    public function test_several_exchanges_are_counted_in_the_heading()
+    {
+        $this->ran();
+        $this->ran();
+
+        $this->artisan('plexus:digest')->assertExitCode(0);
+
+        $this->assertStringContainsString('>2 exchanges that a flow had with a model<', $this->body());
+        $this->assertStringContainsString('>They were not mailed before.<', $this->body());
+        $this->assertStringContainsString("2 exchanges that a flow had with a model\n\nThey were not mailed before.\n", $this->text());
+    }
+
+    // Fails without: `flow_name` in each row.
+    public function test_each_exchange_is_named_by_its_flows_name_and_keeps_the_slug_for_a_hosts_view()
+    {
+        $run = $this->ran();
+        $mail = new Digest($run->newCollection([$run]));
+
+        $this->assertStringContainsString('>Decide, then act<', $mail->render());
+        $this->assertSame('Decide, then act', $mail->viewData['rows'][0]['flow_name']);
+        $this->assertSame('decide', $mail->viewData['rows'][0]['flow']);
+        $this->assertSame(config('app.name'), $mail->viewData['app_name']);
+    }
+
+    // Fails without: the digest's view wrapped in `plexus::mail.layout`.
+    public function test_the_digest_wears_the_shared_look()
+    {
+        $this->ran();
+
+        $this->artisan('plexus:digest')->assertExitCode(0);
+
+        foreach ([
+            'src="cid:',
+            '>Weekly digest<',
+            'Sent by Plexus in '.e(config('app.name')).'.',
+            e("You get this mail because your address is in the digest's list."),
+        ] as $piece) {
+            $this->assertStringContainsString($piece, $this->body());
+        }
+    }
+
+    // Fails without: the cards' look written once in the head, not on each element of each card.
+    public function test_one_more_exchange_adds_at_most_650_bytes_beside_its_own_texts()
+    {
+        $runs = [$this->ran(), $this->ran(), $this->ran()];
+        $digest = fn (int $count) => new Digest($runs[0]->newCollection(array_slice($runs, 0, $count)));
+        $two = $digest(2)->render();
+        $mail = $digest(3);
+        $three = $mail->render();
+        $row = $mail->viewData['rows'][2];
+        $texts = array_map(fn (string $key) => strlen(e($row[$key])), ['input', 'output']);
+
+        $this->assertLessThanOrEqual(650, strlen($three) - strlen($two) - array_sum($texts));
+    }
+
+    // Fails without: `white-space:pre-wrap` on the text's own element, flush against it, or the space between the pills.
+    public function test_a_mail_program_that_drops_the_style_element_keeps_line_breaks_and_words_apart()
+    {
+        $this->ran(['input' => ['text' => "first line\n  second line"]]);
+
+        $this->artisan('plexus:digest')->assertExitCode(0);
+
+        $body = preg_replace('#<style>.*</style>#s', '', $this->body());
+        $this->assertMatchesRegularExpression('/style="[^"]*white-space:pre-wrap[^"]*">first line\n  second line</', $body);
+        $this->assertMatchesRegularExpression('/Fixed: no\s+Cost: /', strip_tags($body));
+    }
+
+    // Fails without: the flow's name or a run's text printed with `{{ }}`.
+    public function test_no_text_of_a_run_closes_the_style_element_or_a_tag()
+    {
+        Flow::query()->update(['name' => '</style><u>name</u>']);
+        $this->ran(['input' => ['text' => '</style><u>in</u>'], 'output' => ['text' => '"><u>out</u>', 'fixed' => false]]);
+
+        $this->artisan('plexus:digest')->assertExitCode(0);
+
+        $this->assertSame(1, substr_count($this->body(), '</style>'));
+        $this->assertStringNotContainsString('<u>', $this->body());
+    }
+
+    // Fails without: `->text('plexus::digest_text')`.
+    public function test_the_digest_has_a_plain_text_part_with_the_same_words()
+    {
+        $run = $this->ran();
+
+        $this->artisan('plexus:digest')->assertExitCode(0);
+
+        $lines = [
+            '1 exchange that a flow had with a model',
+            'It was not mailed before.',
+            'Decide, then act',
+            $run->started_at->copy()->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s T'),
+            'Fixed: no',
+            'Cost: 0.001200 USD',
+            'Input',
+            'What do you build?',
+            'Output',
+            'Agent flows.',
+            'Sent by Plexus in '.config('app.name').'.',
+            "You get this mail because your address is in the digest's list.",
+        ];
+        $this->assertMatchesRegularExpression('/'.implode('.*', array_map(fn (string $line) => preg_quote($line, '/'), $lines)).'/s', $this->text());
+        $this->assertStringNotContainsString('<', $this->text());
+    }
+
+    // Fails without: a variable a host's view reads today, under its name.
+    public function test_a_hosts_digest_view_written_for_todays_variables_still_renders()
+    {
+        View::prependNamespace('plexus', __DIR__.'/../fixtures/views/host');
+        $this->ran();
+
+        $this->artisan('plexus:digest')->assertExitCode(0);
+
+        $this->assertStringContainsString('Flow: decide', $this->body());
+        $this->assertStringContainsString('Input: What do you build?', $this->body());
+        $this->assertStringContainsString('Cost: 0.001200 USD', $this->body());
     }
 
     public function test_a_run_another_digest_marked_since_the_selection_is_not_mailed_again()

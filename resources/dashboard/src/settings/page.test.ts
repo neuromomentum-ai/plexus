@@ -65,6 +65,7 @@ const values = (given: Partial<Record<SettingKey, SettingShown>> = {}): Record<S
   abandoned_minutes: value({ value: 15, config: 15 }),
   'digest.to': value({ value: 'owner@example.com', config: 'owner@example.com' }),
   'waits.to': value({ value: null, config: null }),
+  'waits.shown_characters': value({ value: 20000, config: 20000 }),
   ...given,
 })
 
@@ -271,6 +272,7 @@ describe('toForm and valuesToSend', () => {
       abandoned_minutes: '15',
       'digest.to': 'owner@example.com',
       'waits.to': '',
+      'waits.shown_characters': '20000',
     })
   })
 
@@ -461,9 +463,17 @@ describe('historyFooter', () => {
 describe('the address settings', () => {
   // Fails without: waits.to missing from KEEPING, or its label or help not the mockup's.
   it('puts waits.to after the digest in Keeping and mail, with its label and help', () => {
-    expect(KEEPING).toEqual(['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to'])
+    expect(KEEPING).toEqual(['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to', 'waits.shown_characters'])
     expect(LABELS['waits.to']).toBe('A wait for a person is mailed to')
     expect(SETTINGS.waitsHelp).toBe('The mail holds the text the person is asked about. To send none, set it in config/plexus.php.')
+  })
+})
+
+describe("the approval mail's limit", () => {
+  // Fails without: the key's label in LABELS, or its help line.
+  it("names the most a wait's mail shows, with its label and help line", () => {
+    expect(LABELS['waits.shown_characters']).toBe("The most a wait's mail shows, in characters")
+    expect(SETTINGS.shownHelp).toBe("A longer text is cut in the mail and stays whole on the run's page.")
   })
 })
 

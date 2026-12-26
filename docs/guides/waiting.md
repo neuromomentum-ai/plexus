@@ -122,13 +122,17 @@ The box, the count and the card are described in full under [What waits](dashboa
 
 When a run starts to wait for a person, Plexus mails the addresses of `waits.to`: `PLEXUS_WAITS_TO` in the environment, one address or several with commas between them, or the value set over it on the [Settings](settings.md) page. While it is empty, nobody is mailed. A wait for a time or for a called run is never mailed.
 
-The mail holds the question, the text shown to the person, the time limit and a link to the run's page.
+The subject is `Approval needed: <flow name>, answer by <time>`, as in `Approval needed: Morning news, answer by 27 Dec 09:00`, with the time in your application's time zone. A wait with no time limit has the subject `Approval needed: <flow name>`. The mail holds the flow's name, the time limit where there is one, the round after the first, the run's id, the question, the text shown to the person and a button to the run's page with the address under it. It also has a plain-text part.
 
-The text is what the person is asked to judge, up to 2,000 characters of it, and it may hold personal data. `plexus.redact_steps` does not change it, so give `waits.to` only the addresses of people who may read it.
+The text is what the person is asked to judge, and it may hold personal data. The mail holds it whole up to 20,000 characters. A longer text is cut there, and a sentence under it says how many characters are shown. You change the limit with `waits.shown_characters` in `config/plexus.php`, or on the [Settings](settings.md) page in "The most a wait's mail shows, in characters". `plexus.redact_steps` does not change the text, so give `waits.to` only the addresses of people who may read it.
 
 The mail is sent at once, inside the request or the job that played the run. Give your mailer a short `timeout`, or a slow mail server holds that request. A mail that cannot be sent is reported to your exception handler, and the run waits all the same.
 
 The link opens the run's page. Nothing in the mail answers the wait by itself. Someone the dashboard's gates refuse gets a 403 from Plexus; sending a guest to a sign-in page is the job of your own middleware, listed in `plexus.middleware` (`['web']` by default). When a job or the console plays the run, the link's host comes from `app.url`. When a web request plays it, the link takes that request's host, so set your application's trusted hosts, as for any link you mail. With the dashboard turned off, the mail names the run and the flow and has no link.
+
+To change how the mail looks, put a file of your own at `resources/views/vendor/plexus/waiting.blade.php`. The plain-text part is replaced at `resources/views/vendor/plexus/waiting_text.blade.php`, and the head and the foot that the HTML of both mails shares at `resources/views/vendor/plexus/mail/layout.blade.php`. Begin each as a copy of the package's file of that name under `vendor/neuromomentum/plexus/resources/views/`, since `php artisan vendor:publish --tag=plexus-views` copies the digest's view alone. An HTML view of your own has to escape what it shows, since the question and the text came from a run.
+
+A `waiting.blade.php` of your own written before 0.5.8 goes on working, and the mail has the package's plain-text part beside it. That view's `shown` is now the text cut at the limit with no mark inside. Its `cut` is null when the text is whole and `['shown' => 20000, 'of' => 48213]` when it was cut, so print your mark from `cut`.
 
 The card in the corner of the dashboard reaches only someone who has the dashboard open (see [In the dashboard](#in-the-dashboard)). To tell people some other way, listen to `NeuroMomentum\Plexus\Events\RunWaiting`. It is raised each time a run starts to wait, after the wait is stored, for a time or a called run as well as for a person:
 

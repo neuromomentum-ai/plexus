@@ -1476,7 +1476,7 @@ export interface CaseBefore {
 }
 
 /** The keys of the application's settings the Settings page may set, in the order it shows them. */
-export type SettingKey = 'max_prompt_bytes' | 'max_steps' | 'evaluations.monthly_limit_usd' | 'retention_days' | 'abandoned_minutes' | 'digest.to' | 'waits.to'
+export type SettingKey = 'max_prompt_bytes' | 'max_steps' | 'evaluations.monthly_limit_usd' | 'retention_days' | 'abandoned_minutes' | 'digest.to' | 'waits.to' | 'waits.shown_characters'
 
 /** One value of the Settings page: the one used, the config's beside it, where it comes from, and when and by whom it was set here. */
 export interface SettingShown {

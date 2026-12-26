@@ -4630,8 +4630,8 @@ class DocumentationTest extends TestCase
 
         $keys = array_map(fn (string $key) => "`{$key}`", Options::OVERRIDABLE);
         $last = array_pop($keys);
-        $this->assertCount(7, Options::OVERRIDABLE);
-        $this->assertStringContainsString("Seven of these values can also be set on the dashboard's Settings page (see [Settings](../guides/settings.md)): ".implode(', ', $keys)." and {$last}.", $config);
+        $this->assertCount(8, Options::OVERRIDABLE);
+        $this->assertStringContainsString("Eight of these values can also be set on the dashboard's Settings page (see [Settings](../guides/settings.md)): ".implode(', ', $keys)." and {$last}.", $config);
 
         foreach ([
             '"config" on that page means this file, the application\'s own `config/plexus.php`',
@@ -6343,6 +6343,47 @@ class DocumentationTest extends TestCase
         }
         $this->assertSame(1, preg_match('/^\| `shown` \| (.+) \|$/m', $this->page('docs/reference/run-records.md'), $shown));
         $this->assertStringContainsString('the id of the called run', $shown[1]);
+    }
+
+    // Fails without: the limit and its setting named in the guide.
+    public function test_the_waiting_guide_says_how_much_text_the_mail_holds_and_where_that_is_changed(): void
+    {
+        $part = $this->between('### Telling someone', "\n### ", 'docs/guides/waiting.md');
+
+        foreach (['`waits.shown_characters`', '20,000', '"The most a wait\'s mail shows, in characters"', '`Approval needed: <flow name>, answer by <time>`'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+        $this->assertStringNotContainsString('2,000 characters', $part);
+        $this->assertSame(20000, Options::SHOWN_CHARACTERS);
+    }
+
+    // Fails without: the three things a host must know before updating.
+    public function test_the_changelog_tells_a_host_what_the_approval_mail_changes_before_updating(): void
+    {
+        // By its first sentence, since the release renames the heading.
+        $entry = $this->between('The mail about a run that waits for a person shows up to 20,000 characters', "\n## ", 'CHANGELOG.md');
+        $this->assertStringContainsString('There is no migration.', $entry);
+        $this->assertStringContainsString('`php artisan view:clear`', $entry);
+
+        $this->assertSame(1, preg_match('/^### Before you update\n(.*?)^### Added$/ms', $entry, $before));
+        foreach (['`A run of <flow name> waits for your answer`', '`Approval needed: <flow name>, answer by <day month hour:minute>`', '20,000', '`waits.shown_characters`', '`shown`', '`cut`'] as $said) {
+            $this->assertStringContainsString($said, $before[1]);
+        }
+    }
+
+    // Fails without: the path of a view the publish tag does not copy.
+    public function test_the_docs_tell_a_host_where_its_own_views_of_the_mails_go(): void
+    {
+        foreach ([
+            'docs/guides/waiting.md' => ['waiting.blade.php', 'waiting_text.blade.php', 'mail/layout.blade.php'],
+            'docs/reference/housekeeping.md' => ['digest_text.blade.php'],
+        ] as $page => $views) {
+            $text = $this->page($page);
+            foreach ($views as $view) {
+                $this->assertStringContainsString("resources/views/vendor/plexus/{$view}", $text);
+                $this->assertFileExists(__DIR__."/../../resources/views/{$view}");
+            }
+        }
     }
 
     // Fails without: the waiting guide, and the parts of the other pages that say what a wait refuses, as the code words it.

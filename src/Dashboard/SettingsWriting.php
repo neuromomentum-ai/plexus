@@ -34,6 +34,7 @@ final class SettingsWriting
         'abandoned_minutes' => 'A run is abandoned after, minutes',
         'digest.to' => 'The weekly digest goes to',
         'waits.to' => 'A wait for a person is mailed to',
+        'waits.shown_characters' => "The most a wait's mail shows, in characters",
     ];
 
     public const MODEL_UNSOUND = 'The model has problems.';
@@ -44,7 +45,7 @@ final class SettingsWriting
 
     private const ADDRESSED = ['digest.to', 'waits.to'];
 
-    private const WHOLE = ['max_prompt_bytes', 'max_steps', 'retention_days', 'abandoned_minutes'];
+    private const WHOLE = ['max_prompt_bytes', 'max_steps', 'retention_days', 'abandoned_minutes', 'waits.shown_characters'];
 
     /** The four prices of a model, in USD per million tokens, in the order they are stored. */
     private const PRICES = ['input', 'output', 'cache_read', 'cache_write'];

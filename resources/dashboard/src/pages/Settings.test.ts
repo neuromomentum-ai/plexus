@@ -25,6 +25,7 @@ const settings = (stamp: string, values: Partial<Record<SettingKey, SettingShown
     abandoned_minutes: shown(60),
     'digest.to': shown([]),
     'waits.to': shown([]),
+    'waits.shown_characters': shown(20000),
     ...values,
   } as Record<SettingKey, SettingShown>,
   models: [{ model: 'one', provider: 'anthropic', prices: null, from: 'config', under: null, added: false, off: true, default: false, at: null, actor: null, used_by: 0, temperature: null, temperature_here: null, temperature_by_sdk: false } as never],
@@ -119,6 +120,20 @@ describe('the settings', () => {
     const root = await open()
 
     expect([...root.querySelectorAll('button')].map((one) => one.textContent!.trim())).toEqual(['Continue', 'Discard'])
+  })
+
+  // Fails without: the key in KEEPING, or its arm of helpOf().
+  it("draws the most a wait's mail shows as the last field of its section, with its help line and the config as its source", async () => {
+    const root = await open()
+    const section = [...root.querySelectorAll('section')].find((one) => one.querySelector('h2')!.textContent === 'Keeping and mail')!
+    const field = section.querySelector('h2 + div')!.lastElementChild!
+    const input = box(root, 'waits.shown_characters')
+
+    expect(field.contains(input)).toBe(true)
+    expect(input.value).toBe('20000')
+    expect(root.querySelector(`#${input.getAttribute('aria-describedby')}`)!.textContent).toBe(WORDS.shownHelp)
+    expect([...field.querySelectorAll('span')].map((one) => one.textContent!.trim())).toContain('config')
+    expect(field.textContent).not.toContain(WORDS.offInConfig)
   })
 
   describe('after a save', () => {

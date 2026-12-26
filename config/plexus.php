@@ -54,14 +54,17 @@ return [
     // is how many exchanges one mail holds and `mails` the most mails one run of the command sends.
     'digest' => [
         'to' => env('PLEXUS_DIGEST_TO'),
-        'per_mail' => 200,
-        'mails' => 5,
+        'per_mail' => 50,
+        'mails' => 20,
     ],
 
     // Who is mailed when a run starts to wait for a person's answer: `to` is one address or a comma-separated list, null
     // mails nobody. The mail names the question and the time limit and links to the run's page when the dashboard is on.
+    // `shown_characters` is how many characters of the text that mail holds, 20000 unless a whole
+    // number above zero; the Settings page can change it.
     'waits' => [
         'to' => env('PLEXUS_WAITS_TO'),
+        'shown_characters' => 20000,
     ],
 
     // The URL prefix of the dashboard; null turns the dashboard off.

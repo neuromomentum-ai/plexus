@@ -81,11 +81,23 @@ class SettingsEndpointTest extends TestCase
             'abandoned_minutes' => ['value' => 15, 'config' => 15, 'from' => 'config', 'at' => null, 'actor' => null],
             'digest.to' => ['value' => 'ops@example.com', 'config' => 'ops@example.com', 'from' => 'config', 'at' => null, 'actor' => null],
             'waits.to' => ['value' => 'editor@example.com', 'config' => 'editor@example.com', 'from' => 'config', 'at' => null, 'actor' => null],
+            'waits.shown_characters' => ['value' => 20000, 'config' => 20000, 'from' => 'config', 'at' => null, 'actor' => null],
         ], $answer['values']);
         $this->assertSame([[
             'model' => 'claude-a', 'provider' => 'anthropic', 'prices' => ['input' => 1, 'output' => 5, 'cache_read' => 0.1, 'cache_write' => 1.25],
             'from' => 'plexus', 'under' => 'plexus', 'added' => false, 'off' => false, 'default' => false, 'at' => null, 'actor' => null, 'temperature' => null, 'temperature_here' => null, 'temperature_by_sdk' => true, 'used_by' => 0,
         ]], $answer['models']);
+    }
+
+    // Fails without: the 20000 the resource gives where the config has no value.
+    public function test_a_config_with_no_shown_characters_reads_20000_as_the_configs_value()
+    {
+        config(['plexus.waits' => ['to' => null]]);
+
+        $values = $this->settings()['values'];
+
+        $this->assertSame(['value' => 20000, 'config' => 20000, 'from' => 'config', 'at' => null, 'actor' => null], $values['waits.shown_characters']);
+        $this->assertNull($values['waits.to']['config']);
     }
 
     // Fails without: 'at' => $source['at']?->copy()->utc()->format('Y-m-d\TH:i:s\Z'), (SettingsResource::values)

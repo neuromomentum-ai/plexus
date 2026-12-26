@@ -6,8 +6,9 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\Route;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Support\Options;
 
-/** The mail of a run that waits for a person's answer. What the run wrote is escaped by the view. */
+/** The mail of a run that waits for a person's answer. What the run wrote is escaped by the HTML view. */
 class WaitMail extends Mailable
 {
     public function __construct(private Run $run, private Wait $wait) {}
@@ -15,29 +16,39 @@ class WaitMail extends Mailable
     public function build(): static
     {
         $flow = $this->run->flow;
+        $due = $this->wait->due_at?->copy()->setTimezone(config('app.timezone'));
 
-        return $this->subject("A run of {$flow->name} waits for your answer")->view('plexus::waiting', [
+        $text = is_string($this->wait->shown) && trim($this->wait->shown) !== '' ? $this->wait->shown : null;
+        $limit = app(Options::class)->shownCharacters();
+        $length = mb_strlen($text ?? '');
+        $cut = $length > $limit ? ['shown' => $limit, 'of' => $length] : null;
+
+        $subject = "Approval needed: {$flow->name}".($due === null ? '' : ', answer by '.$due->format('j M H:i'));
+
+        return $this->subject($subject)->view('plexus::waiting', [
             'question' => $this->wait->question(),
-            'shown' => $this->shown($this->wait->shown),
-            'due' => $this->wait->due_at?->copy()->setTimezone(config('app.timezone'))->format('Y-m-d H:i T'),
+            'shown' => $cut === null ? $text : mb_substr($text, 0, $limit),
+            'cut' => $cut,
+            'due' => $due?->format('Y-m-d H:i T'),
             'round' => $this->wait->round,
             'link' => Route::has('plexus.shell') ? route('plexus.shell', ['view' => 'runs/'.$this->run->getKey()]) : null,
             'run' => $this->run->getKey(),
             'flow' => $flow->slug,
-        ]);
+            'flow_name' => $flow->name,
+            'app_name' => config('app.name'),
+        ])->text('plexus::waiting_text');
     }
 
-    /** The text cut to Digest::CUT characters with the digest's mark, or null when there is none. */
-    private function shown(mixed $text): ?string
+    /**
+     * The facts both of the mail's views list, by label; a fact that does not apply is left out.
+     *
+     * @return array{Flow: string, 'Answer by'?: string, Round?: int, Run: mixed}
+     */
+    public static function facts(string $flowName, ?string $due, int $round, mixed $run): array
     {
-        if (! is_string($text) || $text === '') {
-            return null;
-        }
-
-        $length = mb_strlen($text);
-
-        return $length <= Digest::CUT
-            ? $text
-            : mb_substr($text, 0, Digest::CUT).' [cut: '.Digest::CUT." of {$length} characters shown]";
+        return array_filter(
+            ['Flow' => $flowName, 'Answer by' => $due, 'Round' => $round > 1 ? $round : null, 'Run' => $run],
+            fn (mixed $value): bool => $value !== null,
+        );
     }
 }

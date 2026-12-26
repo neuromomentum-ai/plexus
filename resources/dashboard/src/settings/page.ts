@@ -46,6 +46,7 @@ export const SETTINGS = {
   retentionHelp: 'plexus:prune removes older runs, their steps and what they were given.',
   digestHelp: 'To send none, set it in config/plexus.php.',
   waitsHelp: 'The mail holds the text the person is asked about. To send none, set it in config/plexus.php.',
+  shownHelp: "A longer text is cut in the mail and stays whole on the run's page.",
   backOnSave: 'Goes back to config when the settings are saved.',
   save: 'Save the settings',
   saving: 'Saving…',
@@ -103,7 +104,7 @@ export const SETTINGS = {
 
 /** The keys of each section, in the order the page shows them. */
 export const LIMITS: SettingKey[] = ['max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd']
-export const KEEPING: SettingKey[] = ['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to']
+export const KEEPING: SettingKey[] = ['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to', 'waits.shown_characters']
 
 /** The settings that hold addresses, as text. */
 export const ADDRESS_KEYS: SettingKey[] = ['digest.to', 'waits.to']
@@ -124,6 +125,7 @@ export const LABELS: Record<SettingKey, string> = {
   abandoned_minutes: 'A run is abandoned after, minutes',
   'digest.to': 'The weekly digest goes to',
   'waits.to': 'A wait for a person is mailed to',
+  'waits.shown_characters': "The most a wait's mail shows, in characters",
 }
 
 export const CEILING: SettingKey = 'evaluations.monthly_limit_usd'

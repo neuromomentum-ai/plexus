@@ -6,6 +6,30 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+The mail about a run that waits for a person shows up to 20,000 characters of the text, and it and the weekly digest have a new look.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. Until they restart, a mail about a waiting run can fail, because an old worker has the old code and reads the new view. The error is reported once and the mail is not sent again. Also run `php artisan view:clear`. Blade compiles a view again only when its file is newer than the compiled copy, and Composer keeps the file dates of a release, so without this your application can go on showing the old look. `php artisan view:cache` and `php artisan optimize` already clear it. There is no migration.
+
+### Before you update
+
+- The subject of the mail about a waiting run changed from `A run of <flow name> waits for your answer` to `Approval needed: <flow name>, answer by <day month hour:minute>`, or `Approval needed: <flow name>` where the wait has no time limit. A mail filter on the old subject must change.
+- The mail now holds up to 20,000 characters of the text, where it held 2,000. The text may hold personal data, and `plexus.redact_steps` does not change it. To send less, set "The most a wait's mail shows, in characters" on the Settings page, or `waits.shown_characters` in `config/plexus.php`. A published config file without this key gets 20,000, and you need not add it.
+- A `waiting.blade.php` of your own goes on working. Its `shown` is now the text cut at the limit with no mark inside, so read the new `cut` to say that the text was cut. `cut` is null for a whole text and `['shown' => 20000, 'of' => 48213]` for a cut one. The view also gets `flow_name` and `app_name`.
+- A `digest.blade.php` you published goes on working with its own look and still names each flow by its slug. It also gets `flow_name` in each row and `app_name`.
+- A view of your own replaces the HTML of its mail alone. The plain-text part is the package's unless you [replace it too](docs/guides/waiting.md#telling-someone).
+- A published config file that holds `digest.per_mail` keeps its own number. If yours has 200 there and you read the digest in Gmail, set `digest.per_mail` to 50 and `digest.mails` to 20.
+
+### Added
+
+- The setting `waits.shown_characters`, "The most a wait's mail shows, in characters" on the Settings page under "Keeping and mail". See [Telling someone](docs/guides/waiting.md#telling-someone).
+- The mail about a waiting run and the weekly digest each have a plain-text part.
+
+### Changed
+
+- Both mails wear the dashboard's look, with the Plexus mark at the head. The mail about a waiting run lists the flow, the time limit, the round and the run, and has a button to the run's page.
+- The weekly digest names each flow by its name, where it named the slug. Its subject and its cut of 2000 characters are as they were.
+- One digest mail now holds 50 exchanges where it held 200 (`digest.per_mail`), and one run of the command sends at most 20 mails where it sent 5 (`digest.mails`), so the most one run mails is still 1000. Gmail shows only the start of a mail larger than about 100 KB.
+
 ## [0.5.7] - 2026-12-26
 
 A mail can start a flow, and a trigger's condition can ask whether a text contains another.

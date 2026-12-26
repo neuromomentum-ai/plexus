@@ -1,6 +1,8 @@
 import { pathWords } from '../../format'
 import { isObject } from '../../plain'
+import { fieldsOfGiven } from '../../values/given'
 import type { Field, GraphNode, Registry } from '../../types'
+import type { InputField } from './inputFields'
 import { modelTakesTemperature, settingsOf, TEMPERATURE } from './model'
 import { fieldAt, heldFrom, insideAt, isList, rowsWith, BAD_INPUT, type Unsent } from './unsent'
 import { alsoStored, fieldsOfNode, JUDGE_BLOCK, MODEL_BLOCK, OTHERS_LABEL, othersLabel, settingId, takesTemperature, temperatureId } from './values'
@@ -40,8 +42,9 @@ export interface Part {
 
 const OPTIONS = 'guard-options--options'
 
-export function partOfNode({ type, config }: Node, registry: Registry | null): Part {
-  const form = fieldsOfNode(registry, type, config)
+/** A node's form; `given` are the fields the version a sub-flow node calls takes, null where none is read. */
+export function partOfNode({ type, config }: Node, registry: Registry | null, given: readonly InputField[] | null = null): Part {
+  const form = fieldsOfNode(registry, type, config).map((field) => (field.kind === 'given' && given !== null ? { ...field, fields: fieldsOfGiven(given) } : field))
 
   return {
     whose: 'This node',
@@ -114,7 +117,10 @@ function placeOf(path: string, form: readonly Field[]): Place {
   return { block: 'form', key, row: row === undefined ? null : Number(row), inner: /--field-(.+)$/.exec(rest)?.[1] ?? null }
 }
 
-/** The names of the field a kept text was typed in, each by its label where the part still has it with one, and whether it has them all. */
+/**
+ * The names of the field a kept text was typed in, each by its label where the part still has it with one, and whether
+ * it has them all: of what a called run is given with no version read, none is known to be gone.
+ */
 function named({ block, key, inner }: Place, part: Part): { names: string[]; stands: boolean } {
   if (block === 'options') {
     return { names: [key], stands: part.options }
@@ -128,10 +134,16 @@ function named({ block, key, inner }: Place, part: Part): { names: string[]; sta
     return { names: [key === TEMPERATURE.key ? TEMPERATURE.label : key], stands: true }
   }
 
-  const field = (block === 'model' ? part.model! : part.form).find((one) => one.key === key)
-  const within = inner === null ? undefined : (field as Field | undefined)?.fields?.find((one) => one.key === inner)
+  const field: Partial<Field> | undefined = (block === 'model' ? part.model! : part.form).find((one) => one.key === key)
+  const names = [field?.label || key]
+  let last = field
 
-  return { names: [field?.label || key, ...(inner === null ? [] : [within?.label || inner])], stands: field !== undefined && (inner === null || within !== undefined) }
+  for (const name of inner?.split('--field-') ?? []) {
+    last = last?.fields?.find((one) => one.key === name)
+    names.push(last?.label || name)
+  }
+
+  return { names, stands: last !== undefined || (field?.kind === 'given' && field.fields === undefined) }
 }
 
 /** What the page keeps beside what a person typed in a row. */

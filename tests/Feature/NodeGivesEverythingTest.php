@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
@@ -14,11 +15,15 @@ use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\WaitAnswer;
+use NeuroMomentum\Plexus\Tests\Support\CallingFlow;
 use NeuroMomentum\Plexus\Tests\Support\LookupTool;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class NodeGivesEverythingTest extends TestCase
 {
+    use CallingFlow;
+    use RefreshDatabase;
+
     private const STOPS = ['refused', 'cut'];
 
     private function registry(): Registry
@@ -126,6 +131,24 @@ class NodeGivesEverythingTest extends TestCase
         $this->assertGiven($this->node('guard'), $guard, $this->node('guard')->run($guard, $this->context('clean')), 'out');
         $this->assertGiven($this->node('tool'), $tool, $this->node('tool')->run($tool, $this->context('find')), 'out');
         $this->assertGiven($this->node('output'), $output, $this->node('output')->run($output, $this->context('reply')), '');
+    }
+
+    // Fails without: SubflowNode::gives() naming the run, its output, its failure and its error.
+    public function test_a_sub_flow_node_gives_what_it_puts_out_by_every_port()
+    {
+        $calls = [
+            'out' => [[], null],
+            'failed' => [[], fn () => throw new \RuntimeException('No paper.')],
+            'refused' => [['input' => [['name' => 'order', 'type' => 'integer', 'required' => true]]], null],
+        ];
+
+        foreach ($calls as $port => [$config, $does]) {
+            $this->customerNote($config, $does);
+            $this->thanks(['order' => 'seven']);
+            $step = $this->thank()->steps()->where('node_id', 'note')->sole();
+
+            $this->assertGiven($this->node('subflow'), ['flow' => 'customer-note'], new Outcome($step->port, $step->output), $port);
+        }
     }
 
     // Fails without: ApprovalNode::gives() and DelayNode::gives() naming every key their resume() puts out.

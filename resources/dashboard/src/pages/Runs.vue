@@ -185,9 +185,9 @@ const noneAsked = 'No text was asked.'
         <option v-for="one in STATUS_FILTERS" :key="one.value" :value="one.value">{{ one.words }}</option>
       </select>
     </label>
-    <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
+    <label class="flex min-w-0 flex-col gap-1 text-[13px] font-semibold text-muted">
       Triggered by
-      <select v-model="triggeredBy" :class="filterControlClass" class="text-sm font-normal">
+      <select v-model="triggeredBy" :class="filterControlClass" class="max-w-[300px] text-sm font-normal">
         <option value="">Any</option>
         <option :value="STARTED_BY.manual">manual</option>
         <option :value="STARTED_BY.chat">chat</option>
@@ -197,7 +197,8 @@ const noneAsked = 'No text was asked.'
         <option :value="STARTED_BY.record">record</option>
         <option :value="STARTED_BY.event">event</option>
         <option :value="STARTED_BY.flow">flow</option>
-        <option value="unattended">schedule, webhook, record, event or flow</option>
+        <option :value="STARTED_BY.subflow">subflow</option>
+        <option value="unattended">schedule, webhook, record, event, flow or subflow</option>
       </select>
     </label>
     <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">

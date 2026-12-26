@@ -85,9 +85,9 @@ services:
     # Healthy while the server answers and, when .docker/demo.sh started a queue worker, while that worker runs: a
     # process that has ended leaves an empty command line, even before it is reaped. The first 60 seconds
     # (`start_period`) count no failure, and the first success ends them, so a demo that starts at once is waited for
-    # no longer than it takes: the start migrates and seeds a database, which fourteen demos on a runner of a few
+    # no longer than it takes: the start migrates and seeds a database, which fifteen demos on a runner of a few
     # processors take much longer to do than one on a machine of twelve. While it starts it is asked every second
-    # (`start_interval`), and once it is healthy every five: each asking starts a PHP process, and fourteen demos asked
+    # (`start_interval`), and once it is healthy every five: each asking starts a PHP process, and fifteen demos asked
     # every second took half a processor from the tests for nothing.
     healthcheck:
       test: ["CMD", "php", "-r", "$$pid = @file_get_contents('/tmp/demo/worker.pid'); exit(@fsockopen('127.0.0.1', 8000) && ($$pid === false || @file_get_contents('/proc/'.trim($$pid).'/cmdline') != '') ? 0 : 1);"]
@@ -127,11 +127,18 @@ services:
     environment:
       <<: *demo-without-plays-environment
       PLEXUS_DEMO_FORMS: "1"
+  # The demo of subflow.spec.ts is seeded with the flows that call flows (PLEXUS_DEMO_SUBFLOW, read where
+  # PLEXUS_DEMO_FORMS is), and plays the run that waits on when a person answers.
+  demo-subflow:
+    <<: *demo-of-its-own
+    environment:
+      <<: *demo-environment
+      PLEXUS_DEMO_SUBFLOW: "1"
 
   # The browser test (`make ui-e2e`). The image's tag and the @playwright/test version in
   # resources/dashboard/package.json are the same version, pinned exactly: change them together. It reaches the
   # demo services by their names inside the Compose network, so it needs no published port. BASE_URL and `depends_on`
-  # name `demo` only; the thirteen `demo-<project>` it reaches (playwright.config.ts derives their addresses from BASE_URL)
+  # name `demo` only; the fourteen `demo-<project>` it reaches (playwright.config.ts derives their addresses from BASE_URL)
   # are started by `make ui-e2e`, or by hand for one file (see the head of playwright.config.ts).
   browser:
     image: mcr.microsoft.com/playwright:v1.65.1-noble

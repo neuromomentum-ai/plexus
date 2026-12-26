@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { keptText, partOfCheck, partOfJudge, partOfNode } from './keptText'
+import { inputField } from './testing'
 import { BAD_INPUT, heldText } from './unsent'
 import type { Field, Registry } from '../../types'
 
 const registry = { nodes: [{ type: 't', form: [{ key: 'kind', label: 'Kind', kind: 'text' }, { key: 'limits', label: 'Limits', kind: 'group', fields: [{ key: 'most', label: 'Most', kind: 'text' }] }] }], model_details: [{ model: 'm', provider: null, temperature: 2, by_sdk: false, off: false }], model_settings: [{ key: 'seed', label: 'Seed', kind: 'number', path: ['seed'], models: ['m'] }] } as unknown as Registry
 const node = { id: 'a', type: 't', config: { model: 'm' } }
+const CALLED = [inputField('order', { type: 'integer' }), inputField('notice', { type: 'group', fields: [inputField('title', { type: 'number' })] })]
 const gone = (name: string): string => `This node no longer has the field "${name}". You had typed:`
 
 describe('keptText', () => {
@@ -56,6 +58,19 @@ describe('keptText', () => {
     const form: Field[] = [{ key: 'bare', label: '', kind: 'number' }, { key: 'set', label: '', kind: 'group', fields: [{ key: 'in', label: '', kind: 'number' }] }]
 
     expect(keptText(`-field-${path}`, '3', new Map(), partOfCheck(form, false)).sentence).toBe(`The field "${name}" does not show this text now. You had typed:`)
+  })
+
+  // Fails without: the names under a sub-flow's input looked for in the fields its called version takes, a level a part, or a name called gone while no version is read.
+  it.each<[string, string, string]>([
+    ['order', 'a version', 'The field "Input › order" does not show this text now.'],
+    ['notice--field-title', 'a version', 'The field "Input › notice › title" does not show this text now.'],
+    ['total', 'a version', 'This node no longer has the field "Input › total".'],
+    ['notice--field-city', 'a version', 'This node no longer has the field "Input › notice › city".'],
+    ['notice--field-city', 'no version', 'The field "Input › notice › city" does not show this text now.'],
+  ])('names the field %s of what a sub-flow gives, with %s read', (path, read, sentence) => {
+    const part = partOfNode({ type: 'subflow', config: {} }, { nodes: [{ type: 'subflow', form: [{ key: 'input', label: 'Input', kind: 'given' }] }] } as unknown as Registry, read === 'a version' ? CALLED : null)
+
+    expect(keptText(`input--field-${path}`, '12x', new Map(), part).sentence).toBe(`${sentence} You had typed:`)
   })
 
   // Fails without: a setting of the judge left unsaid to be gone while the settings of the models could not be read.

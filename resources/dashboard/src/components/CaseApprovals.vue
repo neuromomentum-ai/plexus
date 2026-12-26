@@ -1,16 +1,12 @@
 <script setup lang="ts">
-import { APPROVALS, type ApprovalsForm } from '../cases/approvals'
+import { APPROVALS, type AnswerRow, type ApprovalsForm } from '../cases/approvals'
+import CaseByNode from './CaseByNode.vue'
 import FieldFaults from './FieldFaults.vue'
-import FormSection from './FormSection.vue'
 import { borderOf } from './fields/style'
-import { focusAfter } from '../navigation'
-import { ariaInvalid, faultAria } from './fields/ids'
-import { boxedAreaClass, formButtonClass, formLabelClass, inputClass, linkButtonClass, wrapClass } from '../style'
+import { faultAria } from './fields/ids'
+import { boxedAreaClass, formLabelClass, inputClass } from '../style'
 
-/**
- * What the person answers at each approval node, in a case's form: the node's answers in turn, each a choice and a note.
- * The form is the page's, changed in place; `faults`, `idOf`, `typed` and `moved` are as in CaseFields.
- */
+/** What the person answers at each approval node, in a case's form: a choice and a note for each answer. */
 const props = defineProps<{
   form: ApprovalsForm
   faults: Record<string, string[]>
@@ -19,71 +15,46 @@ const props = defineProps<{
 
 const emit = defineEmits<{ typed: [path: string]; moved: [prefix: string] }>()
 
-const pathOf = (node: string, at: number): string => `approvals.${node}.${at}`
 const errorsOf = (path: string): string[] => props.faults[path] ?? []
-const { errorId, described } = faultAria((path) => props.idOf(path), errorsOf)
-const answerId = (node: string, at: number) => `${props.idOf(pathOf(node, at))}-answer`
-const partId = (node: string, part: 'node' | 'add') => `${props.idOf(`approvals.${node}`)}-${part}`
-
-function add(node: ApprovalsForm['nodes'][number]): void {
-  node.rows.push({ answer: 'yes', note: '', read: null })
-  emit('typed', 'approvals')
-  focusAfter(answerId(node.id, node.rows.length - 1))
-}
-
-function remove(node: ApprovalsForm['nodes'][number], at: number): void {
-  node.rows.splice(at, 1)
-  emit('moved', `approvals.${node.id}`)
-  emit('typed', 'approvals')
-  focusAfter(partId(node.id, 'add'))
-}
-
+const { errorId, invalid, described } = faultAria((path) => props.idOf(path), errorsOf)
+const answerId = (path: string) => `${props.idOf(path)}-answer`
+const made = (): AnswerRow => ({ answer: 'yes', note: '', read: null })
 </script>
 
 <template>
-  <FormSection :id="idOf('approvals')" :heading="APPROVALS.heading" focusable :described-by="described('approvals')" :lead="APPROVALS.intro">
-    <template #lead>
-      <FieldFaults :id="errorId('approvals')" :lines="errorsOf('approvals')" />
-    </template>
-    <div v-for="node in form.nodes" :key="node.id" role="group" :aria-labelledby="partId(node.id, 'node')" class="flex min-w-0 flex-col gap-3">
-      <div class="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-line pt-3">
-        <h3 :id="partId(node.id, 'node')" class="m-0 font-mono text-sm font-medium leading-5" :class="wrapClass">{{ node.id }}</h3>
-        <span class="text-muted">{{ APPROVALS.type }}</span>
+  <CaseByNode
+    v-slot="{ row, path }"
+    part="approvals"
+    :nodes="form.nodes"
+    :words="{ ...APPROVALS, intro: APPROVALS.intro(form.nodes) }"
+    :type-of="(node) => APPROVALS.type(node.flow)"
+    :legend-of="(n, row) => APPROVALS.legend(n, row.answer)"
+    :made="made"
+    :faults="faults"
+    :id-of="idOf"
+    @typed="(path) => emit('typed', path)"
+    @moved="(prefix) => emit('moved', prefix)"
+  >
+    <div class="grid min-w-0 grid-cols-[180px_minmax(0,1fr)] items-start gap-x-3 gap-y-2.5 max-sm:grid-cols-[minmax(0,1fr)]">
+      <div class="flex min-w-0 flex-col gap-1">
+        <label :for="answerId(path)" :class="formLabelClass">{{ APPROVALS.answer }}</label>
+        <select :id="answerId(path)" v-model="row.answer" :class="[inputClass, 'border-line-strong']" @change="emit('typed', path)">
+          <option v-for="[value, words] in APPROVALS.options" :key="value" :value="value">{{ words }}</option>
+        </select>
       </div>
-      <fieldset
-        v-for="(row, at) in node.rows"
-        :key="at"
-        :class="['m-0 flex min-w-0 flex-col gap-2 border-0 p-0', at > 0 ? 'border-t border-solid border-line pt-3' : '']"
-      >
-        <legend class="float-left mb-1 w-full p-0 font-semibold">{{ APPROVALS.legend(at + 1, row.answer) }}</legend>
-        <div class="grid min-w-0 grid-cols-[180px_minmax(0,1fr)] items-start gap-x-3 gap-y-2.5 max-sm:grid-cols-[minmax(0,1fr)]">
-          <div class="flex min-w-0 flex-col gap-1">
-            <label :for="answerId(node.id, at)" :class="formLabelClass">{{ APPROVALS.answer }}</label>
-            <select :id="answerId(node.id, at)" v-model="row.answer" :class="[inputClass, 'border-line-strong']" @change="emit('typed', pathOf(node.id, at))">
-              <option v-for="[value, words] in APPROVALS.options" :key="value" :value="value">{{ words }}</option>
-            </select>
-          </div>
-          <div class="flex min-w-0 flex-col gap-1">
-            <label :for="idOf(pathOf(node.id, at))" :class="formLabelClass">{{ APPROVALS.note }}</label>
-            <textarea
-              :id="idOf(pathOf(node.id, at))"
-              v-model="row.note"
-              rows="2"
-              :aria-invalid="ariaInvalid(errorsOf(pathOf(node.id, at)))"
-              :aria-describedby="described(pathOf(node.id, at))"
-              :class="[boxedAreaClass, borderOf(errorsOf(pathOf(node.id, at)).length > 0)]"
-              @input="emit('typed', pathOf(node.id, at))"
-            ></textarea>
-            <FieldFaults :id="errorId(pathOf(node.id, at))" :lines="errorsOf(pathOf(node.id, at))" />
-          </div>
-        </div>
-        <div>
-          <button type="button" :aria-label="APPROVALS.removeLabel(at + 1, node.id)" :class="linkButtonClass" @click="remove(node, at)">{{ APPROVALS.remove }}</button>
-        </div>
-      </fieldset>
-      <div>
-        <button :id="partId(node.id, 'add')" type="button" :class="formButtonClass" @click="add(node)">{{ APPROVALS.add }}</button>
+      <div class="flex min-w-0 flex-col gap-1">
+        <label :for="idOf(path)" :class="formLabelClass">{{ APPROVALS.note }}</label>
+        <textarea
+          :id="idOf(path)"
+          v-model="row.note"
+          rows="2"
+          :aria-invalid="invalid(path)"
+          :aria-describedby="described(path)"
+          :class="[boxedAreaClass, borderOf(errorsOf(path).length > 0)]"
+          @input="emit('typed', path)"
+        ></textarea>
+        <FieldFaults :id="errorId(path)" :lines="errorsOf(path)" />
       </div>
     </div>
-  </FormSection>
+  </CaseByNode>
 </template>

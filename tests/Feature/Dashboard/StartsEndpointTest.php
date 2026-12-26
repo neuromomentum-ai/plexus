@@ -14,6 +14,7 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
+use NeuroMomentum\Plexus\Tests\Support\ReadsStoredJson;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
@@ -21,6 +22,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 class StartsEndpointTest extends TestCase
 {
     use ListeningFlow;
+    use ReadsStoredJson;
     use RefreshDatabase;
     use WithoutChainMigration;
 
@@ -159,6 +161,34 @@ class StartsEndpointTest extends TestCase
             ['at' => '2026-12-17T08:00:01+00:00', 'by' => 'schedule', 'version' => 1, 'source' => null, 'event' => null, 'subject' => null, 'input' => ['topic' => 'refused']],
             ['at' => '2026-12-17T08:00:00+00:00', 'by' => 'manual', 'version' => 1, 'source' => null, 'event' => null, 'subject' => null, 'input' => ['topic' => 'first']],
         ], $starts);
+    }
+
+    // Fails without: the runs a call started, each with the flow that called it, read for all of them together
+    public function test_the_earlier_runs_of_a_flow_started_by_hand_hold_the_runs_a_call_started(): void
+    {
+        $caller = $this->flowAt(['type' => 'trigger.manual'], null, 'paid-order-thanks');
+        $calling = $this->ran('manual', []);
+        $gone = $this->ran('manual', []);
+        $this->flowAt(['type' => 'trigger.manual'], null, 'customer-note');
+        $this->ran('manual', ['topic' => 'by hand']);
+        // The first read of all asks the schema for the waits' table, and it is remembered.
+        $this->starts('customer-note');
+        $byHand = count($this->statementsOf(fn () => $this->starts('customer-note')));
+        foreach ([$gone, $calling] as $origin) {
+            $this->travel(1)->seconds();
+            $this->ran('subflow', ['order' => $origin->getKey()])->update(['origin_run_id' => $origin->getKey()]);
+        }
+        $gone->delete();
+
+        $starts = $this->starts('customer-note');
+
+        $start = fn (int $second, ?string $source, Run $origin): array => [
+            'at' => "2026-12-17T08:00:0{$second}+00:00", 'by' => 'subflow', 'version' => 1, 'source' => $source, 'event' => null, 'subject' => null,
+            'input' => ['order' => $origin->getKey()],
+        ];
+        $this->assertSameStored([$start(2, $caller->slug, $calling), $start(1, null, $gone)], array_slice($starts, 0, 2));
+        $this->assertSame(['manual', null], [$starts[2]['by'], $starts[2]['source']]);
+        $this->assertCount($byHand + 1, $this->statementsOf(fn () => $this->starts('customer-note')));
     }
 
     // Fails without: an input's empty object answered as an object, read from the stored text.

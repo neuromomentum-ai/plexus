@@ -2,7 +2,7 @@
 export const RUN_STATUS = { queued: 'queued', running: 'running', waiting: 'waiting', done: 'done', failed: 'failed', refused: 'refused' } as const
 
 /** The kinds of start, as a run's row holds them. */
-export const STARTED_BY = { manual: 'manual', chat: 'chat', schedule: 'schedule', webhook: 'webhook', evaluation: 'evaluation', record: 'record', event: 'event', flow: 'flow' } as const
+export const STARTED_BY = { manual: 'manual', chat: 'chat', schedule: 'schedule', webhook: 'webhook', evaluation: 'evaluation', record: 'record', event: 'event', flow: 'flow', subflow: 'subflow' } as const
 
 /** The statuses the runs' filter offers, in the order it shows them, each with its word. */
 export const STATUS_OPTIONS: readonly { value: string; words: string }[] = [
@@ -17,7 +17,7 @@ export const STATUS_OPTIONS: readonly { value: string; words: string }[] = [
 /** What the runs' filter offers: the statuses, then two more readings of a run that the API filters by. */
 export const STATUS_FILTERS: readonly { value: string; words: string }[] = [...STATUS_OPTIONS, { value: 'expired', words: 'Expired' }, { value: 'unwell', words: 'Did not end well' }]
 
-/** Whether a run of this status has not ended: it waits on the queue, waits for an answer or a time, or is being played. */
+/** Whether a run of this status has not ended: it waits on the queue, waits for an answer, a time or a called run, or is being played. */
 export function unended(status: string): boolean {
   return status === RUN_STATUS.queued || status === RUN_STATUS.running || status === RUN_STATUS.waiting
 }

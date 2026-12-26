@@ -5,15 +5,15 @@ import { useRouter } from 'vue-router'
 import ActivateVersion from './ActivateVersion.vue'
 import EvaluateVersion from './EvaluateVersion.vue'
 import { activateReason, useActivate } from '../versions/activate'
-import { DRAFT_BUTTON, draftEditsReason, mayDraft as documentsBehind } from '../versions/documents'
-import { useDraft } from '../versions/draft'
+import { draftEditsReason } from '../versions/documents'
+import { type DraftKind, DRAFTS, offeredDrafts, useDraft } from '../versions/draft'
 import { editsReason } from '../evaluations/evaluate'
 import { VERSION_STATE } from '../evaluations/names'
-import type { VersionDetail } from '../types'
+import type { Callers, VersionDetail } from '../types'
 import { canvasPlace, evaluationPlace } from '../navigation'
 
 /**
- * The canvas's actions on the version it shows: Evaluate, Activate, "Draft with the current documents", the status line
+ * The canvas's actions on the version it shows: Evaluate, Activate, the buttons that draft it anew, the status line
  * above them and the two dialogs. The default slot is what saving draws, placed last in the group.
  */
 const props = defineProps<{
@@ -22,6 +22,8 @@ const props = defineProps<{
   number: string
   version: VersionDetail | null
   flowName: string
+  /** The versions of other flows that call this one, as the list was read; null while it is not. */
+  callers: Callers | null
   isEdited: boolean
   mayEdit: boolean
   /** What a save says, or what the page says on arriving at a version a save or a draft made; '' for nothing. */
@@ -72,7 +74,7 @@ const editsReasonId = useId()
 const ownWhy = computed(() => (mayActivate.value && !props.isEdited ? (props.version?.why_not_activatable ?? null) : null))
 const activateDialog = ref<InstanceType<typeof ActivateVersion> | null>(null)
 /** Activate reads the version and the list again first. What the page says of an activation is taken back by the first edit and by another version. */
-const { activated, reading, activate, wasActivated, forget: forgetActivation } = useActivate({
+const { activated, activatedAfter, reading, activate, wasActivated, forget: forgetActivation } = useActivate({
   readAgain: () => props.readAgain(),
   read: () => ({
     version: props.version,
@@ -80,8 +82,9 @@ const { activated, reading, activate, wasActivated, forget: forgetActivation } =
     why: activateWhy.value,
     flow: props.flowName,
     active: props.version?.flow.active_version?.number ?? null,
+    callers: props.callers,
   }),
-  open: (shown, flow, active) => void activateDialog.value?.open(shown, flow, active),
+  open: (...asked) => void activateDialog.value?.open(...asked),
 })
 
 function activateNow(): Promise<void> {
@@ -96,26 +99,22 @@ watch(
   },
 )
 
-// "Draft with the current documents" is for one who may edit a version this application can run whose documents differ
-// from what their source gives now or from what the library holds now, and whose every source can be read; like
-// Activate it is never `disabled`, and while edits are not saved it is inert with its own reason, since what would be
-// drafted is the stored version.
-const mayDraft = computed(() => props.mayEdit && props.version !== null && documentsBehind(props.version.documents))
-const draftWhy = computed(() => (mayDraft.value && props.isEdited ? draftEditsReason : null))
+// For one who may edit a version this application can run: a draft with the current documents where these differ and
+// can all be read, and one with the versions active now where a called flow has another. Like Activate they are never
+// `disabled`: while edits are not saved they are inert, each with its reason, since the stored version is drafted.
+const drafts = computed(() => (props.mayEdit && props.version !== null ? offeredDrafts(props.version) : []))
 const draftReasonId = useId()
-const { drafting, draftSaid, draft, forget: forgetDraft } = useDraft({
+const { drafting, isDrafting, draftSaid, draft, forget: forgetDraft } = useDraft({
   slug: () => props.slug,
   readAgain: () => props.readAgain(),
-  offered: () => mayDraft.value,
+  offered: (_, kind) => drafts.value.includes(kind),
   // The new version's page says what it is; it is the canvas page with other parameters, as after a save.
   go: (number) => router.push(canvasPlace(props.slug, number)),
   beforeGo: () => props.readList(),
 })
 
-function draftNow(): Promise<void> {
-  const shown = props.version
-
-  return shown === null || draftWhy.value !== null ? Promise.resolve() : draft(shown)
+function draftNow(kind: DraftKind): Promise<void> {
+  return props.version === null || props.isEdited ? Promise.resolve() : draft(props.version, kind)
 }
 </script>
 
@@ -126,6 +125,7 @@ function draftNow(): Promise<void> {
   <div v-if="mayEdit || version?.can.activate || mayEvaluate || draftSaid !== null || activated !== '' || reading" class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-5 gap-y-2">
     <p role="status" :class="activated === '' && said === '' && otherAnswer === null ? 'sr-only' : ['m-0 min-w-0 break-words text-[13px]', activated === '' && saidFailing ? 'text-fail-ink' : 'text-muted']">
       {{ activated === '' ? said : activated }}
+      <span v-if="activatedAfter !== null" class="block">{{ activatedAfter }}</span>
       <RouterLink v-if="otherAnswer !== null" :to="canvasPlace(slug, otherAnswer)" class="font-medium text-ink underline">
         Open version {{ otherAnswer }}
       </RouterLink>
@@ -160,23 +160,24 @@ function draftNow(): Promise<void> {
         </button>
       </div>
     </div>
-    <!-- "Draft with the current documents" beside Evaluate and Activate, in a group of its own with its reason, as
-         Activate has: inert while edits are not saved. What a press that made nothing says stands after it, a refusal
-         as an alert. -->
-    <!-- Kept while the page says what the press answered, even once the button is gone. -->
-    <div v-if="mayDraft || draftSaid !== null" class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
-      <p v-if="draftWhy !== null" :id="draftReasonId" class="m-0 min-w-0 break-words text-[13px] text-muted">{{ draftWhy }}</p>
-      <button
-        v-if="mayDraft"
-        type="button"
-        :aria-disabled="draftWhy !== null || drafting !== null ? 'true' : undefined"
-        :aria-describedby="draftWhy !== null ? draftReasonId : undefined"
-        class="h-8 rounded-lg border border-solid px-3 font-medium"
-        :class="draftWhy === null && drafting === null ? borderedOnClass : borderedOffClass"
-        @click="draftNow"
-      >
-        {{ drafting !== null ? 'Drafting…' : DRAFT_BUTTON }}
-      </button>
+    <!-- The buttons that draft anew beside Evaluate and Activate, in a group of their own, each with its reason before it,
+         as Activate has: inert while edits are not saved. What a press that made nothing says stands after them, a
+         refusal as an alert. -->
+    <!-- Kept while the page says what the press answered, even once its button is gone. -->
+    <div v-if="drafts.length > 0 || draftSaid !== null" class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      <template v-for="kind in drafts" :key="kind">
+        <p v-if="isEdited" :id="`${draftReasonId}-${kind}`" class="m-0 min-w-0 break-words text-[13px] text-muted">{{ draftEditsReason(DRAFTS[kind].button) }}</p>
+        <button
+          type="button"
+          :aria-disabled="isEdited || drafting !== null ? 'true' : undefined"
+          :aria-describedby="isEdited ? `${draftReasonId}-${kind}` : undefined"
+          class="h-8 rounded-lg border border-solid px-3 font-medium"
+          :class="!isEdited && drafting === null ? borderedOnClass : borderedOffClass"
+          @click="draftNow(kind)"
+        >
+          {{ version !== null && isDrafting(version.id, kind) ? 'Drafting…' : DRAFTS[kind].button }}
+        </button>
+      </template>
       <p role="status" :class="draftSaid !== null && !draftSaid.failed ? 'm-0 min-w-0 break-words text-[13px] text-muted' : 'sr-only'">
         <template v-if="draftSaid !== null && !draftSaid.failed">
           {{ draftSaid.sentence }}

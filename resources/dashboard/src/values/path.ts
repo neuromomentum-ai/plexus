@@ -64,7 +64,23 @@ export function pathWords(path: string): string {
   return [head, ...(source.key === '' ? [] : source.key.split('.'))].join(' › ')
 }
 
+/** The start of the server's sentence of a gone piece, with its path. */
+const READS = /^reads (\S+), and /
+
 /** The server's sentence of a gone piece, `reads {path}, and …`, with the path in words; others as they are. */
 export function inWords(sentence: string): string {
-  return sentence.replace(/^reads (\S+), and /, (_whole, path: string) => `reads ${pathWords(path)}, and `)
+  return sentence.replace(READS, (_whole, path: string) => `reads ${pathWords(path)}, and `)
+}
+
+/** The sentences of the problems that name one of the `paths`, each said of the field `name` with the path in words. */
+export function goneLines(name: string, paths: Iterable<string>, problems: readonly string[]): string[] {
+  const read = new Set(paths)
+
+  return problems
+    .filter((problem) => {
+      const path = READS.exec(problem)?.[1]
+
+      return path !== undefined && read.has(path)
+    })
+    .map((problem) => `${name} ${inWords(problem)}`)
 }

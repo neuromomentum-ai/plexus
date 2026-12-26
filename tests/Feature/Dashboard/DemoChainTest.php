@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Gate;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Runs\Origin;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use Workbench\App\Providers\DemoServiceProvider;
@@ -38,6 +39,13 @@ class DemoChainTest extends TestCase
         // The served demo plays its runs on a worker's queue; Testbench's own plays them where they are asked for.
         config(['plexus.queue.connection' => 'database']);
         Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+    }
+
+    // Fails without: the flows that call flows seeded only where the demo asks for them, so these flows keep their one version.
+    public function test_a_demo_that_asks_for_no_flow_that_calls_flows_is_given_none(): void
+    {
+        $this->assertSame([1, 1], [Flow::where('slug', 'customer-note')->sole()->versions()->count(), Flow::where('slug', 'paid-order-thanks')->sole()->versions()->count()]);
+        $this->assertSame(0, Run::where('triggered_by', StartedBy::SUBFLOW)->count());
     }
 
     /** The id of the first run the list shows for these filters. */

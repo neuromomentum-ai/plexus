@@ -47,6 +47,15 @@ A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or 
 
 Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that package describes. The dashboard's Settings page says of each provider named there whether it has a key, and never shows, stores or takes one (see [Settings](../guides/settings.md)). An agent node that names no provider and no model uses the SDK's defaults. A flow that holds no agent, judge or classify node needs no provider at all. The breaker and the digest use the application's cache store, and the digest its mailer: for the breaker to rest a flow for every process, the store must be one the processes share (the `array` store is not).
 
+## Going back to 0.5.5
+
+0.5.5 has no node `subflow`, and every run of a version that holds one fails there. Before you go back:
+
+1. In each flow whose active version holds a `subflow` node, activate a version without one.
+2. Let the queued and the waiting runs of every version that holds one end. A run that waits can also be stopped.
+
+A run that still waits for a run it called fails in 0.5.5 once `plexus:schedule` has run. If the called run had ended and no job had taken the waiting run on, that run stays `waiting`, and 0.5.5 cannot stop it.
+
 ## Going back to 0.5.4
 
 Before you go back to 0.5.4, take the chain budget away from every flow that has one, in the form of its fences. 0.5.4 answers `settings.chain_budget is not a known key` to every later save of such a flow's settings, and saves nothing.
@@ -164,6 +173,8 @@ Until you forget the key, the cache says the table is there, and these fail with
 `approval` and `delay` are now the names of two node types Plexus brings. If your application registers a type under one of them, yours is the one that runs, and Plexus's own cannot be used beside it.
 
 The dashboard knows both types by name, so it shows yours with the words and the icon of Plexus's own, as a node that waits. If you gave your type a version of its own, that is all that changes. Without one it now has the version Plexus gave its own, `1`. The versions of your flows that use it were made without it, so they say "A component this version uses has changed since it was made". They can be neither evaluated nor activated. The active version goes on running.
+
+From 0.5.6 on the same holds for a type of your own named `subflow`. If its config has a key `flow` that reads as a slug, Plexus takes it for the flow to call, and refuses a draft when no flow with that slug has an active version.
 
 To go on changing such a flow:
 

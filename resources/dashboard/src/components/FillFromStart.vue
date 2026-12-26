@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { ApiError, get } from '../api'
 import { shortDate } from '../format'
 import { endedWords } from '../listener'
+import { STARTED_BY } from '../runs/names'
 import type { StartSource } from '../startFields'
 import type { FlowStart, StartsAnswer } from '../types'
 import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
@@ -38,8 +39,12 @@ const caught = (start: FlowStart): (string | null)[] =>
 /** A firing by what it caught and its date and time, each part it lacks left out. */
 const firingWords = (start: FlowStart): string => [...caught(start), shortDate(start.at, false)].filter((part) => part !== null && part !== '').join(', ')
 
+/** How a run started; one that another flow called names that flow. */
+const startedHow = (start: FlowStart): string =>
+  start.by === STARTED_BY.subflow ? (start.source === null ? 'by a call' : `called by ${start.source}`) : (HOW[start.by] ?? start.by)
+
 const wordsOf = (start: FlowStart): string =>
-  props.kind === 'run' ? `${shortDate(start.at, false)}, ${HOW[start.by] ?? start.by}, version ${start.version ?? ''}` : firingWords(start)
+  props.kind === 'run' ? `${shortDate(start.at, false)}, ${startedHow(start)}, version ${start.version ?? ''}` : firingWords(start)
 
 onMounted(async () => {
   try {

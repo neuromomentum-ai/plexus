@@ -8,7 +8,7 @@ import { said } from '../../values/editor'
 import { pieceState, sourcesFor } from '../../values/offered'
 import { pathWords, sourceOf } from '../../values/path'
 import ValueList from '../ValueList.vue'
-import { typeName } from './inputFields'
+import { typeName, type InputField } from './inputFields'
 import { useListButton } from './listButton'
 import { noteClass } from './style'
 import ChevronMark from '../ChevronMark.vue'
@@ -28,6 +28,8 @@ const props = defineProps<{
   kept?: TypedName[]
   disabled?: boolean
   refused?: boolean
+  /** The field the value is for: a value of a type it does not take is offered pale. */
+  field?: InputField
 }>()
 const emit = defineEmits<{ update: [path: string] }>()
 
@@ -82,7 +84,7 @@ const described = computed(() => ariaDescribedBy(props.path === '' ? '' : saidId
     </div>
     <!-- The name says what is seen; what the piece is, and its state, is said as its description. -->
     <span v-if="path !== ''" :id="saidId" class="sr-only">{{ said({ words, state }) }}</span>
-    <ValueList v-if="open" :id="listId" :sources="sources" :at="null" @choose="choose" @close="closed" />
+    <ValueList v-if="open" :id="listId" :sources="sources" :at="null" :field="field" @choose="choose" @close="closed" />
     <p v-if="note !== null" :id="noteId" :class="[noteClass, 'text-muted']">{{ note }}</p>
   </div>
 </template>

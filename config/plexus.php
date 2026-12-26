@@ -100,9 +100,9 @@ return [
     ],
 
     // Runs played on the queue (Plexus::queue()): `expire_minutes` is how long a run may wait for a job before it is
-    // closed as expired and never played; `time_limit` is the seconds a queued run may be played for when its flow
-    // sets no time_limit of its own; `queue` is the name of the queue their jobs go to, null (or empty) using
-    // `queue.name`. The connection is `queue.connection`'s.
+    // closed as expired and never played; `time_limit` is the seconds a queued run, and a run that a flow calls, may be
+    // played for when its flow sets no time_limit of its own; `queue` is the name of the queue their jobs go to, null
+    // (or empty) using `queue.name`. The connection is `queue.connection`'s.
     'queued' => [
         'expire_minutes' => 15,
         'time_limit' => 240,

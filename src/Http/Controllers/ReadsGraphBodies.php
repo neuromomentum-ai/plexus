@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Graph\NodeProblems;
 use NeuroMomentum\Plexus\Graph\Pieces;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Versions\Pins;
 
 /** What the endpoints that take a graph in a JSON body have in common: reading the body and judging the graph in it. */
 trait ReadsGraphBodies
@@ -77,7 +78,7 @@ trait ReadsGraphBodies
      */
     private function unread(array $graph, Registry $registry, ?Version $from): array
     {
-        $pieces = (new Pieces($registry, SkillResource::toolDescriptions($registry, app())->arguments(...)))->of($graph);
+        $pieces = (new Pieces($registry, SkillResource::toolDescriptions($registry, app())->arguments(...), app(Pins::class)->returns(null)))->of($graph);
         $found = ['nodes' => NodeProblems::merged($pieces['gone'], Graph::inputProblems($graph)), 'graph' => [], 'pieces' => $pieces, 'cases' => null];
 
         [$set, $problems] = $from?->flow?->caseSetOrProblems($registry) ?? [null, null];

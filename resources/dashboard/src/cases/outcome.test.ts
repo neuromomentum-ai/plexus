@@ -198,6 +198,23 @@ describe('refusalList', () => {
       ['Check 1', 'check 1 uses old_check, which is not registered'],
     ])
   })
+
+  // Fails without: the results' faults named as the form names them, after what the person answers and before the checks.
+  it('lists the faults of what a called flow answers after the answers and before the checks, each by its result', () => {
+    const fields = {
+      'checks.0.use': ['a: check 1 uses old_check, which is not registered'],
+      'subflows.note.1': ['a: result 2 for note must be refused or failed'],
+      'subflows.*': ['a: subflows names note.2, which is not a node id'],
+      'approvals.review.0': ['a: answer 1 for review is a no, which needs a note'],
+    }
+
+    expect(refusalList(fields).map((item) => [item.label, item.text])).toEqual([
+      ['Answer 1 for review', 'answer 1 for review is a no, which needs a note'],
+      ['What a called flow answers', 'subflows names note.2, which is not a node id'],
+      ['Result 2 for note', 'result 2 for note must be refused or failed'],
+      ['Check 1', 'check 1 uses old_check, which is not registered'],
+    ])
+  })
 })
 
 describe('afterReadAgain', () => {

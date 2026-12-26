@@ -66,6 +66,12 @@ describe('fieldFor', () => {
     expect(fieldFor('approvals.review.0.note')).toBe('approvals.review.0')
   })
 
+  // Fails without: the server's faults of the results reaching the row, or the part, they are of.
+  it("leads a fault of a called flow's result to its row, and the results' own to their part", () => {
+    expect(fieldFor('subflows.*')).toBe('subflows')
+    expect(fieldFor('subflows.note.1')).toBe('subflows.note.1')
+  })
+
   // Fails without: an option the form does not draw would lead to a field of its own that no longer exists.
   it('leads a check as a whole and an option the form does not draw to its choice, and a drawn option to its place', () => {
     expect(fieldFor('checks.1', drawn)).toBe('checks.1.use')

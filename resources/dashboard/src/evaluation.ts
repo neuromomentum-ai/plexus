@@ -1,8 +1,8 @@
 import { EVALUATION_STATUS, VERSION_STATE } from './evaluations/names'
-import { centsText, count, figure, leastSpent, spoken } from './format'
+import { centsText, count, figure, leastSpent, millionths, spoken } from './format'
 import { gateSentence } from './gate'
 import { progress } from './output'
-import type { EvaluationDetail, EvaluationSummary, FlowSummary, VersionSummary } from './types'
+import type { EvaluationDetail, EvaluationSummary, FlowSummary, ListedVersion, VersionSummary } from './types'
 
 export interface Verdict {
   tone: 'passed' | 'failed' | 'error' | 'running' | 'none'
@@ -181,11 +181,11 @@ export function lastEvaluated(flow: {
 }
 
 /**
- * After the card's line that a component changed since the version was made, when the verdict rests on an evaluation.
+ * After the card's line that a component other than a called flow changed, when the verdict rests on an evaluation.
  * When the change came is not known here, so it says what follows from it and nothing of when this one was played.
  */
-export function changedSince(version: Pick<VersionSummary, 'components_changed' | 'evaluation'>): string | null {
-  return version.components_changed === true && version.evaluation !== null
+export function changedSince(version: Pick<ListedVersion, 'other_components_changed' | 'evaluation'>): string | null {
+  return version.other_components_changed === true && version.evaluation !== null
     ? 'An evaluation played before that change does not describe what would run now.'
     : null
 }
@@ -228,17 +228,11 @@ export function progressLine(evaluation: Pick<EvaluationDetail, 'results' | 'due
 }
 
 /**
- * Millionths of a dollar as the server reads a stored cost: the digits past the sixth are let go. Null for a cost not
- * written as a plain non-negative decimal, or none at all: what it is, is not known here, and nothing is guessed.
+ * Millionths of a dollar as the server reads a stored cost. Null for a cost not written as a plain non-negative decimal,
+ * or none at all: what it is, is not known here, and nothing is guessed.
  */
 function micros(usd: string | null): number | null {
-  const parts = usd === null ? null : /^(\d+)(?:\.(\d{1,6})\d*)?$/.exec(usd)
-
-  if (parts === null) {
-    return null
-  }
-
-  return Number(parts[1]) * 1_000_000 + Number((parts[2] ?? '').padEnd(6, '0'))
+  return usd !== null && /^\d+(?:\.\d+)?$/.test(usd) ? millionths(usd) : null
 }
 
 /** What an evaluation has spent, to the nearest cent in whole numbers, as a replay's `limit.spent` is rounded; null when unknown. */

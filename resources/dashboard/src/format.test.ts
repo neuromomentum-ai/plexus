@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { chainSum, budgetWords, pathWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, spentSum, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords, when } from './format'
+import { chainSum, budgetWords, pathWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, millionths, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, spentSum, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords, when } from './format'
 
 describe('money', () => {
   it('shows two decimals from a cent up', () => {
@@ -362,9 +362,9 @@ describe('clock', () => {
 describe('unattendedWords', () => {
   it('says how many unattended runs did not end well since the window\'s first day, as day() writes it', () => {
     // Fails without: unattendedWords() in format.ts.
-    expect(unattendedWords(1, '2026-12-02')).toBe("Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record, an event or a flow's end did not end well.")
-    expect(unattendedWords(3, '2026-12-02')).toBe("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event or a flow's end did not end well.")
-    expect(unattendedWords(1000, '2026-12-02')).toBe("Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event or a flow's end did not end well.")
+    expect(unattendedWords(1, '2026-12-02')).toBe("Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record, an event, a flow's end or a call from a flow did not end well.")
+    expect(unattendedWords(3, '2026-12-02')).toBe("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow's end or a call from a flow did not end well.")
+    expect(unattendedWords(1000, '2026-12-02')).toBe("Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event, a flow's end or a call from a flow did not end well.")
   })
 })
 
@@ -488,6 +488,17 @@ describe('chainSum', () => {
     [0.5021, '0.5021'],
   ])('writes %s as %s', (usd, text) => {
     expect(chainSum(usd)).toBe(text)
+  })
+})
+
+describe('millionths', () => {
+  // Fails without: the digits past the sixth rounded, as Chain::millionths() of the server rounds them.
+  it.each<[string | number, number]>([
+    ['0.0000019', 2],
+    ['0.0000014', 1],
+    [0.1 + 0.2, 300_000],
+  ])('reads %s as %s', (usd, whole) => {
+    expect(millionths(usd)).toBe(whole)
   })
 })
 

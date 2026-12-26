@@ -1,7 +1,7 @@
 import { effectScope, ref, shallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Graph } from './edit'
-import { announce, callsModel, savedWords, saveWords, takeAnnouncement, useVersionSave } from './saveVersion'
+import { announce, savedWords, saveWords, takeAnnouncement, useVersionSave } from './saveVersion'
 import { configuredAt, flush } from '../testing'
 
 const graph: Graph = {
@@ -89,16 +89,6 @@ describe('savedWords', () => {
   it('says what a saved version is and what it needs: evaluating too when it calls a model', () => {
     expect(savedWords(2, true)).toBe('Saved as version 2. It is a draft: it answers nobody until it is evaluated and activated.')
     expect(savedWords(11, false)).toBe('Saved as version 11. It is a draft: it answers nobody until it is activated.')
-  })
-})
-
-describe('callsModel', () => {
-  const node = (calls_model: boolean | null) => ({ ...graph.nodes[0]!, calls_model })
-
-  it('is true when a node of the graph calls a model, and only then', () => {
-    expect(callsModel({ nodes: [node(false), node(true)], edges: [] })).toBe(true)
-    expect(callsModel({ nodes: [node(false), node(null)], edges: [] })).toBe(false)
-    expect(callsModel({ nodes: [], edges: [] })).toBe(false)
   })
 })
 

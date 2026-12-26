@@ -21,7 +21,7 @@ The tick needs no `withoutOverlapping()` and no `onOneServer()`, since the key o
 
 After the schedules, on a database the waits' migration has reached, the tick sweeps the waits:
 
-- It closes each wait still open whose time has come, `none` for a person's and `passed` for a time, and hands its run to the queue to go on.
+- It closes each wait still open whose time has come, `none` for a person's and `passed` for a time, and each wait for a called run that has ended, `ended`. It hands the run of each to the queue to go on.
 - It hands over again each answer whose run still waits and that no job took within `plexus.queued.expire_minutes` of being handed over, or that was never handed over.
 
 It prints a line for each of these, only when there was one:
@@ -46,6 +46,8 @@ How long a run that waits or waited is kept:
 - A run that waits is kept at any age.
 - A run taken on after a wait is deleted only once its `resumed_at` too is older than `retention_days`.
 - A run stopped after a wait (failure `stopped`) is deleted only once its stop, its `finished_at`, is older than that too, however long it waited.
+
+Prune deletes no version of a flow, whatever its age. A version that an active or a passed version of another flow calls cannot be deleted by your code either (see [`subflow`](node-types.md#subflow)).
 
 A trigger in trial starts no run: it keeps the input the run would have had, a row in `plexus_firings`. An event that waits for its trigger's window to end is a row there too. After the runs, prune deletes the kept firings older than `retention_days`, each by its own `created_at`, those that wait among them, and prints `Deleted N kept firings.` With `retention_days` set to `null` it deletes none. Where the migration that makes the table has not run, prune does the rest and prints `Left out the kept firings until the migrations are run.`
 

@@ -1,8 +1,11 @@
 import type { GraphEdge, GraphNode } from '../types'
 import { BUILT_IN_TYPES } from './builtIn'
-import { compare, sentence, strings } from '../plain'
+import { compare, NOT_SET, sentence, strings } from '../plain'
+import { wordsOf } from '../lineParts'
+import { callLine } from './calls'
 
 export type { GraphEdge, GraphNode }
+export { NOT_SET }
 
 /** Top-left corners, as Vue Flow and the API hold them. */
 export type Positions = Record<string, { x: number; y: number }>
@@ -28,9 +31,6 @@ export function modelOf(node: Pick<GraphNode, 'calls_model' | 'config'>): string
 
   return node.calls_model === true && typeof model === 'string' ? model : null
 }
-
-/** What stands in the place of a source that a trigger node does not name. */
-export const NOT_SET = 'Not set'
 
 /** The names a trigger's `on` may hold, by the trigger's type, in the order a version stores them. */
 const ON_ORDER: Record<string, readonly string[]> = {
@@ -87,12 +87,18 @@ function triggerLine(type: string, config: GraphNode['config']): string | null {
   return heard.events.length === 0 ? (heard.source ?? NOT_SET) : `${heard.source}: ${heard.events.join(', ')}`
 }
 
-/** What the line under a card's header says, if it has one. */
-export function cardLine(node: Pick<GraphNode, 'type' | 'known' | 'calls_model' | 'config'>): string | null {
-  return node.known ? (modelOf(node) ?? triggerLine(node.type, node.config)) : 'not registered here'
+/** What the line under a card's header says, if it has one. A node that calls a flow always has one. */
+export function cardLine(node: Pick<GraphNode, 'type' | 'known' | 'calls_model' | 'config' | 'call'>): string | null {
+  if (!node.known) {
+    return 'not registered here'
+  }
+
+  const called = callLine(node)
+
+  return called === null ? (modelOf(node) ?? triggerLine(node.type, node.config)) : wordsOf(called.parts)
 }
 
-export function cardSize(node: Pick<GraphNode, 'type' | 'known' | 'ports' | 'calls_model' | 'config'>): { width: number; height: number } {
+export function cardSize(node: Pick<GraphNode, 'type' | 'known' | 'ports' | 'calls_model' | 'config' | 'call'>): { width: number; height: number } {
   return {
     width: CARD_WIDTH,
     height: CARD_BASE + (cardLine(node) === null ? 0 : CARD_LINE) + Math.max(1, node.ports.length) * CARD_PORT_ROW,

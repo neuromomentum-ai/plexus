@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick, reactive, ref } from 'vue'
 import WaitBox from './WaitBox.vue'
 import { NO_NOTE, NOTE_TOO_LONG, WAIT, type Refusal } from '../runs/waits'
-import type { RunWait } from '../types'
-import { configuredAt, mountsApps, type, words } from '../testing'
+import type { CalledRun, RunWait } from '../types'
+import { configuredAt, describing, LinkStub, mountsApps, type, words } from '../testing'
 
 const SHOWN =
   'Runs can now wait for a person. Plexus 0.4.0 adds an approval node: a flow stops, shows what it drafted, and goes on when someone answers yes or no. A no sends the draft back with a note that says what should change.'
@@ -11,8 +11,14 @@ const LATE = 'The run should have gone on 7 minutes ago. Check that php artisan 
 
 const wait = (change: Partial<RunWait> = {}): RunWait => ({
   id: 7, node_id: 'review', kind: 'person', round: 2, rounds: 3, question: 'Publish this?', shown: SHOWN, due_at: '2026-12-13T14:20:00Z',
-  answer: null, note: null, answered_by: null, answered_at: null, resumed_at: null, step: 6, waiting_since: '2026-12-10T07:00:41Z', ...change,
+  answer: null, note: null, answered_by: null, answered_at: null, resumed_at: null, step: 6, waiting_since: '2026-12-10T07:00:41Z', run: null, ...change,
 })
+
+const CALLED: CalledRun = { id: 5411, stored: true, flow: { slug: 'customer-note', name: 'Customer note' }, version: 2, status: 'waiting', failure: null, duration_ms: null, cost_usd: null, wait: { kind: 'person', due_at: null } }
+
+/** A wait for the run that the node called; `due_at` is the moment it began. */
+const forRun = (run: Partial<CalledRun> = {}): RunWait =>
+  wait({ node_id: 'check', kind: 'run', round: 1, rounds: null, question: null, shown: null, due_at: '2026-12-11T09:00:00Z', step: 2, run: { ...CALLED, ...run } })
 
 const ANSWERED = { answer: 'yes', note: 'Good. Publish.', answered_by: 'gediminas', answered_at: '2026-12-11T09:12:00Z' }
 
@@ -21,6 +27,7 @@ interface Drawn {
   approve: boolean
   late: string | null
   gone: boolean
+  awaitedBy: number | null
 }
 
 beforeEach(() => {
@@ -40,7 +47,7 @@ const { mount, unmount } = mountsApps()
  * what the page is told.
  */
 function draw(given: Partial<Drawn> = {}) {
-  const state = reactive<Drawn>({ wait: wait(), approve: true, late: null, gone: false, ...given })
+  const state = reactive<Drawn>({ wait: wait(), approve: true, late: null, gone: false, awaitedBy: null, ...given })
   const heard: [string, unknown?][] = []
   const { root } = mount({
     render: () =>
@@ -52,12 +59,13 @@ function draw(given: Partial<Drawn> = {}) {
             wait: state.wait,
             approve: state.approve,
             late: state.late,
+            awaitedBy: state.awaitedBy,
             now: Date.parse('2026-12-11T10:00:00Z'),
             settled: (runId: number, refusal: Refusal | null) => heard.push(['settled', [runId, refusal]]),
             onPressed: () => heard.push(['pressed']),
             onGone: () => heard.push(['gone']),
           }),
-  })
+  }, { before: (app) => app.component('RouterLink', LinkStub) })
 
   return { root, state, heard }
 }
@@ -166,7 +174,7 @@ describe('WaitBox: what it draws', () => {
     state.approve = false
     await nextTick()
     expect(buttons(root)).toEqual([])
-    expect(words(root)).toContain(WAIT.cannot)
+    expect(words(root)).toContain('You can read this, but only someone allowed to approve can stop it.')
   })
 
   // Fails without: an answer shown as kept while the run has not gone on, with no way to answer again.
@@ -673,5 +681,82 @@ describe('WaitBox: the next read', () => {
     other.state.gone = true
     await nextTick()
     expect(other.heard).toEqual([])
+  })
+})
+
+describe('WaitBox: a wait for a run that the node called', () => {
+  // Fails without: the kind's heading, the awaited run and what it does, and the way to it, with no question, note, answer, day or round.
+  it('leads to the awaited run and can only be stopped', () => {
+    const { root } = draw({ wait: forRun() })
+
+    expect(words(root)).toBe(
+      'Waiting for a runRun 5411 of Customer note waits for a personThis run goes on when that run has ended.Open run 5411 Stop this runStopping ends the run as failed. It asks once before it stops.',
+    )
+    expect([...root.querySelectorAll('a')].map((link) => [words(link), link.getAttribute('href')])).toEqual([['Run 5411 of Customer note', '/runs/5411'], ['Open run 5411', '/runs/5411']])
+    expect(buttons(root)).toEqual(['Stop this run'])
+  })
+
+  // Fails without: a run that is gone said by its number, with no way to a page that is not there.
+  it('leads nowhere when the awaited run is no longer stored', () => {
+    const { root } = draw({ wait: forRun({ stored: false, flow: null, version: null, status: null, wait: null }) })
+
+    expect(words(root)).toContain('Run 5411 is no longer stored')
+    expect(root.querySelector('a')).toBeNull()
+  })
+
+  // Fails without: the line of one who may not approve, in the box of this kind too.
+  it('tells one who may not stop it', () => {
+    const { root } = draw({ wait: forRun(), approve: false })
+
+    inOrder(root, ['Open run 5411', WAIT.cannotStop])
+    expect(buttons(root)).toEqual([])
+  })
+
+  // Fails without: the sentence that the awaited run is stopped too, read with the question, the awaited run still said above it.
+  it('says before a stop that the awaited run is stopped too', async () => {
+    const { root } = draw({ wait: forRun() })
+    await press(root, 'Stop this run')
+
+    inOrder(root, ['Open run 5411', 'Stop run 2048? It ends as failed and cannot go on.', 'Run 5411, which it waits for, is stopped too.', 'Note', 'Stop the run', 'Keep waiting'])
+    expect(describing(root, root.querySelector('[role="group"]')!)).toBe('Run 5411, which it waits for, is stopped too.')
+  })
+
+  // Fails without: the sentence for a called run that was answered and that no job has taken on, which the server stops as well.
+  it('says so of a run that was answered and does not go on yet', async () => {
+    const { root } = draw({ wait: forRun({ wait: null, answer: 'yes' }) })
+    await press(root, 'Stop this run')
+
+    inOrder(root, ['Run 5411 of Customer note was answered and goes on soon', 'Run 5411, which it waits for, is stopped too.'])
+  })
+
+  // Fails without: the sentence left out for a run being played, which the server does not stop.
+  it('does not say so of a run that is being played', async () => {
+    const { root } = draw({ wait: forRun({ status: 'running', wait: null }) })
+    await press(root, 'Stop this run')
+
+    expect(words(root)).not.toContain('is stopped too')
+    expect(root.querySelector('[role="group"]')!.hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  // Fails without: a second of rest when a read brings or takes the sentence above the stop's buttons.
+  it('lets a press go for a second after that sentence comes or goes', async () => {
+    const { root, state } = draw({ wait: forRun() })
+    await press(root, 'Stop this run')
+    const played = forRun({ status: 'running', wait: null })
+
+    for (const read of [played, forRun()]) {
+      await passed(1000)
+      expect(button(root, 'Stop the run').getAttribute('aria-disabled')).toBeNull()
+      state.wait = read
+      await nextTick()
+      expect(button(root, 'Stop the run').getAttribute('aria-disabled')).toBe('true')
+    }
+  })
+
+  // Fails without: the last line of a called run's box, which says how the run that waits for it goes on.
+  it('says at the end of a called run\'s box how the run that waits for it goes on', () => {
+    const { root } = draw({ awaitedBy: 5410 })
+
+    expect(words(root).endsWith('It asks once before it stops.When this run ends, run 5410 goes on: by out when it ended done, by failed when it was stopped or failed.')).toBe(true)
   })
 })

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import CalledRunLine from '../components/CalledRunLine.vue'
 import ChainPlace from '../components/ChainPlace.vue'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import GraphMap from '../components/GraphMap.vue'
 import { canvasPlace } from '../navigation'
 import JsonBlock from '../components/JsonBlock.vue'
+import LineParts from '../components/LineParts.vue'
 import OutputFields from '../components/OutputFields.vue'
 import ReplyText from '../components/ReplyText.vue'
 import PageState from '../components/PageState.vue'
@@ -16,11 +18,12 @@ import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
 import WaitBox from '../components/WaitBox.vue'
 import WaitMark from '../components/WaitMark.vue'
-import { count, duration, elapsed, figure, money, refusalWords, shortDate, statusWord, unendedWords, usd } from '../format'
+import { count, duration, elapsed, figure, money, refusalWords, statusWord, unendedWords, usd } from '../format'
+import { calledWords, usdCell } from '../runs/called'
 import { bracketedCode, failureWords } from '../runs/failures'
 import { RUN_STATUS, unended } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
-import { chipWords, closedWords, earlierRounds, latestWait, nowWaitingWords, stoppedLine, WAIT, waitedMs, waitOfStep, type Refusal } from '../runs/waits'
+import { chipWords, closedWords, earlierRounds, latestWait, nothingYetWords, nowWaitingWords, stoppedLine, WAIT, waitedMs, waitOfStep, type Refusal } from '../runs/waits'
 import { atWork, into, visits } from '../graph/live'
 import { firstStepOf, graphFor, visitedSentence } from '../graph/map'
 import { route } from '../graph/route'
@@ -32,7 +35,7 @@ import { abandonedWords, atWorkWords, expiredWords, playingWords, pollMs, readsA
 import { keptWords, loadedWords } from '../skills/words'
 import { turnsWords } from '../turns'
 import type { RunAnswer, RunStep, RunWait, VersionDetail } from '../types'
-import { lineIconLowClass, subheadClass, headingClass, wrapClass } from '../style'
+import { lineIconLowClass, nameLink, subheadClass, headingClass, wrapClass } from '../style'
 import TriangleMark from '../components/TriangleMark.vue'
 
 const props = defineProps<{ id: string }>()
@@ -339,13 +342,20 @@ function returnedWords(step: RunStep): string {
     return step === unendedStep.value ? 'Nothing yet.' : 'Nothing recorded.'
   }
 
-  return openWait.value.kind === 'time' ? WAIT.nothingYetUntil(shortDate(openWait.value.due_at)) : WAIT.nothingYet
+  return nothingYetWords(openWait.value)
 }
 
 const last = computed(() => steps.value[steps.value.length - 1])
 const leftBy = (step: RunStep) => (step === last.value && step.type === 'output' ? 'ends the run' : (step.port ?? ''))
 
-const stepCost = (step: RunStep) => (step.cost_usd === null && !calls(step) ? '' : usd(step.cost_usd))
+const stepCost = (step: RunStep) => usdCell(step) ?? (step.cost_usd === null && !calls(step) ? '' : usd(step.cost_usd))
+
+/** What the shown step called, as its panel says it. */
+const calledRun = computed(() => {
+  const cost = run.value?.cost_usd ?? null
+
+  return selected.value === null ? null : calledWords(selected.value, cost === null ? null : Number(cost))
+})
 
 const stepsTitle = computed(
   () => `The route, ${count(steps.value.length, 'step')}${waiting.value || run.value?.status === RUN_STATUS.running ? ' so far' : ''}`,
@@ -410,7 +420,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
         <RouterLink v-if="run.thread" :to="{ name: 'runs', query: { thread: run.thread.id } }" class="font-medium text-ink underline">The runs of this thread</RouterLink>
       </nav>
 
-      <ChainPlace v-if="chain" :chain="chain" :own="run.id" />
+      <ChainPlace v-if="chain" :chain="chain" :own="run.id" :awaited-by="run.awaited_by" />
 
       <section
         :aria-label="waiting ? WAIT.sectionLabel : 'What was asked and what was answered'"
@@ -451,6 +461,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
             :approve="data?.can?.approve === true"
             :late="run.late ?? null"
             :now="now"
+            :awaited-by="run.awaited_by"
             :settled="settled"
             @pressed="refused = null"
             @gone="refocus"
@@ -598,6 +609,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
                     <span class="break-words">{{ step.node_id }}</span>
                     <span v-if="calls(step)" class="sr-only">, calls a model</span>
                   </button>
+                  <CalledRunLine v-if="step.called" :run="step.called" />
                 </td>
                 <td :class="cell" class="text-muted max-sm:hidden">{{ step.type }}</td>
                 <td :class="cell" class="break-words">
@@ -662,6 +674,8 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           </p>
           <p v-if="keptWords(selected.kept_skills) !== null" class="m-0" :class="wrapClass">{{ keptWords(selected.kept_skills) }}</p>
           <p v-if="loadedWords(selected.loaded_skills) !== null" class="m-0" :class="wrapClass">{{ loadedWords(selected.loaded_skills) }}</p>
+
+          <p v-if="calledRun !== null" class="m-0 max-w-[80ch]" :class="wrapClass"><LineParts :parts="calledRun.parts" :link="nameLink" /></p>
 
           <div class="flex flex-col gap-1">
             <h3 :class="subheadClass">What the node was given</h3>

@@ -4,6 +4,7 @@ import { answersRead, APPROVALS } from '../cases/approvals'
 import { saidOf } from '../cases/checks'
 import { exampleForm, type OutputForm } from '../cases/examples'
 import { CASES } from '../cases/page'
+import { resultsRead, SUBFLOWS } from '../cases/subflows'
 import type { CaseData, CheckDetail, Field } from '../types'
 import FormSection from './FormSection.vue'
 import AlsoStored from './fields/AlsoStored.vue'
@@ -34,6 +35,7 @@ const turns = computed(() =>
 )
 
 const approvals = computed(() => answersRead(props.read.approvals))
+const subflows = computed(() => resultsRead(props.read.subflows))
 
 /** A stored value as lines: a list of scalars one line each, a yes or no, a text as it is; an empty list and an empty text said so; anything else as stored. */
 function linesOf(value: unknown): string[] {
@@ -148,6 +150,14 @@ const itemClass = `flex ${wrapClass} flex-col gap-1 border-t border-line pt-3`
       </div>
       <p v-if="one.other !== ''" class="m-0 font-mono text-[13px] text-muted">{{ one.other }}</p>
     </div>
+  </FormSection>
+
+  <FormSection v-if="subflows.length > 0" :id="`${ids}-subflows`" :heading="SUBFLOWS.heading">
+    <p v-for="one in subflows" :key="one.node" class="m-0" :class="wrapClass">
+      <template v-if="one.node !== ''"><code :class="monoNameClass">{{ one.node }}</code>: </template>
+      <span v-if="one.other !== ''" class="font-mono text-[13px] text-muted">{{ one.other }}</span>
+      <template v-else>{{ one.results.join(', ') }}</template>
+    </p>
   </FormSection>
 
   <FormSection :id="`${ids}-checks`" :heading="CASES.checks">

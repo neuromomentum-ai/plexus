@@ -4,16 +4,17 @@ import { ranked } from '../graph/finder'
 import { SEARCH_FIELD } from '../graph/palette'
 import { wrappedStep } from '../plain'
 import type { Offered, Source } from '../values/offered'
-import { typeName } from './fields/inputFields'
+import { fits } from '../values/given'
+import { typeName, type InputField } from './fields/inputFields'
 import { borderOf, buttonOffClass, buttonOnClass, controlClass, noteClass, groupHeadingClass } from './fields/style'
 import { wrapClass } from '../style'
 
 /**
- * The list a value is chosen from: a box that finds, then a group of rows for each source. `at` places it in its
- * positioned parent; null draws it in the flow. Each source's rows are a `listbox` the box controls, so the box of a
- * key stands under its source's rows and outside every `listbox`.
+ * The list a value is chosen from: a box that finds, then rows for each source, placed by `at` in its positioned parent, or in
+ * the flow for null. A source's rows are a `listbox` the box controls, so the box of a key stands under it and outside every
+ * one. With `field`, a value of a type the field does not take is pale and is not chosen.
  */
-const props = defineProps<{ id: string; sources: Source[]; at: { left: number; top: number } | null }>()
+const props = defineProps<{ id: string; sources: Source[]; at: { left: number; top: number } | null; field?: InputField }>()
 const emit = defineEmits<{ choose: [path: string]; close: [] }>()
 
 const NOTHING_FOUND = 'No value is named so.'
@@ -37,6 +38,9 @@ const found = computed((): Offered[] => shown.value.flatMap((part) => part.rows.
 /** Nothing found: the search leaves no row, or no source has a row or a key to offer. */
 const none = computed(() => found.value.length === 0 && (words.value.trim() !== '' || shown.value.length === 0))
 
+/** Whether the value is of a type the field does not take. */
+const unfit = (row: Offered): boolean => props.field !== undefined && !fits(row, props.field)
+
 /** The index of the row the arrows stand at, across every group; -1 for none. */
 const active = ref(-1)
 watch(found, () => {
@@ -45,6 +49,13 @@ watch(found, () => {
 
 /** Whether the list has chosen or closed: it says nothing more, though the focus leaves it after. */
 let ended = false
+
+/** A row chosen by a press or Enter: a pale one is not, and the list stays open. */
+function chooseRow(row: Offered): void {
+  if (!unfit(row)) {
+    choose(row.path)
+  }
+}
 
 function choose(path: string): void {
   if (!ended) {
@@ -138,7 +149,7 @@ function walk(event: KeyboardEvent): void {
     const row = found.value[active.value]
 
     if (row !== undefined) {
-      choose(row.path)
+      chooseRow(row)
     }
   }
 }
@@ -213,13 +224,14 @@ const button = 'h-8 flex-none rounded-md border border-solid border-line-strong 
             :key="one.row.path"
             role="option"
             :aria-selected="one.index === active ? 'true' : 'false'"
-            class="flex min-h-8 min-w-0 cursor-pointer flex-wrap items-baseline gap-x-2 rounded-md px-2 py-1.5 text-[13px] leading-[18px] hover:bg-badge"
-            :class="one.index === active ? 'bg-badge outline-2 -outline-offset-2 outline-ink' : ''"
+            :aria-disabled="unfit(one.row) ? 'true' : undefined"
+            class="flex min-h-8 min-w-0 flex-wrap items-baseline gap-x-2 rounded-md px-2 py-1.5 text-[13px] leading-[18px]"
+            :class="[unfit(one.row) ? 'cursor-default' : 'cursor-pointer hover:bg-badge', one.index === active ? 'bg-badge outline-2 -outline-offset-2 outline-ink' : '']"
             @mousedown.prevent
-            @click="choose(one.row.path)"
+            @click="chooseRow(one.row)"
           >
-            <span class="font-mono text-ink" :class="wrapClass">{{ one.row.words }}</span><span class="sr-only">, </span>
-            <span class="text-muted">{{ typeName(one.row.type, one.row.list) }}</span>
+            <span class="font-mono text-ink" :class="[wrapClass, unfit(one.row) ? 'opacity-45' : '']">{{ one.row.words }}</span><span class="sr-only">, </span>
+            <span class="text-muted" :class="unfit(one.row) ? 'opacity-45' : ''">{{ typeName(one.row.type, one.row.list) }}</span>
           </div>
         </div>
         <div v-if="part.source.byHand !== null" class="flex min-w-0 flex-col gap-1.5 px-2 pb-1 pt-1">

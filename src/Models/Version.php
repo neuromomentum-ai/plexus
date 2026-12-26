@@ -30,6 +30,9 @@ use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Triggers\Listeners;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 use NeuroMomentum\Plexus\VersionCopies;
+use NeuroMomentum\Plexus\Versions\Pins;
+use NeuroMomentum\Plexus\Versions\Reach;
+use NeuroMomentum\Plexus\Versions\Reached;
 use NeuroMomentum\Plexus\Versions\VersionState;
 
 class Version extends Model
@@ -82,10 +85,17 @@ class Version extends Model
         // run the migration writes none.
         static::created(fn (self $version) => VersionCopies::record($version));
 
-        // The flow would point at nothing; activate another version first.
+        // The flow would point at nothing, and the node of a caller would fail.
         static::deleting(function (self $version) {
-            if (Flow::whereKey($version->flow_id)->where('active_version_id', $version->getKey())->exists()) {
+            $flow = Flow::query()->useWritePdo()->find($version->flow_id);
+            if ($flow === null) {
+                return;
+            }
+            if ((int) $flow->active_version_id === (int) $version->getKey()) {
                 throw new \RuntimeException("Version {$version->number} is its flow's active version and cannot be deleted.");
+            }
+            if (app(Pins::class)->callers($flow)->contains(fn (self $caller) => Pins::hash($caller, $flow->slug) === $version->hash)) {
+                throw new \RuntimeException("Version {$version->number} is called by a version of another flow and cannot be deleted.");
             }
         });
     }
@@ -245,6 +255,34 @@ class Version extends Model
     }
 
     /**
+     * What Pins::problems() finds in these nodes for a draft of $flow, null for a graph of no flow yet.
+     *
+     * @param  list<array<string, mixed>>  $nodes
+     * @return array<string, list<string>> by node id, worded without it
+     */
+    public static function subflowProblems(array $nodes, ?Flow $flow): array
+    {
+        return app(Pins::class)->problems($nodes, $flow, self::startsAtChat($nodes));
+    }
+
+    /**
+     * What Pins::judged() answers of these nodes for a draft of $flow, null for a graph of no flow yet.
+     *
+     * @param  list<array<string, mixed>>  $nodes
+     * @return array<string, array{version: ?self, problems: list<string>}> by node id
+     */
+    public static function subflowsJudged(array $nodes, ?Flow $flow): array
+    {
+        return app(Pins::class)->judged($nodes, $flow, self::startsAtChat($nodes));
+    }
+
+    /** @param  list<array<string, mixed>>  $nodes */
+    private static function startsAtChat(array $nodes): bool
+    {
+        return in_array('trigger.chat', array_column($nodes, 'type'), true);
+    }
+
+    /**
      * The flow's next version for this content, or the one it has: graph, knowledge, host components and skills decide.
      * Skills are hashed only when there are any, so a version with none keeps its hash. Positions do not count: a
      * version found takes those given, a new one takes those missing (or all 0, 0) from the previous version.
@@ -253,8 +291,9 @@ class Version extends Model
      * @param  array<string, array{description: string, instructions: string, tools: list<string>}>  $skills
      *
      * @throws InvalidGraph when a node names knowledge or a skill not held, a skill is held that no agent names, a
-     *                      copy is not sound, a held skill brings a tool that is not registered, or skills are held
-     *                      where the column that keeps them is not there (the migration has not run)
+     *                      copy is not sound, a held skill brings a tool that is not registered, skills are held
+     *                      where the column that keeps them is not there (the migration has not run), or a sub-flow
+     *                      node calls a flow as {@see Pins::problems()} refuses it
      */
     public static function draft(Flow $flow, Graph $graph, array $knowledge = [], ?string $note = null, ?string $author = null, array $skills = []): self
     {
@@ -266,6 +305,8 @@ class Version extends Model
         array_push($missing, ...NodeProblems::lines(FieldChecks::problems($graph->nodes(), app(Registry::class))));
         // And here: a stored version with a class named as a key the run writes over the output keeps its run.
         array_push($missing, ...self::classNameProblems($graph->nodes()));
+        // And here: a run calls the version its pin names, whatever has become of the called flow since.
+        array_push($missing, ...NodeProblems::lines(self::subflowProblems($graph->nodes(), $flow)));
         if ($missing !== []) {
             throw new InvalidGraph($missing);
         }
@@ -592,14 +633,24 @@ class Version extends Model
     }
 
     /**
-     * The host's components a version of this graph and these copies stands on, as its hash holds them: the graph's
-     * uses, then the tools the copies bring. Reads the copies tolerantly, as {@see toolUses()} does.
+     * The components a version of this graph and these copies stands on, as its hash holds them: the graph's uses, the
+     * tools the copies bring, and for each flow the graph calls the hash of its active version, over a global so named.
+     * Reads the copies tolerantly, as {@see toolUses()} does.
      *
-     * @return array<string, string>
+     * @return array<string, string> sorted by component
      */
     private static function components(Graph $graph, mixed $skills): array
     {
-        return app(Registry::class)->versionsFor([...$graph->uses(), ...self::toolUses($skills)]);
+        $components = app(Registry::class)->versionsFor([...$graph->uses(), ...self::toolUses($skills)]);
+        $pins = app(Pins::class)->now(Pins::slugs($graph->uses()));
+        if ($pins === []) {
+            return $components;
+        }
+
+        $components = $pins + $components;
+        ksort($components);
+
+        return $components;
     }
 
     /**
@@ -795,7 +846,8 @@ class Version extends Model
      * @throws InvalidGraph when this application cannot run the version (the rule of graph()), before any source is asked
      * @throws CannotBeDrafted when the version can be run and the rules of draft() refuse what it holds (a skill that is
      *                         not sound, held and not named or named and not held, knowledge named and not held, skills
-     *                         held where their migration has not run): nothing is made
+     *                         held where their migration has not run, a flow called as {@see Pins::problems()}
+     *                         refuses it): nothing is made
      * @throws SourceUnreadable when a source a base names cannot be read: nothing is made
      */
     public function draftWithCurrentDocuments(Sources $sources, ?string $author = null, ?KnowledgeLibrary $library = null): self
@@ -803,9 +855,6 @@ class Version extends Model
         // Refused here, before any source is asked, when this application cannot run the version: graph() is that rule,
         // a tool its skills bring that is not registered among it.
         $graph = $this->graph(app(Registry::class));
-
-        // This version's own copies, never the library's: the draft differs from it by its documents alone.
-        $skills = is_array($this->skills) ? $this->skills : [];
 
         $against = $this->documentsAgainst($sources);
         if ($against['unreadable'] !== []) {
@@ -834,7 +883,45 @@ class Version extends Model
         $note = "Version {$this->number} with the documents of ".Sources::named($behind).' '
             .self::asNow(count($against['behind']), $held['behind'] !== []).'.';
 
+        return $this->drafted($graph, $knowledge, $note, $author);
+    }
+
+    /**
+     * The draft of this version's content as it is, which takes the versions its nodes would call now, read afresh. Where
+     * none differs from the one it calls, this version is returned, whatever else changed since it was made.
+     *
+     * @throws InvalidGraph|CannotBeDrafted as draftWithCurrentDocuments() does
+     */
+    public function draftAgain(?string $author = null): self
+    {
+        $graph = $this->graph(app(Registry::class));
+
+        $pins = app(Pins::class);
+        $pins->forget();
+        $called = Pins::of($this);
+        $now = $pins->now(array_map(strval(...), array_keys($called)));
+        // A flow that has gone is missing from $now: it differs, and the draft is refused with its sentence.
+        if (array_values($now) === array_values($called)) {
+            return $this;
+        }
+
+        $knowledge = is_array($this->knowledge) ? $this->knowledge : [];
+
+        return $this->drafted($graph, $knowledge, "Version {$this->number} again, with the versions it calls as they are now.", $author);
+    }
+
+    /**
+     * The draft of this version's graph, positions and own copies of skills with this knowledge, or the version already
+     * held of that content.
+     *
+     * @param  array<string, mixed>  $knowledge
+     *
+     * @throws CannotBeDrafted when the rules of draft() refuse it: nothing is made
+     */
+    private function drafted(Graph $graph, array $knowledge, string $note, ?string $author): self
+    {
         $flow = Flow::query()->findOrFail($this->flow_id);
+        $skills = is_array($this->skills) ? $this->skills : [];
 
         // The row and its positions together or not at all: draft()'s own transaction is a savepoint within this one.
         try {
@@ -850,7 +937,8 @@ class Version extends Model
                 return $draft;
             });
         } catch (InvalidGraph $refused) {
-            // A version graph() took that draft() refuses: a row written by query, or under a rule that has changed.
+            // A version graph() took that draft() refuses: a row written by query, a rule that has changed, or a
+            // flow it calls that has.
             throw new CannotBeDrafted($this->number, $refused->problems());
         }
     }
@@ -1065,7 +1153,22 @@ class Version extends Model
      */
     public function componentsChangedWith(Graph $graph): bool
     {
-        return Canonical::json($this->host ?? []) !== Canonical::json(self::components($graph, $this->skills));
+        return $this->differs($graph, []);
+    }
+
+    /** Whether one of them differs besides the versions of the flows it calls. */
+    public function otherComponentsChangedWith(Graph $graph): bool
+    {
+        return $this->differs($graph, array_map(fn (string $slug) => Pins::PREFIX.$slug, Pins::slugs($graph->uses())));
+    }
+
+    /** @param  list<string>  $besides  the components left out of both sides */
+    private function differs(Graph $graph, array $besides): bool
+    {
+        // Stored data may be of another shape.
+        $kept = fn (mixed $components) => Canonical::json(is_array($components) ? array_diff_key($components, array_flip($besides)) : $components);
+
+        return $kept($this->host ?? []) !== $kept(self::components($graph, $this->skills));
     }
 
     /**
@@ -1113,11 +1216,42 @@ class Version extends Model
         if ($this->componentsChangedWith($graph)) {
             return ComponentsChanged::SENTENCE;
         }
-        if ($this->passed_at === null && $graph->callsModel()) {
+        if ($this->passed_at !== null) {
+            return null;
+        }
+        if ($graph->callsModel()) {
             return 'A version that calls a model needs a passed evaluation.';
         }
+        $reached = $this->reachedWith($graph);
+        if ($reached?->model !== null) {
+            return "Version {$reached->model['number']} of {$reached->model['name']}, which it calls, calls a model, so this version needs a passed evaluation.";
+        }
 
-        return null;
+        // Whether one that cannot be read calls a model is not known.
+        return $reached?->unread === null ? null : "Version {$reached->unread['number']} of {$reached->unread['name']} cannot be run by this application.";
+    }
+
+    /**
+     * Whether a run of this version calls a model: a node of its own graph, already built, or a version it calls. Null
+     * where none is found and a version it calls cannot be read.
+     */
+    public function callsModelWith(Graph $graph): ?bool
+    {
+        if ($graph->callsModel()) {
+            return true;
+        }
+        $reached = $this->reachedWith($graph);
+        if ($reached?->callsModel === true) {
+            return true;
+        }
+
+        return $reached?->unread === null ? false : null;
+    }
+
+    /** What it does through the versions it calls; null where its graph, already built, names no flow: the stored one is not read again. */
+    private function reachedWith(Graph $graph): ?Reached
+    {
+        return Pins::slugs($graph->uses()) === [] ? null : app(Reach::class)->of($this);
     }
 
     /**
@@ -1157,6 +1291,7 @@ class Version extends Model
             // Only a trigger has a count to go on with: a flow that starts elsewhere reads nothing more.
             $before = $flow->active_version_id !== null && Trigger::of($this) !== null ? static::query()->find($flow->active_version_id) : null;
             $flow->update(['active_version_id' => $this->getKey()]);
+            app(Pins::class)->forget();
             Listeners::sync($flow, $this, $before);
         });
     }

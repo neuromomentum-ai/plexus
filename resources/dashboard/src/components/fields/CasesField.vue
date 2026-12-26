@@ -5,7 +5,7 @@ import type { Field, TypedName } from '../../types'
 import { casesFrom, casesToStore, COMPARES, comparesFor, kindFor, kindOf, type CaseRow, type Compare, type Compared, type Kind } from '../../values/cases'
 import { said } from '../../values/editor'
 import { pieceState, sourcesFor, type Offered } from '../../values/offered'
-import { inWords, pathWords } from '../../values/path'
+import { goneLines, pathWords } from '../../values/path'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
 import { neverEqualLines, rowLines } from './compared'
@@ -116,8 +116,7 @@ const comparesOf = (one: Row): Compare[] => {
 
 const caseLines = (index: number): string[] => rowLines(props.problems, 'case', index)
 /** The sentences of a gone path the case reads, said of its "When" with the path in words. */
-const whenLines = (one: Row): string[] =>
-  props.problems.filter((problem) => one.row.path !== '' && /^reads (\S+), and /.exec(problem)?.[1] === one.row.path).map((problem) => `When ${inWords(problem)}`)
+const whenLines = (one: Row): string[] => goneLines('When', [one.row.path], props.problems)
 
 /** A note for each compared value the type can never equal, once each; none while a control holds no value. */
 function neverLines(one: Row): string[] {

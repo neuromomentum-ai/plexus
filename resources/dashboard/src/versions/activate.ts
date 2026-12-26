@@ -6,7 +6,8 @@ import { sameConfig } from '../graph/edit'
 import { pageWordsOf } from '../graph/words'
 import { joinedParts, type LinePart } from '../lineParts'
 import { focusHeading } from '../navigation'
-import type { ActivatedVersion, DocumentsAgainst, GraphNode, PassedBy, VersionDetail } from '../types'
+import type { ActivatedVersion, Callers, DocumentsAgainst, GraphNode, PassedBy, VersionDetail } from '../types'
+import { afterActivation } from './calls'
 import { behindLibraryWords, behindWords, wouldAnswerWords } from './documents'
 import { endedWords, isSessionEnded, messageOf } from '../api'
 import { isObject, sentences } from '../plain'
@@ -186,6 +187,7 @@ export interface ActivateRead {
   why: string | null
   flow: string
   active: number | null
+  callers: Callers | null
 }
 
 /**
@@ -196,9 +198,11 @@ export interface ActivateRead {
 export function useActivate(given: {
   readAgain: () => Promise<boolean>
   read: (pressed: { id: number; number: number }) => ActivateRead | null
-  open: (version: NonNullable<ActivateRead['version']>, flow: string, active: number | null) => void
+  open: (version: NonNullable<ActivateRead['version']>, flow: string, active: number | null, callers: Callers | null) => void
 }): {
   activated: Ref<string>
+  /** What is said under those words of the versions that call this flow, or null. */
+  activatedAfter: Ref<string | null>
   /** The number of the version whose card shows those words, or null. */
   saidOn: Ref<number | null>
   reading: Ref<boolean>
@@ -212,6 +216,7 @@ export function useActivate(given: {
    * activation starting takes it back, as does what the page takes it back for.
    */
   const activated = ref('')
+  const activatedAfter = ref<string | null>(null)
   /**
    * The number of the version whose card shows those words to the eye, where its button was pressed; null when no card
    * does, as when the words are a reason that already stands beside the button.
@@ -230,8 +235,7 @@ export function useActivate(given: {
     }
 
     // Taken back as another activation starts: a refusal must not stand under it, and the same words said again are heard again.
-    activated.value = ''
-    saidOn.value = null
+    forget()
     reading.value = true
 
     let came: boolean
@@ -271,21 +275,23 @@ export function useActivate(given: {
       return
     }
 
-    given.open(read.version, read.flow, read.active)
+    given.open(read.version, read.flow, read.active, read.callers)
   }
 
   /** The page is read again, then the activation is said, and the focus goes to the page's heading. */
   async function wasActivated(answer: ActivatedVersion): Promise<void> {
     await given.readAgain()
     activated.value = activatedWords(answer.version.number, answer.notes)
+    activatedAfter.value = afterActivation(answer.callers)
     saidOn.value = answer.version.number
     await focusHeading()
   }
 
   function forget(): void {
     activated.value = ''
+    activatedAfter.value = null
     saidOn.value = null
   }
 
-  return { activated, saidOn, reading, activate, wasActivated, forget }
+  return { activated, activatedAfter, saidOn, reading, activate, wasActivated, forget }
 }

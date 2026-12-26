@@ -3,6 +3,16 @@ import { cardLine, cardSize, drawable, edgeKey, handleId, handleOf, portOf, type
 import { node } from './testing'
 
 describe('cardSize', () => {
+  // Fails without: the card of a sub-flow left without its line until the check answers, so it jumps.
+  it("counts a sub-flow's line and three ports, with or without a call", () => {
+    const ports = ['out', 'failed', 'refused']
+
+    expect(cardSize(node('a', ports, { type: 'subflow', config: {} })).height).toBe(152)
+    const call = { node: 'a', flow: { slug: 'b', name: 'B' }, version: { number: 2, hash: 'abc' }, active: null, behind: false }
+
+    expect(cardSize(node('a', ports, { type: 'subflow', config: { flow: 'b' }, call })).height).toBe(152)
+  })
+
   it('is 240 wide, 56 high and 24 a port', () => {
     expect(cardSize(node('a', ['out']))).toEqual({ width: 240, height: 80 })
     expect(cardSize(node('a', ['declined', 'else', 'out']))).toEqual({ width: 240, height: 128 })

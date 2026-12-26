@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  # The browser tests: the fourteen demos and Playwright in the containers of docker-compose.yml, as `make ui-e2e` runs them
+  # The browser tests: the fifteen demos and Playwright in the containers of docker-compose.yml, as `make ui-e2e` runs them
   # on the owner's machine, against the committed dist/, which the step `make ui-check` first proves is the build of
   # src/ (the run fails there, before the browser minutes are spent, when it is not). GitHub sets CI, which
   # playwright.config.ts reads: no focused test passes, two workers, the HTML report, a bound on the run. No retry: a

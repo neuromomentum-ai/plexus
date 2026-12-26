@@ -2,13 +2,14 @@ import { expect, test, type Page } from '@playwright/test'
 import { newestRun } from './api'
 import { regionOf } from './page'
 
-// The pictures of the documentation (docs/images/), taken from the seeded demo (workbench/database/seeders/DemoSeeder.php).
+// The pictures of the documentation (docs/images/), taken from the seeded demo (workbench/database/seeders/DemoSeeder.php),
+// but for run-called.png, whose run only `demo-subflow` has: playwright.config.ts gives it a project of its own.
 // The viewport is 1440 x 900; run.png is the whole page, taller than that, waiting.png ends under the box it shows, and
-// schedules.png and run-chain.png are each the clip of one box.
-// This file is not part of `make ui-e2e`: the project `docs-shots` of playwright.config.ts exists only when DOCS_SHOTS
+// schedules.png and run-chain.png are each the clip of one box. run-called.png is a part of a page 1280 px wide.
+// This file is not part of `make ui-e2e`: its projects in playwright.config.ts exist only when DOCS_SHOTS
 // is set, which `make docs-shots` does. It writes no row of the demo: the pages are only read. The front page's
 // banner.png is drawn by hand and not taken here. Two pictures, flows.png and evaluation.png, print the time the demo
-// was seeded, so they differ from one demo to the next: take all ten in one run, so that their times agree.
+// was seeded, so they differ from one demo to the next: take them all in one run, so that their times agree.
 // Animations are disabled, and every picture waits for a heading or a line of its page, then for the network to be
 // idle, before it is taken. The pictures are re-taken by hand when the dashboard changes.
 // Relative on purpose: tsconfig has no node types, so no node:path here. Playwright resolves a relative `path` against the
@@ -82,21 +83,22 @@ test('schedules.png', async ({ page }) => {
 })
 
 // The demo's scheduler last ran twelve minutes before the seed and started no time, so the answer about the times is
-// made one of a scheduler that ran forty seconds ago, with fixed times and two last runs; nothing is written.
+// made one of a scheduler that ran forty seconds ago, with fixed times and two last runs, each by its flow and its
+// time's name; nothing is written.
 test('schedules-page.png', async ({ page }) => {
   const last = (id: number, at: string, cost: string) => ({ id, status: 'done', failure: null, expired: false, at, cost_usd: cost, called_model: true })
   const shown: Record<string, { next: string | null; last: object | null }> = {
-    poll: { next: '2026-12-12T18:00:00+00:00', last: last(2064, '2026-12-12T17:45:00+00:00', '0.01') },
-    morning: { next: '2026-12-13T07:00:00+02:00', last: last(2061, '2026-12-12T07:00:00+02:00', '0.06') },
+    'request-sorter/poll': { next: '2026-12-12T18:00:00+00:00', last: last(2064, '2026-12-12T17:45:00+00:00', '0.01') },
+    'daily-news/morning': { next: '2026-12-13T07:00:00+02:00', last: last(2061, '2026-12-12T07:00:00+02:00', '0.06') },
   }
 
   // The age on the page is counted on by the browser's clock: one that stands still keeps it at forty seconds.
   await page.clock.setFixedTime(new Date('2026-12-12T17:48:40Z'))
   await page.route('**/plexus/api/schedules', async (route) => {
     const answer = await route.fetch()
-    const body = (await answer.json()) as { scheduler: object; flows: { schedules: { name: string }[] }[] }
+    const body = (await answer.json()) as { scheduler: object; flows: { slug: string; schedules: { name: string }[] }[] }
     body.scheduler = { known: true, ran_at: '2026-12-12T17:48:00+00:00', now: '2026-12-12T17:48:40+00:00' }
-    body.flows.flatMap((flow) => flow.schedules).forEach((time) => Object.assign(time, { missed: null, next: null, last: null }, shown[time.name]))
+    body.flows.forEach((flow) => flow.schedules.forEach((time) => Object.assign(time, { missed: null, next: null, last: null }, shown[`${flow.slug}/${time.name}`])))
     await route.fulfill({ response: answer, json: body })
   })
   await page.goto('/plexus/schedules')
@@ -137,6 +139,26 @@ test('run-chain.png', async ({ page }) => {
   await expect(box.getByRole('listitem')).toHaveCount(7)
   await page.waitForLoadState('networkidle')
   await box.screenshot({ path: `${DIR}/run-chain.png`, animations: 'disabled', caret: 'hide' })
+})
+
+// The steps of a run that called a flow and the panel of the step that called it, whole: the run that began the chain of
+// the newest called run that ended done.
+test('run-called.png', async ({ page }) => {
+  // Tall enough that the panel, which is no taller than the window, is whole.
+  await page.setViewportSize({ width: 1280, height: 1300 })
+  await page.goto(`/plexus/runs/${await newestRun(page.request, 'flow=customer-note&triggered_by=subflow&status=done')}`)
+  await page.getByText(/^Started by Run \d+, which began its chain\.$/).getByRole('link').click()
+  const steps = regionOf(page, 'Steps of this run')
+  await steps.getByRole('button', { name: 'note', exact: true }).click()
+  const step = regionOf(page, 'Step 2, note')
+  await expect(step).toContainText('which ended done')
+  await page.waitForLoadState('networkidle')
+
+  const [left, right] = [(await steps.boundingBox())!, (await step.boundingBox())!]
+  const { x, y } = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }))
+  const top = Math.min(left.y, right.y) + y - 16
+  const bottom = Math.max(left.y + left.height, right.y + right.height) + y + 16
+  await page.screenshot({ path: `${DIR}/run-called.png`, animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: left.x + x - 16, y: top, width: right.x + right.width - left.x + 32, height: bottom - top } })
 })
 
 test('settings.png', async ({ page }) => {

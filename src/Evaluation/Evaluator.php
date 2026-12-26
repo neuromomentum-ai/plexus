@@ -24,6 +24,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Shown;
+use NeuroMomentum\Plexus\Versions\Pins;
 
 /**
  * Plays a flow's cases against one version, N times, through the interpreter itself, and records every result.
@@ -90,7 +91,7 @@ class Evaluator
     private function opened(Version $version, ?int $runs, ?string $limit, bool $naming, ?ReadCases $read): array
     {
         // Before any row: an evaluation of components changed since would be recorded under a hash it is not of.
-        if ($version->componentsChanged()) {
+        if (self::componentsChanged($version)) {
             throw new ComponentsChanged;
         }
 
@@ -122,6 +123,14 @@ class Evaluator
         return [$evaluation, $flow, $set];
     }
 
+    /** Asked with the active versions of the flows it calls read afresh: a command plays a whole evaluation in one process. */
+    private static function componentsChanged(Version $version): bool
+    {
+        app(Pins::class)->forget();
+
+        return $version->componentsChanged();
+    }
+
     /**
      * Plays the next (case, run) of a running evaluation and stores it; ends it when none is missing. Null when nothing
      * was played: not running, at another turn than $turn, or ended or closed by this call, as when its components or
@@ -139,7 +148,7 @@ class Evaluator
 
         try {
             $version = $evaluation->version()->firstOrFail();
-            if ($version->componentsChanged()) {
+            if (self::componentsChanged($version)) {
                 $this->close($evaluation, ComponentsChanged::SENTENCE, $turn);
 
                 return null;
@@ -343,7 +352,7 @@ class Evaluator
             throw new NotReplayable("The flow's cases have changed since this evaluation: play a new one.");
         }
 
-        if ($version->componentsChanged()) {
+        if (self::componentsChanged($version)) {
             throw new ComponentsChanged;
         }
 
@@ -611,14 +620,20 @@ class Evaluator
         $run = null;
         $outputs = [];
         // One for the whole play: the case's answers are taken in order across its turns.
-        $answers = new CaseAnswers($case['approvals'] ?? []);
+        $answers = new CaseAnswers($case['approvals'] ?? [], $case['subflows'] ?? []);
+        // What a called run costs stands on its own row, and a turn's run is the first of its chain.
+        $calls = Pins::of($version) !== [];
         foreach ($case['turns'] as $turn) {
             // Each turn has the whole limit, as each message of a user's has: the clock starts when it is sent.
             $deadline = $limit === null ? null : microtime(true) + $limit;
             $run = $this->interpreter->run($version, $turn, $thread, StartedBy::EVALUATION, $deadline, answers: $answers);
             // From this turn's own run: a node may word every entry differently.
             $worded[] = $path === null ? null : self::asked($run, $path);
-            $this->spend($evaluation, (float) ($run->cost_usd ?? 0), $this->unpriced($run));
+            $this->spend(
+                $evaluation,
+                $calls ? Chain::spent($run->getKey()) : (float) ($run->cost_usd ?? 0),
+                $calls ? Chain::partial($run->getKey()) : $this->unpriced($run),
+            );
 
             // Anything but done is an error: a run that did not finish proves nothing, so it never counts as a pass.
             // A run past its time limit is one of them: an error, not a miss, since its reply was never judged.

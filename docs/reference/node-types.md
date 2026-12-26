@@ -23,6 +23,7 @@ Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most ty
 | `delay` | `out` | no | Waits a set time, then goes on. |
 | `approval` | `yes`, `no`, `none`, `exhausted` | no | Waits for a person's yes or no. |
 | `tool` | `out` | no | Runs a registered tool itself, outside any model call. |
+| `subflow` | `out`, `failed`, `refused` | no | Calls another flow and goes on when its run has ended. |
 | `output` | none | no | Ends the run with text. |
 
 ### `trigger.manual`
@@ -50,7 +51,7 @@ A list holds at most 50 fields, and so does a group or a list of groups. A `list
 
 ### `trigger.chat`
 
-Its output is the run's input. The seven triggers behave alike, and the run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `record` when a record's event asked for it, `event` when a Laravel event asked for it, `flow` when the end of a flow's run asked for it, `manual` otherwise.
+Its output is the run's input. The seven triggers behave alike, and the run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `record` when a record's event asked for it, `event` when a Laravel event asked for it, `flow` when the end of a flow's run asked for it, `subflow` when a node of another flow called it, `manual` otherwise.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -349,6 +350,74 @@ Runs a registered tool itself, with no model call. This is the "act" of "decide,
 | `tool` | string, required | | The name of a registered tool. |
 | `arguments` | object | `{}` | The tool's arguments, each a template. They reach the tool as strings. |
 
+### `subflow`
+
+Calls another flow. The called flow's run is played inside this one, and the node goes on when that run has ended, by `out`, `failed` or `refused`. While the called run waits, this one waits for it (see [A run that waits for a run it called](../guides/waiting.md#a-run-that-waits-for-a-run-it-called)). The called flow may have any trigger. One with a chat trigger is played on no thread and writes to none. [A flow that calls a flow](../guides/building-a-flow.md#a-flow-that-calls-a-flow) says when to use it.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `flow` | string, required | | The slug of the flow to call. |
+| `input` | object | `{}` | What the called run is given: the name of each field and its entry. A field with no entry is not given. |
+
+An entry has one of four forms:
+
+| Entry | What the field is given |
+| --- | --- |
+| a string | The text it renders to, as a template. |
+| `{"path": "input.order"}` | The value at that path of this run, with its type. |
+| `{"value": 12.5}` | That value as it is written: any JSON but null. |
+| `{"fields": {"title": "..."}}` | A group, each of its fields an entry of these four forms. |
+
+```json
+{"id": "note", "type": "subflow", "config": {
+    "flow": "customer-note",
+    "input": {
+        "name": "Dear {{ input.name }}",
+        "order": {"path": "input.order"},
+        "price": {"value": 12.5},
+        "notice": {"fields": {"title": "Order {{ input.order }}", "lang": {"value": "en"}}}
+    }
+}}
+```
+
+- Where the called flow's field is a text, a value chosen by `path` is given as a template would write it: `true`, `12.5`, a list as JSON. A flow that names no field takes one text, `text`, so a value chosen for it is given as text.
+- An entry that gives nothing is left out: a path with no value, a text that comes out empty, an empty value chosen for a text field, and a group given by `fields` with nothing in it. A fixed `{"value": ""}` is given, and so is an empty group chosen by `path`. An empty `text` is still given to a chat flow whose trigger names fields.
+- A field the called flow does not name is given as it is read.
+- To a flow that starts at a record, an event or another flow's end, the node gives the name of that record, event or flow itself, as `record`, `event` or `flow`.
+
+The version called is pinned when a version of this flow is drafted: it is the one active in the called flow at that moment, and its hash is part of this version's own. When another version of the called flow is activated, the active version of this flow goes on calling the one it pinned. While that other version is active, no version of this flow that pins the old one can be evaluated, and none but the active one can be activated (see the component versions in [Extending](extending.md)). To lift this, draft this flow again, which then calls the new version, or activate the pinned version again. A version that an active or a passed version of another flow pins cannot be deleted: `Version::delete()` throws `Version 3 is called by a version of another flow and cannot be deleted.` If the pinned version is gone all the same (the called flow itself was deleted, only a draft or a retired version pinned it, or its row was deleted in the database), the run fails at this node with `The version of customer-note this node calls is no longer stored.`
+
+The input is checked against the fields of the called version first, and then the [fences](../guides/fences.md#a-call-from-a-flow) of the called flow are asked. An evaluation asks none of them. The called run is stored as a run of its own, with its own steps and cost. The cost of the calling run holds only what its own nodes spent.
+
+| Port | When | Output |
+| --- | --- | --- |
+| `out` | The called run is `done`. | `{"run": 42, "output": {"text": "Dear Ann."}}` |
+| `failed` | The called run failed. | `{"run": 42, "failure": "node", "error": "RuntimeException: No paper."}` |
+| `refused` | The input did not fit, or a fence of the called flow or a bound of the chain refused the run. | `{"run": 42, "failure": "input", "error": "order must be a whole number"}` |
+
+`run` is the called run's id and `output` its whole output, so a later node reads `{{ nodes.note.output.text }}`. `failure` is the same word the called run holds (see [Runs, steps and messages](run-records.md)). After a refusal by a fence, `error` is what the called flow's settings say for it, or an empty text where they say nothing (see [A refused run](../guides/fences.md#a-refused-run)). After a refusal by a bound of the chain it is the package's own sentence.
+
+The dashboard's live check, a save and an import judge a path under `output` by what the called flow's active version returns, together with `ended_at` and `route`, which every run's output holds. A save is refused with `reads nodes.note.output.text, and note gives no output.text` when that version does not give the path; an import goes through and reports it as a note. The page of a stored version goes by the version it pins. Where an ending of the called version does not say what it gives, no path under `output` is refused.
+
+A config that breaks a rule is a problem of the graph:
+
+- `a sub-flow needs a flow`: `flow` is missing or is no slug.
+- `input must be a map of names to values`: `input` is a text or a list.
+- `input.notice.title must be a text, a path, a value or fields`: the entry at that name has none of the four forms.
+
+A draft is refused, by the live check, a save and an import alike, for what the called flow is at that moment. For each node the first of these that holds is said, and the last is said once for each such field:
+
+- `a sub-flow cannot be used here yet: run the migrations`: the package's migrations have not all been run here.
+- `a flow cannot call itself`: `flow` names the flow this node is in.
+- `no flow here is named customer-note`: no flow here has that slug.
+- `the flow customer-note has no active version to call`: the flow is here, and none of its versions is active.
+- `version 1 of customer-note cannot be run by this application`: its active version's graph does not hold here, because a node type or a tool it names is not registered, for one. Where this flow starts with `trigger.chat`, the version named may also be one that the called version calls, at any depth.
+- `a flow with a chat trigger may call no version that waits, and version 1 of customer-note holds a node that waits`: this flow starts with `trigger.chat`, and the active version of the called flow holds an `approval`, a `delay` or a node type of the host that waits.
+- `a flow with a chat trigger may call no version that waits, and version 1 of customer-note calls a version that waits`: the same, where the node that waits is in a version it calls, at any depth.
+- `the input of customer-note needs notice.title`: a required field has no entry. Any form of entry counts, so a group chosen whole by `path` is not looked into. An optional group that is left out needs nothing. A group given by `fields` with nothing in it counts as left out, since a run leaves it out.
+
+A chat flow whose trigger names fields needs an entry for `text` too. A run calls the version its own version pins and does not look at the called flow's active version again. It still checks the input against the fields of the version it calls.
+
 ### `output`
 
 Ends the run. A run's output is the output of the last node that ran, so an output node decides what the caller gets: `text`, and a key for each entry of `data`.
@@ -383,6 +452,7 @@ A path below is read as `nodes.<id>.<path>`. A trigger's paths are also the run'
 | `delay` | `until` (string), `waited_seconds` (integer) | nothing more |
 | `approval` | `answer` (string), `note` (string), `by` (string), `at` (string), `round` (integer) | nothing more |
 | `tool` | `result` (string) | nothing more |
+| `subflow` | `run` (integer), `output` (any), `failure` (string), `error` (string) | `output` as a `group` with `output.<path>` for each thing the called version returns, where it says so |
 | `output` | `text` (string), `fixed` (boolean) | a `string` for each name of its `data` |
 
 A node may give less in one run than its row says: an agent that stopped gives `text` and `finish`, and `turns` where they were counted. The row is what a setting may read.

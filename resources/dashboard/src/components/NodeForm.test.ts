@@ -8,7 +8,7 @@ import { fieldsOf } from '../registry'
 import type { Field, GraphNode, GuardDetail, Registry, ReturnedField, TypedName } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
-import { NO_FALLBACK, button, choose, control, describing, linesOf, mountsApps, press, settle, settleTimers, type, typeNoNumber, NoLinkStub } from '../testing'
+import { NO_FALLBACK, button, choose, control, describing, linesOf, mountsApps, press, settle, settleTimers, type, typeNoNumber, NoLinkStub, AnchorStub, words } from '../testing'
 import { stepNode, triggerNode } from '../graph/testing'
 import { GUARD_LIMIT, REGISTRY, WITHHOLD, classBox } from './testing'
 import { DURATION_LIMIT, WHEN } from './fields/testing'
@@ -61,6 +61,7 @@ async function shown(
   others: Graph = { nodes: [], edges: [] },
   following?: { followed: boolean },
   problems: string[] = [],
+  extra: Record<string, unknown> = {},
 ): Promise<{ root: HTMLElement; node: GraphNode; changes: Record<string, unknown>[]; ports: unknown[]; added: string[]; invalid: [string, boolean][]; give: (config: Record<string, unknown>) => Promise<void>; remount: () => Promise<void>; save: () => void }> {
   const held = reactive({ node: start, epoch: 0, version: 1 })
   const changes: Record<string, unknown>[] = []
@@ -86,6 +87,7 @@ async function shown(
         heldKnowledge: [],
         graph: { nodes: [...others.nodes, held.node], edges: others.edges },
         problems,
+        ...extra,
         onChange: (config: Record<string, unknown>, moved?: unknown) => {
           changes.push(config)
           ports.push(moved)
@@ -94,7 +96,7 @@ async function shown(
         onModelAdded: (model: string) => added.push(model),
         onInvalid: (key: string, is: boolean) => invalid.push([key, is]),
       }),
-  }, { before: (app) => app.component('RouterLink', NoLinkStub) })
+  }, { before: (app) => app.component('RouterLink', 'call' in extra ? AnchorStub : NoLinkStub) })
   await nextTick()
 
   /** A config the form did not make, as an Undo gives it back. */
@@ -1335,5 +1337,77 @@ describe("a guard's options", () => {
     expect((fallback.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim())).toContain(NO_FALLBACK)
     expect([...form.root.querySelectorAll('li')].map((line) => line.textContent?.trim())).toContain(NO_FALLBACK)
     expect(form.invalid).toEqual([])
+  })
+})
+
+describe('a sub-flow node', () => {
+  const FORM: Field[] = [
+    { key: 'flow', label: 'Flow', kind: 'choice', options: 'flows' },
+    { key: 'input', label: 'Input', kind: 'given' },
+  ]
+  const call = { node: 'step', flow: { slug: 'customer-note', name: 'Customer note' }, version: { number: 5, hash: '41d0b6e2ffffffff' }, active: { number: 5, hash: '41d0b6e2ffffffff' }, behind: false }
+  const TAKES = { version: 5, trigger: 'trigger.manual', source: null, on: [], named: [], fields: [{ name: 'order', type: 'integer' }] }
+  const node = stepNode('subflow', { flow: 'customer-note' })
+
+  // Fails without: the line hidden by a problem of the node, or not drawn under the choice of the flow.
+  it('says the version a save would call under the flow, also while a required field is missing', async () => {
+    const { root } = await shown(node, FORM, registry({ flows: [{ slug: 'customer-note', name: 'Customer note' }] }), undefined, undefined, ['the input of customer-note needs order'], { call, callChecked: true })
+
+    expect(words(root)).toContain('Saved now, this version will call version 5 41d0b6e2 of Customer note, the one active there.')
+    expect(words(root)).toContain('the input of customer-note needs order')
+    expect(words(root).indexOf('Flow')).toBeLessThan(words(root).indexOf('The version it calls'))
+  })
+
+  // Fails without: the version's own call said as one a save would take.
+  it('says of a call the check did not answer when the version was made', async () => {
+    const { root } = await shown(node, FORM, registry(), undefined, undefined, [], { call })
+
+    expect(words(root)).toContain('the version of Customer note that was active when this version was made.')
+  })
+
+  // Fails without: the label tied to nothing, so a screen reader reads the sentence with no name.
+  it('names the line by its label', async () => {
+    const { root } = await shown(node, FORM, registry(), undefined, undefined, [], { call })
+    const line = root.querySelector('[role="group"][aria-labelledby]')!
+
+    expect(document.getElementById(line.getAttribute('aria-labelledby')!)?.textContent).toBe('The version it calls')
+  })
+
+  // Fails without: the form of what the called version takes, its edit sent as the node's setting and no JSON box.
+  it('draws what the called run is given by the fields of its version', async () => {
+    const { root, changes } = await shown(node, FORM, registry(), undefined, undefined, [], { call: { ...call, takes: TAKES } })
+
+    await type(control(root, 'order Whole number'), '7')
+
+    expect(changes).toEqual([{ flow: 'customer-note', input: { order: { value: 7 } } }])
+    expect(words(root).split('What the called run is given').length).toBe(2)
+    expect(root.querySelector('textarea')).toBeNull()
+  })
+
+  // Fails without: an input stored as no map put back by "Start again", as a stored empty text is under another field.
+  it('takes out an input that is no map', async () => {
+    const { root, changes } = await shown({ ...node, config: { flow: 'customer-note', input: '' } }, FORM, registry(), undefined, undefined, [], { call: { ...call, takes: TAKES } })
+
+    await press(root, 'Start again')
+
+    expect(changes).toEqual([{ flow: 'customer-note' }])
+  })
+
+  // Fails without: an input stored empty got back as it was stored once its last entry is taken out.
+  it.each([[{}], [[]]])('leaves an input stored as %j so where nothing is given', async (input) => {
+    const { root, changes } = await shown({ ...node, config: { flow: 'customer-note', input } }, FORM, registry(), undefined, undefined, [], { call: { ...call, takes: TAKES } })
+
+    await type(control(root, 'order Whole number'), '7')
+    await type(control(root, 'order Whole number'), '')
+
+    expect(changes.at(-1)).toEqual({ flow: 'customer-note', input })
+  })
+
+  // Fails without: the section left out while no version is known, its warning of a changed setting with it.
+  it('draws nothing of the input while the version is not known', async () => {
+    const { root } = await shown({ ...node, config: { flow: 'customer-note', input: { order: { value: 7 } } } }, FORM, registry(), undefined, undefined, [], { call: undefined, following: { followed: true } })
+
+    expect(words(root)).not.toContain('Input')
+    expect(root.querySelector('textarea')).toBeNull()
   })
 })

@@ -54,7 +54,7 @@ final class Chain
 
     /**
      * Whether what the chain has spent is more than spent() says: true when a step of one of its runs called a model with
-     * no price. For a page: the refusal does not ask it.
+     * no price. For a page and for the cost of an evaluation: the refusal does not ask it.
      */
     public static function partial(int $first): bool
     {

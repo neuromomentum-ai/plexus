@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 
 /** The token the demo set in its cookie, as a write sends it back: empty until a read of the API has set it. */
 export async function token(api: APIRequestContext): Promise<string> {
@@ -11,6 +11,18 @@ export async function token(api: APIRequestContext): Promise<string> {
 export async function tokenOfPage(page: Page): Promise<string> {
   return decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
 }
+
+/**
+ * A write to the demo's API, as the dashboard sends it: with the token the demo set in its cookie, which a read gives.
+ */
+export async function write(api: APIRequestContext, address: string, data: object, headers: Record<string, string> = {}): Promise<APIResponse> {
+  await api.get('/plexus/api/flows')
+
+  return api.post(address, { data, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...headers } })
+}
+
+/** A run as the demo gives it now, of the shape `T` that the test reads. */
+export const runNow = async <T>(api: APIRequestContext, id: number): Promise<T> => ((await (await api.get(`/plexus/api/runs/${id}`)).json()) as { run: T }).run
 
 /** The id of the newest run that a filter of the list of runs finds, such as `flow=decide`. */
 export async function newestRun(api: APIRequestContext, filter: string): Promise<number> {

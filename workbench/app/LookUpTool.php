@@ -7,8 +7,8 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 
 /**
- * For the demo only: a tool that names two arguments, so that a tool node's panel has rows to fill (the flow `rated`).
- * It looks nothing up and answers "The demo looks nothing up."
+ * For the demo only: a tool that names two arguments, so that a tool node's panel has rows to fill (the flow `rated`),
+ * and that later versions of the flow `customer-note` call. It looks nothing up and answers "The demo looks nothing up."
  */
 final class LookUpTool implements Tool
 {

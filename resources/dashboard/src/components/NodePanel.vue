@@ -2,6 +2,7 @@
 import { computed, ref, useId } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { inModelCard, modelCard, settingRows } from '../canvas'
+import { PORTS_OF_A_CALL_PARTS, SUBFLOW } from '../graph/calls'
 import { CONNECTING } from '../graph/editWords'
 import { idsAlongRoute } from '../graph/order'
 import { CODED, CODED_HELP, goToWords, noNodeWords, originLine, portRows, portTargets, READS_UNCHECKED } from '../graph/panelWords'
@@ -14,12 +15,15 @@ import { skillPageOf } from '../skills/write'
 import { useReturns } from '../returns'
 import { GIVEN, givenLines, useKeptOf } from '../startFields'
 import type { CanvasLine } from '../trigger'
-import type { Field, GraphEdge, GraphNode, HeldBase, HeldSkill, Registry } from '../types'
+import type { Field, GraphEdge, GraphNode, HeldBase, HeldSkill, NodeCall, Registry } from '../types'
+import { notTakenWords, useCalledForm } from './fields/calledForm'
+import GivenRead from './fields/GivenRead.vue'
 import { takenLines, takenOf } from './fields/inputFields'
 import { chosenFlow, startSource } from './fields/registered'
 import ValueTextRead from './fields/ValueTextRead.vue'
 import AnswerLines from './AnswerLines.vue'
 import ArgumentsField from './fields/ArgumentsField.vue'
+import CalledVersion from './CalledVersion.vue'
 import CasesField from './fields/CasesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
 import DataField from './fields/DataField.vue'
@@ -34,7 +38,7 @@ import PortChoice from './PortChoice.vue'
 import PortLeads from './PortLeads.vue'
 import StartedLine from './StartedLine.vue'
 import TakenFields from './TakenFields.vue'
-import { compare, isStrings, strings } from '../plain'
+import { compare, isObject, isStrings, strings } from '../plain'
 import { noteCodeClass, subheadClass, wrapClass } from '../style'
 import WarnLine from './WarnLine.vue'
 import { groupHeadingClass } from './fields/style'
@@ -69,6 +73,9 @@ const props = defineProps<{
   slug?: string
   /** The registry the form was read from, for what a stored setting's pieces name. */
   registry?: Registry | null
+  /** A sub-flow node's call and whether it is the check's, said here when the panel is read-only; the form says it while editing. */
+  call?: NodeCall
+  callChecked?: boolean
 }>()
 const emit = defineEmits<{ select: [id: string]; connect: [port: string, to: string]; disconnect: [port: string]; leave: [] }>()
 
@@ -151,6 +158,18 @@ const source = computed(() => (props.editing === true ? null : startSource(shown
 const kept = useKeptOf(() => props.slug, () => source.value)
 
 const given = computed(() => (source.value === null ? null : givenLines(source.value, kept.value)))
+/** A stored sub-flow's input where it is a map that holds an entry; any other is shown as stored. */
+const givenInput = computed(() => {
+  const input = shown.value.config.input
+
+  return shown.value.type === SUBFLOW && isObject(input) && Object.keys(input).length > 0 ? input : null
+})
+/** What the called version takes, by which a stored sub-flow's input is read; the form asks for it while editing. */
+const called = useCalledForm(() => (props.editing === true || givenInput.value === null ? undefined : props.call))
+/** Null while nothing names the fields, as while those of an event are read. */
+const calledFields = computed(() => called.value?.fields ?? null)
+const refusal = computed(() => notTakenWords(called.value))
+
 /** Whether a stored setting is a text with values, drawn with its pieces: a string whose field takes values. */
 const templated = (key: string): boolean =>
   typeof shown.value.config[key] === 'string' && (props.form ?? []).some((field) => field.key === key && field.kind === 'long_text' && field.template === true)
@@ -252,6 +271,7 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
         </ul>
         <!-- It describes each choice above it, which is drawn only with it (`editing`). -->
         <p v-if="editing" :id="`${ids}-choosing`" class="m-0 text-[13px] leading-[18px] text-muted" :class="wrapClass">{{ CONNECTING.choosing }}</p>
+        <p v-if="shown.type === SUBFLOW" class="m-0 text-[13px] leading-[18px] text-muted" :class="wrapClass"><LineParts :parts="PORTS_OF_A_CALL_PARTS" /></p>
       </div>
 
       <div v-if="read.length > 0" role="group" :aria-labelledby="`${ids}-reads`" class="flex flex-col gap-1">
@@ -280,6 +300,8 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
         <p v-if="unchecked" class="m-0 text-[13px] leading-[18px] text-muted">{{ READS_UNCHECKED }}</p>
       </div>
 
+      <CalledVersion v-if="!editing" :call="call" :checked="callChecked" />
+
       <slot v-if="editing" />
 
       <div v-else class="flex flex-col gap-1">
@@ -303,7 +325,10 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
             </div>
             <div v-else-if="card === null || !inModelCard(setting.key)" class="flex min-w-0 flex-col gap-1">
               <dt :id="`${ids}-key-${i}`" class="break-all font-mono text-[13px] font-medium">{{ setting.key }}</dt>
-              <dd v-if="setting.as === 'text'" class="m-0 whitespace-pre-wrap break-words">
+              <dd v-if="setting.key === 'input' && givenInput !== null" class="m-0 min-w-0">
+                <GivenRead :key="shown.id" :fields="calledFields" :entries="givenInput" :node="shown" :refusal="refusal" />
+              </dd>
+              <dd v-else-if="setting.as === 'text'" class="m-0 whitespace-pre-wrap break-words">
                 <ValueTextRead v-if="templated(setting.key)" :text="setting.text" :node="shown" />
                 <template v-else>{{ setting.text }}</template>
               </dd>

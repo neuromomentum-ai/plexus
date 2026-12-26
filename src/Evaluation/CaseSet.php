@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Nodes\ModelFields;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\Lengths;
@@ -20,6 +21,9 @@ final class CaseSet
 
     /** A case id fits its result's column on every database, with room to spare. */
     private const ID_LENGTH = 100;
+
+    /** What a case gives node by node: each key, and the word its sentences use for a node's list. */
+    private const BY_NODE = ['approvals' => 'answers', 'subflows' => 'results'];
 
     /** What a try says of a bad example that passes its checks. */
     public const PROVES_NOTHING = 'Passes its checks, so it proves nothing.';
@@ -131,8 +135,8 @@ final class CaseSet
                 $own && count($at) === 3 && in_array($at[2], ['id', 'group'], true) => [$at[2]],
                 $own && count($at) === 4 && in_array($at[2], ['turns', 'good', 'bad'], true) => [$at[2], $at[3]],
                 $own && count($at) === 5 && $at[2] === 'checks' => [$at[2], $at[3], $at[4]],
-                $own && count($at) === 3 && $at[2] === 'approvals' => ['approvals', '*'],
-                $own && count($at) === 5 && $at[2] === 'approvals' => ['approvals', $at[3], $at[4]],
+                $own && count($at) === 3 && isset(self::BY_NODE[$at[2]]) => [$at[2], '*'],
+                $own && count($at) === 5 && isset(self::BY_NODE[$at[2]]) => [$at[2], $at[3], $at[4]],
                 default => ['set'],
             };
 
@@ -152,11 +156,11 @@ final class CaseSet
             }
         }
 
-        if (isset($grouped['approvals'])) {
-            foreach ($grouped['approvals'] as $key => $under) {
-                $grouped['approvals'][$key] = $key === '*' ? $under : (object) $under;
+        foreach (array_intersect(array_keys(self::BY_NODE), array_keys($grouped)) as $key) {
+            foreach ($grouped[$key] as $node => $under) {
+                $grouped[$key][$node] = $node === '*' ? $under : (object) $under;
             }
-            $grouped['approvals'] = (object) $grouped['approvals'];
+            $grouped[$key] = (object) $grouped[$key];
         }
 
         return (object) $grouped;
@@ -254,8 +258,9 @@ final class CaseSet
     }
 
     /**
-     * For each node id the cases name, in a check's `node`, an example's `ended_at` or an approval's answers, how many
-     * cases name it, by id in strcmp order. An example's route and earlier outputs are not read.
+     * For each node id the cases name, in a check's `node`, an example's `ended_at`, an approval's answers or a
+     * sub-flow's results, how many cases name it, by id in strcmp order. An example's route and earlier outputs are
+     * not read.
      *
      * @return array<string, int>
      */
@@ -263,7 +268,10 @@ final class CaseSet
     {
         $named = [];
         foreach ($this->set['cases'] as $case) {
-            $ids = array_map('strval', array_keys($case['approvals'] ?? []));
+            $ids = [];
+            foreach (array_keys(self::BY_NODE) as $key) {
+                array_push($ids, ...array_map('strval', array_keys($case[$key] ?? [])));
+            }
             foreach ($case['checks'] as $check) {
                 $ids[] = $check['node'] ?? null;
             }
@@ -531,6 +539,9 @@ final class CaseSet
         if (array_key_exists('approvals', $case)) {
             $normal['approvals'] = self::approvals($case['approvals'], $name, [...$at, 'approvals'], $own);
         }
+        if (array_key_exists('subflows', $case)) {
+            $normal['subflows'] = self::subflows($case['subflows'], $name, [...$at, 'subflows'], $own);
+        }
 
         return [$normal, $own];
     }
@@ -545,39 +556,72 @@ final class CaseSet
      */
     private static function approvals(mixed $approvals, string $name, array $at, array &$faults): array
     {
-        if (! is_array($approvals) || $approvals === [] || array_is_list($approvals)) {
-            $faults[] = [$at, "{$name}: approvals must name at least one node, each with its answers"];
+        return self::byNode('approvals', $approvals, $name, $at, $faults, function (mixed $answer, int $number, string $node) use ($name): ?string {
+            $answered = is_array($answer) ? ($answer['answer'] ?? null) : null;
+            $said = "{$name}: answer {$number} for {$node}";
+
+            return match (true) {
+                ! in_array($answered, ['yes', 'no', 'none'], true) || array_diff_key($answer, ['answer' => 1, 'note' => 1]) !== [] => "{$said} must be yes, no or none, with a note at most",
+                array_key_exists('note', $answer) && (! is_string($answer['note']) || mb_strlen($answer['note']) > Lengths::NOTE) => "{$name}: the note of answer {$number} for {$node} must be text of at most ".Lengths::NOTE.' characters',
+                $answered === 'no' && trim((string) ($answer['note'] ?? '')) === '' => "{$said} is a no, which needs a note",
+                default => null,
+            };
+        });
+    }
+
+    /**
+     * How the calls of each sub-flow node end, as the case gives it: the node's id to its results in turn, each
+     * `refused` or `failed`.
+     *
+     * @param  list<int|string>  $at  where the case's subflows stand in the set
+     * @param  list<array{0: list<int|string>, 1: string}>  $faults
+     * @return array<string, list<string>>
+     */
+    private static function subflows(mixed $subflows, string $name, array $at, array &$faults): array
+    {
+        return self::byNode('subflows', $subflows, $name, $at, $faults, fn (mixed $result, int $number, string $node): ?string => in_array($result, [RunStatus::REFUSED, RunStatus::FAILED], true)
+            ? null
+            : "{$name}: result {$number} for {$node} must be refused or failed");
+    }
+
+    /**
+     * What a case gives under one key of BY_NODE: each node's id to its non-empty list.
+     *
+     * @param  list<int|string>  $at  where the key stands in the set
+     * @param  list<array{0: list<int|string>, 1: string}>  $faults
+     * @param  \Closure(mixed, int, string): ?string  $fault  one entry, its number and its node's id: the sentence of its fault
+     * @return array<string, list<mixed>>
+     */
+    private static function byNode(string $key, mixed $given, string $name, array $at, array &$faults, \Closure $fault): array
+    {
+        $entries = self::BY_NODE[$key];
+        if (! is_array($given) || $given === [] || array_is_list($given)) {
+            $faults[] = [$at, "{$name}: {$key} must name at least one node, each with its {$entries}"];
 
             return [];
         }
 
         $normal = [];
-        foreach ($approvals as $node => $answers) {
+        foreach ($given as $node => $list) {
             $node = (string) $node;
             if (preg_match('/^[A-Za-z0-9_-]+$/', $node) !== 1) {
-                $faults[] = [$at, "{$name}: approvals names {$node}, which is not a node id"];
+                $faults[] = [$at, "{$name}: {$key} names {$node}, which is not a node id"];
 
                 continue;
             }
-            if (! is_array($answers) || $answers === [] || ! array_is_list($answers)) {
-                $faults[] = [$at, "{$name}: the answers for {$node} must be a non-empty list"];
+            if (! is_array($list) || $list === [] || ! array_is_list($list)) {
+                $faults[] = [$at, "{$name}: the {$entries} for {$node} must be a non-empty list"];
 
                 continue;
             }
 
-            foreach ($answers as $index => $answer) {
-                $said = "{$name}: answer ".($index + 1)." for {$node}";
-                $place = [...$at, $node, $index];
-                $answered = is_array($answer) ? ($answer['answer'] ?? null) : null;
-                if (! in_array($answered, ['yes', 'no', 'none'], true) || array_diff_key($answer, ['answer' => 1, 'note' => 1]) !== []) {
-                    $faults[] = [$place, "{$said} must be yes, no or none, with a note at most"];
-                } elseif (array_key_exists('note', $answer) && (! is_string($answer['note']) || mb_strlen($answer['note']) > Lengths::NOTE)) {
-                    $faults[] = [$place, "{$name}: the note of answer ".($index + 1)." for {$node} must be text of at most ".Lengths::NOTE.' characters'];
-                } elseif ($answered === 'no' && trim((string) ($answer['note'] ?? '')) === '') {
-                    $faults[] = [$place, "{$said} is a no, which needs a note"];
+            foreach ($list as $index => $entry) {
+                $sentence = $fault($entry, $index + 1, $node);
+                if ($sentence !== null) {
+                    $faults[] = [[...$at, $node, $index], $sentence];
                 }
             }
-            $normal[$node] = $answers;
+            $normal[$node] = $list;
         }
 
         return $normal;

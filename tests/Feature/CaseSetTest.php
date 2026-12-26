@@ -162,6 +162,54 @@ class CaseSetTest extends TestCase
         $this->assertStringContainsString('"review":{"1":["', json_encode($grouped));
     }
 
+    // Fails without: the sub-flow nodes a case answers for counted among the nodes it names.
+    public function test_a_sub_flow_node_a_case_names_is_among_its_named_nodes()
+    {
+        $set = $this->withCase(['approvals' => ['review' => [['answer' => 'yes']]], 'subflows' => ['note' => ['refused'], 'review' => ['failed']]]);
+
+        $named = CaseSet::fromArray($set, $this->registry())->namedNodes();
+
+        $this->assertSame(['note' => 1, 'review' => 1], array_intersect_key($named, ['note' => 1, 'review' => 1]));
+    }
+
+    // Fails without: subflows kept as the case writes them, and only where it writes them.
+    public function test_a_case_keeps_its_subflows_only_when_it_holds_them()
+    {
+        $subflows = ['note' => ['refused', 'failed']];
+
+        $cases = CaseSet::fromArray($this->withCase(['subflows' => $subflows]), $this->registry())->toArray()['cases'];
+
+        $this->assertSame($subflows, $cases[0]['subflows']);
+        $this->assertArrayNotHasKey('subflows', $cases[1]);
+    }
+
+    // Fails without: the four sentences of a case's subflows, each at the place a form says it.
+    public function test_a_cases_subflows_are_checked()
+    {
+        $whole = 'declining-1: subflows must name at least one node, each with its results';
+        $results = 'declining-1: the results for note must be a non-empty list';
+
+        $cases = [
+            'an empty object' => [[], $whole],
+            'a list' => [['refused'], $whole],
+            'text' => ['refused', $whole],
+            'a key that is no node id' => [['no te' => ['refused']], 'declining-1: subflows names no te, which is not a node id'],
+            'no results' => [['note' => []], $results],
+            'a result outside a list' => [['note' => 'refused'], $results],
+            'a result that is neither' => [['note' => ['refused', 'done']], 'declining-1: result 2 for note must be refused or failed'],
+            'a result that is no text' => [['note' => [['answer' => 'failed']]], 'declining-1: result 1 for note must be refused or failed'],
+        ];
+        foreach ($cases as $label => [$subflows, $sentence]) {
+            $this->assertSame([$sentence], $this->problems($this->withCase(['subflows' => $subflows])), $label);
+        }
+
+        $faults = CaseSet::faults($this->withCase(['subflows' => ['note' => ['failed', 'done'], 'a b' => []]]), $this->registry());
+        $this->assertSame(
+            '{"subflows":{"note":{"1":["declining-1: result 2 for note must be refused or failed"]},"*":["declining-1: subflows names a b, which is not a node id"]}}',
+            json_encode(CaseSet::grouped($faults, 0)),
+        );
+    }
+
     public function test_the_hash_is_the_same_in_another_key_order_and_changes_with_content()
     {
         $set = CaseSet::fromArray($this->fixture(), $this->registry());

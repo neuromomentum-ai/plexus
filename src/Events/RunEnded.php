@@ -5,9 +5,10 @@ namespace NeuroMomentum\Plexus\Events;
 use NeuroMomentum\Plexus\Models\Run;
 
 /**
- * Raised once for each stored row asked for through the queue, and for each run that ends after a wait:
- * done, failed, refused, expired, abandoned or not handed over. The run is the row as the ending left it.
- * A run that stops at a wait raises none (RunWaiting is raised); nor does a run of Plexus::run() that never waits.
+ * Raised once for each stored row asked for through the queue, each refused call of a flow outside an evaluation and
+ * each run that ends after a wait: done, failed, refused, expired, abandoned or not handed over. The run is the row as
+ * the ending left it. None for a stop at a wait (RunWaiting is raised), nor for a run of Plexus::run() or a called run
+ * that never waits.
  */
 final class RunEnded
 {

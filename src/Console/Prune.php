@@ -5,11 +5,10 @@ namespace NeuroMomentum\Plexus\Console;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
+use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
-use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
-use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Firing;
@@ -340,7 +339,7 @@ class Prune extends Command
                 $written++;
                 app(Firings::class)->ofRun($run);
                 try {
-                    app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
+                    app(Ending::class)->raise($run);
                 } catch (\Throwable $error) {
                     report($error);
                 }

@@ -111,8 +111,11 @@ export function wouldAnswerWords(number: number): string {
 
 export const DRAFT_BUTTON = 'Draft with the current documents'
 
-/** Why the press is inert on a canvas whose edits are not saved: what would be drafted is the stored version. */
-export const draftEditsReason = 'Save or discard your edits to draft with the current documents.'
+/** A button that drafts, by its words, as a sentence goes on with them. */
+const goingOn = (button: string): string => `${button.charAt(0).toLowerCase()}${button.slice(1)}`
+
+/** Why a button that drafts is inert on a canvas whose edits are not saved: what would be drafted is the stored version. */
+export const draftEditsReason = (button: string): string => `Save or discard your edits to ${goingOn(button)}.`
 
 /** Who gives the documents a press puts in, as the server's note says it: how many sources, and whether the library. */
 export function asNowWords(sources: number, library: boolean): string {
@@ -130,10 +133,10 @@ export function draftedWords(number: number, from: number, sources: number, libr
   return `Version ${number} is version ${from} with the documents ${asNowWords(sources, library)}.`
 }
 
-/** What a refused press says where it was pressed: an ended session in the page's own words, else the server's sentence. */
-export function draftRefusal(status: number, body: unknown): string {
+/** What a refused press of a button that drafts says where it was pressed: an ended session in the page's own words, else the server's sentence. */
+export function draftRefusal(status: number, body: unknown, button: string): string {
   if (isSessionEnded(status)) {
-    return endedWords('draft with the current documents')
+    return endedWords(goingOn(button))
   }
 
   if (status === 403) {
@@ -149,15 +152,13 @@ export function draftRefusal(status: number, body: unknown): string {
  * The press of the version a page shows or lists is said by the page it leads to, which may be the same component with
  * other parameters: carried here once, as a save's announcement is, and taken by the first page to ask.
  */
-const announcement = oneShot<{ slug: string; number: number; from: number; sources: number; library: boolean }>()
+const announcement = oneShot<{ slug: string; number: number; words: string }>()
 
-export function announceDrafted(slug: string, number: number, from: number, sources: number, library = false): void {
-  announcement.announce({ slug, number, from, sources, library })
+export function announceDrafted(slug: string, number: number, words: string): void {
+  announcement.announce({ slug, number, words })
 }
 
 /** The words of the press that made this page's version, when one was announced for this flow and number; null otherwise. Asking ends the announcement. */
 export function takeDrafted(slug: string, number: string): string | null {
-  const found = announcement.take((held) => held.slug === slug && String(held.number) === number)
-
-  return found === null ? null : draftedWords(found.number, found.from, found.sources, found.library)
+  return announcement.take((held) => held.slug === slug && String(held.number) === number)?.words ?? null
 }

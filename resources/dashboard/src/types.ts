@@ -135,6 +135,41 @@ export interface HeldBase {
   library: 'same' | 'behind' | 'gone' | null
 }
 
+/** One sub-flow node of a version: the flow it names and the versions in question. */
+export interface NodeCall {
+  node: string
+  flow: { slug: string; name: string } | null      // null where no flow has the slug
+  version: { number: number; hash: string } | null  // the version pinned; on the canvas's check, the one a save would take
+  active: { number: number; hash: string } | null   // the called flow's active version now
+  behind: boolean                                    // pinned, and another version is active there
+  takes?: InputTakes | null                          // what `version` takes; null with no version, absent from the list of versions
+}
+
+/** Who calls a flow, as the read of its versions gives it. */
+export interface Callers {
+  versions: number
+  flows: number
+  shown: { flow: { slug: string; name: string }; number: number; state: 'active' | 'passed'; calls: number | null }[]
+  more: number
+}
+
+/** The run a step called or a wait waits for. */
+export interface CalledRun {
+  id: number
+  stored: boolean
+  flow: { slug: string; name: string } | null
+  version: number | null
+  status: string | null
+  failure: string | null
+  duration_ms: number | null
+  cost_usd: number | null
+  /** Whether a step of it called a model: with no cost, one that has no price. An older application's answer has no such key. */
+  called_model?: boolean | null
+  wait: { kind: string; due_at: string | null } | null   // its own open wait, while it waits
+  /** The answer that closed its last wait, until a job takes it on. An older application's answer has no such key. */
+  answer?: string | null
+}
+
 /** A version as the list of a flow's versions and its own address give it: with the pass an Activate button stands on. */
 export interface ListedVersion extends VersionSummary {
   /** The pass the version's mark rests on; null when it is not marked, or that evaluation does not pass. */
@@ -144,6 +179,10 @@ export interface ListedVersion extends VersionSummary {
    * version of a flow's versions and on a version's detail, never on the flows list's summaries.
    */
   held_skills: HeldSkill[]
+  /** The calls of its sub-flow nodes, in the graph's order; empty where it calls none. */
+  calls: NodeCall[]
+  /** `components_changed` with the versions of called flows left out; null where that is null. */
+  other_components_changed: boolean | null
 }
 
 /** A flow's active version, as every answer that carries a flow gives it: with the evaluation its state follows, null when none counts. */
@@ -204,6 +243,8 @@ export interface ActivatedVersion {
   version: { id: number; number: number; state: string; documents: DocumentsAgainst }
   flow: { slug: string; name: string; active_version: ActiveVersion | null }
   retired: { id: number; number: number } | null
+  /** The versions of other flows that go on calling another version than this one, by their state; `later`: one of them a later version. */
+  callers?: { active: number; passed: number; later: boolean }
   notes: string[]
 }
 
@@ -237,6 +278,8 @@ export interface EvaluationEstimate {
   command: string
   refusal: string | null
   unpriced: string[]
+  /** The versions of other flows its plays would call; a node whose version is no longer stored is left out. */
+  calls: { node: string; flow: { slug: string; name: string }; version: number }[]
   problems?: string[]
   running?: number
 }
@@ -252,13 +295,15 @@ export interface RunListWait {
   rounds: number | null
   due_at: string | null
   late_minutes: number | null
+  /** The run it waits for; null of any other kind than `run`. */
+  run: CalledRun | null
 }
 
 /** One wait of a run, as the API sends it: the wait's own words and the step it holds. */
 export interface RunWait {
   id: number
   node_id: string
-  /** `person` or `time`. */
+  /** `person`, `time` or `run`. */
   kind: string
   round: number
   /** The rounds an approval node allows after the first; null of any other node. */
@@ -266,7 +311,7 @@ export interface RunWait {
   question: string | null
   shown: string | null
   due_at: string | null
-  /** `yes`, `no`, `none`, `passed` or `stopped`; null while it is open. */
+  /** `yes`, `no`, `none`, `passed`, `stopped` or `ended`; null while it is open. */
   answer: string | null
   note: string | null
   answered_by: string | null
@@ -276,6 +321,8 @@ export interface RunWait {
   step: number
   /** When that step began. */
   waiting_since: string | null
+  /** The run it waits for; null of any other kind than `run`. */
+  run: CalledRun | null
 }
 
 /** A wait in the list of what waits: its run and flow beside it, with `shown` cut. */
@@ -408,6 +455,10 @@ export interface RunStep {
   kept_skills?: string[]
   /** How long the step at work has run, by the server's clock: null for any other step, absent from an older application's reply. */
   running_ms?: number | null
+  /** The run a step of a sub-flow node called or waits for; null of any other step. */
+  called: CalledRun | null
+  /** Whether an evaluation's case answered in place of the called flow. */
+  said: boolean
 }
 
 export interface StepTurns {
@@ -448,6 +499,8 @@ export interface RunDetail extends RunSummary {
   waits?: RunWait[]
   /** The sentence that says a wait's limit passed and the worker has not gone on; null when it is not late. */
   late?: string | null
+  /** The run that waits for this one; null where none does. */
+  awaited_by: number | null
 }
 
 export interface PlaySummary {
@@ -618,6 +671,8 @@ export interface GraphNode {
   config: Record<string, unknown>
   /** What a check of the graph found wrong with this node; absent on a graph the API did not check. */
   problems?: string[]
+  /** A sub-flow node's call: the version's own, or the check's; the page lays it on, the API's graph has none. */
+  call?: NodeCall
 }
 
 export interface GraphEdge {
@@ -688,6 +743,8 @@ export interface VersionDetail extends ListedVersion {
   skills: string[]
   /** What the version holds of each knowledge base, sorted by name; a detail alone says it. */
   held_knowledge?: HeldBase[]
+  /** The approval nodes of the versions it calls, each with the flow it stands in. */
+  called_approvals: { node: string; flow: { slug: string; name: string } }[]
   can: { change: boolean; export: boolean; edit: boolean; activate: boolean; evaluate: boolean }
 }
 
@@ -698,7 +755,7 @@ export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowle
 export interface Field {
   key: string
   label: string
-  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions' | 'list' | 'duration' | 'pattern' | 'node' | 'port' | 'group' | 'rows' | 'classes' | 'returns'
+  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions' | 'list' | 'duration' | 'pattern' | 'node' | 'port' | 'group' | 'rows' | 'classes' | 'returns' | 'given'
   help?: string
   /** Only on a `choice` and on `names`: a source's name, a fixed list of values, or values with their labels. */
   options?: OptionSource | string[] | Record<string, string>
@@ -1003,6 +1060,8 @@ export interface GraphCheck {
   cases_name: Record<string, number>
   /** The path the cases' judge is shown, or null. */
   cases_judge: string | null
+  /** The calls of the graph's sub-flow nodes, each with the version a save would take. */
+  calls: NodeCall[]
 }
 
 /** What `POST flows/{slug}/versions` answers, with a 201 for a new version and a 200 for the one that already held this graph. */
@@ -1131,8 +1190,8 @@ export interface ListedToken {
 
 /**
  * A start of a flow kept with what it was given, as `GET flows/{slug}/starts` answers it: how it started, the number of
- * its version (none for a trial's firing), the name, event and subject of a record, an event or a flow whose run ended,
- * and its whole input.
+ * its version (none for a trial's firing), the name, event and subject of a record, an event or a flow whose run ended
+ * (of a run another flow called, `source` is that flow's slug), and its whole input.
  */
 export interface FlowStart {
   at: string | null

@@ -4,7 +4,6 @@ namespace NeuroMomentum\Plexus\Graph;
 
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\NodeType;
-use NeuroMomentum\Plexus\Nodes\Waits;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
 
@@ -304,7 +303,7 @@ final class Graph
 
         $chatTrigger = array_filter($nodes, fn (array $node) => $node['type'] === 'trigger.chat') !== [];
         foreach ($chatTrigger ? $nodes : [] as $id => $node) {
-            if (is_string($node['type']) && $registry->has($node['type']) && $registry->nodeType($node['type']) instanceof Waits) {
+            if (is_string($node['type']) && $registry->has($node['type']) && $registry->waits($node['type'])) {
                 $problems[] = [(string) $id, self::CHAT_CANNOT_WAIT];
             }
         }

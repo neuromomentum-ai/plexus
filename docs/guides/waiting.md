@@ -1,6 +1,6 @@
 # Waiting for a person or a time
 
-This page describes how a run stops to wait for a person's yes or no, or for a time, and goes on later. It covers the two nodes that wait, who may answer, what the dashboard shows, how the person is told, how a run is stopped, and what has to be running for a run to go on. It is for anyone who builds such a flow and for the developer who deploys the application it runs in.
+This page describes how a run stops to wait for a person's yes or no, for a time, or for the end of a run it called, and goes on later. It covers the two nodes that wait, a call whose run waits, who may answer, what the dashboard shows, how the person is told, how a run is stopped, and what has to be running for a run to go on. It is for anyone who builds such a flow and for the developer who deploys the application it runs in.
 
 ## A run that waits
 
@@ -54,6 +54,18 @@ Before you import it, register the tool and name the feed (see [Tools Plexus giv
 
 A node type you write can wait too: see [Extending](../reference/extending.md#extending).
 
+### A run that waits for a run it called
+
+A [`subflow`](../reference/node-types.md#subflow) node calls another flow. When the called run stops to wait, for a person, a time or a run it called itself, the run that called it waits as well, at that node. The wait has the kind `run`, and its `shown` is the id of the called run.
+
+Nobody answers it, and Plexus mails nobody about it: a person answers the called run, on that run's own page. `RunWaiting` is raised for the calling run too, and `Plexus::waiting()` lists its wait beside the others.
+
+Once the called run has ended, the wait is closed with the answer `ended`, and a job on the queue takes the calling run on. The node leaves by `out` when the called run is `done` and by `failed` when it failed or was stopped. If the called run has been deleted meanwhile, the node leaves by `failed` with the error `The called run is no longer stored.` If the calling run is not woken when the called run ends, `plexus:schedule` wakes it at its next tick.
+
+`Plexus::stop()` on the calling run also stops the called run if that one waits, under the same name and with the same note. If the called run waits for a run of its own, that one is stopped the same way. A called run that a job is playing at that moment is left to play on. It may still stop and ask a person, though no run waits for it any more. Stopping only the called run ends its wait, and the run that called it goes on by `failed`.
+
+When the calling run cannot wait, because it is on a thread for one, it fails and the called run is stopped.
+
 ### Who answers
 
 In the dashboard, a person whom the gates `viewPlexus` and `approvePlexus` both allow answers a wait or stops a waiting run, on the run's page or over the API. A yes may start whatever the flow does next, so no other gate stands in for `approvePlexus`. Outside the `local` environment nobody can answer there until your application defines it (see [Who may open it](dashboard.md#who-may-open-it)). The routes are described in [What waits](dashboard.md#what-waits).
@@ -66,7 +78,7 @@ From PHP, `Plexus::waiting()` lists the open waits of one flow, or of all, oldes
 
 use NeuroMomentum\Plexus\Facades\Plexus;
 
-// A flow may also wait for a time, which nobody answers.
+// A flow may also wait for a time or for a run it called, which nobody answers.
 $wait = Plexus::waiting('news')->firstWhere('kind', 'person');
 
 // Null when nothing waits for a person.
@@ -93,11 +105,11 @@ The page of a run that waits for a person has a box with the question, the text 
 
 The buttons do nothing for a second after the box is drawn, so a click meant for one draft cannot answer the next. The page reads itself again every 10 seconds while the run waits and its tab is visible, and at once when a hidden tab is shown again. If someone else gave a different answer before you, the page says so and keeps theirs.
 
-A run that waits for a time has a smaller box, with the time and "Stop this run". In either box, when the run should have gone on five minutes ago or more, a line says so and names `php artisan plexus:schedule` and the queue worker to check.
+A run that waits for a time has a smaller box, with the time and "Stop this run". The box of a run that waits for a called run is headed "Waiting for a run" and leads to that run. In any of these boxes, when the run should have gone on five minutes ago or more, a line says so and names `php artisan plexus:schedule` and the queue worker to check.
 
 You can see that a run waits from other pages too:
 
-- Beside Runs, at the top of every page, stands the number of runs that wait for a person. Everyone who may view the dashboard sees it. It leads to the runs list, filtered by the status "Waiting", where the runs that wait for a time are listed as well.
+- Beside Runs, at the top of every page, stands the number of runs that wait for a person. Everyone who may view the dashboard sees it. It leads to the runs list, filtered by the status "Waiting", where the runs that wait for a time or for a run they called are listed as well.
 - In the runs list, a line under "Waiting" says what each run waits for and until when.
 - On the Flows page, a flow's card says how many of its runs wait, with a link to them.
 - A card in the corner says that a run has started to wait for a person, and links to it. Only people whom `approvePlexus` allows get the card, and only in a tab of the dashboard that is open and visible, which looks for new waits about every 30 seconds. The card stays until you close it or open the run, or until the wait is answered.
@@ -108,7 +120,7 @@ The box, the count and the card are described in full under [What waits](dashboa
 
 ### Telling someone
 
-When a run starts to wait for a person, Plexus mails the addresses of `waits.to`: `PLEXUS_WAITS_TO` in the environment, one address or several with commas between them, or the value set over it on the [Settings](settings.md) page. While it is empty, nobody is mailed. A wait for a time is never mailed.
+When a run starts to wait for a person, Plexus mails the addresses of `waits.to`: `PLEXUS_WAITS_TO` in the environment, one address or several with commas between them, or the value set over it on the [Settings](settings.md) page. While it is empty, nobody is mailed. A wait for a time or for a called run is never mailed.
 
 The mail holds the question, the text shown to the person, the time limit and a link to the run's page.
 
@@ -118,7 +130,7 @@ The mail is sent at once, inside the request or the job that played the run. Giv
 
 The link opens the run's page. Nothing in the mail answers the wait by itself. Someone the dashboard's gates refuse gets a 403 from Plexus; sending a guest to a sign-in page is the job of your own middleware, listed in `plexus.middleware` (`['web']` by default). When a job or the console plays the run, the link's host comes from `app.url`. When a web request plays it, the link takes that request's host, so set your application's trusted hosts, as for any link you mail. With the dashboard turned off, the mail names the run and the flow and has no link.
 
-The card in the corner of the dashboard reaches only someone who has the dashboard open (see [In the dashboard](#in-the-dashboard)). To tell people some other way, listen to `NeuroMomentum\Plexus\Events\RunWaiting`. It is raised each time a run starts to wait, after the wait is stored, for a time as well as for a person:
+The card in the corner of the dashboard reaches only someone who has the dashboard open (see [In the dashboard](#in-the-dashboard)). To tell people some other way, listen to `NeuroMomentum\Plexus\Events\RunWaiting`. It is raised each time a run starts to wait, after the wait is stored, for a time or a called run as well as for a person:
 
 <!-- sample: run-waiting-listener -->
 ```php
@@ -130,7 +142,7 @@ use NeuroMomentum\Plexus\Events\RunWaiting;
 
 Event::listen(function (RunWaiting $event) {
     if ($event->wait->kind !== 'person') {
-        return;  // a time: there is nobody to tell
+        return;  // a time or a called run: there is nobody to tell
     }
 
     // Log it, or hand it to your chat or your ticket system.
@@ -147,7 +159,7 @@ A queued listener puts the whole event in the queue's payload, the run's stored 
 
 ### Stopping a run that waits
 
-`Plexus::stop($run, by: 'editor@example.com', note: 'No longer news.')` ends a waiting run, as "Stop this run" on the run's page (`POST api/runs/{id}/stop`) does for a person whom `approvePlexus` allows. The note is optional. The run becomes `failed` with the failure `stopped` and the error `The run was stopped by <name>.`, and `RunEnded` is raised. A run that waits for a time can be stopped too.
+`Plexus::stop($run, by: 'editor@example.com', note: 'No longer news.')` ends a waiting run, as "Stop this run" on the run's page (`POST api/runs/{id}/stop`) does for a person whom `approvePlexus` allows. The note is optional. The run becomes `failed` with the failure `stopped` and the error `The run was stopped by <name>.`, and `RunEnded` is raised. A run that waits for a time or for a run it called can be stopped too.
 
 A run can also be stopped after its wait was answered, while no job has taken it on yet. The wait then keeps that answer, and the note of the stop is dropped, so the run's page asks for none. When the answer came after the page was read, the page still takes a note, and says once the run is stopped that the note was not kept.
 
@@ -157,7 +169,7 @@ A run can also be stopped after its wait was answered, while no job has taken it
 
 An answer hands the run to the queue by itself. A wait that ends by its limit or its time needs the scheduler for that, so both of these have to be running:
 
-- `php artisan plexus:schedule`, every minute from your application's scheduler. It closes the waits whose limit or time has come, and hands over again an answer that no job took within `plexus.queued.expire_minutes`. Schedule it even if none of your flows has a schedule (see [Housekeeping](../reference/housekeeping.md#housekeeping)).
+- `php artisan plexus:schedule`, every minute from your application's scheduler. It closes the waits whose limit or time has come and those for a called run that has ended, and hands over again an answer that no job took within `plexus.queued.expire_minutes`. Schedule it even if none of your flows has a schedule (see [Housekeeping](../reference/housekeeping.md#housekeeping)).
 - A queue worker, on a connection that plays a job later, such as `database` or `redis` (see [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus)). The connection is the one `PLEXUS_QUEUE_CONNECTION` names. Left out or set but empty, it is your application's default connection; left out, with a Laravel 13 queue route for the job, it is the one the route names. The job goes to the queue `plexus.queued.queue` names (`PLEXUS_RUNS_QUEUE`), or else the one `PLEXUS_QUEUE` names, so a worker has to listen to that one. The connection's `retry_after` must be longer than the flow's seconds (its `time_limit`, or `plexus.queued.time_limit`) plus 30 (see [Running a flow in the background](background-runs.md#running-a-flow-in-the-background)).
 
 On a connection that would play the job at once or never, such as `sync`, a run fails when it reaches the wait: "A run cannot wait where no queue can take it on later."

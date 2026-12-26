@@ -24,6 +24,10 @@ defineProps<{ type: string }>()
       <rect x="3" y="3" width="12" height="12" rx="2" class="stroke-ink" />
       <path d="M6.5 9h5" class="stroke-ink" />
     </template>
+    <template v-else-if="type === 'subflow'">
+      <rect x="3" y="3" width="12" height="12" rx="2" class="stroke-ink" />
+      <rect x="6.5" y="6.5" width="5" height="5" rx="1" class="stroke-ink" />
+    </template>
     <path v-else-if="type === 'trigger.chat'" d="M5 3.5l9 5.5l-9 5.5z" class="fill-ink stroke-none" />
     <!-- A manual trigger: the chat trigger's mark, outlined, so the two read as kin. -->
     <path v-else-if="type === 'trigger.manual'" d="M5.5 4l8 5l-8 5z" class="stroke-ink [stroke-linejoin:round]" />

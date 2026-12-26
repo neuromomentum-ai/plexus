@@ -25,6 +25,8 @@ When your code, the queue, a schedule, a webhook, an event in your application o
 
 Something that happens in your application can start a flow too: a record (an Eloquent model) is created, updated or deleted, or a Laravel event is raised. Your code names the record or the event, and the fields that may go into a run. The end of a flow's run can start another flow, with the fields of its output that you choose. A new trigger only watches. It shows what it would have started, and starts nothing until a person turns it on. See [Triggers](docs/guides/triggers.md).
 
+One flow can call another at one of its steps and go on with what that flow returns. The called flow's own limits are checked first. See [A flow that calls a flow](docs/guides/building-a-flow.md#a-flow-that-calls-a-flow).
+
 A flow can also stop and wait for a person's yes or no, or for a set time, and go on later. Use it when someone should approve a draft before it is published, for example. See [Waiting](docs/guides/waiting.md).
 
 ## What it does not do yet

@@ -222,7 +222,8 @@ export function fieldFor(path: string, drawn: (at: number) => readonly string[] 
     case 'turns':
       return second === '' ? null : `turns.${second}`
     case 'approvals':
-      return third === undefined ? 'approvals' : `approvals.${second}.${third}`
+    case 'subflows':
+      return third === undefined ? head : `${head}.${second}.${third}`
     case 'checks':
       if (second === '') {
         return null

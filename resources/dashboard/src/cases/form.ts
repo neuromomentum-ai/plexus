@@ -3,9 +3,10 @@ import type { InputField } from '../components/fields/inputFields'
 import { changedPaths, inputFrom, ownOf, placed, put, stateFrom, unshown, untouchedAsRead, type FormState } from '../runInputForm'
 import { withSource, type StartSource } from '../startFields'
 import type { CaseData, CaseSetData } from '../types'
-import { approvalsForm, writeApprovals, type ApprovalsForm } from './approvals'
+import { approvalsForm, writeApprovals, type ApprovalNode, type ApprovalsForm } from './approvals'
 import { checkForm, writeCheck, type CheckForm } from './checks'
 import { exampleForm, writeExample, type ExampleForm } from './examples'
+import { subflowsForm, writeSubflows, type SubflowNode, type SubflowsForm } from './subflows'
 import { has, isObject, isStrings, keyMaker, list, sentence, shownText, textOrStored, typedNumber, without } from '../plain'
 
 /**
@@ -165,11 +166,20 @@ export const newExample = (): ExampleForm => exampleForm('')
 
 // ---- The case ----
 
+/** The nodes a case is asked at: where a person answers, and where another flow is called. */
+export interface CaseNodes {
+  approvals: readonly ApprovalNode[]
+  subflows: readonly SubflowNode[]
+}
+
+export const NO_NODES: CaseNodes = { approvals: [], subflows: [] }
+
 export interface CaseForm {
   id: string
   group: string
   turns: TurnForm[]
   approvals: ApprovalsForm
+  subflows: SubflowsForm
   checks: CheckForm[]
   good: ExampleForm[]
   bad: ExampleForm[]
@@ -181,12 +191,12 @@ export interface CaseForm {
   source: StartSource | null
 }
 
-const CASE_KEYS = ['id', 'group', 'turns', 'approvals', 'checks', 'good', 'bad']
+const CASE_KEYS = ['id', 'group', 'turns', 'approvals', 'subflows', 'checks', 'good', 'bad']
 
-/** The form of a case as read; `nodes` are the version's approval nodes. */
+/** The form of a case as read; `nodes` are those the flow's versions ask it at. */
 export function toForm(
   read: CaseData,
-  nodes: readonly string[] = [],
+  nodes: CaseNodes = NO_NODES,
   fields: InputField[] | null = null,
   source: StartSource | null = null,
 ): CaseForm {
@@ -194,7 +204,8 @@ export function toForm(
     id: shownText(read.id),
     group: shownText(read.group),
     turns: list(read.turns).map((turn) => turnForm(turn, fields)),
-    approvals: approvalsForm(read.approvals, nodes),
+    approvals: approvalsForm(read.approvals, nodes.approvals),
+    subflows: subflowsForm(read.subflows, nodes.subflows),
     checks: list(read.checks).map((check) => checkForm(isObject(check) ? check : {})),
     good: list(read.good).map(exampleForm),
     bad: list(read.bad).map(exampleForm),
@@ -204,12 +215,13 @@ export function toForm(
   }
 }
 
-/** A case to make: one turn, one good and one bad example, no check, the first group, and no answer yet at the approval `nodes`. */
-export const newCase = (groups: string[], nodes: readonly string[] = [], fields: InputField[] | null = null, source: StartSource | null = null): CaseForm => ({
+/** A case to make: one turn, one good and one bad example, no check, the first group, and nothing yet at the `nodes` it is asked at. */
+export const newCase = (groups: string[], nodes: CaseNodes = NO_NODES, fields: InputField[] | null = null, source: StartSource | null = null): CaseForm => ({
   id: '',
   group: groups[0] ?? '',
   turns: [newTurn(fields)],
-  approvals: approvalsForm(undefined, nodes),
+  approvals: approvalsForm(undefined, nodes.approvals),
+  subflows: subflowsForm(undefined, nodes.subflows),
   checks: [],
   good: [newExample()],
   bad: [newExample()],
@@ -227,10 +239,12 @@ export const firstGroup = (group: string, was: string, now: string): string => (
 /** The case the form says, as the body of a try or a save holds it. */
 export function toCase(form: CaseForm): CaseData {
   const approvals = writeApprovals(form.approvals)
+  const subflows = writeSubflows(form.subflows)
 
   return {
     ...form.rest,
     ...(approvals === undefined ? {} : { approvals }),
+    ...(subflows === undefined ? {} : { subflows }),
     id: form.id,
     group: form.group,
     turns: form.turns.map((turn) => writeTurn(turn, form.fields, form.source)),

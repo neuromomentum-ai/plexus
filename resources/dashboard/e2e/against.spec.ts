@@ -224,6 +224,7 @@ test('a version evaluated several times says each evaluation in order, and when 
       ]
       versions[0]!.evaluations_count = 4
       versions[0]!.components_changed = true
+      versions[0]!.other_components_changed = true
     }),
   )
   await page.goto('/plexus/flows/decide/versions')

@@ -2,6 +2,7 @@ import { effectScope, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import type { GraphCheck, GraphNode } from '../types'
+import { callOf } from './calls'
 import { useGraphCheck, withChecked } from './check'
 import type { Graph } from './edit'
 import { nodeWith } from './testing'
@@ -18,9 +19,37 @@ const answerOf = (nodes: (GraphNode & { problems: string[] })[], problems: strin
   valid,
   cases_name: {},
   cases_judge: null,
+  calls: [],
 })
 
 describe('withChecked', () => {
+  // Fails without: `call` left as the graph had it, so the card keeps the stored version while a new one would be taken.
+  it("lays the answer's call on a node that names its flow", () => {
+    const call = { node: 'a', flow: { slug: 'b', name: 'B' }, version: { number: 2, hash: 'abc' }, active: null, behind: false }
+    const merged = withChecked(graphOf(nodeWith('a', { type: 'subflow', config: { flow: 'b' } })), { ...answerOf([{ ...nodeWith('a', { type: 'subflow', config: { flow: 'b' } }), problems: [] }]), calls: [call] })
+
+    expect(merged.nodes[0]!.call).toEqual(call)
+  })
+
+  const sub = (id: string, flow: string, more: Partial<GraphNode> = {}) => nodeWith(id, { type: 'subflow', config: { flow }, ...more })
+  const stored = { node: 'a', flow: { slug: 'b', name: 'B' }, version: { number: 1, hash: 'abc' }, active: null, behind: false }
+  /** The answer to a graph whose node `a` named a flow that no flow here has. */
+  const noFlow = (flow: string): GraphCheck => ({ ...answerOf([{ ...sub('a', flow), problems: [] }]), calls: [{ node: 'a', flow: null, version: null, active: null, behind: false }] })
+
+  // Fails without: the stored version still said of a flow that is deleted, also once its node is renamed.
+  it.each(['a', 'renamed'])('lays no stored call where the check answered that no flow has the name (node %s)', (id) => {
+    const merged = withChecked(graphOf(sub(id, 'b', { call: stored })), noFlow('b'))
+
+    expect(callOf(merged.nodes[0]!)).toBeUndefined()
+  })
+
+  // Fails without: an older answer about another name dropping the stored call after an undo.
+  it('keeps the stored call where the answer of no flow was about another name', () => {
+    const merged = withChecked(graphOf(sub('a', 'b', { call: stored })), noFlow('gone'))
+
+    expect(callOf(merged.nodes[0]!)).toEqual(stored)
+  })
+
   it('takes problems, ports, known, trigger and calls_model from the answer, never the config', () => {
     const typed = graphOf(nodeWith('a', { config: { prompt: 'typed since' } }))
     const answer = answerOf([

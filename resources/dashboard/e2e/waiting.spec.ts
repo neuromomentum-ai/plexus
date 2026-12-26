@@ -1,8 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type APIRequestContext, type APIResponse, type Page, type Route } from '@playwright/test'
-import { token } from './api'
+import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
+import { runNow, write } from './api'
 import { NAME, VIEWER } from './demo'
-import { saveCase } from './page'
+import { button, PLAYED, personBox, saveCase } from './page'
 import { pressLine } from './kept'
 
 // Runs that wait, played for real on a demo of its own (`demo-waiting`, playwright.config.ts): the flows `reviewed` (waits for a
@@ -15,12 +15,9 @@ import { pressLine } from './kept'
 
 test.use({ extraHTTPHeaders: NAME })
 
-/**
- * A write to the demo's API, as the dashboard sends it: with the token the demo set in its cookie, which a read gives.
- */
-async function write(api: APIRequestContext, address: string, data: object, headers: Record<string, string> = {}): Promise<APIResponse> {
-  await api.get('/plexus/api/flows')
-  return api.post(address, { data, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...headers } })
+interface RunSaid {
+  status: string
+  waits: { id: number; answer: string | null }[]
 }
 
 /** The runs this test started, stopped when it ends. */
@@ -34,8 +31,7 @@ async function settledStatus(api: APIRequestContext, id: number): Promise<string
   let status = ''
 
   for (let tries = 0; tries < 40; tries += 1) {
-    const read = (await (await api.get(`/plexus/api/runs/${id}`)).json()) as { run: { status: string } }
-    status = read.run.status
+    status = (await runNow<RunSaid>(api, id)).status
 
     if (['waiting', 'done', 'failed', 'refused'].includes(status)) {
       return status
@@ -91,29 +87,17 @@ test('the demo plays a run of reviewed to its wait', async ({ page, request }) =
 
   await expect(page.getByText('Waiting', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
 
-  const run = await runNow(request, id)
+  const run = await runNow<RunSaid>(request, id)
   expect(run.status).toBe('waiting')
   expect(run.waits).toHaveLength(1)
   expect(run.waits[0]!.answer).toBeNull()
 })
 
-interface RunSaid {
-  run: { status: string; waits: { id: number; answer: string | null }[] }
-}
-
-/** A run as the demo gives it now. */
-const runNow = async (api: APIRequestContext, id: number): Promise<RunSaid['run']> => ((await (await api.get(`/plexus/api/runs/${id}`)).json()) as RunSaid).run
-
 /** How many runs wait for a person, by the demo and by the head. */
 const waitingNow = async (api: APIRequestContext): Promise<number> => ((await (await api.get('/plexus/api/waits?kind=person')).json()) as { total: number }).total
 const countOf = (page: Page) => page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^[\d,]+ runs? waits? for a person$/ })
 
-const personBox = (page: Page) => page.getByRole('region', { name: 'Waiting for a person', exact: true })
 const roundsOf = (page: Page) => page.getByRole('region', { name: 'Earlier rounds', exact: true }).getByRole('listitem')
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-
-/** The page's own pace, 10 seconds while a run waits or is queued, and the worker's play. */
-const PLAYED = { timeout: 25_000 }
 
 // Fails without: the answer sent, the run taken on by the queue, and the page reading itself again while the run waits.
 test('a person refused a no without a note answers no with one, and the run waits again in round 2', async ({ page, request }) => {
@@ -129,7 +113,7 @@ test('a person refused a no without a note answers no with one, and the run wait
 
   await button(page, 'No').click()
   await expect(box.getByRole('alert')).toHaveText('A no needs a note that says what should change.')
-  expect((await runNow(request, id)).waits.map((wait) => wait.answer)).toEqual([null])
+  expect((await runNow<RunSaid>(request, id)).waits.map((wait) => wait.answer)).toEqual([null])
 
   await box.getByLabel('Note').fill('Shorter.')
   await button(page, 'No').click()
@@ -169,7 +153,7 @@ test('a stale page is told the answer that was kept', async ({ page, request }) 
   await expect(personBox(page)).toBeVisible(PLAYED)
 
   // Until its own press is answered the page reads the run as it stood: the run goes on at once, and would take the box away.
-  const stood = (await (await request.get(`/plexus/api/runs/${id}`)).json()) as RunSaid
+  const stood = (await (await request.get(`/plexus/api/runs/${id}`)).json()) as { run: RunSaid }
   let pressed = false
   await page.route(`**/plexus/api/runs/${id}`, (route) => (pressed ? route.continue() : route.fulfill({ json: stood })))
   await page.route('**/plexus/api/waits/*/answer', async (route) => {
@@ -203,7 +187,7 @@ test('Stop asks once, Keep waiting keeps it, and a stopped run says who stopped 
   await expect(page.getByText(`Stop run ${id}? It ends as failed and cannot go on.`, { exact: true })).toBeVisible()
   await button(page, 'Keep waiting').click()
   await expect(button(page, 'Stop the run')).toHaveCount(0)
-  expect((await runNow(request, id)).status).toBe('waiting')
+  expect((await runNow<RunSaid>(request, id)).status).toBe('waiting')
 
   await button(page, 'Stop this run').click()
   await page.getByLabel('Note').fill('Not this week.')

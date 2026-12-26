@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, UnreadAnswer } from '../api'
-import type { RunWait } from '../types'
+import type { CalledRun, RunWait } from '../types'
 import {
   NO_NOTE,
   NOTE_TOO_LONG,
@@ -15,6 +15,7 @@ import {
   listLine,
   noted,
   noteNotKept,
+  nothingYetWords,
   nowWaitingWords,
   refusalOf,
   roundWords,
@@ -42,9 +43,44 @@ function wait(change: Partial<RunWait> = {}): RunWait {
     resumed_at: null,
     step: 6,
     waiting_since: '2026-12-10T07:00:41Z',
+    run: null,
     ...change,
   }
 }
+
+/** The run that a node asked for, still played. */
+const called: CalledRun = { id: 5411, stored: true, flow: { slug: 'order-checker', name: 'Order checker' }, version: 4, status: 'running', failure: null, duration_ms: null, cost_usd: null, wait: null }
+
+/** A wait for that run. Its `due_at` is the moment the wait began, which nobody waits for. */
+const forRun = (change: Partial<RunWait> = {}): RunWait => wait({ node_id: 'check', kind: 'run', round: 1, rounds: null, question: null, shown: null, step: 2, run: called, ...change })
+
+describe('a wait for a run that the node called', () => {
+  // Fails without: the kind `run` in each of the page's lines, which say a person's words of any kind but a time's.
+  it('is said by the run it waits for, with no round and no day', () => {
+    expect(nowWaitingWords(forRun(), { sequence: 2, node_id: 'check' })).toBe('Now waiting: step 2, check, for run 5411.')
+    expect(nothingYetWords(forRun())).toBe('Nothing yet: it waits for run 5411.')
+    expect(chipWords(forRun())).toBe('waiting for a run')
+    expect(listLine({ kind: 'run', round: 1, rounds: null, due_at: '2026-12-13T12:10:00Z', late_minutes: null, run: called })).toBe('for run 5411')
+  })
+
+  // Fails without: the words for a wait whose run the answer does not name.
+  it('is said without a number where the run is not known', () => {
+    expect(nothingYetWords(forRun({ run: null }))).toBe('Nothing yet: it waits for a run.')
+  })
+
+  // Fails without: the answer `ended` in closedWords(), and roundWords() null for the kind.
+  it('ends when the called run ended, and is listed so among the earlier rounds', () => {
+    expect(earlierRounds([forRun({ answer: 'ended', answered_at: '2026-12-13T12:31:00Z' })], null)).toEqual([{ said: 'The called run ended, 13 Dec 12:31', note: null }])
+  })
+})
+
+describe('nothingYetWords', () => {
+  // Fails without: the words of a person's and of a time's wait beside those of a run's.
+  it('says what a step without an output waits for', () => {
+    expect(nothingYetWords(wait())).toBe('Nothing yet: it waits for an answer.')
+    expect(nothingYetWords(wait({ kind: 'time' }))).toBe('Nothing yet: it waits until 13 Dec, 14:20.')
+  })
+})
 
 describe('the sentences of a refused answer', () => {
   // Fails without: the page would say another sentence than the server's.
@@ -163,9 +199,9 @@ describe('what a wait says of its step', () => {
 describe('the list\'s words', () => {
   // Fails without: the list's grey line under Waiting has no words.
   it('says a listed waiting run in one line', () => {
-    expect(listLine({ kind: 'person', round: 2, rounds: 3, due_at: '2026-12-13T14:20:00Z', late_minutes: null })).toBe('for a person · round 2 of 4 · until 13 Dec, 14:20')
-    expect(listLine({ kind: 'time', round: 1, rounds: null, due_at: '2026-12-12T08:00:00Z', late_minutes: null })).toBe('until 12 Dec, 08:00')
-    expect(listLine({ kind: 'person', round: 2, rounds: null, due_at: null, late_minutes: null })).toBe('for a person · round 2')
+    expect(listLine({ kind: 'person', round: 2, rounds: 3, due_at: '2026-12-13T14:20:00Z', late_minutes: null, run: null })).toBe('for a person · round 2 of 4 · until 13 Dec, 14:20')
+    expect(listLine({ kind: 'time', round: 1, rounds: null, due_at: '2026-12-12T08:00:00Z', late_minutes: null, run: null })).toBe('until 12 Dec, 08:00')
+    expect(listLine({ kind: 'person', round: 2, rounds: null, due_at: null, late_minutes: null, run: null })).toBe('for a person · round 2')
     expect(lateListWords(7)).toBe('late: should have gone on 7 minutes ago')
     expect(lateListWords(1)).toBe('late: should have gone on 1 minute ago')
   })
@@ -207,6 +243,7 @@ describe('stopNoteNotKept', () => {
     ['a no with the very same note', { answer: 'no', answered_by: null, note: 'Not this week.' }, 'The wait was already answered no.'],
     ['the limit', { answer: 'none' }, 'The wait had already ended with no answer.'],
     ['its time', { kind: 'time', answer: 'passed' }, 'The wait had already ended: its time had come.'],
+    ['the end of the called run', { kind: 'run', answer: 'ended' }, 'The wait had already ended: the called run had ended.'],
   ])('says that the run was stopped all the same when %s closed the wait first', (_, closed, first) => {
     expect(stopNoteNotKept('Not this week.', wait(closed))).toEqual({ sentence: `${first} The run was stopped all the same. Your note was not kept.`, readAgain: true, kept: false })
   })

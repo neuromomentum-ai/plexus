@@ -4,10 +4,11 @@ namespace NeuroMomentum\Plexus\Exceptions;
 
 use Carbon\CarbonImmutable;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Runs\WaitAnswer;
 
 /**
- * An answer or a stop given to a wait another answer has already closed: what closed it (a WaitAnswer), who gave it
- * (null when the limit or the time closed it), and when, with the sentence that says so as its message.
+ * An answer or a stop given to a wait already closed: what closed it (a WaitAnswer), who gave that answer (null when
+ * the limit, the time or the end of a called run closed it) and when, with the sentence that says so as its message.
  */
 final class WaitAnswered extends \RuntimeException
 {
@@ -21,8 +22,9 @@ final class WaitAnswered extends \RuntimeException
     {
         $at = $wait->answered_at === null ? null : CarbonImmutable::instance($wait->answered_at);
         $when = $at?->utc()->format('j M H:i');
+        $ended = $wait->answer === WaitAnswer::ENDED ? 'the called run ended' : $wait->answer;
         $message = $wait->answered_by === null
-            ? "The wait has already ended: {$wait->answer} at {$when}."
+            ? "The wait has already ended: {$ended} at {$when}."
             : "The wait was already answered {$wait->answer} by {$wait->answered_by} at {$when}.";
 
         return new self($message, (string) $wait->answer, $wait->answered_by, $at);

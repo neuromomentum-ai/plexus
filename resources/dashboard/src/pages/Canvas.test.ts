@@ -5,6 +5,8 @@ import { ApiError } from '../api'
 import { read, remove, write, type Entry } from '../drafts/store'
 import { writtenElsewhere, writtenWhileAsked } from '../drafts/testing'
 import type { KeptVersion } from '../graph/keptEdits'
+import { announce } from '../graph/saveVersion'
+import type { GraphNode, InputTakes } from '../types'
 import { canvasPlace } from '../navigation'
 import { AnchorStub, button, choose as select, configuredAt, control, mountsApps, settleTimers, type, typeNoNumber, words } from '../testing'
 import { portedNode } from '../graph/testing'
@@ -1100,5 +1102,141 @@ describe('Canvas: leaving', () => {
 
     await setting(root, '{"a":2}')
     expect(asked()).toBe(true)
+  })
+})
+
+describe('Canvas: a node that calls a flow', () => {
+  const called = (number: number, hash: string) => ({ node: 'note', flow: { slug: 'customer-note', name: 'Customer note' }, version: { number, hash }, active: { number, hash }, behind: false })
+  const note = portedNode('note', 'subflow', ['out', 'failed', 'refused'], { flow: 'customer-note' })
+  const nodes = [note, node('Reply')]
+
+  // Fails without: the version's own word on whether it calls a model; none of its nodes says so of a flow it calls.
+  it('says on arriving at a saved version that it needs an evaluation where a flow it calls calls a model', async () => {
+    version = { ...VERSION, graph: { nodes, edges: [] }, calls_model: true } as typeof VERSION
+    announce('f', 1)
+
+    expect(words(await opened())).toContain('Saved as version 1. It is a draft: it answers nobody until it is evaluated and activated.')
+  })
+
+  // Fails without: the version's own calls not laid on its nodes, the check's answer not laid over them, or the form not told which of the two it holds.
+  it('draws the stored call until the check has answered, then what a save would take', async () => {
+    version = { ...VERSION, graph: { nodes, edges: [] }, calls: [called(4, '9c1e77a0')] } as typeof VERSION
+    post.mockResolvedValue({ graph: { nodes: nodes.map((one) => ({ ...one, problems: [] })), edges: [] }, problems: [], valid: true, cases_name: {}, cases_judge: null, calls: [called(5, '41d0b6e2')] })
+    const read = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => (path === 'registry' ? { ...REGISTRY, nodes: [...REGISTRY.nodes, { type: 'subflow', label: 'Sub-flow', trigger: false, form: [{ key: 'flow', label: 'Flow', kind: 'choice', options: 'flows' }] }] } : read(path)))
+
+    const root = await opened()
+    await choose('note')
+
+    expect(words(root)).toContain('Version 4 9c1e77a0, the version of Customer note that was active when this version was made.')
+
+    await choose('Reply')
+    await type(boxOf(root), '{"a":2}')
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    await settleTimers()
+    await choose('note')
+
+    expect(words(root)).toContain('Saved now, this version will call version 5 41d0b6e2 of Customer note, the one active there.')
+    expect((drawn.attrs.graph as { nodes: { call?: unknown }[] }).nodes[0]!.call).toEqual(called(5, '41d0b6e2'))
+  })
+
+  const restock = { node: 'note', flow: { slug: 'restock', name: 'Restock' }, version: { number: 2, hash: 'aaaaaaaa' }, active: { number: 2, hash: 'aaaaaaaa' }, behind: false }
+  type Sent = { graph: { nodes: GraphNode[] } }
+  const checkedNow = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    await settleTimers()
+  }
+  const card = (): { id: string; call?: unknown } => (drawn.attrs.graph as { nodes: { id: string; call?: unknown }[] }).nodes[0]!
+
+  /** The canvas of a version whose node calls version 4, edited once elsewhere and checked, with that node chosen; a version that `takes` fields has them in the form. */
+  async function checked(takes?: InputTakes): Promise<HTMLElement> {
+    version = { ...VERSION, graph: { nodes, edges: [] }, calls: [called(4, '9c1e77a0')] } as typeof VERSION
+    post.mockImplementation(async (_: string, body: Sent) => ({
+      graph: { nodes: body.graph.nodes.map((one) => ({ ...(one.type === 'subflow' ? note : node(one.id)), ...one, problems: [] })), edges: [] },
+      problems: [],
+      valid: true,
+      cases_name: {},
+      cases_judge: null,
+      calls: body.graph.nodes.filter((one) => one.type === 'subflow').map((one) => ({ ...(one.config.flow === 'restock' ? restock : called(5, '41d0b6e2')), node: one.id, takes })),
+    }))
+    const read = get.getMockImplementation()!
+    const flows = [{ slug: 'customer-note', name: 'Customer note' }, { slug: 'restock', name: 'Restock' }]
+    const form = [{ key: 'flow', label: 'Flow', kind: 'choice', options: 'flows' }, ...(takes === undefined ? [] : [{ key: 'input', label: 'Input', kind: 'given' }])]
+    get.mockImplementation(async (path: string) => (path === 'registry' ? { ...REGISTRY, flows, nodes: [...REGISTRY.nodes, { type: 'subflow', label: 'Sub-flow', trigger: false, form }] } : read(path)))
+
+    const root = await opened()
+    await choose('Reply')
+    await type(boxOf(root), '{"a":2}')
+    await checkedNow()
+    await choose('note')
+
+    return root
+  }
+
+  // Fails without: the check's call found by the node's id alone, so a rename brings the stored version back until the next answer.
+  it('keeps what a save would take while a renamed node is checked again', async () => {
+    const root = await checked()
+    await rename(root, 'note', 'memo')
+
+    expect(card().id).toBe('memo')
+    expect(card().call).toMatchObject({ version: { number: 5 } })
+    expect(words(root)).toContain('Saved now, this version will call version 5 41d0b6e2 of Customer note')
+  })
+
+  const ORDER: InputTakes = { version: 5, trigger: 'trigger.manual', source: null, on: [], named: [], fields: [{ name: 'order', type: 'integer' }] }
+  const orderBox = (root: HTMLElement) => control<HTMLInputElement>(root, 'order Whole number')
+
+  // Fails without: the text of a field the called run is given told to the page, so the save goes with what was stored before it.
+  it('holds the save for a number the called run cannot be given, through a rename, until an undo of its field', async () => {
+    const root = await checked(ORDER)
+    await type(orderBox(root), '7')
+    await type(orderBox(root), '7x')
+    expect(reason(root)).toBe('A field holds what cannot be sent: mend it to save.')
+
+    await rename(root, 'note', 'memo')
+    await choose('Reply')
+    expect(reason(root)).toBe('A field of "memo" holds what cannot be sent: mend it to save.')
+    await checkedNow()
+    await choose('memo')
+    expect(orderBox(root).value).toBe('7x')
+
+    await press(root, 'Undo')
+    await press(root, 'Undo')
+    await checkedNow()
+    await choose('note')
+    expect(orderBox(root).value).toBe('')
+    expect(reason(root)).toBeUndefined()
+  })
+
+  // Fails without: the text let go of with its node, or written to the draft and given back to its box after Continue.
+  it('gives the text back to its box after Continue, and lets it go with the node', async () => {
+    const first = await checked(ORDER)
+    await type(orderBox(first), '7x')
+    pageHidden()
+    unmount()
+    expect(draft()!.held.unsent).toEqual([['note input--field-order', '7x']])
+
+    const root = await opened()
+    await press(root, 'Continue')
+    await checkedNow()
+    expect(reason(root)).toBe('A field of "note" holds what cannot be sent: mend it to save.')
+    await choose('note')
+    expect(orderBox(root).value).toBe('7x')
+    expect(root.textContent).not.toContain('Kept text without a field')
+
+    await press(root, 'Delete this node')
+    expect(reason(root)).toBeUndefined()
+  })
+
+  // Fails without: the other flow's answer laid over the stored call, which is then dropped as another flow's until the next answer.
+  it('says the stored call at once when an undo brings the first flow back', async () => {
+    const root = await checked()
+    await select(control<HTMLSelectElement>(root, 'Flow'), 'restock')
+    await checkedNow()
+    await press(root, 'Undo')
+    await choose('note')
+
+    expect(card().call).toMatchObject({ version: { number: 4 } })
+    expect(words(root)).toContain('Version 4 9c1e77a0, the version of Customer note that was active when this version was made.')
   })
 })

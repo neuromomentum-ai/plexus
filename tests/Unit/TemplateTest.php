@@ -42,4 +42,15 @@ class TemplateTest extends TestCase
         $this->assertSame('second', Template::render('{{ last.text }}', $context));
         $this->assertSame('first', Template::render('{{nodes.a.text}}', $context));
     }
+
+    // Fails without: Template::text(), which render() writes each value with
+    public function test_a_value_is_written_as_text_by_one_code(): void
+    {
+        $texts = [[null, ''], [true, 'true'], [false, 'false'], [12.5, '12.5'], ['hello', 'hello'], [['a/b', 'č'], '["a/b","č"]']];
+
+        foreach ($texts as [$value, $text]) {
+            $this->assertSame($text, Template::text($value));
+            $this->assertSame("<{$text}>", Template::render('<{{ input.value }}>', new RunContext(['value' => $value])));
+        }
+    }
 }

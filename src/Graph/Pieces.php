@@ -24,12 +24,17 @@ final class Pieces
     /** @var array<string, ?list<array{name: string, description: ?string}>> */
     private array $named = [];
 
+    /** @var array<string, ?list<array{path: string, type: string, list?: true}>> by the slug of the flow called */
+    private array $returned = [];
+
     /**
-     * `$arguments` answers the arguments a tool names, by the tool's name; with none, no argument is judged.
+     * `$arguments` answers the arguments a tool names, by the tool's name; with none, no argument is judged. `$returns`
+     * answers what the flow a sub-flow node calls returns, by the flow's slug; with none, the node's `output` is `any`.
      *
      * @param  ?\Closure(string): ?list<array{name: string, description: ?string}>  $arguments
+     * @param  ?\Closure(string): ?list<array{path: string, type: string, list?: true}>  $returns
      */
-    public function __construct(private readonly Registry $registry, private readonly ?\Closure $arguments = null) {}
+    public function __construct(private readonly Registry $registry, private readonly ?\Closure $arguments = null, private readonly ?\Closure $returns = null) {}
 
     /**
      * What a raw graph's nodes give, the state of each path each node reads, and the sentences of what is gone, each by
@@ -49,7 +54,8 @@ final class Pieces
         $gives = [];
         $trigger = null;
         foreach ($held as $id => $node) {
-            $gives[$id] = self::given($node['node'], $node['config']);
+            $given = self::given($node['node'], $node['config']);
+            $gives[$id] = $node['type'] === 'subflow' ? $this->opened($given, $node['config']) : $given;
             if ($trigger === null && $node['node'] !== null && self::starts($node['node'])) {
                 $trigger = $id;
             }
@@ -263,6 +269,59 @@ final class Pieces
         return $given;
     }
 
+    /**
+     * What a sub-flow node gives, its `output` as a group with what the called flow returns under it, where that is said.
+     *
+     * @param  ?list<array{path: string, type: string, list?: true}>  $given
+     * @param  array<string, mixed>  $config
+     * @return ?list<array{path: string, type: string, list?: true}>
+     */
+    private function opened(?array $given, array $config): ?array
+    {
+        $slug = $config['flow'] ?? null;
+        if ($given === null || $this->returns === null || ! is_string($slug)) {
+            return $given;
+        }
+
+        $under = self::answered($this->returns, $slug, $this->returned);
+        if ($under === null) {
+            return $given;
+        }
+
+        $opened = [];
+        foreach ($given as $row) {
+            if ($row['path'] !== 'output') {
+                $opened[] = $row;
+
+                continue;
+            }
+            $opened[] = ['path' => 'output', 'type' => 'group'];
+            foreach ($under as $returned) {
+                $opened[] = ['path' => "output.{$returned['path']}"] + $returned;
+            }
+        }
+
+        return $opened;
+    }
+
+    /**
+     * What a closure answers of a name, asked once and kept in $answers; null where it throws.
+     *
+     * @param  array<string, mixed>  $answers  by name
+     */
+    private static function answered(\Closure $asks, string $name, array &$answers): mixed
+    {
+        if (! array_key_exists($name, $answers)) {
+            try {
+                $answers[$name] = $asks($name);
+            } catch (\Throwable) {
+                $answers[$name] = null;
+            }
+        }
+
+        return $answers[$name];
+    }
+
     /** Whether a type starts a run; one that throws when asked does not. */
     private static function starts(Node $node): bool
     {
@@ -287,20 +346,13 @@ final class Pieces
             return [];
         }
 
-        if (! array_key_exists($tool, $this->named)) {
-            try {
-                $named = ($this->arguments)($tool);
-            } catch (\Throwable) {
-                $named = null;
-            }
-            $this->named[$tool] = is_array($named) ? $named : null;
-        }
-        if ($this->named[$tool] === null) {
+        $named = self::answered($this->arguments, $tool, $this->named);
+        if (! is_array($named)) {
             return [];
         }
 
         $names = [];
-        foreach ($this->named[$tool] as $argument) {
+        foreach ($named as $argument) {
             if (is_array($argument) && is_string($argument['name'] ?? null)) {
                 $names[] = $argument['name'];
             }

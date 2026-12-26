@@ -354,8 +354,8 @@ final class InputFields
         }
     }
 
-    /** An array that is empty or no list. */
-    private static function isGroup(mixed $value): bool
+    /** An array that is empty or no list: JSON's {} is read as an empty one. */
+    public static function isGroup(mixed $value): bool
     {
         return is_array($value) && ($value === [] || ! array_is_list($value));
     }

@@ -11,6 +11,7 @@ use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Queued\Config;
+use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -43,7 +44,7 @@ class Run extends Model
     /**
      * Whether the play that began this run wrote its ending, as this object alone remembers it: no column of the row.
      *
-     * @internal set by the Interpreter, read by Plexus::run().
+     * @internal set by the Interpreter, read by Ending::played().
      */
     public bool $endedByItsPlay = false;
 
@@ -154,7 +155,7 @@ class Run extends Model
             && ($resumed === null || $this->asDateTime($resumed)->lessThanOrEqualTo($edge));
     }
 
-    /** Runs a schedule, a webhook, a record, an event or a flow's end asked for, that no one was watching. */
+    /** Runs a schedule, a webhook, a record, an event, a flow's end or a call from a flow asked for, that no one was watching. */
     public function scopeUnattended(Builder $query): void
     {
         $query->whereIn('triggered_by', StartedBy::UNATTENDED);
@@ -298,6 +299,20 @@ class Run extends Model
             'tag' => $tag,
             'input' => $input,
         ] + self::refusal($refusal);
+    }
+
+    /**
+     * The columns of a refused run that is stored, on no thread: refusedColumns(), its three times, all now, and its
+     * origin.
+     *
+     * @return array<string, mixed>
+     */
+    public static function refusedNow(Flow $flow, Version $version, string $by, ?string $caller, ?string $tag, #[\SensitiveParameter] array $input, Refusal $refusal, ?Origin $origin): array
+    {
+        $now = now();
+
+        return self::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $refusal)
+            + ['queued_at' => $now, 'started_at' => $now, 'finished_at' => $now] + ($origin?->columns() ?? []);
     }
 
     /**

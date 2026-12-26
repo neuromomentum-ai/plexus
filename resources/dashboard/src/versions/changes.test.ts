@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { edgeKey } from '../graph/shape'
 import type { Comparison } from '../types'
 import {
+  apart,
   componentLine,
   documentLine,
   documentsChanged,
@@ -23,6 +24,8 @@ import { edge } from '../graph/testing'
 const one = { id: 11, number: 1 }
 const two = { id: 12, number: 2 }
 const three = { id: 14, number: 3 }
+const ONE = { ...one, calls: [] }
+const TWO = { ...two, calls: [] }
 const versions = [one, two, three]
 
 /** A comparison of version 1 with version 2 in which nothing differs, to change part by part. */
@@ -345,9 +348,31 @@ describe('the lines of the lists', () => {
   })
 
   it('says a component\'s version on each side, or that a side declares none', () => {
-    expect(componentLine({ name: 'node:classify', was: '2', now: '3' }, 1, 2)).toBe('node:classify: version 2 in version 1, 3 in version 2')
-    expect(componentLine({ name: 'node:tool', was: null, now: '2' }, 1, 2)).toBe('node:tool: none declared in version 1, version 2 in version 2')
-    expect(componentLine({ name: 'node:tool', was: '4', now: null }, 1, 2)).toBe('node:tool: version 4 in version 1, none declared in version 2')
+    expect(componentLine({ name: 'node:classify', was: '2', now: '3' }, ONE, TWO)).toBe('node:classify: version 2 in version 1, 3 in version 2')
+    expect(componentLine({ name: 'node:tool', was: null, now: '2' }, ONE, TWO)).toBe('node:tool: none declared in version 1, version 2 in version 2')
+    expect(componentLine({ name: 'node:tool', was: '4', now: null }, ONE, TWO)).toBe('node:tool: version 4 in version 1, none declared in version 2')
+  })
+
+  // Fails without: a called flow told from a component, by the numbers of the versions called and not by their hashes.
+  it('says of a called flow which of its versions each side calls', () => {
+    const called = { name: 'flow:order-help', was: 'aaa', now: 'bbb' }
+    const calling = (number: number, version: number | null) => ({
+      number,
+      calls: [{ node: 'ask', flow: { slug: 'order-help', name: 'Order help' }, version: version === null ? null : { number: version, hash: 'h' }, active: null, behind: false }],
+    })
+
+    expect(componentLine(called, calling(1, 3), calling(2, 4))).toBe('It calls order-help, version 3, in version 1, and version 4 in version 2.')
+    expect(componentLine(called, calling(1, null), calling(2, 4))).toBe('It calls order-help, a version that is no longer stored, in version 1, and version 4 in version 2.')
+    expect(componentLine({ ...called, was: null }, ONE, calling(2, 4))).toBe('It calls order-help, version 4, in version 2, and not in version 1.')
+    expect(componentLine({ ...called, now: null }, calling(1, 3), TWO)).toBe('It calls order-help, version 3, in version 1, and not in version 2.')
+  })
+
+  // Fails without: the calls of the two versions asked whether they name the flow, and an answer that carries none read as none.
+  it("says a host's own component whose name begins as a called flow's does as any other", () => {
+    const own = { name: 'flow:night', was: '1', now: '2' }
+
+    expect(componentLine(own, ONE, TWO)).toBe('flow:night: version 1 in version 1, 2 in version 2')
+    expect(componentLine(own, { number: 1 }, { number: 2 })).toBe('flow:night: version 1 in version 1, 2 in version 2')
   })
 
   it('says which version the map shows', () => {
@@ -437,5 +462,47 @@ describe('formStatus', () => {
   it('says nothing, hidden, when there is nothing to say', () => {
     expect(formStatus('', 'ready', [])).toEqual({ text: '', hidden: true })
     expect(formStatus('', 'failed', [])).toEqual({ text: '', hidden: true })
+  })
+})
+
+describe('the flows a version calls, apart from the components of the application', () => {
+  const calling = (number: number, called: Record<string, number>) => ({
+    number,
+    calls: Object.entries(called).map(([slug, version]) => ({ node: slug, flow: { slug, name: slug }, version: { number: version, hash: 'h' }, active: null, behind: false })),
+  })
+  const called = (slug: string, was: string | null = 'a', now: string | null = 'b') => ({ name: `flow:${slug}`, was, now })
+  const component = { name: 'node:classify', was: '2', now: '3' }
+  const from = calling(1, { note: 1, stock: 1 })
+  const to = calling(2, { note: 2, stock: 3 })
+  const said = (more: Parameters<typeof compared>[0]) => summary(compared(more), from, to)
+
+  // Fails without: the called flows told apart from the components, a host's own component of such a name left among them.
+  it('tells them apart', () => {
+    const own = { name: 'flow:night', was: '1', now: '2' }
+
+    expect(apart([component, called('note'), own], from, to)).toEqual({ flows: [called('note')], components: [component, own] })
+  })
+
+  // Fails without: the called flows counted in words of their own, after the components'.
+  it('counts them apart where the graphs and the documents are the same', () => {
+    expect(said({ components: [called('note')] })).toEqual(['The graphs and the documents are the same. 1 flow it calls is called in another version.'])
+    expect(said({ components: [called('note'), called('stock')] })).toEqual(['The graphs and the documents are the same. 2 flows it calls are called in another version.'])
+    expect(said({ components: [called('note'), component] })).toEqual([
+      'The graphs and the documents are the same; 1 component of this application changed version. 1 flow it calls is called in another version.',
+    ])
+  })
+
+  // Fails without: a sentence of their own at the end, where something else differs.
+  it('counts them in a sentence of their own at the end', () => {
+    const nodes = { changed: [changedNode('decide')], unchanged: 47 }
+
+    expect(said({ nodes, components: [called('note'), component] }).slice(-2)).toEqual(['One component of this application changed version.', 'One flow it calls is called in another version.'])
+    expect(said({ nodes, components: [called('note'), called('stock')] }).at(-1)).toBe('2 flows it calls are called in another version.')
+  })
+
+  // Fails without: a flow called on one side alone left out of the count, and no sentence that nothing differs beside its line.
+  it('does not count one called on one side alone, and never says then that nothing differs', () => {
+    expect(said({ nodes: { added: [node('note', 'subflow')] }, components: [called('note', null)] })).toEqual(['One node added.', 'The other 48 nodes, all 64 connections and the documents are the same.'])
+    expect(said({ components: [called('note', null)] })).toEqual(['The graphs and the documents are the same.'])
   })
 })

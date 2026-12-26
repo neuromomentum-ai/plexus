@@ -12,6 +12,7 @@ import FlowFences from '../components/FlowFences.vue'
 import FlowRuns from '../components/FlowRuns.vue'
 import GraphMap from '../components/GraphMap.vue'
 import ImportFlow from '../components/ImportFlow.vue'
+import LineParts from '../components/LineParts.vue'
 import MakeToken from '../components/MakeToken.vue'
 import PageState from '../components/PageState.vue'
 import RunNow from '../components/RunNow.vue'
@@ -46,14 +47,15 @@ import { entriesOf, savedWords } from '../schedules/write'
 import { deleteOutcome, TOKEN } from '../tokens'
 import { heldSkillsLines } from '../skills/words'
 import { useActivate } from '../versions/activate'
-import { behindLibraryWords, behindWords, DRAFT_BUTTON, goneWords, mayDraft as documentsBehind, unreadableWords } from '../versions/documents'
-import { useDraft } from '../versions/draft'
+import { callsLines } from '../versions/calls'
+import { behindLibraryWords, behindWords, goneWords, unreadableWords } from '../versions/documents'
+import { DRAFTS, offeredDrafts, useDraft } from '../versions/draft'
 import { useRefresh } from '../versions/refresh'
-import type { FlowShown, ListedToken, ListedVersion, VersionSummary } from '../types'
+import type { Callers, FlowShown, ListedToken, ListedVersion, VersionSummary } from '../types'
 
 const props = defineProps<{ slug: string }>()
 
-const { data, state, reload } = useResource<{ flow: { slug: string; name: string }; versions: ListedVersion[]; can: { export: boolean; edit: boolean; activate: boolean; evaluate: boolean } }>(
+const { data, state, reload } = useResource<{ flow: { slug: string; name: string }; versions: ListedVersion[]; callers: Callers; can: { export: boolean; edit: boolean; activate: boolean; evaluate: boolean } }>(
   () => `flows/${encodeURIComponent(props.slug)}/versions`,
 )
 
@@ -93,7 +95,7 @@ const importFlow = ref<InstanceType<typeof ImportFlow> | null>(null)
  * never drawn, for it stands under the page's heading, which a list of versions has scrolled away. To the eye, the card
  * of `saidOn` shows it. A file imported here takes it back.
  */
-const { activated, saidOn, activate: activateVersion, wasActivated, forget: forgetActivation } = useActivate({
+const { activated, activatedAfter, saidOn, activate: activateVersion, wasActivated, forget: forgetActivation } = useActivate({
   readAgain,
   read: (pressed) => {
     if (data.value === null) {
@@ -102,9 +104,9 @@ const { activated, saidOn, activate: activateVersion, wasActivated, forget: forg
 
     const read = data.value.versions.find((one) => one.id === pressed.id) ?? null
 
-    return { version: read, may: data.value.can.activate, why: read?.why_not_activatable ?? null, flow: data.value.flow.name, active: activeNumber.value }
+    return { version: read, may: data.value.can.activate, why: read?.why_not_activatable ?? null, flow: data.value.flow.name, active: activeNumber.value, callers: data.value.callers ?? null }
   },
-  open: (read, flow, active) => void dialog.value?.open(read, flow, active),
+  open: (...asked) => void dialog.value?.open(...asked),
 })
 
 function activate(version: VersionSummary): Promise<void> {
@@ -127,17 +129,17 @@ function evaluate(version: VersionSummary): void {
   void evaluateDialog.value?.open({ version: { id: version.id, number: version.number }, flow: props.slug })
 }
 
-// "Draft with the current documents" is for one who may edit, on a version this application can run whose documents
-// differ from what their source gives now or from what the library holds now, and whose every source can be read (else
-// the press would only be refused).
-const mayDraft = (version: VersionSummary) => data.value?.can.edit === true && version.readable && documentsBehind(version.documents)
-const { drafting, draftSaid, draft } = useDraft({
+// The buttons that draft anew are for one who may edit, on a version this application can run: with the current documents
+// where they differ from what their source gives now or from what the library holds now, and every source can be read
+// (else the press would only be refused); with the versions active now where a flow it calls has another active version.
+const draftsOf = (version: ListedVersion) => (data.value?.can.edit === true ? offeredDrafts(version) : [])
+const { drafting, isDrafting, draftSaid, draft } = useDraft({
   slug: () => props.slug,
   readAgain,
-  offered: (id) => {
+  offered: (id, kind) => {
     const read = data.value?.versions.find((one) => one.id === id) ?? null
 
-    return read !== null && mayDraft(read)
+    return read !== null && draftsOf(read).includes(kind)
   },
   // The page of the new version says what it is, as a save from the canvas is said there.
   go: (number) => router.push(canvasPlace(props.slug, number)),
@@ -395,6 +397,8 @@ const rows = computed(() =>
       version.latest_evaluation?.abandoned ? version.latest_evaluation.id : null,
     ),
     changed: changedSince(version),
+    calls: callsLines(version),
+    drafts: draftsOf(version),
     bare: fileWithout(version),
   })),
 )
@@ -420,7 +424,7 @@ const rows = computed(() =>
     </button>
   </div>
 
-  <p role="status" class="sr-only">{{ activated }}</p>
+  <p role="status" class="sr-only">{{ activated }}<span v-if="activatedAfter !== null" class="block">{{ ` ${activatedAfter}` }}</span></p>
 
   <ScheduleForm
     ref="scheduleForm"
@@ -483,7 +487,7 @@ const rows = computed(() =>
       <section :aria-label="`Versions of ${data.flow.name}`" class="flex min-w-0 flex-col gap-3">
         <p v-if="withheld" class="m-0 text-muted">Exporting a version to a file needs a permission you do not have.</p>
         <article
-          v-for="{ version, line, told, changed, bare } in rows"
+          v-for="{ version, line, told, changed, calls, drafts, bare } in rows"
           :key="version.id"
           class="flex flex-col gap-2 rounded-xl border border-line bg-surface px-[18px] py-4"
         >
@@ -497,9 +501,13 @@ const rows = computed(() =>
           <p v-if="version.author" class="m-0 text-muted">Made by {{ version.author }}.</p>
           <Unreadable v-if="!version.readable" :problems="version.problems" />
           <!-- One thought: the change, then what it means for an evaluation the verdict rests on (shown only with it). -->
-          <p v-if="version.components_changed" class="m-0 max-w-[80ch] text-warn-ink">
+          <p v-if="version.other_components_changed" class="m-0 max-w-[80ch] text-warn-ink">
             A component this version uses has changed since it was made.
             <template v-if="changed">{{ changed }}</template>
+          </p>
+          <!-- The flows it calls, a line each: the version it calls, and the one active there now where that is another. -->
+          <p v-for="(called, i) in calls" :key="`calls-${i}`" class="m-0 max-w-[80ch] [overflow-wrap:anywhere]" :class="called.warns ? 'text-warn-ink' : 'text-muted'">
+            <LineParts :parts="called.parts" />
           </p>
           <!-- Its documents against their source and against the library: nothing is said when every base is as it is given, or names none. -->
           <p v-if="version.documents.behind.length > 0" class="m-0 max-w-[80ch] text-warn-ink [overflow-wrap:anywhere]">{{ behindWords(version.documents.behind) }}</p>
@@ -576,21 +584,22 @@ const rows = computed(() =>
               {{ version.why_not_activatable }}
             </p>
           </div>
-          <!-- "Draft with the current documents", in a row of its own under the other actions, for one who may edit a
-               version behind its source; what a press that made nothing says stands beside it, a refusal as an alert. -->
-          <!-- Kept while the card says what its press answered, even once the button is gone. -->
-          <div v-if="mayDraft(version) || draftSaid?.id === version.id" class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <!-- The buttons that draft the version anew, in a row of their own under the other actions, for one who may edit;
+               what a press that made nothing says stands beside them, a refusal as an alert. -->
+          <!-- Kept while the card says what its press answered, even once its button is gone. -->
+          <div v-if="drafts.length > 0 || draftSaid?.id === version.id" class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <!-- Named with its version to assistive technology, the visible words first, as "Activate version N" is. -->
             <button
-              v-if="mayDraft(version)"
+              v-for="kind in drafts"
+              :key="kind"
               type="button"
-              :aria-label="drafting === version.id ? undefined : `${DRAFT_BUTTON}, version ${version.number}`"
+              :aria-label="isDrafting(version.id, kind) ? undefined : `${DRAFTS[kind].button}, version ${version.number}`"
               :aria-disabled="drafting !== null ? 'true' : undefined"
               class="h-[30px] rounded-lg border border-solid border-line-strong px-2.5 font-medium"
               :class="drafting === null ? buttonOnClass : buttonOffClass"
-              @click="draft(version)"
+              @click="draft(version, kind)"
             >
-              {{ drafting === version.id ? 'Drafting…' : DRAFT_BUTTON }}
+              {{ isDrafting(version.id, kind) ? 'Drafting…' : DRAFTS[kind].button }}
             </button>
             <p role="status" class="m-0 text-[13px] text-muted" :class="wrapClass">
               <template v-if="draftSaid?.id === version.id && !draftSaid.failed">
@@ -610,7 +619,10 @@ const rows = computed(() =>
           </div>
           <!-- What was said of an activation, to the eye: in the card whose button was pressed, which is on screen. -->
           <!-- It may name who overruled the pass: a name of any length wraps inside the card. -->
-          <p v-if="saidOn === version.number && activated !== ''" class="m-0 max-w-[80ch] text-muted" :class="wrapClass">{{ activated }}</p>
+          <template v-if="saidOn === version.number && activated !== ''">
+            <p class="m-0 max-w-[80ch] text-muted" :class="wrapClass">{{ activated }}</p>
+            <p v-if="activatedAfter !== null" class="m-0 max-w-[80ch] text-muted" :class="wrapClass">{{ activatedAfter }}</p>
+          </template>
           <div :id="`version-graph-${version.id}`">
             <GraphMap v-if="isOpen(version)" :version-id="version.id" :lit="null" :chosen="[]" @select="openCanvas(version)" />
           </div>

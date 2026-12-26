@@ -17,6 +17,7 @@ use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 
@@ -127,13 +128,9 @@ class Evaluate extends Command
             return self::SUCCESS;
         }
 
-        $evaluation = $limit === null
+        return $this->played($version, fn () => $limit === null
             ? $evaluator->play($version, $runs, $this->progress())
-            : $this->playLimited($evaluator, $evaluator->open($version, $runs, $limit));
-
-        $this->report($evaluation, $version);
-
-        return $evaluation->status === EvaluationStatus::PASSED ? self::SUCCESS : self::FAILURE;
+            : $this->playLimited($evaluator, $evaluator->open($version, $runs, $limit)));
     }
 
     /** Plays again what an evaluation of this flow that ended in an error lacks, asking first as a new one does. */
@@ -190,9 +187,26 @@ class Evaluate extends Command
             return self::SUCCESS;
         }
 
-        $evaluation = $limit === null
+        return $this->played($version, fn () => $limit === null
             ? $evaluator->replay($evaluation, $this->progress())
-            : $this->playLimited($evaluator, $evaluator->reopen($evaluation, $limit));
+            : $this->playLimited($evaluator, $evaluator->reopen($evaluation, $limit)));
+    }
+
+    /**
+     * Reports the evaluation that $plays answers, and answers the exit code. Components that changed while the command
+     * asked its question are told in one sentence.
+     *
+     * @param  \Closure(): Evaluation  $plays
+     */
+    private function played(Version $version, \Closure $plays): int
+    {
+        try {
+            $evaluation = $plays();
+        } catch (ComponentsChanged $changed) {
+            $this->error($changed->getMessage());
+
+            return self::FAILURE;
+        }
 
         $this->report($evaluation, $version);
 

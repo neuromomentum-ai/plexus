@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
-import { toForm, toCase, type CaseForm } from '../cases/form'
+import { NO_NODES, toForm, toCase, type CaseForm, type CaseNodes } from '../cases/form'
 import { formOfTakes } from '../startFields'
 import type { CheckDetail, FlowStart, InputTakes } from '../types'
 import CaseFields from './CaseFields.vue'
-import { button, controlNamed, mountsApps, settle } from '../testing'
-import { caseOf, LEFT_BY } from '../cases/testing'
+import { button, choose, controlNamed, describing, mountsApps, settle, words } from '../testing'
+import { askedAt, caseOf, LEFT_BY } from '../cases/testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -30,7 +30,7 @@ const { mount, unmount } = mountsApps()
 /** The fields of a case whose turns are drawn by what `takes` names, with the faults said of them. */
 async function drawn(turns: unknown[], takes: InputTakes, faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm }> {
   const { fields, source } = formOfTakes(takes, [])
-  const form = reactive(toForm(caseOf(turns), [], fields, source)) as CaseForm
+  const form = reactive(toForm(caseOf(turns), NO_NODES, fields, source)) as CaseForm
   const { root } = mount({
     render: () => h(CaseFields, { form, registry: [], graph: null, number: null, groups: [{ name: 'g', kind: '' }], faults, tried: null, idOf: (path: string) => `case-${path.replace(/\./g, '-')}`, takes, slug: 'order-note' }),
   })
@@ -274,7 +274,7 @@ describe('CaseFields: a turn of an event whose kept fields could not be read', (
     get.mockResolvedValue({ starts: [] })
     const takes: InputTakes = { version: 5, trigger: 'trigger.event', source: 'order-paid', on: [], named: [], fields: null }
     const { fields, source } = formOfTakes(takes, 'unread')
-    const form = reactive(toForm(caseOf(['']), [], fields, source)) as CaseForm
+    const form = reactive(toForm(caseOf(['']), NO_NODES, fields, source)) as CaseForm
     const { root } = mount({ render: () => h(CaseFields, { form, registry: [], graph: null, number: null, groups: [{ name: 'g', kind: '' }], faults: {}, tried: null, idOf: (path: string) => `case-${path}`, takes, slug: 'order-note' }) })
     await nextTick()
 
@@ -302,7 +302,7 @@ describe('CaseFields: a check', () => {
   ]
 
   async function withChecks(checks: Record<string, unknown>[], faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm; typed: string[]; moved: string[] }> {
-    const form = reactive(toForm({ ...caseOf(['Hi']), checks }, [], null, null)) as CaseForm
+    const form = reactive(toForm({ ...caseOf(['Hi']), checks }, NO_NODES, null, null)) as CaseForm
     const typed: string[] = []
     const moved: string[] = []
     const { root } = mount({
@@ -378,7 +378,7 @@ describe('CaseFields: a check that waits, and a row that is linked', () => {
   const ask = { id: 'ask', type: 'agent', known: true, trigger: false, calls_model: false, ports: ['yes', 'no'], config: {} }
 
   async function mountedWith(check: Record<string, unknown>, registry: CheckDetail[]): Promise<{ root: HTMLElement; invalid: boolean[] }> {
-    const form = reactive(toForm({ ...caseOf(['Hi']), checks: [check] }, [], null, null)) as CaseForm
+    const form = reactive(toForm({ ...caseOf(['Hi']), checks: [check] }, NO_NODES, null, null)) as CaseForm
     const invalid: boolean[] = []
     const { root } = mount({
       render: () =>
@@ -435,7 +435,7 @@ describe('CaseFields: an example drawn as its parts', () => {
   const graph = { nodes: [node('ask', 'agent', ['yes', 'no']), node('done', 'output', [], { data: { topic: 'x' } })], edges: [] }
 
   async function mountedWith(turns: unknown[], good: unknown[], faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm; invalid: boolean[] }> {
-    const form = reactive(toForm({ ...caseOf(turns), good }, [], null, null)) as CaseForm
+    const form = reactive(toForm({ ...caseOf(turns), good }, NO_NODES, null, null)) as CaseForm
     const invalid: boolean[] = []
     const { root } = mount({
       render: () =>
@@ -583,5 +583,78 @@ describe('CaseFields: an example drawn as its parts', () => {
     const { root } = await mountedWith(['Hi'], ['x'], { 'good.0': ['Good example 1 is wrong.'] })
 
     expect(examples(root).textContent).toContain('Good example 1 is wrong.')
+  })
+})
+
+describe('CaseFields: what a called flow answers', () => {
+  const partOf = (root: HTMLElement, heading: string): HTMLElement | undefined => [...root.querySelectorAll('section')].find((section) => section.querySelector('h2')?.textContent === heading)
+  /** Each node of a part: its id and what stands beside it. */
+  const headsOf = (part: HTMLElement): string[][] => [...part.querySelectorAll('h3')].map((head) => [words(head), words(head.nextElementSibling)])
+
+  async function mountedWith(asked: CaseNodes, subflows?: unknown, faults: Record<string, string[]> = {}): Promise<{ root: HTMLElement; form: CaseForm; said: string[] }> {
+    const form = reactive(toForm({ ...caseOf(['Hi']), ...(subflows === undefined ? {} : { subflows }) }, asked, null, null)) as CaseForm
+    const said: string[] = []
+    const { root } = mount({
+      render: () =>
+        h(CaseFields, {
+          form,
+          registry: [],
+          graph: null,
+          number: null,
+          groups: [{ name: 'g', kind: '' }],
+          faults,
+          tried: null,
+          idOf: (path: string) => `case-${path.replace(/\./g, '-')}`,
+          slug: 'f',
+          onTyped: (path: string) => said.push(`typed ${path}`),
+          onMoved: (path: string) => said.push(`moved ${path}`),
+        }),
+    })
+    await settle()
+
+    return { root, form, said }
+  }
+
+  // Fails without: the part drawn after the answers and only for a flow that calls another, each node by the flow it calls.
+  it('stands under what the person answers, for a flow with a sub-flow node alone', async () => {
+    const { root } = await mountedWith({ approvals: [{ id: 'review', flow: null }, { id: 'sign', flow: 'Customer note' }], subflows: [{ id: 'note', name: 'Customer note' }] })
+    const headings = [...root.querySelectorAll('h2')].map(words)
+
+    expect(headings.slice(headings.indexOf('What the person answers')).slice(0, 3)).toEqual(['What the person answers', 'What a called flow answers', 'Its checks'])
+    expect(headsOf(partOf(root, 'What the person answers')!)).toEqual([['review', 'Approval'], ['sign', 'Approval in Customer note']])
+    expect(words(partOf(root, 'What the person answers')!)).toContain('One of a called flow fails that call, and the node that calls leaves by failed.')
+    expect(headsOf(partOf(root, 'What a called flow answers')!)).toEqual([['note', 'Sub-flow, calls Customer note']])
+
+    expect(partOf((await mountedWith(askedAt(['review']))).root, 'What a called flow answers')).toBeUndefined()
+  })
+
+  // Fails without: a result added, chosen and removed in the form, the page told of each, and the focus following the press.
+  it('takes a result added, changed and removed, and moves the focus with it', async () => {
+    const { root, form, said } = await mountedWith(askedAt([], { note: 'Customer note' }), { note: ['failed'] })
+    const part = partOf(root, 'What a called flow answers')!
+
+    button(part, 'Add a result').click()
+    await settle()
+    const added = part.querySelectorAll('select')[1]!
+    expect(document.activeElement).toBe(added)
+    expect(toCase(form).subflows).toEqual({ note: ['failed', 'refused'] })
+    expect([...part.querySelectorAll('legend')].map(words)).toEqual(['1. Failed', '2. Refused'])
+
+    await choose(added, 'failed')
+    part.querySelector<HTMLButtonElement>('button[aria-label="Remove result 1 for note"]')!.click()
+    await settle()
+    expect(document.activeElement).toBe(button(part, 'Add a result'))
+    expect(toCase(form).subflows).toEqual({ note: ['failed'] })
+    expect(said).toEqual(['typed subflows', 'typed subflows.note.1', 'moved subflows.note', 'typed subflows'])
+  })
+
+  // Fails without: the fault of a result with a field to lead to, marked as invalid and described by the sentence.
+  it("says a fault at the result it is of, and one of the whole under the part's words", async () => {
+    const { root } = await mountedWith(askedAt([], { note: 'Customer note' }), { note: ['refused', 'failed'] }, { 'subflows.note.1': ['Result 2 is wrong.'], subflows: ['The part is wrong.'] })
+    const box = root.querySelector<HTMLSelectElement>('select#case-subflows-note-1')!
+
+    expect(box.getAttribute('aria-invalid')).toBe('true')
+    expect(describing(root, box)).toBe('Result 2 is wrong.')
+    expect(describing(root, root.querySelector('#case-subflows')!)).toBe('The part is wrong.')
   })
 })

@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\DraftsCallers;
 use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\Support\WithoutKnowledgeMigration;
@@ -26,6 +27,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 
 class VersionsEndpointTest extends TestCase
 {
+    use DraftsCallers;
     use RefreshDatabase;
     use TakesInput;
     use WatchesTheLibrary;
@@ -949,5 +951,50 @@ class VersionsEndpointTest extends TestCase
         $versions = array_column($this->getJson('/plexus/api/flows/decide/versions')->assertOk()->json('versions'), 'times_misfit', 'number');
 
         $this->assertSame([2 => [], 1 => []], $versions);
+    }
+
+    // Fails without: `callers` in the versions list, read in as many statements however many there are
+    public function test_the_list_says_who_calls_the_flow_and_shows_the_first_fifty(): void
+    {
+        $note = $this->flow('customer-note');
+        $first = $this->active($note);
+        $read = fn (): array => $this->getJson('/plexus/api/flows/customer-note/versions')->assertOk()->json('callers');
+
+        $this->assertSame(['versions' => 0, 'flows' => 0, 'shown' => [], 'more' => 0], $read());
+
+        $this->threeCallers('customer-note');
+        $this->active($note, step: 'later');
+        $caller = fn (string $slug, int $number, string $state, ?int $calls): array => ['flow' => ['slug' => $slug, 'name' => ucfirst($slug)], 'number' => $number, 'state' => $state, 'calls' => $calls];
+        [$callers, $three] = $this->counting($read);
+        $this->assertSame(['versions' => 3, 'flows' => 2, 'shown' => [
+            $caller('thanks', 1, 'active', 1), $caller('welcome', 1, 'active', 1), $caller('welcome', 2, 'passed', 1),
+        ], 'more' => 0], $callers);
+
+        for ($number = 1; $number <= 59; $number++) {
+            $this->active($this->flow("caller-{$number}"), ['customer-note']);
+        }
+        // Past the model, which keeps a version that is called.
+        Version::query()->whereKey($first->getKey())->delete();
+        [$callers, $many] = $this->counting($read);
+        $this->assertSame([62, 61, 50, 12], [$callers['versions'], $callers['flows'], count($callers['shown']), $callers['more']]);
+        $this->assertSame($three, $many);
+
+        Flow::query()->where('slug', 'like', 'caller-%')->delete();
+        $this->assertSame($caller('thanks', 1, 'active', null), $read()['shown'][0]);
+    }
+
+    /**
+     * What $do answers, and how many statements it asks.
+     *
+     * @return array{0: mixed, 1: int}
+     */
+    private function counting(callable $do): array
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $answer = $do();
+        DB::disableQueryLog();
+
+        return [$answer, count(DB::getQueryLog())];
     }
 }

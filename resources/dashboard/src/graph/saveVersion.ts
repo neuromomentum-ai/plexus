@@ -44,11 +44,6 @@ export function saveWords(state: SaveState, answer: SavedVersion | null, sentenc
   }
 }
 
-/** Whether a node of the graph calls a model: the version made of it then needs an evaluation before it is activated. */
-export function callsModel(graph: Graph): boolean {
-  return graph.nodes.some((node) => node.calls_model === true)
-}
-
 /** What the page of a version a save has just made says: what the version is, and what it needs before it answers anyone. */
 export function savedWords(number: number, calls: boolean): string {
   return `Saved as version ${number}. It is a draft: it answers nobody until it is ${calls ? 'evaluated and activated' : 'activated'}.`

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { h } from 'vue'
 import type { CaseData, CheckDetail } from '../types'
 import CaseRead from './CaseRead.vue'
-import { mountsApps } from '../testing'
+import { mountsApps, words } from '../testing'
+import { caseOf } from '../cases/testing'
 
 const REGISTRY: CheckDetail[] = [
   {
@@ -124,4 +125,13 @@ describe('CaseRead: an example', () => {
     expect(text).toContain('The way the run went')
     expect(text).not.toContain('Also stored in this example')
   })
+})
+
+// Fails without: one who may not change the case reading what it says a called flow answers, a node's results on one line, and any other shape as stored.
+it('reads what a called flow answers, each node on a line, and nothing of it for a case without it', () => {
+  const { root } = mount({ render: () => h(CaseRead, { read: { ...caseOf([]), subflows: { note: ['refused', 'failed'], odd: ['done'] } } as CaseData, checks: [] }) })
+  const part = [...root.querySelectorAll('section')].find((section) => section.querySelector('h2')?.textContent === 'What a called flow answers')!
+
+  expect([...part.querySelectorAll('p')].map(words)).toEqual(['note: 1. Refused, 2. Failed', 'odd: ["done"]'])
+  expect(drawn({})).not.toContain('What a called flow answers')
 })

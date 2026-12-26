@@ -17,6 +17,7 @@ use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\CallingFlow;
 use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class GraphCheckEndpointTest extends TestCase
 {
+    use CallingFlow;
     use RefreshDatabase;
     use WatchesTheLibrary;
     use WithoutSkillsMigration;
@@ -943,5 +945,90 @@ class GraphCheckEndpointTest extends TestCase
 
         $this->assertSame([true, true], $valid);
         $this->assertSame([], $queries);
+    }
+
+    /** A graph whose node `note` calls the flow $calls, or none where it is null. */
+    private function graphCalling(?string $calls, string $trigger = 'trigger.manual'): array
+    {
+        return [
+            'schema' => 1,
+            'nodes' => [['id' => 'start', 'type' => $trigger], ['id' => 'note', 'type' => 'subflow', 'config' => $calls === null ? [] : ['flow' => $calls]]],
+            'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'note']],
+        ];
+    }
+
+    /** What the check says of the call of graphCalling(), and the problems of its node, read as the next request reads them. */
+    private function checkCall(?string $calls, string $trigger = 'trigger.manual', array $more = []): array
+    {
+        $this->app->forgetScopedInstances();
+        $checked = $this->checkGraph($this->graphCalling($calls, $trigger), $more)->assertOk();
+        $this->assertCount(1, $checked->json('calls'));
+
+        return [$checked->json('calls.0'), array_column($checked->json('graph.nodes'), 'problems', 'id')['note']];
+    }
+
+    // Fails without: `calls` of the check, its version the one active now, whatever the version edited from pins
+    public function test_the_check_says_the_version_a_save_would_call_and_what_it_takes(): void
+    {
+        $this->open();
+        $this->customerNote();
+        $from = $this->thanks();
+        $name = ['name' => 'name', 'type' => 'string'];
+        $active = $this->customerNote(['input' => [$name]]);
+        $version = ['number' => 2, 'hash' => $active->hash];
+
+        [$call, $problems] = $this->checkCall('customer-note', more: ['from' => $from->getKey()]);
+
+        $this->assertSame([], $problems);
+        $this->assertSame([
+            'node' => 'note', 'flow' => ['slug' => 'customer-note', 'name' => 'Customer-note'], 'version' => $version, 'active' => $version, 'behind' => false,
+            'takes' => ['version' => 2, 'trigger' => 'trigger.manual', 'source' => null, 'on' => [], 'named' => [], 'fields' => [$name]],
+        ], $call);
+        $this->checkGraph($this->graphOf())->assertJsonPath('calls', []);
+    }
+
+    // Fails without: the version named where the draft is refused by the chat rule or a required field, so its input can still be filled
+    public function test_the_check_names_the_version_of_a_call_the_chat_rule_or_a_required_field_refuses(): void
+    {
+        $this->open();
+        $this->customerNote(['input' => [['name' => 'name', 'type' => 'string', 'required' => true]]]);
+        $this->activated('later', [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'wait', 'type' => 'delay', 'config' => ['for' => '2 hours']]], [['from' => 'start', 'port' => 'out', 'to' => 'wait']]);
+
+        foreach ([
+            ['customer-note', 'trigger.manual', 'the input of customer-note needs name'],
+            ['later', 'trigger.chat', 'a flow with a chat trigger may call no version that waits, and version 1 of later holds a node that waits'],
+        ] as [$slug, $trigger, $problem]) {
+            [$call, $problems] = $this->checkCall($slug, $trigger);
+            $this->assertSame([[$problem], 1, 1], [$problems, $call['version']['number'], $call['takes']['version']]);
+        }
+    }
+
+    /** @return array<string, array{0: ?string, 1: ?string, 2: ?int}> what the node calls, the flow found and the version active there */
+    public static function callsWithNoVersion(): array
+    {
+        return [
+            'no flow chosen' => [null, null, null],
+            'a text no slug can be' => ['Customer note', null, null],
+            'a flow that is not here' => ['nowhere', null, null],
+            'a flow with no active version' => ['drafted', 'drafted', null],
+            'the flow itself' => ['paid-order-thanks', 'paid-order-thanks', 1],
+            'a version that cannot be run here' => ['customer-note', 'customer-note', 1],
+        ];
+    }
+
+    // Fails without: `version` and `takes` null where the draft is refused before a version of the flow can be called
+    #[DataProvider('callsWithNoVersion')]
+    public function test_the_check_names_no_version_where_none_can_be_called(?string $calls, ?string $flow, ?int $active): void
+    {
+        $this->open();
+        $this->customerNote();
+        $from = $this->thanks();
+        Flow::create(['slug' => 'drafted', 'name' => 'Drafted']);
+        $this->app->make(Registry::class)->node($this->throwing('writes', true));
+
+        [$call, $problems] = $this->checkCall($calls, more: ['from' => $from->getKey()]);
+
+        $this->assertNotSame([], $problems);
+        $this->assertSame([$flow, null, $active, false, null], [$call['flow']['slug'] ?? null, $call['version'], $call['active']['number'] ?? null, $call['behind'], $call['takes']]);
     }
 }

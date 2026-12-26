@@ -2,7 +2,7 @@ import { duration, figure, plural, shortDate } from '../format'
 import { ApiError, endedWords } from '../api'
 import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
 import { RUN_STATUS } from './names'
-import type { RunListWait, RunWait, WaitListed } from '../types'
+import type { CalledRun, RunListWait, RunWait, WaitListed } from '../types'
 import { isObject, sentence } from '../plain'
 
 /** What the server says to a no without a note (`Wait::NO_NOTE`). */
@@ -24,6 +24,9 @@ export interface Refusal {
 export const WAIT = {
   sectionLabel: 'What was asked and what is waited for',
   person: 'Waiting for a person',
+  run: 'Waiting for a run',
+  runGoesOn: 'This run goes on when that run has ended.',
+  openRun: (id: number) => `Open run ${id}`,
   until: (short: string, left: string | null) => (left === null ? `until ${short}` : `until ${short} (${left} left)`),
   time: (short: string) => `Waiting until ${short}.`,
   timeIn: (left: string) => `(in ${left})`,
@@ -35,18 +38,22 @@ export const WAIT = {
   stop: 'Stop this run',
   stopHelp: 'Stopping ends the run as failed. It asks once before it stops.',
   stopAsk: (id: number) => `Stop run ${id}? It ends as failed and cannot go on.`,
+  stopsToo: (id: number) => `Run ${id}, which it waits for, is stopped too.`,
   stopButton: 'Stop the run',
   keep: 'Keep waiting',
   answerKept: 'The answer that was given is kept.',
   cannot: 'You can read this, but only someone allowed to approve can answer or stop it.',
+  cannotStop: 'You can read this, but only someone allowed to approve can stop it.',
   goesOn: 'The run goes on within a minute.',
   readAgain: 'This page has read itself again: it shows the answer that was kept.',
   earlier: 'Earlier rounds',
   waitingMark: 'Waiting',
   nothingYet: 'Nothing yet: it waits for an answer.',
   nothingYetUntil: (short: string) => `Nothing yet: it waits until ${short}.`,
+  nothingYetRun: (run: string) => `Nothing yet: it waits ${run}.`,
   chipPerson: 'waiting for a person',
   chipTime: 'waiting for a time',
+  chipRun: 'waiting for a run',
   waited: (ms: number) => `waited ${duration(ms)}`,
   played: (words: string) => `${words} played`,
   soFar: (words: string) => `${words} so far`,
@@ -90,6 +97,9 @@ export function noted(note: string): { note?: string } {
   return trimmed(note) === '' ? {} : { note }
 }
 
+/** The run a wait waits for, by its number: "for run 5411". */
+const forRun = (run: CalledRun | null): string => (run === null ? 'for a run' : `for run ${run.id}`)
+
 /** What closed a wait before the press that came after it. */
 function closedFirst(wait: RunWait): string {
   switch (wait.answer) {
@@ -97,6 +107,8 @@ function closedFirst(wait: RunWait): string {
       return 'The wait had already ended with no answer.'
     case 'passed':
       return 'The wait had already ended: its time had come.'
+    case 'ended':
+      return 'The wait had already ended: the called run had ended.'
     default:
       return `The wait was already answered ${wait.answer ?? ''}${wait.answered_by === null || wait.answered_by === '' ? '' : ` by ${wait.answered_by}`}.`
   }
@@ -124,10 +136,10 @@ export function latestWait(run: { status: string; waits?: RunWait[] }): RunWait 
 
 /**
  * "Round 2 of 4": a person meets the node's `rounds` noes and the last round; "Round 2" when `rounds` is null; null for
- * a time wait.
+ * a wait for a time or for a run.
  */
 export function roundWords(wait: Pick<RunWait, 'kind' | 'round' | 'rounds'>): string | null {
-  if (wait.kind === 'time') {
+  if (wait.kind === 'time' || wait.kind === 'run') {
     return null
   }
 
@@ -136,7 +148,7 @@ export function roundWords(wait: Pick<RunWait, 'kind' | 'round' | 'rounds'>): st
 
 /**
  * A closed wait in words: "Answered yes by gediminas, 11 Dec 09:12", "No answer by 13 Dec, 14:20", "Waited until 13
- * Dec, 14:20", "Stopped by …"; empty for an open one.
+ * Dec, 14:20", "The called run ended, 13 Dec 12:31", "Stopped by …"; empty for an open one.
  */
 export function closedWords(wait: RunWait): string {
   const name = wait.answered_by === null || wait.answered_by === '' ? '' : ` by ${wait.answered_by}`
@@ -151,6 +163,8 @@ export function closedWords(wait: RunWait): string {
       return `No answer by ${shortDate(wait.due_at)}`
     case 'passed':
       return `Waited until ${shortDate(wait.due_at)}`
+    case 'ended':
+      return `The called run ended${at === '' ? '' : `, ${at}`}`
     case 'stopped':
       return `Stopped${given}`
     default:
@@ -163,14 +177,14 @@ const noteOf = (wait: RunWait) => (wait.note === null || wait.note === '' ? null
 /**
  * The closed waits but `shown` and a stopped one, oldest first as given: a line each and the note, for a line of its
  * own. A round counts the waits of one node, so a line of a person's wait begins with it, and with the node's id when
- * the waits are of more than one node; a time wait has no round.
+ * the waits are of more than one node; a wait for a time or for a run has no round.
  */
 export function earlierRounds(waits: readonly RunWait[], shown: RunWait | null): { said: string; note: string | null }[] {
   const closed = waits.filter((wait) => wait.answer !== null && wait.answer !== 'stopped' && wait.id !== shown?.id)
   const several = new Set(closed.map((wait) => wait.node_id)).size > 1
 
   return closed.map((wait) => ({
-    said: [several ? wait.node_id : null, wait.kind === 'time' ? null : roundWords({ ...wait, rounds: null }), closedWords(wait)].filter((part) => part !== null).join(' · '),
+    said: [several ? wait.node_id : null, roundWords({ ...wait, rounds: null }), closedWords(wait)].filter((part) => part !== null).join(' · '),
     note: noteOf(wait),
   }))
 }
@@ -207,20 +221,33 @@ export function waitedMs(wait: RunWait): number | null {
   return Number.isNaN(ms) ? null : ms
 }
 
-/** "Now waiting: step 6, review, for a person." or "Now waiting: step 3, wait, until 13 Dec, 14:20." */
+/** "Now waiting: step 6, review, for a person.", "Now waiting: step 3, wait, until 13 Dec, 14:20." or "Now waiting: step 2, check, for run 5411." */
 export function nowWaitingWords(wait: RunWait, step: { sequence: number; node_id: string }): string {
-  const for_ = wait.kind === 'time' ? `until ${shortDate(wait.due_at)}` : 'for a person'
+  const for_ = wait.kind === 'time' ? `until ${shortDate(wait.due_at)}` : wait.kind === 'run' ? forRun(wait.run) : 'for a person'
 
   return `Now waiting: step ${step.sequence}, ${step.node_id}, ${for_}.`
 }
 
-/** The map's chip: chipPerson or chipTime. */
-export function chipWords(wait: RunWait): string {
-  return wait.kind === 'time' ? WAIT.chipTime : WAIT.chipPerson
+/** What stands for the output of the step that waits. */
+export function nothingYetWords(wait: RunWait): string {
+  if (wait.kind === 'run') {
+    return WAIT.nothingYetRun(forRun(wait.run))
+  }
+
+  return wait.kind === 'time' ? WAIT.nothingYetUntil(shortDate(wait.due_at)) : WAIT.nothingYet
 }
 
-/** A listed waiting run's grey line: "for a person · round 2 of 4 · until 13 Dec, 14:20" or "until 12 Dec, 08:00". */
+/** The map's chip: chipPerson, chipTime or chipRun. */
+export function chipWords(wait: RunWait): string {
+  return wait.kind === 'time' ? WAIT.chipTime : wait.kind === 'run' ? WAIT.chipRun : WAIT.chipPerson
+}
+
+/** A listed waiting run's grey line: "for a person · round 2 of 4 · until 13 Dec, 14:20", "until 12 Dec, 08:00" or "for run 5411". */
 export function listLine(wait: RunListWait): string {
+  if (wait.kind === 'run') {
+    return forRun(wait.run)
+  }
+
   const until = wait.due_at === null || shortDate(wait.due_at) === '' ? null : `until ${shortDate(wait.due_at)}`
 
   if (wait.kind === 'time') {
@@ -265,7 +292,7 @@ export function noticeWords(waits: readonly [WaitListed, ...WaitListed[]]): { he
     heading: `${newest.flow?.name ?? 'A run'} waits for an answer`,
     asked: question,
     under: [roundWords(newest), until === '' ? null : `until ${until} UTC`].filter((part) => part !== null).join(', '),
-    link: `Open run ${newest.run_id}`,
+    link: WAIT.openRun(newest.run_id),
   }
 }
 

@@ -119,7 +119,7 @@ class NodeReadsTest extends TestCase
     /** @return array<string, array{0: string, 1: array}> */
     public static function malformed(): array
     {
-        $types = ['agent' => 'prompt', 'classify' => 'input', 'judge' => 'subject', 'guard' => 'text', 'tool' => 'arguments', 'output' => 'text', 'condition' => 'cases'];
+        $types = ['agent' => 'prompt', 'classify' => 'input', 'judge' => 'subject', 'guard' => 'text', 'tool' => 'arguments', 'output' => 'text', 'condition' => 'cases', 'subflow' => 'input'];
         $values = ['a string' => 'nodes.a.b', 'a number' => 7, 'a list of numbers' => [1, 2], 'a list' => ['{{ nodes.a.b }}'], 'a map of arrays' => ['k' => ['{{ nodes.a.b }}']], 'null' => null, 'true' => true];
 
         $cases = [];
@@ -131,6 +131,7 @@ class NodeReadsTest extends TestCase
         $cases['output with data as a list of numbers'] = ['output', ['data' => [1, 2]]];
         $cases['output with data as a string'] = ['output', ['data' => 'nodes.a.b']];
         $cases['tool with arguments as a string'] = ['tool', ['arguments' => '{{ nodes.a.b }}']];
+        $cases['subflow with a path that is a list and fields that are a string'] = ['subflow', ['input' => ['a' => ['path' => ['input.a']], 'b' => ['fields' => '{{ input.b }}']]]];
 
         return $cases;
     }

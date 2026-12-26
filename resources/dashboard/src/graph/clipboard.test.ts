@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Graph } from './edit'
 import { CLIP_KEY, clipFrom, clipOf, type Clip } from './clipboard'
-import { edge, modelNode, source } from './testing'
+import { edge, modelNode, nodeOfType, source } from './testing'
 
 const graph = (): Graph => ({
   nodes: [modelNode('start', { trigger: true }), modelNode('check', { reads: ['input.text'], problems: ['wrong'] }), modelNode('decide', { ports: ['loop', 'out'] }), modelNode('route'), modelNode('outside')],
@@ -14,6 +14,13 @@ const places = { start: { x: 0, y: 0 }, check: { x: 300, y: 100 }, decide: { x: 
 const stored = (): Record<string, any> => JSON.parse(JSON.stringify(clipOf(graph(), ['check', 'decide', 'route'], places, source)))
 
 describe('clipOf', () => {
+  // Fails without: the call of the stored version carried to the clip, so a pasted node says a version it was not made with.
+  it("leaves a node's call behind", () => {
+    const copied = clipOf({ nodes: [nodeOfType('note', 'subflow', { call: { node: 'note', flow: null, version: null, active: null, behind: false } })], edges: [] }, ['note'], {}, source)!
+
+    expect('call' in copied.nodes[0]!).toBe(false)
+  })
+
   it('holds the nodes asked for, in the order given, with the connections among them and none out of them', () => {
     // Fails without: the walk over `ids` and the `both ends copied` filter of the edges in clipOf().
     const clip = clipOf(graph(), ['route', 'check', 'decide'], places, source)!

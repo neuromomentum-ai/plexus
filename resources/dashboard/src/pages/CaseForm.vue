@@ -11,7 +11,7 @@ import KeptPage from '../components/KeptPage.vue'
 import CaseRefused from '../components/CaseRefused.vue'
 import { checkPlaces } from '../cases/checks'
 import { useRefusedSummary } from '../cases/refused'
-import { useApprovalNodes } from '../cases/nodes'
+import { useCaseNodes } from '../cases/nodes'
 import { useNewest } from '../cases/newest'
 import { caseBody, newCase, toForm, tryBody, type CaseForm } from '../cases/form'
 import { CASE_SHAPE, keptCase, resumedCase, type KeptCase } from '../cases/kept'
@@ -47,8 +47,8 @@ const set = computed(() => data.value?.set ?? null)
 const found = computed(() => (props.id === undefined ? null : (set.value?.cases.find((one) => one.id === props.id) ?? null)))
 const readable = computed(() => readableSet(data.value))
 const editable = computed(() => mayChange(data.value) && set.value !== null && (isNew.value || found.value !== null))
-/** The approval nodes of the active version and of the newest one, which the form asks the answers for; null until they are read. */
-const nodes = useApprovalNodes(flow, flowState, () => editable.value)
+/** The nodes the form asks at, of the active version and of the newest one; null until they are read. */
+const nodes = useCaseNodes(flow, flowState, () => editable.value)
 const newest = useNewest(() => props.slug)
 const place = computed(() => {
   if (state.value !== 'ready' || data.value === null) {
@@ -105,7 +105,7 @@ let again = false
 /** What the flow's newest kept start of the event names, where its trigger is an event's that names nothing; null while it is read. */
 const keptStart = useKeptStart(() => props.slug, () => data.value?.takes)
 
-/** The form starts from the case as read, once the approval nodes and what an event's kept start names are known too. */
+/** The form starts from the case as read, once the nodes it asks at and what an event's kept start names are known too. */
 function begin(): void {
   if (data.value === null || nodes.value === null || keptStart.value === null) {
     return

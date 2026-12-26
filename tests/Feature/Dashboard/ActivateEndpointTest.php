@@ -20,11 +20,13 @@ use NeuroMomentum\Plexus\Models\KnowledgeDocument;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\DraftsCallers;
 use NeuroMomentum\Plexus\Tests\Support\HoldsAToolGone;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class ActivateEndpointTest extends TestCase
 {
+    use DraftsCallers;
     use HoldsAToolGone;
     use RefreshDatabase;
 
@@ -106,6 +108,7 @@ class ActivateEndpointTest extends TestCase
             'version' => ['id' => $two->getKey(), 'number' => 2, 'state' => 'active', 'documents' => ['behind' => [], 'unreadable' => [], 'library' => ['behind' => [], 'gone' => []]]],
             'flow' => ['slug' => 'support', 'name' => 'Support', 'active_version' => ['id' => $two->getKey(), 'number' => 2, 'hash' => $two->hash, 'evaluation' => null, 'documents' => ['behind' => [], 'unreadable' => [], 'library' => ['behind' => [], 'gone' => []]]]],
             'retired' => ['id' => $one->getKey(), 'number' => 1],
+            'callers' => ['active' => 0, 'passed' => 0, 'later' => false],
             'notes' => [],
         ]);
 
@@ -124,6 +127,7 @@ class ActivateEndpointTest extends TestCase
             'version' => ['id' => $one->getKey(), 'number' => 1, 'state' => 'active', 'documents' => ['behind' => [], 'unreadable' => [], 'library' => ['behind' => [], 'gone' => []]]],
             'flow' => ['slug' => 'support', 'name' => 'Support', 'active_version' => ['id' => $one->getKey(), 'number' => 1, 'hash' => $one->hash, 'evaluation' => null, 'documents' => ['behind' => [], 'unreadable' => [], 'library' => ['behind' => [], 'gone' => []]]]],
             'retired' => null,
+            'callers' => ['active' => 0, 'passed' => 0, 'later' => false],
             'notes' => [],
         ]);
         $this->assertSame('active', $one->fresh()->state);
@@ -251,6 +255,7 @@ class ActivateEndpointTest extends TestCase
             'version' => ['id' => $version->getKey(), 'number' => 1, 'state' => 'active', 'documents' => ['behind' => [], 'unreadable' => [], 'library' => ['behind' => [], 'gone' => []]]],
             'flow' => ['slug' => 'decide', 'name' => $version->flow->name, 'active_version' => ['id' => $version->getKey(), 'number' => 1, 'hash' => $version->hash, 'evaluation' => null, 'documents' => ['behind' => [], 'unreadable' => [], 'library' => ['behind' => [], 'gone' => []]]]],
             'retired' => null,
+            'callers' => ['active' => 0, 'passed' => 0, 'later' => false],
             'notes' => ['The flow\'s case set has been replaced since the evaluation that passed this version.'],
         ]);
     }
@@ -518,5 +523,21 @@ class ActivateEndpointTest extends TestCase
 
         $this->putJson('/plexus/api/versions/'.$one->getKey().'/activate', [])->assertStatus(405);
         $this->deleteJson('/plexus/api/versions/'.$one->getKey().'/activate')->assertStatus(405);
+    }
+
+    // Fails without: `callers` in the activation's answer, counting those that call another version than the one activated
+    public function test_the_answer_counts_the_callers_that_go_on_calling_another_version(): void
+    {
+        $this->open();
+        $note = $this->flow('customer-note');
+        $first = $this->active($note);
+        $this->threeCallers('customer-note');
+        $second = $this->draft($note, step: 'second');
+
+        $this->activate($second)->assertOk()->assertJsonPath('callers', ['active' => 2, 'passed' => 1, 'later' => false]);
+
+        // One caller takes the second version, and the first is activated again.
+        $this->active($this->flow('billing'), ['customer-note']);
+        $this->activate($first)->assertOk()->assertJsonPath('callers', ['active' => 1, 'passed' => 0, 'later' => true]);
     }
 }

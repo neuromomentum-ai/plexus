@@ -20,17 +20,19 @@ final class Template
     {
         return preg_replace_callback(
             self::PLACEHOLDER,
-            function (array $match) use ($context): string {
-                $value = $context->get($match[1]);
-
-                return match (true) {
-                    $value === null => '',
-                    is_bool($value) => $value ? 'true' : 'false',
-                    is_scalar($value) => (string) $value,
-                    default => (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                };
-            },
+            fn (array $match): string => self::text($context->get($match[1])),
             $template,
         );
+    }
+
+    /** A value as a template writes it: nothing for null, `true` or `false`, a scalar as text, an array as JSON. */
+    public static function text(#[\SensitiveParameter] mixed $value): string
+    {
+        return match (true) {
+            $value === null => '',
+            is_bool($value) => $value ? 'true' : 'false',
+            is_scalar($value) => (string) $value,
+            default => (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        };
     }
 }

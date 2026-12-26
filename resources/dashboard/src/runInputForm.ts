@@ -1,6 +1,6 @@
 import { fieldsFrom, type InputField } from './components/fields/inputFields'
 import { namesInCode, type LinePart } from './lineParts'
-import { has, isObject, list, removedAt, same, strings, swapped, without } from './plain'
+import { has, isObject, list, removedAt, same, strings, swapped, typedNumber, without } from './plain'
 
 /**
  * What a run is given, as the form of a list holds it: a box's text, a choice, a list's rows or ticks, a group's own
@@ -43,6 +43,14 @@ export function kindOf(field: InputField): FieldKind {
   return field.type === 'string' ? 'text' : field.type === 'any' ? 'any' : 'number'
 }
 
+/** The problems of the field at `path`: its own, and for a list of values those of each value. */
+export function problemsAt(problems: Record<string, string[]>, path: readonly string[], field: InputField): string[] {
+  const key = path.join('.')
+  const kind = kindOf(field)
+
+  return Object.entries(problems).flatMap(([at, lines]) => (at === key || (kind !== 'group' && kind !== 'items' && at.startsWith(`${key}.`)) ? lines : []))
+}
+
 /** The words of a yes or no choice, by the value each stands for. */
 export const YES_OR_NO: readonly { value: string; label: string }[] = [
   { value: 'true', label: 'Yes' },
@@ -59,20 +67,20 @@ export function put<T>(record: Record<string, T>, name: string, value: T): void 
 
 const NUMBER = /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][+-]?\d+)?$/
 
-const WHOLE = /^-?\d+$/
-
 /**
  * A box's text as a number where it reads as one: a whole number's digits alone, with a minus; another number with a
- * point or a comma as its decimal mark, and its exponent. Else the text as typed, which the server refuses.
+ * point or a comma as its decimal mark, and its exponent. Else, and where it is too large to hold, the text as typed,
+ * which the server refuses.
  */
 function numberOr(text: string, whole = false): number | string {
-  const trimmed = text.trim()
-
   if (whole) {
-    return WHOLE.test(trimmed) ? Number(trimmed) : text
+    return typedNumber(text, true)
   }
 
-  return NUMBER.test(trimmed) ? Number(trimmed.replace(',', '.')) : text
+  const trimmed = text.trim()
+  const read = NUMBER.test(trimmed) ? Number(trimmed.replace(',', '.')) : NaN
+
+  return Number.isFinite(read) ? read : text
 }
 
 function textOf(value: unknown): string {

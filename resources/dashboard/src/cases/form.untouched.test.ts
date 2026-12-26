@@ -5,6 +5,7 @@ import classifyCases from '../../../../tests/fixtures/classify.cases.json'
 import decideCases from '../../../../tests/fixtures/decide.cases.json'
 import type { CaseData, CaseSetData } from '../types'
 import { newTurn, setBody, toCase, toForm, toSetForm, toSetPayload } from './form'
+import { askedAt } from './testing'
 
 /** The JSON of a value with the keys of every object sorted, so that two writings of one thing compare equal. */
 const canonical = (value: unknown): string =>
@@ -39,6 +40,7 @@ const seeded = {
         group: 'publishing',
         turns: ['Draft the news.'],
         approvals: { review: [{ answer: 'no', note: 'Shorter.' }, { answer: 'yes' }] },
+        subflows: { note: ['refused', 'failed'] },
         checks: [{ use: 'ends_at', node: 'published' }],
         good: [{ text: 'Published.', fixed: true, ended_at: 'published' }],
         bad: [{ text: 'Dropped.', fixed: true, ended_at: 'dropped' }],
@@ -124,7 +126,7 @@ describe('a case read and written with nothing touched', () => {
     const before = canonical(stored)
 
     expect(canonical(toCase(toForm(stored)))).toBe(before)
-    expect(canonical(toCase(toForm(stored, ['review', 'other'], null, null)))).toBe(before)
+    expect(canonical(toCase(toForm(stored, askedAt(['review', 'other'], { note: 'Customer note' }), null, null)))).toBe(before)
     expect(canonical(stored)).toBe(before)
   })
 

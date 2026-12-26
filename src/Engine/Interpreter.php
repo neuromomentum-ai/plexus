@@ -17,7 +17,9 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Answer;
 use NeuroMomentum\Plexus\Nodes\Outcome;
+use NeuroMomentum\Plexus\Nodes\WaitFor;
 use NeuroMomentum\Plexus\Nodes\Waits;
+use NeuroMomentum\Plexus\Queued\WaitingRuns;
 use NeuroMomentum\Plexus\Redaction\PatternRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Registry;
@@ -120,6 +122,7 @@ class Interpreter
                 $context->thread = $thread;
                 $context->version = $version;
                 $context->deadline = $deadline;
+                $context->answers = $answers;
                 $max = (int) app(Options::class)->get('max_steps');
 
                 return $this->walk($run, $graph, $context, $graph->trigger()['id'], 0, [], [], null, $costs, $max, $input, $thread, $deadline, $budgeted, $started, $stored, $answers);
@@ -258,16 +261,16 @@ class Interpreter
     }
 
     /**
-     * Clears the wait's snapshot when its run stops waiting, and with plexus.redact_steps on redacts its `shown`: the
-     * text is read as written only while the run waits. One conditional update over a wait that still holds its
-     * snapshot, so the text is redacted once.
+     * Clears the wait's snapshot when its run stops waiting, in one update over a wait that still holds it. With
+     * plexus.redact_steps on, its `shown` is redacted by the same update, so once: it is read as written only while the
+     * run waits. The id of a called run is kept.
      *
      * @internal for the package's own endings of a run that waits or was taken on after a wait.
      */
     public function clearSnapshot(Wait $wait): void
     {
         $cleared = ['context' => null];
-        if ($wait->shown !== null && PlexusConfig::redactSteps()) {
+        if ($wait->shown !== null && $wait->kind !== WaitKind::RUN && PlexusConfig::redactSteps()) {
             $cleared['shown'] = $this->stored([], $wait->shown)['error'];
         }
 
@@ -398,6 +401,7 @@ class Interpreter
             default => null,
         };
         if ($refused !== null) {
+            $this->stopCalled($run, $outcome->wait);
             [$failure, $message] = $refused;
             $step->update($this->stored($context->taken(), $message) + ['failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($outcome->usage, $costs));
 
@@ -454,6 +458,7 @@ class Interpreter
             }
         } catch (\Throwable $error) {
             $connection->rollBack();
+            $this->stopCalled($run, $outcome->wait);
             // The rollback undid the rows but not the models: put both back as stored, so every column is written again.
             $run->setRawAttributes($runBefore, true);
             $step->setRawAttributes($stepBefore, true);
@@ -464,6 +469,7 @@ class Interpreter
         }
 
         if ($foundClosed) {
+            $this->stopCalled($run, $outcome->wait);
             // The step is closed all the same, as each step of a play that finds its row closed is: what its node was
             // given and spent, and no port. Outside the transaction, which is rolled back already: a write that fails
             // is let out as any step's is, and nothing rolls back twice.
@@ -484,9 +490,24 @@ class Interpreter
         return false;
     }
 
+    /** Stops the run this wait was for, since $run does not wait for its end; a fault is reported. Another kind has none. */
+    private function stopCalled(Run $run, WaitFor $wait): void
+    {
+        if ($wait->kind !== WaitKind::RUN) {
+            return;
+        }
+
+        try {
+            app(WaitingRuns::class)->stopCalled((int) $wait->shown, "run {$run->getKey()}");
+        } catch (\Throwable $error) {
+            Reporting::quietly($error);
+        }
+    }
+
     /**
-     * An evaluation's wait, answered at once: `passed` for a time, the case's next answer for a person; nothing of it
-     * is stored. Returns the outcome of resume(), or, when the run failed there, whether its ending was written.
+     * An evaluation's wait, answered at once and not stored: `passed` for a time, the case's next answer for a person; a
+     * wait for a run fails the run. Returns the outcome of resume(), or, when the run failed there, whether its ending
+     * was written.
      *
      * @param  list<float>  $costs
      */
@@ -504,6 +525,10 @@ class Interpreter
         $node = $this->registry->nodeType($type);
         if (! $node instanceof Waits) {
             return $failed("A node of type {$type} cannot wait: it does not implement Waits.");
+        }
+
+        if ($outcome->wait->kind === WaitKind::RUN) {
+            return $failed('A case cannot answer a wait for a run.');
         }
 
         $answer = $outcome->wait->kind === WaitKind::TIME ? ['answer' => WaitAnswer::PASSED, 'note' => null] : $answers->next($step->node_id);

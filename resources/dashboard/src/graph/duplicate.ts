@@ -52,7 +52,7 @@ export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[]
     }
 
     const copy = freeId(used, found.id)
-    const { problems: _problems, ...kept } = found
+    const { problems: _problems, call: _call, ...kept } = found
 
     used.add(copy)
     copies.set(found.id, copy)

@@ -1,8 +1,9 @@
 /** The words of "What changed" on a flow's versions page, apart from the page so each is tested alone. */
 import { edgeKeys, nodeIds } from '../graph/shape'
-import type { Comparison, SettingChange, SkillChange } from '../types'
+import type { Comparison, ListedVersion, SettingChange, SkillChange } from '../types'
 import { given, has } from '../plain'
 import { andList, count, figure } from '../format'
+import { GONE } from './calls'
 
 /**
  * The two versions to compare: those the address names by number (`?from=1&to=2`) when both exist and differ, else
@@ -66,6 +67,7 @@ function same(n: number, differs: boolean, one: string, many: string): { text: s
 }
 
 const components = (n: number) => `${count(n, 'component')} of this application changed version`
+const calledFlows = (n: number) => `${count(n, 'flow')} it calls ${n === 1 ? 'is' : 'are'} called in another version`
 
 /**
  * The form's status line: what a reader of a screen hears where focus stays after "Compare". A refusal of the form is
@@ -80,17 +82,23 @@ export function formStatus(refusal: string, state: string, sentences: readonly s
   return { text: state === 'loading' ? 'Reading…' : (sentences[0] ?? ''), hidden: true }
 }
 
-export function summary(comparison: Comparison): string[] {
+/** The sentences at the head of the comparison of `from` with `to`; the calls of the two tell a called flow from a component. */
+export function summary(comparison: Comparison, from: Compared = comparison.from, to: Compared = comparison.to): string[] {
   const { nodes, edges, knowledge } = comparison
   const documents = documentsChanged(knowledge)
   const skills = comparison.skills.length
   const nodesDiffer = nodes.added.length + nodes.removed.length + nodes.changed.length > 0
   const edgesDiffer = edges.added.length + edges.removed.length > 0
-  const componentCount = comparison.components.length
+  const parts = apart(comparison.components, from, to)
+  const componentCount = parts.components.length
+  // A flow called on one side alone is left to its node, which is counted.
+  const flowCount = parts.flows.filter(({ was, now }) => was !== null && now !== null).length
 
   if (!nodesDiffer && !edgesDiffer && documents === 0 && skills === 0) {
-    if (componentCount > 0) {
-      return [`The graphs and the documents are the same; ${components(componentCount)}.`]
+    if (comparison.components.length > 0) {
+      const differing = componentCount > 0 ? `; ${components(componentCount)}` : ''
+
+      return [`The graphs and the documents are the same${differing}.${flowCount > 0 ? ` ${calledFlows(flowCount)}.` : ''}`]
     }
 
     // Two versions are one content only when their hashes are: short of that, the page never says nothing differs.
@@ -126,7 +134,11 @@ export function summary(comparison: Comparison): string[] {
   }
 
   if (componentCount > 0) {
-    sentences.push(`${capital(components(componentCount)).replace(/^1 /, 'One ')}.`)
+    sentences.push(`${components(componentCount).replace(/^1 /, 'One ')}.`)
+  }
+
+  if (flowCount > 0) {
+    sentences.push(`${calledFlows(flowCount).replace(/^1 /, 'One ')}.`)
   }
 
   return sentences
@@ -165,12 +177,58 @@ export function skillLine(skill: Pick<SkillChange, 'name' | 'change' | 'parts'>)
   return `${skill.name}: ${parts.length > 0 ? parts.join(', ') : 'changed'}`
 }
 
-/** A component's declared version in version {a} and in version {b}; a side may declare none (a type not versioned yet). */
-export function componentLine(component: Comparison['components'][number], a: number, b: number): string {
+type Compared = Pick<ListedVersion, 'number'> & Partial<Pick<ListedVersion, 'calls'>>
+
+const callOf = (slug: string, { calls }: Compared) => (calls ?? []).find((call) => call.flow?.slug === slug)
+
+/** What the name of a component begins with where it is a called flow, before the flow's slug. */
+const CALLED_FLOW = 'flow:'
+
+/** The slug of the flow a component is, or null: a host may give a component of its own such a name, and no version calls it. */
+function calledSlug(name: string, from: Compared, to: Compared): string | null {
+  const slug = name.startsWith(CALLED_FLOW) ? name.slice(CALLED_FLOW.length) : null
+
+  return slug !== null && (callOf(slug, from) ?? callOf(slug, to)) !== undefined ? slug : null
+}
+
+/** The called flows among the components that differ, and the application's own components. */
+export function apart(components: Comparison['components'], from: Compared, to: Compared): { flows: Comparison['components']; components: Comparison['components'] } {
+  const isFlow = ({ name }: { name: string }) => calledSlug(name, from, to) !== null
+
+  return { flows: components.filter(isFlow), components: components.filter((one) => !isFlow(one)) }
+}
+
+/**
+ * A component's declared version in version `from` and in version `to`; a side may declare none (a type not versioned
+ * yet). Of a called flow, whose versions are hashes here, the numbers of the versions the two sides call.
+ */
+export function componentLine(component: Comparison['components'][number], from: Compared, to: Compared): string {
+  const slug = calledSlug(component.name, from, to)
+
+  if (slug !== null) {
+    return calledFlowLine(slug, component, from, to)
+  }
+
   const was = component.was === null ? 'none declared' : `version ${component.was}`
   const now = component.now === null ? 'none declared' : component.was === null ? `version ${component.now}` : component.now
 
-  return `${component.name}: ${was} in version ${a}, ${now} in version ${b}`
+  return `${component.name}: ${was} in version ${from.number}, ${now} in version ${to.number}`
+}
+
+function calledFlowLine(slug: string, { was, now }: Comparison['components'][number], from: Compared, to: Compared): string {
+  const called = (side: Compared) => {
+    const version = callOf(slug, side)?.version ?? null
+
+    return version === null ? `a version ${GONE}` : `version ${version.number}`
+  }
+
+  if (was === null || now === null) {
+    const [calling, other] = was === null ? [to, from] : [from, to]
+
+    return `It calls ${slug}, ${called(calling)}, in version ${calling.number}, and not in version ${other.number}.`
+  }
+
+  return `It calls ${slug}, ${called(from)}, in version ${from.number}, and ${called(to)} in version ${to.number}.`
 }
 
 /** Under the map, always: it shows the version compared to, which need not be the newer. */

@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Tests\Support;
 
 use Closure;
 use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 
@@ -20,6 +21,12 @@ class ClosureNode extends Node
         private readonly array $ports = ['out'],
         private readonly array $bounds = [],
     ) {}
+
+    /** What a node does that calls $model once; at a price of 1 USD a million tokens it cost 0.1 USD. */
+    public static function spends(string $model = 'm1'): Closure
+    {
+        return fn () => new Outcome('out', ['text' => 'Done.'], new Usage('anthropic', $model, 100_000));
+    }
 
     public function type(): string
     {

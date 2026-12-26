@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drawable, inWords, pathWords, piecesOf, placeholder, sourceOf } from './path'
+import { drawable, goneLines, inWords, pathWords, piecesOf, placeholder, sourceOf } from './path'
 
 describe('piecesOf', () => {
   // Fails without: piecesOf() finding each placeholder with its offsets and path.
@@ -71,5 +71,15 @@ describe('sourceOf', () => {
     expect(sourceOf('nodes')).toEqual({ kind: 'other', id: null, key: 'nodes' })
     expect(sourceOf('feedback.')).toEqual({ kind: 'other', id: null, key: 'feedback.' })
     expect(sourceOf('feedback')).toEqual({ kind: 'other', id: null, key: 'feedback' })
+  })
+})
+
+describe('goneLines', () => {
+  // Fails without: a sentence said of the field that reads its path alone, under the field's name and with the path in words.
+  it('says of a field the sentences that name a path it reads', () => {
+    const problems = ['reads nodes.old.count, and the graph has no node old', 'reads nodes.old.text, and the graph has no node old', 'case 1 has no path']
+
+    expect(goneLines('When', ['nodes.old.count'], problems)).toEqual(['When reads old › count, and the graph has no node old'])
+    expect(goneLines('When', [''], problems)).toEqual([])
   })
 })

@@ -24,6 +24,7 @@ use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Versions\Pins;
 
 /** The flow file: what leaves one installation as JSON and enters another as a draft, never as an active version. */
 class Portable
@@ -188,6 +189,11 @@ class Portable
 
         // Skills a file carries that cannot be read are not looked for elsewhere: the file is refused for them already.
         $skills = $graph === null || $given === null ? [] : $this->skills($graph->nodes(), $carried, $given, $problems);
+        if ($graph !== null) {
+            // The slug alone tells a flow that calls itself, whether that flow is here or not.
+            $itself = $named ? new Flow(['slug' => $slug]) : null;
+            array_push($problems, ...NodeProblems::lines(Version::subflowProblems($graph->nodes(), $itself)));
+        }
 
         if ($problems !== []) {
             throw new InvalidGraph($problems);
@@ -201,7 +207,7 @@ class Portable
         // cannot be read: a run reads it as no list.
         $notes = [];
         $holdsSettings = is_array($file['flow'] ?? null) && array_key_exists('settings', $file['flow']);
-        $pieces = new Pieces($this->registry, SkillResource::toolDescriptions($this->registry, app())->arguments(...));
+        $pieces = new Pieces($this->registry, SkillResource::toolDescriptions($this->registry, app())->arguments(...), app(Pins::class)->returns(null));
         foreach (NodeProblems::merged($pieces->of($raw)['gone'], Graph::inputProblems($raw)) as $id => $sentences) {
             foreach ($sentences as $sentence) {
                 $notes[] = "{$id} {$sentence}.";

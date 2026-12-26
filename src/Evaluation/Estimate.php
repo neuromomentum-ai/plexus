@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Versions\Reach;
 
 /** What an evaluation is expected to cost, and the limit a person may set on it; shared by the console and the dashboard. */
 class Estimate
@@ -115,21 +116,20 @@ class Estimate
     }
 
     /**
-     * Every model the evaluation will call that has no price, so the estimate is not read as the whole bill: the
-     * models of the graph's model-calling nodes and the judge's. A node that names no model is named by its id.
+     * Every model the evaluation will call that has no price, so the estimate is not read as the whole bill: those of
+     * the version's own nodes, of the versions it calls, and the judge's. A node that names no model is named by its id,
+     * one of a called version with its flow's slug.
      *
      * @return list<string>
      */
     public static function unpriced(Version $version, CaseSet $set, Registry $registry): array
     {
+        $called = array_map(fn (array $node) => ['node' => "{$node['node']} of {$node['flow']}"] + $node, app(Reach::class)->of($version)->models);
+
         $missing = [];
-        foreach ($version->graph($registry)->nodes() as $node) {
-            if (! $registry->nodeType($node['type'])->callsModel()) {
-                continue;
-            }
-            $model = $node['config']['model'] ?? null;
-            if (! is_string($model)) {
-                $missing[] = "node {$node['id']}, which names no model";
+        foreach ([...Reach::models($version->graph($registry), $registry), ...$called] as ['node' => $node, 'model' => $model]) {
+            if ($model === null) {
+                $missing[] = "node {$node}, which names no model";
             } elseif (Prices::find($model) === null) {
                 $missing[] = $model;
             }

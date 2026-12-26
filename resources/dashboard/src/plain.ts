@@ -182,3 +182,6 @@ export function withoutSaidAt<T extends { fields: Record<string, string[]> }>(ou
 
 /** The list with the item of the key changed by `part`; the other items are as they were. */
 export const patched = <T extends { key: string | number }>(list: readonly T[], key: T['key'], part: Partial<T>): T[] => list.map((one) => (one.key === key ? { ...one, ...part } : one))
+
+/** What stands in the place of a source or a flow that a node does not name. */
+export const NOT_SET = 'Not set'

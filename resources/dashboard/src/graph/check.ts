@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { ApiError, post, stateOf } from '../api'
 import type { GraphCheck } from '../types'
+import { withCalls } from './calls'
 import { graphToSend, type Graph } from './edit'
 import { pageWordsOf } from './words'
 
@@ -16,8 +17,7 @@ export const CHECK_DELAY = 400
  */
 export function withChecked(graph: Graph, answer: GraphCheck): Graph {
   const answered = new Map(answer.graph.nodes.map((node) => [node.id, node]))
-
-  return {
+  const checked = {
     nodes: graph.nodes.map((node) => {
       const found = answered.get(node.id)
 
@@ -27,6 +27,9 @@ export function withChecked(graph: Graph, answer: GraphCheck): Graph {
     }),
     edges: graph.edges,
   }
+
+  // An entry answers for the flow its node named when sent: every node that names it now has it, renamed or added since.
+  return withCalls(checked, (node) => answer.calls?.find((call) => answered.get(call.node)?.config.flow === node.config.flow))
 }
 
 /** The answer with every problem in the page's words: "connection" where the engine says "edge". */

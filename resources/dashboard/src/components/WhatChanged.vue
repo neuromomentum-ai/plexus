@@ -5,15 +5,15 @@ import { pathWords, shortHash } from '../format'
 import { canvasPlace } from '../navigation'
 import { typeWords } from '../graph/shape'
 import { useResource } from '../resource'
-import type { Comparison, DocumentEntry, NodeChange, SettingChange, VersionSummary } from '../types'
-import { componentLine, documentLine, formStatus, mapLine, marked, pair, removedLine, settingCount, settingNote, skillLine, summary } from '../versions/changes'
+import type { Comparison, DocumentEntry, ListedVersion, NodeChange, SettingChange } from '../types'
+import { apart, componentLine, documentLine, formStatus, mapLine, marked, pair, removedLine, settingCount, settingNote, skillLine, summary } from '../versions/changes'
 import ChangedValues from './ChangedValues.vue'
 import GraphMap from './GraphMap.vue'
 import PageState from './PageState.vue'
 import { subheadClass } from '../style'
 
 /** `scrolls`: the panel scrolls on its own (on a wide screen), so it is a tab stop a keyboard can scroll it by. */
-const props = defineProps<{ slug: string; versions: VersionSummary[]; scrolls: boolean }>()
+const props = defineProps<{ slug: string; versions: ListedVersion[]; scrolls: boolean }>()
 
 const route = useRoute()
 const router = useRouter()
@@ -89,7 +89,7 @@ function compare(): void {
   void router.push({ name: 'versions', params: { slug: props.slug }, query: { from: String(from.value), to: String(to.value) } })
 }
 
-const sentences = computed(() => (comparison.value === null ? [] : summary(comparison.value)))
+const sentences = computed(() => (comparison.value === null || shown.value === null ? [] : summary(comparison.value, shown.value.from, shown.value.to)))
 /** What the form's status line says, and whether the eye reads it elsewhere already. */
 const announced = computed(() => formStatus(status.value, state.value, sentences.value))
 const lit = computed(() => (comparison.value === null ? null : marked(comparison.value)))
@@ -112,6 +112,23 @@ const documents = computed((): { entry: DocumentEntry; how: 'added' | 'removed' 
     ...knowledge.added.map((entry) => ({ entry, how: 'added' as const })),
     ...knowledge.removed.map((entry) => ({ entry, how: 'removed' as const })),
   ]
+})
+
+/** The flows it calls and the components of the application that differ, each under its heading; one with no line is not drawn. */
+const versioned = computed(() => {
+  if (comparison.value === null || shown.value === null) {
+    return []
+  }
+
+  const { from, to } = shown.value
+  const { flows, components } = apart(comparison.value.components, from, to)
+
+  return [
+    { heading: 'Flows it calls', rows: flows },
+    { heading: 'Components of this application', rows: components },
+  ]
+    .filter(({ rows }) => rows.length > 0)
+    .map(({ heading, rows }) => ({ heading, lines: rows.map((one) => ({ name: one.name, line: componentLine(one, from, to) })) }))
 })
 
 /** The skills whose held copies differ; none while no comparison is in hand. */
@@ -244,12 +261,10 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
           </ul>
         </div>
 
-        <div v-if="comparison.components.length > 0" class="flex flex-col gap-1.5">
-          <h3 :class="subheadClass">Components of this application</h3>
+        <div v-for="{ heading, lines } in versioned" :key="heading" class="flex flex-col gap-1.5">
+          <h3 :class="subheadClass">{{ heading }}</h3>
           <ul role="list" :class="list">
-            <li v-for="component in comparison.components" :key="component.name" class="break-words">
-              {{ componentLine(component, comparison.from.number, comparison.to.number) }}
-            </li>
+            <li v-for="{ name, line } in lines" :key="name" class="break-words">{{ line }}</li>
           </ul>
         </div>
 

@@ -12,10 +12,10 @@ The pages of the documentation, by what you need: to start, to build, or to look
 ## Guides
 
 - [The dashboard](guides/dashboard.md): the web interface, its pages, who may open it and where it lives.
-- [Building a flow](guides/building-a-flow.md): a version's canvas, a node's settings and the graph's shape, edited and saved as a draft.
+- [Building a flow](guides/building-a-flow.md): a version's canvas, a node's settings and the graph's shape, edited and saved as a draft, and a flow that calls another flow.
 - [Evaluating a flow](guides/evaluating.md): the case set, the checks, the judge, the gate, playing and replaying an evaluation, overruling, and doing it from the browser.
 - [Background runs](guides/background-runs.md): `Plexus::queue()` and the queued run, the console command, and the queue worker that plays queued runs and evaluations.
-- [Waiting for a person or a time](guides/waiting.md): the `approval` and `delay` nodes, who may answer, the mail, stopping a run and what has to be running.
+- [Waiting for a person or a time](guides/waiting.md): the `approval` and `delay` nodes, a run that waits for a run it called, who may answer, the mail, stopping a run and what has to be running.
 - [Schedules](guides/schedules.md): starting a flow by the clock, the scheduler's line and what a schedule's run is.
 - [Webhooks](guides/webhooks.md): starting a flow from another service, a hook's address, tokens and answers.
 - [Triggers](guides/triggers.md): starting a flow when a record changes, a Laravel event is raised or a flow's run ends, what goes into the run, and how a new trigger watches first.

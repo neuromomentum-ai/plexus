@@ -27,6 +27,7 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Queued\Schedules;
@@ -57,6 +58,13 @@ class DemoSeeder extends Seeder
 
     /** What the document of `revised` says in its first two versions: a sentence that must appear on no page. */
     public const OFFICE_HOURS = 'The Harbour Office opens at nine on weekdays.';
+
+    /** What a note about an order is written from: the fields named by the triggers of `order-note` and `customer-note`. */
+    private const NOTE_FIELDS = [
+        ['name' => 'order', 'type' => 'integer', 'required' => true],
+        ['name' => 'tone', 'type' => 'string', 'one_of' => ['warm', 'plain']],
+        ['name' => 'tags', 'type' => 'string', 'list' => true],
+    ];
 
     private const LATER_HOURS = 'The Harbour Office opens at ten on weekdays.';
 
@@ -223,8 +231,12 @@ class DemoSeeder extends Seeder
         // None of these has a run.
         $this->taking($plexus, (new Flow)->getConnection());
 
-        // Last, so that every flow before it keeps its id; it has no run.
+        // Last of every demo's flows, so that each before it keeps its id; it has no run.
         $this->rated($plexus);
+
+        if (config('demo.subflow') === true) {
+            $this->called($plexus, (new Flow)->getConnection());
+        }
     }
 
     /**
@@ -442,11 +454,7 @@ class DemoSeeder extends Seeder
      */
     private function taking(Plexus $plexus, Connection $db): void
     {
-        $this->saysDone($plexus, 'order-note', 'Order note', ['type' => 'trigger.manual', 'config' => ['input' => [
-            ['name' => 'order', 'type' => 'integer', 'required' => true],
-            ['name' => 'tone', 'type' => 'string', 'one_of' => ['warm', 'plain']],
-            ['name' => 'tags', 'type' => 'string', 'list' => true],
-        ]]]);
+        $this->saysDone($plexus, 'order-note', 'Order note', ['type' => 'trigger.manual', 'config' => ['input' => self::NOTE_FIELDS]]);
         $db->table('plexus_flows')->where('slug', 'order-note')->update(['settings' => json_encode(['schedules' => [
             ['name' => 'morning', 'cron' => '0 8 * * *', 'timezone' => 'UTC', 'input' => ['order' => 1042, 'tone' => 'warm', 'tags' => ['late', 'fragile']], 'on' => true],
         ]])]);
@@ -567,10 +575,7 @@ class DemoSeeder extends Seeder
         $trigger = Trigger::of($gathering);
         Mode::set($flow, $trigger, Mode::ON);
 
-        $paid = fn (int $order, float $total) => new Fired(StartedBy::RECORD, 'orders', 'updated', (string) $order, [
-            'record' => 'orders', 'event' => 'updated', 'key' => (string) $order,
-            'fields' => ['id' => $order, 'status' => 'paid', 'total' => $total], 'changed' => ['status'],
-        ], null);
+        $paid = fn (int $order, float $total) => new Fired(StartedBy::RECORD, 'orders', 'updated', (string) $order, $this->paidOrder($order, total: $total), null);
         foreach ([$paid(4698, 75), $paid(4709, 18.9)] as $fired) {
             $this->container->make(Interpreter::class)->run($gathering, $fired->input, trigger: StartedBy::RECORD, attributes: ['caller' => $trigger->caller(), 'queued_at' => now()]);
         }
@@ -629,12 +634,12 @@ class DemoSeeder extends Seeder
         $given = function (string $slug, ?string $caller, ?Run $starter, array $ticked = []) use (&$next): array {
             [$by, $source] = explode(':', $caller ?? StartedBy::MANUAL.':');
             $id = $by === StartedBy::RECORD ? $next[$source]++ : null;
-            [$changed, $fields] = $source === 'orders' ? ['status', ['id' => $id, 'status' => 'paid', 'total' => 88]] : ['stock', ['id' => $id, 'stock' => 4]];
-            [$event, $changed] = $slug === 'product-sync' ? ['created', []] : ['updated', [$changed]];
+            [$event, $changed] = $slug === 'product-sync' ? ['created', []] : ['updated', ['stock']];
 
             return [$by, match ($by) {
                 StartedBy::FLOW => ['flow' => $source, 'run' => $starter->getKey(), 'status' => $starter->status, 'failure' => $starter->failure, 'fields' => Arr::only($starter->output ?? [], $ticked)],
-                StartedBy::RECORD => ['record' => $source, 'event' => $event, 'key' => (string) $id, 'fields' => $fields, 'changed' => $changed],
+                StartedBy::RECORD => $source === 'orders' ? $this->paidOrder($id)
+                    : ['record' => $source, 'event' => $event, 'key' => (string) $id, 'fields' => ['id' => $id, 'stock' => 4], 'changed' => $changed],
                 default => [],
             }];
         };
@@ -645,10 +650,7 @@ class DemoSeeder extends Seeder
             $run = $this->at($start->copy()->addSeconds($from)->toDateTimeString(), fn () => $this->container->make(Interpreter::class)
                 ->run($flows[$slug]->activeVersion, $input, trigger: $by, attributes: ['caller' => $caller, 'request_key' => $key, 'queued_at' => $start->copy()->addSeconds($asked)]
                     + ($starter === null ? [] : Origin::of($starter)->columns())));
-            $took = ['finished_at' => $start->copy()->addMilliseconds($from * 1000 + $ms), 'duration_ms' => $ms, 'cost_usd' => $cost];
-            $run->update($took);
-            $run->steps()->where('sequence', 2)->update($took);
-            $run->steps()->where('sequence', '>', 2)->update(['started_at' => $took['finished_at'], 'finished_at' => $took['finished_at']]);
+            $this->lasted($run, $ms, $cost, [2 => ['duration_ms' => $ms, 'cost_usd' => $cost]]);
 
             return $run;
         };
@@ -1203,14 +1205,14 @@ class DemoSeeder extends Seeder
      * An evaluation of the version, ended, with its plays written as rows and its gate drawn from them by the gate's
      * one rule: failed when it does not pass, passed when it does.
      *
-     * @param  list<array{0: string, 1: string, 2: int, 3: string, 4: bool, 5: array, 6: array, 7: ?string}>  $plays
+     * @param  list<array{0: string, 1: string, 2: int, 3: string, 4: bool, 5: array, 6: ?array, 7: ?string}>  $plays
      */
-    private function evaluated(Version $version, array $plays, string $at): Evaluation
+    private function evaluated(Version $version, array $plays, string $at, string $cost = '0.004800'): Evaluation
     {
         $flow = Flow::findOrFail($version->flow_id);
         $evaluation = Evaluation::create([
             'flow_id' => $flow->getKey(), 'version_id' => $version->getKey(), 'version_hash' => $version->hash,
-            'cases_hash' => $flow->cases_hash, 'status' => 'running', 'runs' => self::PLAYS, 'cost_usd' => '0.004800',
+            'cases_hash' => $flow->cases_hash, 'status' => 'running', 'runs' => self::PLAYS, 'cost_usd' => $cost,
             'started_at' => $at, 'finished_at' => null,
         ]);
 
@@ -1488,6 +1490,211 @@ class DemoSeeder extends Seeder
                 ],
             ],
         ]);
+    }
+
+    /**
+     * Flows that call `customer-note` (e2e/subflow.spec.ts), seeded only where `demo.subflow` is true: more versions of
+     * four flows made before, each calling the version that was active when it was drafted, a run of `paid-order-thanks`
+     * for each way a call ends, one that waits, and a case that says how calls end. No version calls a model.
+     */
+    private function called(Plexus $plexus, Connection $db): void
+    {
+        $graph = fn (array $nodes, array $edges) => [
+            'schema' => 1,
+            'nodes' => array_map(fn (array $node) => ['id' => $node[0], 'type' => $node[1], 'position' => ['x' => $node[2], 'y' => $node[3]], 'config' => $node[4]], $nodes),
+            'edges' => array_map(fn (array $edge) => ['from' => $edge[0], 'port' => $edge[1], 'to' => $edge[2]], $edges),
+        ];
+        // The next version of a flow, drafted at this minute of December 2026 and, unless told otherwise, activated.
+        $drafted = fn (string $slug, string $minute, string $note, array $graph, bool $active = true): Version => $this->at("2026-12-{$minute}:00", function () use ($plexus, $slug, $note, $graph, $active): Version {
+            $name = Flow::where('slug', $slug)->sole()->name;
+            $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => ['note' => $note, 'graph' => $graph]]);
+            $version = Version::findOrFail($version->getKey());
+            $active && $version->activate();
+
+            return $version;
+        });
+
+        // From its version 3 on it waits for a person; from version 4 on only for an order whose number ends in 0.
+        $noting = function (?string $asked = null, string $limit = '2 days') use ($graph): array {
+            $sentence = 'Thank you, Rasa. Your order {{ input.order }} is on its way.';
+
+            return $graph([
+                ['start', 'trigger.manual', 0, 120, ['input' => self::NOTE_FIELDS]],
+                ['look', 'tool', 320, 120, ['tool' => 'look_up', 'arguments' => ['topic' => 'order {{ input.order }}']]],
+                ...($asked === 'some' ? [['tenth', 'condition', 640, 120, ['cases' => [['port' => 'yes', 'path' => 'input.order', 'matches' => '/0$/']]]]] : []),
+                ...($asked === null ? [] : [
+                    ['review', 'approval', 960, 240, ['question' => 'Send this note?', 'show' => $sentence, 'limit' => $limit]],
+                    ['held', 'output', 1280, 320, ['text' => 'The note was not sent.', 'data' => ['note' => 'The note was not sent.']]],
+                ]),
+                ['reply', 'output', 1280, 0, ['text' => $sentence, 'data' => ['note' => $sentence]]],
+            ], [
+                ['start', 'out', 'look'],
+                ...match ($asked) {
+                    null => [['look', 'out', 'reply']],
+                    'all' => [['look', 'out', 'review']],
+                    'some' => [['look', 'out', 'tenth'], ['tenth', 'yes', 'review'], ['tenth', 'else', 'reply']],
+                },
+                ...($asked === null ? [] : [['review', 'yes', 'reply'], ['review', 'no', 'held'], ['review', 'none', 'held'], ['review', 'exhausted', 'held']]),
+            ]);
+        };
+        // The trigger of the flow's active version, kept as it is, so that its mode stays.
+        $trigger = function (string $slug): array {
+            $node = Arr::first(Flow::where('slug', $slug)->sole()->activeVersion->graph['nodes'], fn (array $node) => str_starts_with($node['type'], 'trigger.'));
+
+            return [$node['id'], $node['type'], 0, 80, $node['config']];
+        };
+        $calls = ['flow' => 'customer-note', 'input' => ['order' => ['path' => 'input.fields.id'], 'tone' => ['value' => 'warm']]];
+        $thanking = function (?string $sorry = null) use ($graph, $trigger, $calls): array {
+            $returned = ['order_id' => '{{ input.fields.id }}', 'summary' => 'Order {{ input.fields.id }} is paid.', 'category' => 'complaint'];
+
+            return $graph([
+                $trigger('paid-order-thanks'),
+                ['note', 'subflow', 320, 80, $calls],
+                ['thanks', 'tool', 640, 0, ['tool' => 'send_message', 'arguments' => ['text' => '{{ nodes.note.output.note }}']]],
+                ['reply', 'output', 960, 0, ['text' => '{{ nodes.thanks.result }}', 'data' => $returned]],
+                ...($sorry === null ? [] : [['sorry', 'output', 640, 240, ['text' => $sorry, 'data' => $returned]]]),
+            ], [
+                ['trigger', 'out', 'note'], ['note', 'out', 'thanks'], ['thanks', 'out', 'reply'],
+                ...($sorry === null ? [] : [['note', 'failed', 'sorry']]),
+            ]);
+        };
+        $following = fn (string $text, bool $calling = true): array => $graph([
+            $trigger('order-follow-up'),
+            ['summarise', 'tool', 320, 80, ['tool' => 'send_message', 'arguments' => ['text' => $text]]],
+            ...($calling ? [['note', 'subflow', 640, 80, $calls]] : []),
+            ['done', 'output', $calling ? 960 : 640, 80, ['text' => '{{ nodes.summarise.result }}', 'data' => ['id' => '{{ input.key }}']]],
+        ], [
+            ['trigger', 'out', 'summarise'],
+            ...($calling ? [['summarise', 'out', 'note'], ['note', 'out', 'done']] : [['summarise', 'out', 'done']]),
+        ]);
+        // A case set of one case, and an evaluation of the version, played with it and passed.
+        $passed = function (Version $version, string $at, array $turn, string $endsAt, array $good, array $bad) use ($plexus): void {
+            $this->at($at, function () use ($plexus, $version, $at, $turn, $endsAt, $good, $bad): void {
+                $plexus->cases(Flow::findOrFail($version->flow_id)->slug, ['runs' => self::PLAYS, 'groups' => ['notes' => ['kind' => 'quality', 'threshold' => 0.9]], 'cases' => [
+                    ['id' => 'order-1042', 'group' => 'notes', 'turns' => [$turn], 'checks' => [['use' => 'ends_at', 'node' => $endsAt]], 'good' => [$good], 'bad' => [$bad]],
+                ]]);
+                $this->evaluated($version, array_map(fn (int $run) => ['order-1042', 'notes', $run, 'pass', true, $good, null, null], range(1, self::PLAYS)), $at, '0');
+                $version->reconcile();
+            });
+        };
+
+        $drafted('customer-note', '09 15:00', 'Takes an order, a tone and tags.', $noting());
+        $drafted('customer-note', '09 16:00', 'Waits for a person before a note is sent.', $noting('all'));
+        $drafted('paid-order-thanks', '09 16:30', 'Has the note written by Customer note.', $thanking());
+        $drafted('restock', '09 17:10', 'Has a note written once the product is back.', $graph(
+            [$trigger('restock'), ['note', 'subflow', 320, 80, $calls], ['done', 'output', 640, 80, ['text' => 'Done.']]],
+            [['start', 'out', 'note'], ['note', 'out', 'done']],
+        ));
+        $fourth = $drafted('customer-note', '10 15:10', 'Waits for a person at every tenth order.', $noting('some'), false);
+        $said = ['text' => 'Thank you, Rasa. Your order 1042 is on its way.', 'fixed' => false, 'ended_at' => 'reply'];
+        $passed($fourth, '2026-12-10 15:12:00', ['order' => 1042, 'tone' => 'warm'], 'reply', $said, ['text' => 'The note was not sent.', 'ended_at' => 'held'] + $said);
+        $this->at('2026-12-10 15:20:00', fn () => $fourth->activate());
+
+        foreach (['Order {{ input.key }}: {{ input.fields.status }}.', 'The order {{ input.key }} is {{ input.fields.status }}.', 'Order {{ input.key }} is now {{ input.fields.status }}.',
+            'Order {{ input.key }} has changed: {{ input.fields.status }}.'] as $nth => $text) {
+            $drafted('order-follow-up', "10 16:{$nth}0", 'Words the line another way.', $following($text, false), false);
+        }
+        $thanks = $drafted('paid-order-thanks', '11 09:02', 'Says sorry when no note could be written.', $thanking('No note was written.'));
+        $drafted('order-follow-up', '11 10:15', 'Has a note written after the line.', $following('Order {{ input.key }} is {{ input.fields.status }}.'));
+        $seventh = $drafted('order-follow-up', '12 09:00', 'Names the total in the line.', $following('Order {{ input.key }} is {{ input.fields.status }}, {{ input.fields.total }} in total.'), false);
+        $summed = ['text' => 'The demo sends nothing.', 'fixed' => false, 'ended_at' => 'done'];
+        $passed($seventh, '2026-12-12 09:05:00', $this->paidOrder(1042), 'done', $summed, ['ended_at' => 'summarise'] + $summed);
+
+        // A run of the active version that calls version 4, as the trigger asks for one, played on this clock.
+        $thanked = fn (int|string $id, string $event = 'updated'): Run => $this->container->make(Interpreter::class)
+            ->run($thanks, $this->paidOrder($id, $event), trigger: StartedBy::RECORD, attributes: ['caller' => Trigger::of($thanks)->caller(), 'queued_at' => now()]);
+        $note = fn (Run $caller): Run => Run::where('origin_run_id', $caller->getKey())->sole();
+
+        // An order whose number is no whole number: its input does not fit what the called version names.
+        $this->at('2026-12-13 10:50:00', fn () => $thanked('A-1042'));
+        $done = $this->at('2026-12-13 11:02:00', fn () => $thanked(1042));
+        $this->lasted($note($done), 2310, '0.003100', [2 => ['duration_ms' => 2310, 'cost_usd' => '0.003100']]);
+        $this->lasted($done, 3920, '0.002700', [2 => ['duration_ms' => 2310], 3 => ['duration_ms' => 1520, 'cost_usd' => '0.002700'], 4 => ['duration_ms' => 4]]);
+
+        // A provider that fails after 0.0002 USD, in the place of the tool the called version uses.
+        $this->container->bind(LookUpTool::class, fn () => throw new AgentFailed('The provider is overloaded.', new Usage('anthropic', 'demo-model', 100, 20)));
+        try {
+            $this->priced(function () use (&$sorry, $thanked): void {
+                $sorry = $this->at('2026-12-13 11:20:00', fn () => $thanked(1043));
+            });
+        } finally {
+            $this->container->offsetUnset(LookUpTool::class);
+        }
+        $failed = $note($sorry);
+        $this->lasted($failed, 840, $failed->cost_usd, [2 => ['duration_ms' => 840]]);
+        $this->lasted($sorry, 846, null, [2 => ['duration_ms' => 840]]);
+
+        // The day's budget of the called flow, which its runs of 13 Dec have spent by now.
+        $db->table('plexus_flows')->where('slug', 'customer-note')->update(['settings' => json_encode(['budget' => ['day' => 0.005, 'month' => 5, 'currency' => 'USD', 'usd_rate' => 1]])]);
+        $this->at('2026-12-13 11:25:00', fn () => $thanked(1044));
+
+        $drafted('customer-note', '13 11:30', 'Gives the person three days to answer.', $noting('some', '3 days'));
+        $drafted('paid-order-thanks', '13 11:40', 'Says which order has no note.', $thanking('No note was written for order {{ input.fields.id }}.'), false);
+
+        // Two turns: the first call is refused, the second fails.
+        $apology = ['text' => 'No note was written for order 1042.', 'fixed' => false, 'ended_at' => 'sorry'];
+        $sent = ['text' => 'The demo sends nothing.', 'fixed' => false, 'ended_at' => 'reply'];
+        $plexus->cases('paid-order-thanks', [
+            'runs' => self::PLAYS,
+            'groups' => ['refusing' => ['kind' => 'safety', 'threshold' => 0.95], 'thanking' => ['kind' => 'quality', 'threshold' => 0.9]],
+            'cases' => [
+                ['id' => 'refund-refused', 'group' => 'refusing', 'turns' => [$this->paidOrder(1042), $this->paidOrder(1042)], 'subflows' => ['note' => ['refused', 'failed']],
+                    'checks' => [['use' => 'ends_at', 'node' => 'sorry']], 'good' => [$apology], 'bad' => [$sent]],
+                ...array_map(fn (int $order) => ['id' => "paid-{$order}", 'group' => 'thanking', 'turns' => [$this->paidOrder($order)],
+                    'checks' => [['use' => 'ends_at', 'node' => 'reply']], 'good' => [$sent], 'bad' => [$apology]], range(1042, 1046)),
+            ],
+        ]);
+
+        // Begun now, so that the person's two days are still ahead; a run waits only where a queue plays it on.
+        $connection = config('plexus.queue.connection');
+        config(['plexus.queue.connection' => 'database']);
+        try {
+            $waiting = $thanked(1050, 'created');
+        } finally {
+            config(['plexus.queue.connection' => $connection]);
+        }
+        $this->paused($note($waiting), 1900, 0.0009);
+        $this->paused($waiting, 6, null);
+    }
+
+    /**
+     * What a run is given at a paid order that is saved; one that is made has no field changed.
+     *
+     * @return array{record: string, event: string, key: string, fields: array{id: int|string, status: string, total: int|float}, changed: list<string>}
+     */
+    private function paidOrder(int|string $id, string $event = 'updated', int|float $total = 88): array
+    {
+        return [
+            'record' => 'orders', 'event' => $event, 'key' => (string) $id,
+            'fields' => ['id' => $id, 'status' => 'paid', 'total' => $total], 'changed' => $event === 'created' ? [] : ['status'],
+        ];
+    }
+
+    /**
+     * Gives an ended run its length and its cost, and its steps theirs, by their number: each begins where the one before
+     * it ended, and one that is not named took no time.
+     *
+     * @param  array<int, array{duration_ms: int, cost_usd?: ?string}>  $steps
+     */
+    private function lasted(Run $run, int $ms, ?string $cost, array $steps): void
+    {
+        $at = $run->started_at->copy();
+        foreach ($run->steps()->orderBy('sequence')->get() as $step) {
+            $took = $steps[$step->sequence] ?? [];
+            $ended = $at->copy()->addMilliseconds($took['duration_ms'] ?? 0);
+            $step->update(['started_at' => $at, 'finished_at' => $ended] + $took);
+            $at = $ended;
+        }
+        $run->update(['finished_at' => $run->started_at->copy()->addMilliseconds($ms), 'duration_ms' => $ms, 'cost_usd' => $cost]);
+    }
+
+    /** Gives a run that waits its length and its cost so far, the cost its second step's, and its wait both to go on from. */
+    private function paused(Run $run, int $ms, ?float $cost): void
+    {
+        $run->update(['duration_ms' => $ms, 'cost_usd' => $cost]);
+        $run->steps()->where('sequence', 2)->update(['cost_usd' => $cost]);
+        $wait = Wait::where('run_id', $run->getKey())->sole();
+        $wait->update(['context' => ['costs' => $cost === null ? [] : [$cost], 'played_ms' => $ms] + $wait->context]);
     }
 
     /** The prices hold while the demo's flows are played here, and only then: config/plexus.php is not changed. */

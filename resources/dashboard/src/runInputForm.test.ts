@@ -54,6 +54,11 @@ describe('inputFrom', () => {
     expect(inputFrom(fields, { value: { text: '1,000' } })).toEqual({ value: 1 })
   })
 
+  // Fails without: a number too large to hold read as infinity, which is sent as null with no word of it.
+  it.each([['number', '1e999'], ['integer', '9'.repeat(400)]] as const)('sends a %s too large to hold as typed', (type, text) => {
+    expect(inputFrom([inputField('value', { type })], { value: { text } })).toEqual({ value: text })
+  })
+
   // Fails without: a whole-number box read with a decimal mark, so `1,000` goes as 1 and the server takes it.
   it('reads a whole-number box as a number only where it is digits alone, with a minus', () => {
     const fields = [inputField('order', { type: 'integer' }), inputField('counts', { type: 'integer', list: true })]

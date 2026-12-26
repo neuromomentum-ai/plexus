@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Triggers\Trigger;
@@ -20,7 +21,7 @@ final class StartsResource
     /** How many starts one answer holds at most, the newest. */
     private const NEWEST = 20;
 
-    /** The triggers whose flows answer the runs started by hand, at a time or by a webhook. */
+    /** The triggers whose flows answer the runs started by hand, at a time, by a webhook or by a call. */
     private const BY_HAND = ['trigger.manual', 'trigger.schedule', 'trigger.webhook'];
 
     /** A value's PHP type to the type a field is given; a float is a number. */
@@ -30,7 +31,8 @@ final class StartsResource
 
     /**
      * The newest starts of the flow by the trigger of its newest version: runs that one of Trigger::KINDS started and
-     * the firings a trial kept, or runs started by hand, at a time or by a webhook. None for a chat or no version.
+     * the firings a trial kept, or runs started by hand, at a time, by a webhook or by a call. None for a chat or no
+     * version.
      *
      * @return list<array<string, mixed>> each {at, by, version, source, event, subject, input}
      */
@@ -38,7 +40,7 @@ final class StartsResource
     {
         $type = $flow->versions()->orderByDesc('number')->first()?->startsAt($this->registry);
         if (in_array($type, self::BY_HAND, true)) {
-            return $this->runs($flow, [StartedBy::MANUAL, StartedBy::SCHEDULE, StartedBy::WEBHOOK]);
+            return $this->runs($flow, [StartedBy::MANUAL, StartedBy::SCHEDULE, StartedBy::WEBHOOK, StartedBy::SUBFLOW]);
         }
         if (! isset(Trigger::KINDS[$type ?? ''])) {
             return [];
@@ -82,22 +84,33 @@ final class StartsResource
     }
 
     /**
-     * The newest runs of the flow started so, those whose stored input is no JSON null.
+     * The newest runs of the flow started so, those whose stored input is no JSON null. The flows that called some of
+     * them are read in one statement, and none is made where no call started one.
      *
      * @param  list<string>  $by
      * @return list<array<string, mixed>>
      */
     private function runs(Flow $flow, array $by): array
     {
-        return Run::query()->where('flow_id', $flow->getKey())->whereIn('triggered_by', $by)->whereNotNull('input')
-            ->with('version:id,number')->select(['id', 'version_id', 'triggered_by', 'input', 'started_at'])
+        $origin = in_array(StartedBy::SUBFLOW, $by, true) && Wait::migrated() ? ['origin_run_id'] : [];
+        $runs = Run::query()->where('flow_id', $flow->getKey())->whereIn('triggered_by', $by)->whereNotNull('input')
+            ->with('version:id,number')->select(['id', 'version_id', 'triggered_by', 'input', 'started_at', ...$origin])
             ->lazyByIdDesc(self::NEWEST)
-            ->map(self::fromRun(...))->filter(fn (array $start) => $start['input'] !== null)
-            ->take(self::NEWEST)->values()->all();
+            ->filter(fn (Run $run) => self::stored($run) !== null)
+            ->take(self::NEWEST)->values()->collect();
+
+        $called = $runs->where('triggered_by', StartedBy::SUBFLOW);
+        $callers = $called->isEmpty() ? [] : Run::query()->join('plexus_flows', 'plexus_flows.id', '=', 'plexus_runs.flow_id')
+            ->whereIn('plexus_runs.id', $called->pluck('origin_run_id')->filter()->unique()->values())->pluck('plexus_flows.slug', 'plexus_runs.id')->all();
+
+        return $runs->map(fn (Run $run) => self::fromRun($run, $callers))->all();
     }
 
-    /** @return array<string, mixed> */
-    private static function fromRun(Run $run): array
+    /**
+     * @param  array<int, string>  $callers  the slug of the flow of each run that called one, by that run's id
+     * @return array<string, mixed>
+     */
+    private static function fromRun(Run $run, array $callers): array
     {
         $input = self::stored($run);
 
@@ -105,6 +118,7 @@ final class StartsResource
             StartedBy::RECORD => [self::text($input, 'record'), self::text($input, 'event'), self::text($input, 'key')],
             StartedBy::EVENT => [self::text($input, 'event'), null, null],
             StartedBy::FLOW => [self::text($input, 'flow'), self::text($input, 'status'), self::text($input, 'run')],
+            StartedBy::SUBFLOW => [$callers[$run->origin_run_id ?? 0] ?? null, null, null],
             default => [null, null, null],
         });
     }
@@ -120,7 +134,7 @@ final class StartsResource
     }
 
     /**
-     * @param  array{?string, ?string, ?string}  $caught  the source, the record's event or the flow's ending, and the record's key or the ended run's id
+     * @param  array{?string, ?string, ?string}  $caught  the source or the flow that called, the record's event or the flow's ending, and the record's key or the ended run's id
      * @return array<string, mixed>
      */
     private static function start(?CarbonInterface $at, string $by, ?int $version, mixed $input, array $caught): array

@@ -114,7 +114,7 @@ final class RunNow
         $callsModel = null;
         if ($version !== null) {
             try {
-                $callsModel = $version->graph($this->registry)->callsModel();
+                $callsModel = $version->callsModelWith($version->graph($this->registry));
             } catch (InvalidGraph) {
                 // A graph this application cannot read says nothing of what it calls.
             }

@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use NeuroMomentum\Plexus\Dashboard\Difference;
+use NeuroMomentum\Plexus\Dashboard\Resources\CallersResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\VersionResource;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
@@ -166,7 +167,7 @@ class VersionsController
      * Makes the version the one its flow runs, by the one rule `plexus:activate` asks, and answers in the order the
      * command says it. The body is JSON, as every write of the dashboard, and is not read.
      */
-    public function activate(Request $request, string $id, VersionResource $resource): JsonResponse
+    public function activate(Request $request, string $id, VersionResource $resource, CallersResource $callers): JsonResponse
     {
         if (! $request->isJson()) {
             return response()->json(['message' => 'The body must be JSON.'], 415);
@@ -214,6 +215,7 @@ class VersionsController
                 'active_version' => $resource->active($version),
             ],
             'retired' => $was === null ? null : ['id' => $was->getKey(), 'number' => $was->number],
+            'callers' => $callers->besides($flow, $version),
             'notes' => $notes,
         ]);
     }

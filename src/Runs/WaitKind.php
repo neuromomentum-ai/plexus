@@ -13,4 +13,7 @@ final class WaitKind
 
     /** A time. */
     public const string TIME = 'time';
+
+    /** The end of a run this one called. */
+    public const string RUN = 'run';
 }

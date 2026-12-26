@@ -6,6 +6,8 @@ import { wrapClass } from '../../style'
 export const groupHeadingClass = 'text-[13px] font-medium leading-[18px] text-ink'
 /** A field's label; inside a box marked `data-inner` (a class's, a guard's options, a model's settings), smaller and grey. */
 export const labelClass = `${groupHeadingClass} in-data-inner:text-[12px] in-data-inner:leading-4 in-data-inner:text-muted`
+/** The name of a field of an input, in code. */
+export const fieldNameClass = 'font-mono text-[13px] font-semibold text-ink'
 /** The small grey head over a part of a field's rows (Leaves by, Pattern, Field). */
 export const fieldSubheadClass = 'text-[13px] font-semibold leading-[18px] text-muted'
 /** A control of the width given. */
@@ -59,3 +61,6 @@ export const roomyLabelClass = 'font-semibold text-ink'
 export const roomyControlClass = 'h-9 w-full min-w-0 rounded-lg border bg-surface px-2.5 text-ink'
 export const roomyAreaClass = 'block w-full min-w-0 resize-y rounded-lg border bg-surface px-2.5 py-2 text-ink'
 export const roomyNoteClass = `m-0 ${wrapClass}`
+
+/** The box of a group or an item. Narrower at the sides under 640 px, so an item's three buttons keep to one line inside two boxes at 375 px. */
+export const groupBoxClass = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt-1 sm:px-3'

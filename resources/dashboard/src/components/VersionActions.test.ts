@@ -1,12 +1,18 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import VersionActions from './VersionActions.vue'
 import { editsReason } from '../evaluations/evaluate'
-import type { VersionDetail } from '../types'
-import { mountsApps } from '../testing'
+import type { Callers, NodeCall, VersionDetail } from '../types'
+import { button, configuredAt, mountsApps, words } from '../testing'
 
 const { mount } = mountsApps()
+
+beforeEach(() => configuredAt())
+afterEach(() => vi.unstubAllGlobals())
+
+const WITH_ACTIVE = 'Draft with the version active now'
+const BEHIND: NodeCall = { node: 'note', flow: { slug: 'customer-note', name: 'Customer note' }, version: { number: 4, hash: 'aa' }, active: { number: 5, hash: 'bb' }, behind: true }
 
 /** A version of flow "support", as much of a detail as the actions read. */
 function versionOf(over: Partial<VersionDetail> = {}): VersionDetail {
@@ -24,7 +30,7 @@ function versionOf(over: Partial<VersionDetail> = {}): VersionDetail {
 }
 
 /** Mounts the actions with a router, the save's one button as the default slot. */
-async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayEdit?: boolean; said?: string } = {}): Promise<HTMLElement> {
+async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayEdit?: boolean; said?: string; callers?: Callers } = {}): Promise<HTMLElement> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -42,6 +48,7 @@ async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayE
           number: '3',
           version: over.version ?? versionOf(),
           flowName: 'Support',
+          callers: over.callers ?? null,
           isEdited: over.isEdited ?? false,
           mayEdit: over.mayEdit ?? true,
           said: over.said ?? '',
@@ -78,6 +85,27 @@ describe('VersionActions', () => {
     expect(document.querySelector('dialog')!.textContent).toContain("This version's trigger was turned on before. Its queue starts no run.")
   })
 
+  // Fails without: the callers the canvas read reaching the dialog.
+  it('opens the activation dialog with the versions that call the flow', async () => {
+    const root = await mounted({ callers: { versions: 1, flows: 1, shown: [{ flow: { slug: 'order-help', name: 'Order help' }, number: 6, state: 'active', calls: 1 }], more: 0 } })
+
+    button(root, 'Activate').click()
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull())
+
+    expect(document.querySelector('dialog')!.textContent).toContain('Order help: its active version 6 calls version 1')
+  })
+
+  // Fails without: the callers' line inside the status line that says the activation.
+  it('says in its status line, under the activation, what the callers go on calling', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: { id: 7, number: 3, state: 'active' }, flow: {}, retired: null, notes: [], callers: { active: 0, passed: 1, later: false } }))))
+    const root = await mounted()
+    button(root, 'Activate').click()
+    await vi.waitFor(() => expect(document.querySelector('dialog[open] form')).not.toBeNull())
+    document.querySelector('dialog[open] form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+
+    await vi.waitFor(() => expect(words(root.querySelector('p[role="status"]')!)).toBe('Version 3 is active. 1 passed version can no longer be activated.'))
+  })
+
   // Fails without: the version's actions drawn by a component of their own, as the canvas drew them.
   it('says what a save said in its status line, drawn and not only heard', async () => {
     const root = await mounted({ said: 'Version 3 was saved.' })
@@ -110,6 +138,29 @@ describe('VersionActions', () => {
 
     expect(group.lastElementChild).toBe(save)
     expect(save.previousElementSibling).toBe(draft.parentElement)
+  })
+
+  // Fails without: a button of its own for a version behind in a call, after the documents', its press sent to the calls' address, or the group holding both.
+  it('offers to draft with the version active now, beside the current documents where both are behind', async () => {
+    const sent = vi.fn(async (_: string) => new Response(JSON.stringify({ version: { id: 7, number: 3, hash: 'h', state: 'draft' }, created: false, notes: ['Version 3 already calls the versions active now: no version was made.'] })))
+    vi.stubGlobal('fetch', sent)
+    const documents = { behind: ['manual'], unreadable: [] }
+    const root = await mounted({ version: versionOf({ documents, calls: [BEHIND] }) })
+    const pressed = button(root, WITH_ACTIVE)
+    expect(pressed.previousElementSibling).toBe(button(root, 'Draft with the current documents'))
+
+    pressed.click()
+    await vi.waitFor(() => expect(pressed.parentElement!.querySelector('[role="status"]')!.textContent).toContain('Version 3 already calls the versions active now: no version was made.'))
+    expect(sent.mock.calls[0]![0]).toContain('/versions/7/calls')
+  })
+
+  // Fails without: the reason of this button, which names what it does, on an edited canvas.
+  it('makes it inert while edits are not saved, with its own reason', async () => {
+    const root = await mounted({ version: versionOf({ calls: [BEHIND] }), isEdited: true })
+    const pressed = button(root, WITH_ACTIVE)
+
+    expect(pressed.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(pressed.getAttribute('aria-describedby')!)!.textContent).toBe('Save or discard your edits to draft with the version active now.')
   })
 
   it('draws nothing of the group for a version that may not be activated, evaluated, edited or drafted, with nothing said', async () => {

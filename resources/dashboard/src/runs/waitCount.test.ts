@@ -9,7 +9,7 @@ const NOW = new Date('2026-12-11T10:00:00Z')
 
 const wait = (id: number, change: Partial<WaitListed> = {}): WaitListed => ({
   id, node_id: 'review', kind: 'person', round: 1, rounds: 3, question: 'Publish this?', shown: null, due_at: '2026-12-13T14:20:00Z', answer: null, note: null,
-  answered_by: null, answered_at: null, resumed_at: null, step: 3, waiting_since: '2026-12-10T07:00:41Z', run_id: id + 2000, flow: { slug: 'daily-news', name: 'Daily news' }, ...change,
+  answered_by: null, answered_at: null, resumed_at: null, step: 3, waiting_since: '2026-12-10T07:00:41Z', run: null, run_id: id + 2000, flow: { slug: 'daily-news', name: 'Daily news' }, ...change,
 })
 
 /** The API's answer: these waits open, soonest limit first as given, and the one with the greatest id the newest. */

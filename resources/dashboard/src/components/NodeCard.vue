@@ -2,6 +2,7 @@
 import { Handle, Position } from '@vue-flow/core'
 import { computed } from 'vue'
 import { count } from '../format'
+import { callLine } from '../graph/calls'
 import { dropOn } from '../graph/connectTarget'
 import { CARD_BORDER, CARD_HEADER, CARD_LINE, CARD_PORT_ROW, CARD_PORTS_PADDING, CARD_WIDTH, cardLine, cardSize, handleId, typeWords } from '../graph/shape'
 import type { GraphNode } from '../types'
@@ -36,6 +37,8 @@ function takes(connection: { source: string; target: string }): boolean {
 /** Every part's height is fixed here from the constants `place()` measures cards by. */
 const size = computed(() => cardSize(props.node))
 const line = computed(() => cardLine(props.node))
+/** A sub-flow's line warns where a later version is active in the flow it calls. */
+const warns = computed(() => props.node.known && callLine(props.node)?.warns === true)
 const words = computed(() => typeWords(props.node.type))
 const problemCount = computed(() => props.node.problems?.length ?? 0)
 const ring = computed(() =>
@@ -94,7 +97,8 @@ const ring = computed(() =>
     </div>
     <div
       v-if="line !== null"
-      class="box-border flex-none truncate whitespace-nowrap px-[9px] text-xs text-muted"
+      class="box-border flex-none truncate whitespace-nowrap px-[9px] text-xs"
+      :class="warns ? 'text-warn-ink' : 'text-muted'"
       :style="{ height: `${CARD_LINE}px`, lineHeight: `${CARD_LINE}px` }"
       :title="line"
     >

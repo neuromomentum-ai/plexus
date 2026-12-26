@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
@@ -15,7 +16,6 @@ use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Exceptions\NotOfThisFlow;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Fences\Admission;
-use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
@@ -333,12 +333,7 @@ class Plexus
 
         $run = $limited ? $this->interpreter->proceed($admitted, $version, $input, $thread, $due, $budgeted) : $admitted;
 
-        // Only of an ending this play wrote: a run that waited may have been ended since, by one who told the breaker and
-        // the triggers.
-        if ($run->endedByItsPlay) {
-            app(Breaker::class)->report($flow, $run);
-            app(Firings::class)->ofRun($run, $flow);
-        }
+        app(Ending::class)->played($flow, $run);
 
         return $run;
     }
@@ -488,8 +483,8 @@ class Plexus
 
     /**
      * The waits still open, of the flow named or of all, each with its run, in the order stored. `kind` is `person`
-     * (until its `due_at`) or `time`; only a person's wait can be answered, and a run waiting for a time can be
-     * stopped. None on a database the waits' migration has not reached.
+     * (until its `due_at`), `time` or `run` (until a run it called has ended); only a person's wait can be answered,
+     * and a run that waits for any of them can be stopped. None on a database the waits' migration has not reached.
      *
      * @return Collection<int, Wait>
      *
@@ -518,9 +513,9 @@ class Plexus
     }
 
     /**
-     * Stops a run that waits, as $by, with a note: it fails as `stopped`; RunEnded is raised once the caller's
-     * transaction has committed. One answered and not yet taken on can be stopped too: its wait keeps the answer, not
-     * the note. A stop too late throws WaitAnswered or InvalidArgumentException. See docs/guides/background-runs.md.
+     * Stops a run that waits, as $by, with a note, and the run it waits for, if that one waits too. Each fails as
+     * `stopped`, and its RunEnded is raised once the caller's transaction has committed. One answered and not yet taken
+     * on can be stopped too: its wait keeps the answer, not the note. See docs/guides/background-runs.md.
      *
      * @throws \InvalidArgumentException for a run that does not wait, no name, or a note too long, before anything
      *                                   is stored; WaitAnswered when its wait was stopped or taken on by a job

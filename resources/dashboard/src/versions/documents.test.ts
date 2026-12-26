@@ -46,11 +46,13 @@ describe('the library, as the documents say it', () => {
     expect(draftedWords(3, 2, 2, true)).toBe('Version 3 is version 2 with the documents as their sources give and the library holds them now.')
   })
 
-  it('carries the library with the announcement of a press', () => {
-    announceDrafted('flow', 3, 2, 0, true)
-    expect(takeDrafted('flow', '3')).toBe('Version 3 is version 2 with the documents as the library holds them now.')
-    announceDrafted('flow', 3, 2, 1)
-    expect(takeDrafted('flow', '3')).toBe('Version 3 is version 2 with the documents as their source gives them now.')
+  // Fails without: the words handed in carried as they are, for the version made alone.
+  it('carries the words of a press to the page of the version made, once', () => {
+    announceDrafted('flow', 3, 'Made.')
+    expect(takeDrafted('flow', '2')).toBeNull()
+    announceDrafted('flow', 3, 'Made.')
+    expect(takeDrafted('flow', '3')).toBe('Made.')
+    expect(takeDrafted('flow', '3')).toBeNull()
   })
 
   it('says, in order, behind its source, behind the library, unreadable, gone', () => {
@@ -204,7 +206,7 @@ describe('wouldAnswerWords', () => {
 describe('the press', () => {
   it('is worded once', () => {
     expect(DRAFT_BUTTON).toBe('Draft with the current documents')
-    expect(draftEditsReason).toBe('Save or discard your edits to draft with the current documents.')
+    expect(draftEditsReason(DRAFT_BUTTON)).toBe('Save or discard your edits to draft with the current documents.')
   })
 
   it('says what the new version is, with one source or several', () => {
@@ -214,20 +216,20 @@ describe('the press', () => {
   })
 
   it('words an ended session in the page\'s own words', () => {
-    expect(draftRefusal(419, { message: 'CSRF token mismatch.' })).toBe('Your session has ended: reload the page to draft with the current documents.')
-    expect(draftRefusal(401, null)).toBe('Your session has ended: reload the page to draft with the current documents.')
+    expect(draftRefusal(419, { message: 'CSRF token mismatch.' }, DRAFT_BUTTON)).toBe('Your session has ended: reload the page to draft with the current documents.')
+    expect(draftRefusal(401, null, DRAFT_BUTTON)).toBe('Your session has ended: reload the page to draft with the current documents.')
   })
 
   it('says the server\'s sentence for a refusal, and a sentence of its own when there is none', () => {
-    expect(draftRefusal(409, { message: 'The source of "documents" cannot be read here, so no draft was made.' })).toBe(
+    expect(draftRefusal(409, { message: 'The source of "documents" cannot be read here, so no draft was made.' }, DRAFT_BUTTON)).toBe(
       'The source of "documents" cannot be read here, so no draft was made.',
     )
-    expect(draftRefusal(409, { message: 'This application cannot run version 3, so no draft can be made of it here.' })).toBe(
+    expect(draftRefusal(409, { message: 'This application cannot run version 3, so no draft can be made of it here.' }, DRAFT_BUTTON)).toBe(
       'This application cannot run version 3, so no draft can be made of it here.',
     )
-    expect(draftRefusal(403, { message: 'This action is unauthorized.' })).toBe('You may not draft a version.')
-    expect(draftRefusal(500, null)).toBe('No draft could be made.')
-    expect(draftRefusal(0, null)).toBe('No draft could be made.')
-    expect(draftRefusal(409, { message: '' })).toBe('No draft could be made.')
+    expect(draftRefusal(403, { message: 'This action is unauthorized.' }, DRAFT_BUTTON)).toBe('You may not draft a version.')
+    expect(draftRefusal(500, null, DRAFT_BUTTON)).toBe('No draft could be made.')
+    expect(draftRefusal(0, null, DRAFT_BUTTON)).toBe('No draft could be made.')
+    expect(draftRefusal(409, { message: '' }, DRAFT_BUTTON)).toBe('No draft could be made.')
   })
 })

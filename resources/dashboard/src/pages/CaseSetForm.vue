@@ -20,10 +20,10 @@ import { alsoStored, ALSO_STORED } from '../components/fields/values'
 import { borderOf, offClass } from '../components/fields/style'
 import { checkPlaces } from '../cases/checks'
 import { useRefusedSummary } from '../cases/refused'
-import { useApprovalNodes } from '../cases/nodes'
+import { useCaseNodes } from '../cases/nodes'
 import { useNewest } from '../cases/newest'
 import { versionLine } from '../cases/graph'
-import { firstGroup, JUDGE_MODEL_KEYS, judgeWaits, newCase, newGroup, setBody, setFaults, toSetForm, tryBody, withoutStored, type CaseForm, type Rule } from '../cases/form'
+import { firstGroup, JUDGE_MODEL_KEYS, judgeWaits, newCase, newGroup, NO_NODES, setBody, setFaults, toSetForm, tryBody, withoutStored, type CaseForm, type Rule } from '../cases/form'
 import { keptSet, resumedSet, SET_SHAPE, type KeptSet, type SetWithFirst } from '../cases/kept'
 import { afterReadAgain, CASE_WORDS, forgetSaid, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
 import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, idRefusal, mayChange, placed, readableSet, refusedIds, usedBy, waitsUnread } from '../cases/page'
@@ -62,8 +62,8 @@ watch(name, (named) => {
 const set = computed(() => data.value?.set ?? null)
 const readable = computed(() => readableSet(data.value))
 const editable = computed(() => mayChange(data.value))
-/** The approval nodes of the active version and of the newest one, which a first case is asked the answers for; null until they are read. */
-const nodes = useApprovalNodes(flow, flowState, () => editable.value && set.value === null)
+/** The nodes a first case is asked at, of the active version and of the newest one; null until they are read. */
+const nodes = useCaseNodes(flow, flowState, () => editable.value && set.value === null)
 const registryRead = useResource<Registry>(() => 'registry')
 const newest = useNewest(() => props.slug)
 const place = computed(() => {
@@ -88,7 +88,7 @@ const form = ref<SetWithFirst>({ set: toSetForm(null), first: null })
 const made = (): CaseForm => {
   const { fields, source } = formOfTakes(data.value?.takes, keptStart.value ?? [])
 
-  return newCase([''], nodes.value ?? [], fields, source)
+  return newCase([''], nodes.value ?? NO_NODES, fields, source)
 }
 const outcome = ref<SaveOutcome | null>(null)
 const tried = ref<TryOutcome | null>(null)

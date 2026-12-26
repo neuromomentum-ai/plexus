@@ -15,6 +15,7 @@ export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'condition', words: 'Condition', group: 'Code decides', line: "Routes on the run's data" },
   { type: 'guard', words: 'Guard', group: 'Code decides', line: 'Checks or rewrites text' },
   { type: 'tool', words: 'Tool', group: 'Code decides', line: "Calls your app's tool" },
+  { type: 'subflow', words: 'Sub-flow', group: 'Code decides', line: 'Calls another flow' },
   { type: 'trigger.chat', words: 'Chat trigger', group: 'Start and end', line: 'A message starts a run' },
   { type: 'trigger.manual', words: 'Manual trigger', group: 'Start and end', line: 'A run started by hand' },
   { type: 'trigger.schedule', words: 'Schedule trigger', group: 'Start and end', line: 'Times set on the flow start a run' },

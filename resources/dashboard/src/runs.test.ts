@@ -51,6 +51,12 @@ describe('askedBy', () => {
     expect(askedBy('flow', null)).toBe('')
   })
 
+  // Fails without: the kind subflow in both maps of askedBy(), apart from the flow kind, whose caller has the same shape.
+  it('says which flow called a run', () => {
+    expect(askedBy('subflow', 'flow:order-checker')).toBe('by a call from the flow order-checker')
+    expect(askedBy('subflow', null)).toBe('')
+  })
+
   it('says a manual run was asked for by code or the console, whatever its caller', () => {
     expect(askedBy('manual', null)).toBe("by the application's code or the console")
     expect(askedBy('manual', '10.0.0.1')).toBe("by the application's code or the console")

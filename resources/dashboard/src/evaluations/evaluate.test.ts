@@ -11,6 +11,7 @@ import {
   monthLines,
   NO_WORKER,
   playButton,
+  playsForReal,
   playsLine,
   spentLine,
   startRefusal,
@@ -38,6 +39,7 @@ const shape = (over: Partial<EvaluationEstimate> = {}): EvaluationEstimate => ({
   command: 'php artisan plexus:eval decide 1',
   refusal: null,
   unpriced: [],
+  calls: [],
   ...over,
 })
 
@@ -329,4 +331,25 @@ describe('NO_WORKER', () => {
   it('is the sentence the command follows', () => {
     expect(NO_WORKER).toBe('This application has no queue worker to play an evaluation. Run it from the console:')
   })
+})
+
+// Fails without: each call the plays make said with the version played, and once that their cost is the evaluation's.
+it.each([
+  ['no call', [], []],
+  [
+    'one call',
+    [{ node: 'note', flow: { name: 'Customer note' }, version: 5 }],
+    ['Each play that reaches the node note plays Customer note, version 5, for real and outside its fences, unless its case says how that call ends.', "What that costs is part of this evaluation's cost and of its limit."],
+  ],
+  [
+    'two calls',
+    [{ node: 'note', flow: { name: 'Customer note' }, version: 5 }, { node: 'stock', flow: { name: 'Restock' }, version: 2 }],
+    [
+      'Each play that reaches the node note plays Customer note, version 5, for real and outside its fences, unless its case says how that call ends.',
+      'Each play that reaches the node stock plays Restock, version 2, for real and outside its fences, unless its case says how that call ends.',
+      "What that costs is part of this evaluation's cost and of its limit.",
+    ],
+  ],
+])('says which called flows an evaluation plays for real: %s', (_, calls, lines) => {
+  expect(playsForReal(calls)).toEqual(lines)
 })

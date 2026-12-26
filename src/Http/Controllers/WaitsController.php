@@ -57,19 +57,20 @@ class WaitsController
 
         // The newest is loaded with the page, so it costs its own query alone.
         $sequences = $waits->pluck('step')->push($newest?->step)->filter(fn ($step) => $step !== null)->unique()->values()->all();
-        (new Collection($newest === null ? $waits->all() : [...$waits->all(), $newest]))->load([
+        $read = (new Collection($newest === null ? $waits->all() : [...$waits->all(), $newest]))->load([
             'flow:id,slug,name',
             'run:id,version_id',
             'run.version:id,graph',
             'run.steps' => fn ($steps) => $steps->whereIn('sequence', $sequences)->select(['id', 'run_id', 'sequence', 'started_at']),
         ]);
+        $runs = $resource->runs($read);
 
         return response()->json([
-            'waits' => $waits->map(fn (Wait $wait) => $resource->listed($wait))->all(),
+            'waits' => $waits->map(fn (Wait $wait) => $resource->listed($wait, $runs))->all(),
             'page' => $page,
             'pages' => max(1, intdiv($total + self::PER_PAGE - 1, self::PER_PAGE)),
             'total' => $total,
-            'newest' => $newest === null ? null : $resource->listed($newest),
+            'newest' => $newest === null ? null : $resource->listed($newest, $runs),
             'can' => $can,
         ]);
     }
@@ -200,7 +201,7 @@ class WaitsController
 
                 return true;
             case 'kind':
-                $allowed = in_array($value, [WaitKind::PERSON, WaitKind::TIME], true);
+                $allowed = in_array($value, [WaitKind::PERSON, WaitKind::TIME, WaitKind::RUN], true);
                 $allowed && $query->where('kind', $value);
 
                 return $allowed;
@@ -216,7 +217,7 @@ class WaitsController
     {
         return match ($name) {
             'flow' => 'flow must be a slug.',
-            'kind' => 'kind must be person or time.',
+            'kind' => 'kind must be person, time or run.',
             default => (string) ListParameters::sentence('page'),
         };
     }

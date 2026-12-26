@@ -3,8 +3,8 @@ import { h, nextTick, ref } from 'vue'
 import { ApiError } from '../api'
 import Versions from './Versions.vue'
 import { listenerOf } from '../listener/fixture'
-import type { FlowListener, FlowShown, ScheduleEntry } from '../types'
-import { configuredAt, mountsApps, AnchorStub } from '../testing'
+import type { Callers, FlowListener, FlowShown, ListedVersion, NodeCall, ScheduleEntry } from '../types'
+import { configuredAt, mountsApps, AnchorStub, words } from '../testing'
 import { buttonNamed, pressing, storedOf, submitting } from './testing'
 
 const { get, post, put, remove } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), remove: vi.fn() }))
@@ -26,6 +26,13 @@ const shown = (stamp: string, schedules: ScheduleEntry[]): FlowShown => ({
   threads_box: null,
   actor: null,
   run_now: null,
+})
+
+/** A version of the flow, as its list gives it. */
+const listed = (over: Partial<ListedVersion> = {}) => ({
+  id: 5, number: 2, state: 'draft', note: null, author: null, hash: 'abcdef0123456789', created_at: null, passed_at: null, nodes: 2, calls_model: false, components_changed: false,
+  other_components_changed: false, calls: [], why_not_activatable: null, readable: true, passed_by: null, documents: { behind: [], unreadable: [] }, held_skills: [], evaluation: null,
+  evaluation_checked: true, latest_evaluation: null, evaluations: [], evaluations_count: 0, problems: [], ...over,
 })
 
 /** The flow whose active version starts at a record, with this listener and a time that is asleep. */
@@ -51,13 +58,13 @@ beforeEach(async () => {
 })
 
 /** Mounts the flow's page, whose first read of the flow gives `body`. */
-async function open(body: FlowShown, versions: unknown[] = [], mayActivate = false): Promise<void> {
+async function open(body: FlowShown, versions: unknown[] = [], can: { activate?: boolean; edit?: boolean } = {}, callers?: Callers): Promise<void> {
   unmount()
   slug.value = 'daily-news'
   let first = true
   get.mockReset().mockImplementation(async (path: string) => {
     if (path.endsWith('/versions')) {
-      return { flow: { slug: 'daily-news', name: 'Daily news' }, versions, can: { export: false, edit: false, activate: mayActivate, evaluate: false } }
+      return { flow: { slug: 'daily-news', name: 'Daily news' }, versions, callers, can: { export: false, edit: false, activate: false, evaluate: false, ...can } }
     }
 
     if (path !== 'flows/daily-news' && path !== 'flows/other') {
@@ -450,12 +457,92 @@ describe("A flow's page that the address gives to another flow", () => {
 describe("A flow's page: the dialog that activates a version", () => {
   // Fails without: the version read again reaching the dialog with its `trigger_on`; the dialog would not warn.
   it('warns of a trigger that comes on at once', async () => {
-    const version = { id: 5, number: 2, state: 'draft', note: null, author: null, hash: 'abcdef0123456789', created_at: null, passed_at: null, nodes: 2, calls_model: false, components_changed: false, why_not_activatable: null, trigger_on: true, readable: true, passed_by: null, documents: { behind: [], unreadable: [] }, evaluation: null, evaluation_checked: true, latest_evaluation: null, evaluations: [], evaluations_count: 0, problems: [] }
-    await open(shown('a', [entry('morning')]), [version], true)
+    await open(shown('a', [entry('morning')]), [listed({ trigger_on: true })], { activate: true })
 
     await press('Activate version 2')
     await came(shown('a', [entry('morning')]))
 
     expect(root.querySelector('dialog[open]')?.textContent).toContain("This version's trigger was turned on before")
+  })
+})
+
+describe("A flow's page: the versions of other flows a version calls", () => {
+  const CHANGED = 'A component this version uses has changed since it was made.'
+  const CALLS = 'It calls version 4 of Customer note, and version 5 is active there now.'
+  const call: NodeCall = {
+    node: 'note', flow: { slug: 'customer-note', name: 'Customer note' }, version: { number: 4, hash: 'aa' }, active: { number: 5, hash: 'bb' }, behind: true,
+  }
+  const card = () => words(root.querySelector('article')!)
+  const opened = (over: Partial<ListedVersion>, can = {}) => open(shown('a', [entry('morning')]), [listed({ components_changed: true, calls: [call], ...over })], can)
+
+  // Fails without: the component's line drawn for the other components alone, and the call's line of its own.
+  it('says a called flow that moved on apart from a component that changed', async () => {
+    await opened({})
+    expect(card()).toContain(CALLS)
+    expect(card()).not.toContain(CHANGED)
+
+    await opened({ other_components_changed: true })
+    expect(card()).toContain(CALLS)
+    expect(card()).toContain(CHANGED)
+  })
+
+  // Fails without: the button of a version behind in a call alone, its press sent to the calls' address, or the refusal said on its card.
+  it("drafts with the versions active now, and says the server's refusal", async () => {
+    await opened({}, { edit: true })
+    const NAME = 'Draft with the version active now, version 2'
+    expect([...root.querySelectorAll('article button')].map((one) => words(one as HTMLElement))).not.toContain('Draft with the current documents')
+
+    post.mockRejectedValueOnce(new ApiError(409, null, { message: 'note: the input of customer-note needs name' }))
+    await press(NAME)
+
+    expect(post).toHaveBeenLastCalledWith('versions/5/calls', {})
+    expect(words(root.querySelector('article [role="alert"]')!)).toBe('note: the input of customer-note needs name')
+    await came(shown('a', [entry('morning')]))
+    expect(document.activeElement).toBe(buttonOf(NAME))
+  })
+
+  // Fails without: the kind pressed held; both buttons would say they draft.
+  it('says of the pressed button alone that it drafts, and lets neither be pressed meanwhile', async () => {
+    await opened({ documents: { behind: ['manual'], unreadable: [] } }, { edit: true })
+    post.mockReturnValueOnce(new Promise(() => {}))
+    await press('Draft with the version active now, version 2')
+
+    const drafts = [...root.querySelectorAll<HTMLElement>('article button[aria-disabled]')]
+    expect(drafts.map(words)).toEqual(['Draft with the current documents', 'Drafting…'])
+  })
+
+  // Fails without: the callers of the list read again handed to the dialog.
+  it('lists who calls the flow in the dialog that activates a version', async () => {
+    const callers: Callers = { versions: 1, flows: 1, shown: [{ flow: { slug: 'order-help', name: 'Order help' }, number: 6, state: 'active', calls: 1 }], more: 0 }
+    await open(shown('a', [entry('morning')]), [listed()], { activate: true }, callers)
+
+    await press('Activate version 2')
+    await came(shown('a', [entry('morning')]))
+
+    expect(root.querySelector('dialog[open]')?.textContent).toContain('Order help: its active version 6 calls version 1')
+  })
+
+  // Fails without: the callers' line under what is said of the activation, on its card and in the region that is heard.
+  it('says under an activation what the callers go on calling', async () => {
+    await open(shown('a', [entry('morning')]), [listed()], { activate: true })
+    post.mockResolvedValueOnce({ version: { id: 5, number: 2, state: 'active' }, flow: {}, retired: null, notes: [], callers: { active: 0, passed: 2, later: false } })
+
+    await press('Activate version 2')
+    await came(shown('a', [entry('morning')]))
+    await save()
+    await came(shown('a', [entry('morning')]))
+
+    const drawn = [...root.querySelectorAll('article p')].find((one) => one.textContent === 'Version 2 is active.')!
+    expect(drawn.nextElementSibling!.textContent).toBe('2 passed versions can no longer be activated.')
+    expect(words(root.querySelector('p[role="status"]')!)).toBe('Version 2 is active. 2 passed versions can no longer be activated.')
+  })
+
+  // Fails without: the right to edit asked for.
+  it('offers the draft only to one who may edit', async () => {
+    await opened({}, { edit: true })
+    expect(words(root)).toContain('Draft with')
+
+    await opened({}, { edit: false })
+    expect(words(root)).not.toContain('Draft with')
   })
 })

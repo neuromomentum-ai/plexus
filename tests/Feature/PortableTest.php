@@ -23,12 +23,14 @@ use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Portable;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\CallingFlow;
 use NeuroMomentum\Plexus\Tests\Support\LookupTool;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class PortableTest extends TestCase
 {
+    use CallingFlow;
     use RefreshDatabase;
 
     private function file(): array
@@ -316,6 +318,24 @@ class PortableTest extends TestCase
         $exported['flow']['slug'] = 'decide-again';
         $this->portable()->import($exported);
         $this->assertSameStored($approvals, Flow::bySlug('decide-again')->cases['cases'][0]['approvals']);
+    }
+
+    // Fails without: a case's subflows written by an export and read back whole by an import.
+    public function test_a_flow_files_cases_carry_their_subflows_through_export_and_import()
+    {
+        $subflows = ['note' => ['refused', 'failed']];
+        $file = $this->file();
+        $file['cases'] = $this->cases();
+        $file['cases']['cases'][0]['subflows'] = $subflows;
+        unset($file['hash']);
+
+        $this->portable()->import($file);
+        $exported = $this->roundTripped($this->portable()->export(Version::first()));
+        $this->assertSameStored($subflows, $exported['cases']['cases'][0]['subflows']);
+
+        $exported['flow']['slug'] = 'decide-again';
+        $this->portable()->import($exported);
+        $this->assertSameStored($subflows, Flow::bySlug('decide-again')->cases['cases'][0]['subflows']);
     }
 
     public function test_the_hash_of_a_version_drafted_from_decide_is_pinned()
@@ -649,6 +669,39 @@ class PortableTest extends TestCase
         $notes = (new Portable($own))->importReport($file)[2];
 
         $this->assertSame(['look lookup takes no argument named extra.'], $notes);
+    }
+
+    // Fails without: Pins::problems() asked of a file's graph beside what else is wrong with the file
+    public function test_a_flow_file_with_a_sub_flow_node_is_refused_until_the_called_flow_is_here()
+    {
+        $file = fn (array $config, string $slug = 'order-thanks') => ['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => 'Thanks'], 'version' => ['graph' => ['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'note', 'type' => 'subflow', 'config' => $config],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'note']]], 'knowledge' => []]];
+        $calls = ['flow' => 'customer-note'];
+
+        $this->assertSame(['cases must be an object', 'note: no flow here is named customer-note'], $this->problems($file($calls) + ['cases' => 'none']));
+        $this->assertSame(['note: a flow cannot call itself'], $this->problems($file($calls, 'customer-note')));
+        $this->assertSame(0, Flow::count());
+
+        $this->customerNote(['input' => [['name' => 'order', 'type' => 'string', 'required' => true]]]);
+
+        $this->assertSame(['note: the input of customer-note needs order'], $this->problems($file($calls)));
+        $this->assertSame(1, $this->portable()->import($file($calls + ['input' => ['order' => '7']]))->number);
+    }
+
+    // Fails without: an import pinning the version active here, whatever the version the file came from pinned
+    public function test_an_imported_caller_takes_this_applications_pin()
+    {
+        $this->customerNote();
+        $caller = $this->thanks();
+        $file = $this->portable()->export($caller);
+        $active = $this->customerNote(['input' => [['name' => 'order', 'type' => 'string']]]);
+
+        $imported = $this->portable()->import($file);
+
+        $this->assertSame($active->hash, $imported->host['flow:customer-note']);
+        $this->assertNotSame($caller->hash, $imported->hash);
     }
 
     public function test_a_file_whose_readings_all_resolve_reports_no_notes_and_import_answers_the_version_alone()

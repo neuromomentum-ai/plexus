@@ -5,9 +5,9 @@ import { mountsApps } from '../../testing'
 
 const { mount } = mountsApps()
 
-async function shown(value: unknown, problems: string[] = [], why?: string): Promise<{ root: HTMLElement; restarts: number[] }> {
+async function shown(value: unknown, problems: string[] = [], why?: string, words: { sentence?: string; button?: string } = {}): Promise<{ root: HTMLElement; restarts: number[] }> {
   const restarts: number[] = []
-  const { root } = mount({ render: () => h(StoredOnly, { id: 'input', label: 'Input', value, problems, why, onRestart: () => restarts.push(1) }) })
+  const { root } = mount({ render: () => h(StoredOnly, { id: 'input', label: 'Input', value, problems, why, ...words, onRestart: () => restarts.push(1) }) })
   await nextTick()
 
   return { root, restarts }
@@ -50,5 +50,14 @@ describe('StoredOnly', () => {
     await nextTick()
 
     expect(restarts).toHaveLength(1)
+  })
+
+  // Fails without: the sentence and the button a form gives in the place of those of a setting drawn in rows.
+  it('says the sentence and the button it is given', async () => {
+    const { root } = await shown('x', [], undefined, { sentence: 'This field cannot show the value as it is stored.', button: 'Start again' })
+    const note = document.getElementById(root.querySelector('[role="group"]')!.getAttribute('aria-describedby')!)!
+
+    expect(note.textContent).toBe('This field cannot show the value as it is stored.')
+    expect(root.querySelector('button')!.textContent!.trim()).toBe('Start again')
   })
 })

@@ -76,10 +76,23 @@ class WaitsEndpointTest extends TestCase
         $this->assertSame($later->getKey(), $time->json('newest.run_id'));
         $none = $this->getJson('/plexus/api/waits?flow=nope')->assertOk();
         $this->assertSame([[], 0, null], [$none->json('waits'), $none->json('total'), $none->json('newest')]);
-        $this->getJson('/plexus/api/waits?kind=other')->assertStatus(422)->assertExactJson(['message' => 'kind must be person or time.']);
+        $this->getJson('/plexus/api/waits?kind=other')->assertStatus(422)->assertExactJson(['message' => 'kind must be person, time or run.']);
 
         $this->answeredByHand($this->waitOf($soon));
         $this->assertSame([$later->getKey(), $last->getKey()], array_column($this->getJson('/plexus/api/waits')->assertOk()->json('waits'), 'run_id'));
+    }
+
+    // Fails without: `run` among the kinds the list is narrowed to.
+    public function test_the_waits_list_takes_the_kind_run(): void
+    {
+        $this->waits();
+        $this->waiting('waits');
+        $run = $this->waiting('waits');
+        $this->waitOf($run)->update(['kind' => 'run']);
+
+        $response = $this->getJson('/plexus/api/waits?kind=run')->assertOk();
+
+        $this->assertSame([[$run->getKey(), 'run']], array_map(fn (array $wait) => [$wait['run_id'], $wait['kind']], $response->json('waits')));
     }
 
     // Fails without: the row's question read by the rule of Wait::question(), whatever the node's type.

@@ -446,9 +446,11 @@ describe('lastEvaluated', () => {
 describe('the lines of a version\'s card', () => {
   const card = (shown: EvaluationSummary | null, checked = true, changed: boolean | null = false) => ({
     ...version(shown, checked),
-    components_changed: changed,
+    components_changed: true,
+    other_components_changed: changed,
   })
 
+  // Fails without: the components other than the called flows' versions read; a version behind in a call alone would be said to have changed.
   it('says a component changed since the evaluation only when one did and the verdict rests on an evaluation', () => {
     const line = 'An evaluation played before that change does not describe what would run now.'
 
@@ -503,8 +505,8 @@ describe('spentLine', () => {
     expect(spent('1.005', null)).toBe('Spent 1.01 USD.')
     expect(spent('0.999999', null)).toBe('Spent 1.00 USD.')
     expect(spent('12', null)).toBe('Spent 12.00 USD.')
-    // Digits past the sixth are let go, as the server lets them go.
-    expect(spent('0.0049999', null)).toBe('Spent 0.00 USD.')
+    // Fails without: the seventh digit rounded, as the server rounds a stored cost.
+    expect(spent('0.0049999', null)).toBe('Spent 0.01 USD.')
   })
 
   it('still reads plain decimals as before', () => {

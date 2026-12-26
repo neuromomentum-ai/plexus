@@ -110,6 +110,8 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Runs\WaitAnswer;
+use NeuroMomentum\Plexus\Runs\WaitKind;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\Options;
@@ -1183,7 +1185,7 @@ class DocumentationTest extends TestCase
 
         $this->assertStringContainsString("Plexus raises `RunEnded` when a scheduled run's row is final (see [The event](background-runs.md)).", $part);
         $this->assertStringContainsString("A webhook's run is told the same way, with `'webhook'` for `'schedule'`.", $part);
-        $this->assertStringContainsString('how many runs a schedule, a webhook, a record, an event or a flow\'s end asked for did not end well in the last seven days', $part);
+        $this->assertStringContainsString('how many runs a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow asked for did not end well in the last seven days', $part);
         $this->assertStringContainsString('sends no mail when a scheduled run fails (see the sample above)', $this->page('docs/guides/schedules.md'));
     }
 
@@ -1379,16 +1381,16 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('resources/dashboard/test-results/demo.log', $development);
         $this->assertStringContainsString('demo.log', $makefile);
 
-        // `make ui-e2e` starts fourteen demos: `demo` and a `demo-<project>` for each of the thirteen projects whose files
+        // `make ui-e2e` starts fifteen demos: `demo` and a `demo-<project>` for each of the fourteen projects whose files
         // write rows others read. No file waits for another; one of those files alone is run with the demo of its
         // project and `--no-deps`, which keeps `demo` from starting.
-        // Fails without: the row naming the thirteen demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
+        // Fails without: the row naming the fourteen demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
         $byHand = 'export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>';
-        $this->assertStringContainsString('a `demo-<project>` for each of the thirteen projects whose files write rows others read', $development);
+        $this->assertStringContainsString('a `demo-<project>` for each of the fourteen projects whose files write rows others read', $development);
         $this->assertStringContainsString($byHand, $development);
         $this->assertStringContainsString($byHand, $playwright);
-        // `make docs-shots` starts `demo` alone, as the row says, and not "as `make ui-e2e` does", which starts fourteen.
-        $this->assertStringContainsString('| `make docs-shots` | Needs `make ui-install` once. Starts the `demo` service alone and removes it again, as `make ui-e2e` does with its fourteen, ', $development);
+        // `make docs-shots` starts two of the demos, and not "as `make ui-e2e` does", which starts fifteen.
+        $this->assertStringContainsString('| `make docs-shots` | Needs `make ui-install` once. Starts the services `demo` and `demo-subflow`, ', $development);
         $this->assertStringNotContainsString('Starts the `demo` service as `make ui-e2e` does', $development);
         $this->assertStringNotContainsString('runs once every other file has run', $development);
         $this->assertStringNotContainsString('evaluate.spec.ts --no-deps', $development);
@@ -1501,12 +1503,13 @@ class DocumentationTest extends TestCase
         $versions = $this->app->make(Registry::class)->versions();
         $builtIn = array_filter($versions, fn (string $component) => str_starts_with($component, 'node:'), ARRAY_FILTER_USE_KEY);
 
-        $this->assertSame(['node:agent' => '2', 'node:approval' => '1', 'node:classify' => '3', 'node:delay' => '1', 'node:judge' => '1'], $builtIn);
+        $this->assertSame(['node:agent' => '2', 'node:approval' => '1', 'node:classify' => '3', 'node:delay' => '1', 'node:judge' => '1', 'node:subflow' => '1'], $builtIn);
         $this->assertStringContainsString('`node:agent` is at `2`', $this->page('docs/reference/extending.md'));
         $this->assertStringContainsString('`node:classify` at `3`', $this->page('docs/reference/extending.md'));
         $this->assertStringContainsString('`node:judge` at `1`', $this->page('docs/reference/extending.md'));
         $this->assertStringContainsString('`node:approval` at `1`', $this->page('docs/reference/extending.md'));
         $this->assertStringContainsString('`node:delay` at `1`', $this->page('docs/reference/extending.md'));
+        $this->assertStringContainsString('`node:subflow` is at `1`', $this->page('docs/reference/extending.md'));
         $this->assertStringContainsString('The other built-in types have no version yet.', $this->page('docs/reference/extending.md'));
     }
 
@@ -1740,7 +1743,7 @@ class DocumentationTest extends TestCase
             // The samples' own two, the versions of the package's built-in node types aside.
             $this->assertSame(
                 ['house_style' => '2026-11', 'tool:lookup' => '2026-11'],
-                array_diff_key($registry->versions(), ['node:agent' => true, 'node:approval' => true, 'node:classify' => true, 'node:delay' => true, 'node:judge' => true]),
+                array_diff_key($registry->versions(), ['node:agent' => true, 'node:approval' => true, 'node:classify' => true, 'node:delay' => true, 'node:judge' => true, 'node:subflow' => true]),
             );
 
             $plexus = $this->app->make(Plexus::class);
@@ -2161,7 +2164,18 @@ class DocumentationTest extends TestCase
 
         // The library and the framework ask for the same range, as the package's own requirement says.
         $this->assertStringContainsString('`dragonmantank/cron-expression` (`^3.4`)', $this->page('docs/reference/installation.md'));
-        $this->assertStringContainsString('(`triggered_by`, `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event` or `flow`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
+        $this->assertStringContainsString('(`triggered_by`, `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow` or `subflow`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
+    }
+
+    // Fails without: the kind `run` and the answer `ended` in the table of a wait's columns, and the caller of a called run
+    public function test_the_run_records_page_names_a_wait_for_a_run_and_a_called_runs_caller()
+    {
+        $page = $this->page('docs/reference/run-records.md');
+        foreach (['kind' => WaitKind::RUN, 'answer' => WaitAnswer::ENDED] as $column => $word) {
+            $this->assertSame(1, preg_match('/^\| `'.$column.'` \| (.+) \|$/m', $page, $row));
+            $this->assertStringContainsString("`{$word}`", $row[1]);
+        }
+        $this->assertStringContainsString('`subflow` a run a node of another flow called, whose `caller` is `flow:<that flow\'s slug>`', $this->between('Every run is a row in `plexus_runs`', "\n", 'docs/reference/run-records.md'));
     }
 
     /** A flow row written as raw text, the way a stored row stands. */
@@ -2795,8 +2809,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_runs_filter_names_every_value_of_triggered_by_the_dashboard_takes()
     {
-        $this->assertStringContainsString('who triggered them (`manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow` or `unattended`)', $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString('offers `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow` and `unattended`', $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md'));
+        $this->assertStringContainsString('who triggered them (`manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow` or `unattended`)', $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('offers `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow` and `unattended`', $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md'));
     }
 
     /**
@@ -3533,8 +3547,8 @@ class DocumentationTest extends TestCase
     {
         $page = $this->page('docs/guides/dashboard.md');
 
-        $this->assertStringContainsString("the mode of a trigger at a record, an event or the end of a flow's run", $this->between('and for eighteen things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event or the end of a flow's run", $this->between('The dashboard stores eighteen things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a trigger at a record, an event or the end of a flow's run", $this->between('and for nineteen things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event or the end of a flow's run", $this->between('The dashboard stores nineteen things', "\n", 'docs/guides/dashboard.md'));
         $this->assertStringContainsString("and setting the mode of its trigger at a record, an event or the end of a flow's run", $this->between('`triggerPlexus` allows setting how a flow is started', '`fencePlexus` allows', 'docs/guides/dashboard.md'));
 
         $keys = (new \ReflectionClassConstant(FenceResource::class, 'KEYS'))->getValue();
@@ -3557,9 +3571,9 @@ class DocumentationTest extends TestCase
         }
 
         $statuses = $this->between('**Statuses of runs.**', "\n\n", 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('takes `unattended` for the runs a schedule, a webhook, a record, an event or a flow\'s end asked for', $statuses);
+        $this->assertStringContainsString('takes `unattended` for the runs a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow asked for', $statuses);
         $runs = file_get_contents(__DIR__.'/../../resources/dashboard/src/runs.ts');
-        foreach (['by an event of the record ${name}' => '"by an event of the record orders"', 'by the event ${name}' => '"by the event order-paid"', 'by the end of a run of the flow ${name}' => '"by the end of a run of the flow order-follow-up"'] as $written => $quoted) {
+        foreach (['by an event of the record ${name}' => '"by an event of the record orders"', 'by the event ${name}' => '"by the event order-paid"', 'by the end of a run of the flow ${name}' => '"by the end of a run of the flow order-follow-up"', 'by a call from the flow ${name}' => '"by a call from the flow order-checker"'] as $written => $quoted) {
             $this->assertStringContainsString($written, $runs);
             $this->assertStringContainsString($quoted, $statuses);
         }
@@ -3987,7 +4001,7 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString('offers `running`, `done` and `failed` only', $this->documentation());
         $this->getJson('/plexus/api/runs?status=expired')->assertOk();
         $trigger = $this->getJson('/plexus/api/runs?triggered_by=nothing')->assertStatus(422)->json('message');
-        $this->assertSame('triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow or unattended.', $trigger);
+        $this->assertSame('triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow or unattended.', $trigger);
         $this->assertStringContainsString('`'.$trigger.'`', $this->between('**Statuses of runs.**', "\n\n", 'docs/guides/dashboard.md'));
         $this->getJson('/plexus/api/runs?status=unwell&triggered_by=unattended')->assertOk();
     }
@@ -4457,13 +4471,13 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString($words, $dashboard);
         }
 
-        $this->assertStringContainsString('stores eighteen things', $dashboard);
-        $this->assertStringNotContainsString('stores seventeen things', $text);
+        $this->assertStringContainsString('stores nineteen things', $dashboard);
+        $this->assertStringNotContainsString('stores eighteen things', $text);
 
-        // The overview names the fences among what the dashboard does, counted as the eighteen it stores, and the flow's
+        // The overview names the fences among what the dashboard does, counted as the nineteen it stores, and the flow's
         // page names their box and the page of the settings' changes.
         $overview = $this->between('The dashboard is for reading and for taking', 'The dashboard has these pages:', 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('and for eighteen things more', $overview);
+        $this->assertStringContainsString('and for nineteen things more', $overview);
         $this->assertStringContainsString("the setting of a flow's fences", $overview);
         $this->assertStringContainsString('`fencePlexus`', $overview);
         $flows = $this->between('- **Flows** lists each flow', "\n", 'docs/guides/dashboard.md');
@@ -4842,11 +4856,11 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('by their start (when their play began, or when they were asked for if it never began)', $flows);
         $this->assertStringContainsString("A webhook's refusal at asking is not stored, so it is not counted", $flows);
 
-        $this->assertStringContainsString('("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event or a flow\'s end did not end well.")', $flows);
+        $this->assertStringContainsString('("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow did not end well.")', $flows);
         $this->assertStringContainsString('"Show these runs"', $flows);
         $this->assertStringContainsString('`unattended_unwell`', $flows);
         $this->assertStringContainsString('`unattended_since`', $flows);
-        $this->assertStringContainsString('asked for by a schedule, a webhook, a record, an event or a flow\'s end did not end well.', file_get_contents(__DIR__.'/../../resources/dashboard/src/format.ts'));
+        $this->assertStringContainsString('asked for by a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow did not end well.', file_get_contents(__DIR__.'/../../resources/dashboard/src/format.ts'));
     }
 
     public function test_the_dashboard_page_names_the_runs_filters_by_who_triggered_a_run_as_the_runs_page_writes_them()
@@ -4855,8 +4869,8 @@ class DocumentationTest extends TestCase
         $runs = $this->between('- **Runs** lists', 'A run\'s page shows what was asked', 'docs/guides/dashboard.md');
         $page = file_get_contents(__DIR__.'/../../resources/dashboard/src/pages/Runs.vue');
 
-        $this->assertStringContainsString('"schedule, webhook, record, event or flow"', $runs);
-        $this->assertStringContainsString('<option value="unattended">schedule, webhook, record, event or flow</option>', $page);
+        $this->assertStringContainsString('"schedule, webhook, record, event, flow or subflow"', $runs);
+        $this->assertStringContainsString('<option value="unattended">schedule, webhook, record, event, flow or subflow</option>', $page);
 
         // The line of a list narrowed to one chain, as the page writes it.
         $this->assertStringContainsString('Runs of the chain that run ${id} began.', $page);
@@ -5618,7 +5632,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('(`delete_base`, `delete_document` or `rename_base`)', $page);
         $this->assertStringContainsString('the new name is not kept in the row', $page);
         $this->assertStringContainsString('`{id, name, description, documents, bytes, author, saved_at, openable, held, stamp, latest}`', $page);
-        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores eighteen things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores nineteen things', "\n", 'docs/guides/dashboard.md'));
     }
 
     public function test_the_knowledge_page_says_a_base_whose_name_breaks_the_rule_is_renamed_or_deleted_from_its_card()
@@ -6191,6 +6205,27 @@ class DocumentationTest extends TestCase
         Bus::assertDispatchedTimes(ResumeRun::class, 1);
     }
 
+    // Fails without: the guide's part on a run that waits for a run it called, and the pages that say when such a wait is closed.
+    public function test_the_pages_say_how_a_run_waits_for_a_run_it_called()
+    {
+        $part = $this->between('### A run that waits for a run it called', "\n### ", 'docs/guides/waiting.md');
+        foreach ([
+            '`'.WaitKind::RUN.'`', '`'.WaitAnswer::ENDED.'`', '`RunWaiting`', '`Plexus::waiting()`', 'Nobody answers it', 'mails nobody', '`Plexus::stop()`',
+            '`The called run is no longer stored.`',
+        ] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+        $this->assertStringContainsString("'The called run is no longer stored.'", file_get_contents(__DIR__.'/../../src/Nodes/SubflowNode.php'));
+
+        $this->assertStringContainsString('(../guides/waiting.md#a-run-that-waits-for-a-run-it-called)', $this->between('### `subflow`', "\n| Key |", 'docs/reference/node-types.md'));
+        foreach (['docs/guides/schedules.md' => 'Closed {n} wait(s)', 'docs/reference/housekeeping.md' => 'It closes each wait'] as $page => $line) {
+            $this->assertSame(1, preg_match('/^- `?'.preg_quote($line, '/').'.+$/m', $this->page($page), $closes));
+            $this->assertStringContainsString('`'.WaitAnswer::ENDED.'`', $closes[0]);
+        }
+        $this->assertSame(1, preg_match('/^\| `shown` \| (.+) \|$/m', $this->page('docs/reference/run-records.md'), $shown));
+        $this->assertStringContainsString('the id of the called run', $shown[1]);
+    }
+
     // Fails without: the waiting guide, and the parts of the other pages that say what a wait refuses, as the code words it.
     public function test_the_pages_quote_what_the_waits_say_as_the_code_writes_them()
     {
@@ -6217,7 +6252,7 @@ class DocumentationTest extends TestCase
 
         $part = $this->between('### What waits', "\n### ", 'docs/guides/dashboard.md');
         $controller = file_get_contents(__DIR__.'/../../src/Http/Controllers/WaitsController.php');
-        foreach (['kind must be person or time.', 'answer must be yes or no.', 'note must be text.'] as $sentence) {
+        foreach (['kind must be person, time or run.', 'answer must be yes or no.', 'note must be text.'] as $sentence) {
             $this->assertStringContainsString("'{$sentence}'", $controller);
             $this->assertStringContainsString("`{$sentence}`", $part);
         }
@@ -6228,9 +6263,11 @@ class DocumentationTest extends TestCase
         ] as $said) {
             $this->assertStringContainsString($said, $part);
         }
+        // Fails without: a key of the called run that the answer holds and the page does not name.
+        $this->assertStringContainsString('`{'.implode(', ', array_keys($this->app->make(WaitResource::class)->runs(collect(), [1])[1])).'}`', $part);
         // Fails without: which 409 a late stop gets, and that a stop before a job takes the run on still succeeds.
         $this->assertStringContainsString('- 409 `'.Wait::NOT_WAITING.'`, with `message` alone, for a stop of a run that was stopped already or that a job has taken on.', $part);
-        $this->assertStringContainsString('A stop after an answer, the limit or the time succeeds with 200 until a job takes the run on.', $part);
+        $this->assertStringContainsString('A stop after an answer, the limit, the time or the end of the called run succeeds with 200 until a job takes the run on.', $part);
 
         $this->assertStringContainsString(Graph::CHAT_CANNOT_WAIT, $this->page('docs/reference/node-types.md'));
         // Fails without: the gate a host that updates must define, beside the other gates' and in the changelog's note.
@@ -6241,12 +6278,49 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: both versions whose approvals the form of a case asks, and what a saved answer does, in the two guides
+    // Fails without: the box of a wait for a called run in the dashboard's guide, by the heading and the sentences the page writes, and the line of the runs list.
+    public function test_the_dashboard_page_says_what_a_run_that_waits_for_a_called_run_shows_as_the_page_writes_it(): void
+    {
+        $dashboard = __DIR__.'/../../resources/dashboard/src/';
+        $waits = file_get_contents($dashboard.'runs/waits.ts');
+        $box = $this->between('**The box of a wait.**', "\n\n**The count beside Runs.**", 'docs/guides/dashboard.md');
+
+        foreach (["run: 'Waiting for a run'" => '"Waiting for a run"', '`Open run ${id}`' => '"Open run 5411"', '`Run ${id}, which it waits for, is stopped too.`' => '"Run 5411, which it waits for, is stopped too."'] as $written => $quoted) {
+            $this->assertStringContainsString($written, $waits);
+            $this->assertStringContainsString($quoted, $box);
+        }
+        $this->assertStringContainsString('`When this run ends, run ${awaitedBy} goes on: by out when it ended done, by failed when it was stopped or failed.`', file_get_contents($dashboard.'runs/called.ts'));
+        $this->assertStringContainsString('"When this run ends, run 5410 goes on: by out when it ended done, by failed when it was stopped or failed."', $box);
+        $this->assertStringContainsString('"for run 5411"', $this->between('**Statuses of runs.**', "\n\n", 'docs/guides/dashboard.md'));
+    }
+
+    // Fails without: the guide's part on a case's `subflows`, with a case a set takes, and the changelog's line of it.
+    public function test_the_guide_says_what_an_evaluation_does_with_a_called_flow()
+    {
+        $case = json_decode($this->marked('case')['called'][1] ?? '[]', true, flags: JSON_THROW_ON_ERROR);
+        CaseSet::fromArray(['groups' => ['thanking' => ['kind' => 'quality']], 'cases' => [$case]], $this->app->make(Registry::class));
+        $this->assertSame(['note' => ['refused']], $case['subflows']);
+
+        $part = $this->between('**What a called flow answers.**', 'The forms of a case and of the set keep', 'docs/guides/evaluating.md');
+        foreach ([
+            'an evaluation plays the called version for real', "The called flow's fences are not asked",
+            "Its cost is part of the evaluation's cost and counts towards the spending limit.",
+            '`'.CaseAnswers::SAID.'`', "A case's `approvals` and `subflows` hold for the whole play",
+            'An answer for a node id serves every version of the play that has a node of that id',
+        ] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+
+        // The whole page, since a release moves the line from Unreleased under its own heading.
+        $this->assertStringContainsString('says so in its key `subflows`', $this->page('CHANGELOG.md'));
+    }
+
+    // Fails without: both versions whose approvals the form of a case asks, those of the flows they call, and what a saved answer does, in the two guides
     public function test_the_guides_say_whose_approvals_the_form_of_a_case_asks()
     {
         $part = $this->between('In the dashboard, the form of a case has a part "What the person answers"', "\n", 'docs/guides/evaluating.md');
         foreach ([
-            "when the flow's active version or its newest one has an `approval`",
+            "when the flow's active version or its newest one has an `approval`, or a flow that it calls, at any depth, has one",
             'the `approval` nodes of the active version and, after them, those of the newest version that the active one lacks',
             'are not drawn in the form and are kept as they are',
             'Saving an answer changes the case set, so the evaluations stored before no longer count',
@@ -6255,9 +6329,25 @@ class DocumentationTest extends TestCase
         }
         $this->assertStringNotContainsString('no active version', $part);
         $this->assertStringContainsString(
-            "When the flow's active version or its newest one has an `approval`, the form also asks \"What the person answers\" there",
+            "When the flow's active version or its newest one has an `approval`, or a flow that it calls, at any depth, has one, the form also asks \"What the person answers\" there",
             $this->between('The form holds no box of JSON.', "\n", 'docs/guides/dashboard.md'),
         );
+    }
+
+    // Fails without: the guide's part on what the case form and the dialog show of a called flow, in the words the dashboard shows.
+    public function test_the_guide_shows_a_cases_called_flows_in_the_dashboards_own_words()
+    {
+        $source = __DIR__.'/../../resources/dashboard/src/';
+        $part = $this->between('the form of a case has a part "What a called flow answers"', "\n", 'docs/guides/evaluating.md');
+        foreach (['What a called flow answers', 'Add a result', 'Refused', 'Failed', 'Remove'] as $words) {
+            $this->assertStringContainsString("'{$words}'", file_get_contents($source.'cases/subflows.ts'), "The dashboard no longer says: {$words}");
+            $this->assertStringContainsString($words, $part);
+        }
+
+        foreach (['for real and outside its fences, unless its case says how that call ends.', "What that costs is part of this evaluation's cost and of its limit."] as $words) {
+            $this->assertStringContainsString($words, file_get_contents($source.'evaluations/evaluate.ts'), "The dashboard no longer says: {$words}");
+            $this->assertStringContainsString($words, $this->page('docs/guides/evaluating.md'));
+        }
     }
 
     // Fails without: the dashboard's guide saying that a case, its examples and the judge are filled with fields and choices, in the words the pages show.
@@ -7627,11 +7717,11 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: the third exception of fences.md, and the key `trigger` and the mode's save in the part on a host's check
+    // Fails without: the exceptions of fences.md, and the key `trigger` and the mode's save in the part on a host's check
     public function test_the_fences_page_says_that_a_triggers_refusal_is_stored_and_that_a_check_meets_its_mode()
     {
         $refused = $this->between('### A refused run', "\n### ", 'docs/guides/fences.md');
-        $this->assertStringContainsString('Three exceptions.', $refused);
+        $this->assertStringContainsString('Four exceptions.', $refused);
         $this->assertStringContainsString('(triggers.md#the-fences-and-the-chain)', $refused);
         $check = $this->between('### A host\'s check', "\n### ", 'docs/guides/fences.md');
         foreach ([
@@ -7935,6 +8025,14 @@ class DocumentationTest extends TestCase
         }
     }
 
+    // Fails without: the canvas page naming the node that calls a flow in other words than the palette.
+    public function test_the_canvas_page_names_the_sub_flow_as_the_palette_does(): void
+    {
+        $this->assertStringContainsString("'Sub-flow'", file_get_contents(__DIR__.'/../../resources/dashboard/src/graph/builtIn.ts'));
+        $adding = $this->between('*Adding a node.*', "\n- ", 'docs/guides/building-a-flow.md');
+        $this->assertStringContainsString('"Code decides" (with "Sub-flow"', $adding);
+    }
+
     // Fails without: the ninth kind of field in extending.md, the news example's list of groups, the canvas page's rows of the list, and the record's type sentence as Plexus::record() throws it
     public function test_the_pages_say_how_the_list_is_edited_and_what_the_news_example_takes(): void
     {
@@ -7983,7 +8081,7 @@ class DocumentationTest extends TestCase
     {
         $src = __DIR__.'/../../resources/dashboard/src/';
         $code = implode('', array_map(fn (string $file) => file_get_contents($src.$file), [
-            'runInput.ts', 'runInputForm.ts', 'startFields.ts', 'schedules/write.ts', 'cases/page.ts', 'components/InputForm.vue', 'components/FillFromStart.vue', 'components/fields/ValueRows.vue',
+            'runInput.ts', 'runInputForm.ts', 'startFields.ts', 'schedules/write.ts', 'cases/page.ts', 'components/InputForm.vue', 'components/GivenControl.vue', 'components/FillFromStart.vue', 'components/fields/ValueRows.vue',
         ]));
         $guide = $this->page('docs/guides/dashboard.md');
         foreach ([
@@ -8149,6 +8247,116 @@ class DocumentationTest extends TestCase
             };
             $this->assertSame($words, trim($given), $type);
         }
+    }
+
+    // Fails without: the section on the node that calls a flow, its problems and its example as the node has them
+    public function test_the_section_on_a_sub_flow_says_what_the_node_asks_and_gives(): void
+    {
+        $node = $this->app->make(Registry::class)->nodeType('subflow');
+        $section = $this->between("\n### `subflow`\n", "\n### ", 'docs/reference/node-types.md');
+
+        $problems = [
+            ...$node->problems(['input' => 'order']),
+            ...$node->problems(['flow' => 'customer-note', 'input' => ['notice' => ['fields' => ['title' => 7]]]]),
+        ];
+        $this->assertCount(3, $problems);
+        foreach ($problems as $problem) {
+            $this->assertStringContainsString("- `{$problem}`", $section);
+        }
+
+        $this->assertSame(1, preg_match('/^```json\n(.*?)\n```$/ms', $section, $example));
+        $config = json_decode($example[1], true, flags: JSON_THROW_ON_ERROR)['config'];
+        $this->assertSame([], $node->problems($config));
+        $forms = array_map(fn (string|array $entry) => is_string($entry) ? 'text' : array_key_first($entry), array_values($config['input']));
+        $this->assertSame(['text', 'path', 'value', 'fields'], $forms);
+
+        preg_match_all('/^\| `(out|failed|refused)` \| [^|]+ \| `(\{.+\})` \|$/m', $section, $ports);
+        $this->assertSame($node->ports([]), $ports[1]);
+        $outputs = array_map(fn (string $json) => json_decode($json, true, flags: JSON_THROW_ON_ERROR), $ports[2]);
+        $this->assertSame([['run', 'output'], ['run', 'failure', 'error'], ['run', 'failure', 'error']], array_map(array_keys(...), $outputs));
+
+        $this->assertStringContainsString('is pinned when a version of this flow is drafted', $section);
+        $this->assertStringContainsString('no version of this flow that pins the old one can be evaluated, and none but the active one can be activated', $section);
+        $this->assertStringContainsString('`given`', $this->page('docs/reference/extending.md'));
+    }
+
+    // Fails without: the section's list of what a draft refuses of a sub-flow, in the words the code says them
+    public function test_the_section_on_a_sub_flow_quotes_what_a_draft_is_refused_for(): void
+    {
+        $section = $this->between("\n### `subflow`\n", "\n### ", 'docs/reference/node-types.md');
+        $plexus = $this->app->make(Plexus::class);
+        $said = function (string $of = 'paid-order-thanks', string $trigger = 'trigger.manual'): array {
+            $nodes = [['id' => 'start', 'type' => $trigger], ['id' => 'note', 'type' => 'subflow', 'config' => ['flow' => 'customer-note', 'input' => ['notice' => ['fields' => ['lang' => 'en']]]]]];
+
+            return Version::subflowProblems($nodes, new Flow(['slug' => $of]))['note'];
+        };
+        $title = ['name' => 'title', 'type' => 'string', 'required' => true];
+        $graph = ['schema' => 1, 'nodes' => [['id' => 'start', 'type' => 'trigger.manual', 'config' => ['input' => [['name' => 'notice', 'type' => 'group', 'fields' => [$title]]]]]], 'edges' => []];
+
+        $this->app->instance(Listener::MIGRATED, false);
+        $sentences = $said();
+        $this->app->instance(Listener::MIGRATED, true);
+        array_push($sentences, ...$said('customer-note'), ...$said());
+        $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'customer-note', 'name' => 'Customer note'], 'version' => ['graph' => $graph]]);
+        array_push($sentences, ...$said());
+        $version->activate();
+        $needs = $said();
+        $delay = ['type' => 'delay', 'config' => ['for' => '2 hours']];
+        $later = $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'later', 'name' => 'Later'], 'version' => ['graph' => ['nodes' => [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'wait'] + $delay], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'wait']]] + $graph]]);
+        // The version as it would stand with another node: a type that is not here, one that waits, a call of one that waits.
+        foreach ([['type' => 'not-here'], $delay, ['type' => 'subflow', 'config' => ['flow' => 'later']]] as $node) {
+            DB::table('plexus_versions')->where('id', $version->getKey())->update([
+                'graph' => json_encode(['nodes' => [...$graph['nodes'], ['id' => 'next'] + $node], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'next']]] + $graph),
+                'host' => json_encode(['flow:later' => $later->hash]),
+            ]);
+            // The row was written past the models, which are remembered as they were.
+            $this->app->forgetScopedInstances();
+            array_push($sentences, ...$said(trigger: 'trigger.chat'));
+        }
+        array_push($sentences, ...$needs);
+
+        preg_match_all('/^- `([^`]+)`: /m', explode("\nA draft is refused", $section, 2)[1], $listed);
+        $this->assertSame($sentences, $listed[1]);
+        $this->assertStringContainsString('`reads nodes.note.output.text, and note gives no output.text`', $section);
+    }
+
+    // Fails without: the page's sentence on the text of a chat flow
+    public function test_the_section_on_a_sub_flow_says_that_a_chat_flow_with_fields_needs_a_text(): void
+    {
+        $graph = ['schema' => 1, 'nodes' => [['id' => 'start', 'type' => 'trigger.chat', 'config' => ['input' => [['name' => 'order', 'type' => 'integer']]]]], 'edges' => []];
+        $this->app->make(Plexus::class)->import(['plexus' => 1, 'flow' => ['slug' => 'customer-note', 'name' => 'Customer note'], 'version' => ['graph' => $graph]])->activate();
+        $nodes = [['id' => 'note', 'type' => 'subflow', 'config' => ['flow' => 'customer-note']]];
+
+        $this->assertSame(['note' => ['the input of customer-note needs text']], Version::subflowProblems($nodes, null));
+        $this->assertStringContainsString('A chat flow whose trigger names fields needs an entry for `text` too.', $this->between("\n### `subflow`\n", "\n### ", 'docs/reference/node-types.md'));
+    }
+
+    // Fails without: the guides quoting what the gate says of a called version that calls a model, and of one that cannot be read
+    public function test_the_guides_speak_of_the_versions_a_version_calls(): void
+    {
+        $plexus = $this->app->make(Plexus::class);
+        $graph = fn (array $node) => ['schema' => 1, 'nodes' => [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'next'] + $node], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'next']]];
+        $draft = fn (string $slug, string $name, array $node) => $plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => ['graph' => $graph($node)]]);
+        $called = $draft('customer-note', 'Customer note', ['type' => 'agent', 'config' => ['instructions' => 'Write.', 'prompt' => 'Go.']]);
+        $called->update(['state' => 'passed', 'passed_at' => now()]);
+        $called->activate();
+        $caller = $draft('paid-order-thanks', 'Paid order thanks', ['type' => 'subflow', 'config' => ['flow' => 'customer-note']]);
+
+        $said = [$caller->whyNotActivatableAsStored()];
+        Version::whereKey($called->getKey())->toBase()->update(['graph' => json_encode($graph(['type' => 'gone']))]);
+        $this->app->forgetScopedInstances();
+        $said[] = $caller->whyNotActivatableAsStored();
+
+        $beside = $this->between('**Activating a version.**', 'On the canvas, while an edit is not saved', 'docs/guides/dashboard.md');
+        foreach ($said as $sentence) {
+            $this->assertNotNull($sentence);
+            $this->assertStringContainsString("\"{$sentence}\"", $this->between('A version whose graph calls a model', "\n### The case set", 'docs/guides/evaluating.md'));
+            $this->assertStringContainsString("\"{$sentence}\"", $beside);
+        }
+        $this->assertStringContainsString('"'.Listener::NOT_MIGRATED.'"', $beside);
+        $this->assertStringContainsString('"This application cannot run this version."', $beside);
+        $this->assertStringContainsString('when the version calls a model, itself or through a version it calls, ` It calls a model, and the call is paid for.`', $this->page('docs/guides/dashboard.md'));
+        $this->assertStringContainsString('Then a version that calls a model, itself or through a version it calls, must carry a mark', $this->between('### The gate', '### Playing an evaluation', 'docs/guides/evaluating.md'));
     }
 
     // Fails without: the gives() sample of extending.md, whose node puts out what it says and whose reader of another key is refused
@@ -8470,6 +8678,78 @@ class DocumentationTest extends TestCase
         $before = strstr($part, '### Before you update');
         $this->assertNotFalse($before);
         foreach (['`Plexus::run()`', '`plexus_listeners`', "a chat's turn", 'cache store', '`Plexus::withoutTriggers()`', 'the lock of each listening flow', '`'.StartedBy::FLOW.'`', '`'.RunFailure::CHAIN_BUDGET.'`', '`plexus.chain.budget`', '(docs/reference/installation.md#going-back-to-054)'] as $said) {
+            $this->assertStringContainsString($said, $before);
+        }
+    }
+
+    // Fails without: the guide's part on a call, and in it the three ports, the pin and the button that lifts it, the links to the wait and the fences, how a run ends at a port that leads nowhere, and that a flow cannot call itself
+    public function test_the_guide_says_what_a_call_is_and_what_its_pin_does(): void
+    {
+        $part = $this->between('## A flow that calls a flow', "\n## ", 'docs/guides/building-a-flow.md');
+        foreach (['"type": "subflow"', '`out`', '`failed`', '`refused`', '`triggered_by` is `'.StartedBy::SUBFLOW.'`', 'pinned', '(triggers.md#when-a-flows-run-ends)', '(waiting.md#a-run-that-waits-for-a-run-it-called)', '(fences.md#a-call-from-a-flow)', 'with the status `done`', 'A flow cannot call itself'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+
+        $this->assertStringContainsString('"Draft with the version active now"', $part);
+        $this->assertStringContainsString("'Draft with the version active now'", file_get_contents(__DIR__.'/../../resources/dashboard/src/versions/calls.ts'));
+        $this->assertStringContainsString('(../guides/building-a-flow.md#a-flow-that-calls-a-flow)', $this->between('### `subflow`', "\n### ", 'docs/reference/node-types.md'));
+    }
+
+    // Fails without: whose fences and budget a call meets, and the pages that say a refused call is stored each time
+    public function test_the_documentation_names_whose_fences_and_budget_a_call_meets(): void
+    {
+        $part = $this->between('### A call from a flow', "\n### ", 'docs/guides/fences.md');
+        foreach (['the fences of the called flow', "the called flow's budget", '`flow:<slug>`', '`plexus.chain.max_depth`', '(#a-chains-budget)'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+
+        $refused = $this->between('### A refused run', "\n### ", 'docs/guides/fences.md');
+        $stored = 'is stored each time it is refused';
+        foreach ([$refused, $this->failureRow(RunFailure::INPUT), $this->failureRow(RunFailure::CHAIN), $this->failureRow(RunFailure::CHAIN_BUDGET), $this->between('**The states.**', "\n", 'docs/guides/background-runs.md')] as $said) {
+            $this->assertStringContainsString($stored, $said);
+        }
+
+        $asked = $this->between('**From another flow.**', "\n", 'docs/guides/background-runs.md');
+        foreach (['`'.StartedBy::SUBFLOW.'`', '`flow:<slug>`'] as $said) {
+            $this->assertStringContainsString($said, $asked);
+        }
+    }
+
+    // Fails without: a call from a flow in each list of what starts one
+    public function test_each_list_of_what_starts_a_flow_holds_a_call_from_a_flow(): void
+    {
+        $lists = [
+            '(docs/guides/building-a-flow.md#a-flow-that-calls-a-flow)' => $this->between('## What it does', '## What it does not do yet'),
+            '(guides/building-a-flow.md#a-flow-that-calls-a-flow)' => $this->page('docs/the-ideas.md'),
+            '(building-a-flow.md#a-flow-that-calls-a-flow)' => $this->between('**When a schedule fires.**', "\n", 'docs/guides/schedules.md'),
+            'a call from another flow' => $this->between('Every stored run of the named flow counts', "\n", 'docs/guides/triggers.md'),
+        ];
+        foreach ($lists as $said => $list) {
+            $this->assertStringContainsString($said, $list);
+        }
+    }
+
+    // Fails without: the picture of a step that called a flow on the dashboard's page, and the shot that takes it
+    public function test_the_dashboard_page_shows_a_step_that_called_a_flow(): void
+    {
+        $this->assertStringContainsString('](../images/run-called.png)', $this->between('**A step that called a flow.**', '**A failure in words.**', 'docs/guides/dashboard.md'));
+
+        // The Laravel 12 copy of the suite holds no browser specs, so the spec is read only where the directory is.
+        if (is_dir(__DIR__.'/../../resources/dashboard/e2e')) {
+            $this->assertStringContainsString("test('run-called.png'", file_get_contents(__DIR__.'/../../resources/dashboard/e2e/docs-shots.spec.ts'));
+        }
+    }
+
+    // Fails without: the changelog saying that nothing is migrated, what a host's code meets once a flow calls another, which waits it passes over, what comes of a node type of its own with the new name, and where to read on going back
+    public function test_the_changelog_says_there_is_no_migration_and_what_a_host_meets(): void
+    {
+        $part = $this->between('## [Unreleased]', '## [0.5.5]', 'CHANGELOG.md');
+        $this->assertStringContainsString('There is no migration.', $part);
+        $this->assertStringContainsString('`php artisan plexus:install`', $part);
+
+        $before = strstr(strstr($part, '### Before you update') ?: '', '### Added', true);
+        $this->assertNotFalse($before);
+        foreach (['`RunWaiting`', '`Plexus::waiting()`', '`'.WaitKind::RUN.'`', '`Plexus::stop()`', '`RunEnded`', '`'.RunFailure::INPUT.'`', '`'.StartedBy::SUBFLOW.'`', '`Version::delete()`', 'a passed evaluation', 'whose `kind` is not `person`', 'A node type of your own named `subflow`', '(docs/reference/installation.md#going-back-to-055)'] as $said) {
             $this->assertStringContainsString($said, $before);
         }
     }

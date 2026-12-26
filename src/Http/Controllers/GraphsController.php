@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use NeuroMomentum\Plexus\Dashboard\Resources\CallsResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\GraphResource;
 use NeuroMomentum\Plexus\Graph\FieldChecks;
 use NeuroMomentum\Plexus\Graph\Graph;
@@ -46,15 +47,17 @@ class GraphsController
         return response()->json($this->answer($graph, $registry, $from));
     }
 
-    /** @return array{graph: array<string, mixed>, problems: list<string>, valid: bool, cases_name: object, cases_judge: ?string} */
+    /** @return array{graph: array<string, mixed>, problems: list<string>, valid: bool, calls: list<array<string, mixed>>, cases_name: object, cases_judge: ?string} */
     private function answer(array $graph, Registry $registry, ?Version $from): array
     {
         $check = Graph::check($graph, $registry);
+        $nodes = is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [];
 
         $problems = NodeProblems::merged([], $check['nodes']);
+        // Asked before the pieces are judged: it reads all the called flows together, and the pieces then find them known.
+        $judged = Version::subflowsJudged($nodes, $from?->flow);
         $unread = $this->unread($graph, $registry, $from);
         $problems = NodeProblems::merged($problems, $unread['nodes']);
-        $nodes = is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [];
         // What a save asks of the nodes' fields, said while it is typed.
         $problems = NodeProblems::merged($problems, FieldChecks::problems($nodes, $registry));
         if ($from !== null) {
@@ -62,6 +65,7 @@ class GraphsController
             $held = Version::knowledgeNamesFor($nodes, new KnowledgeLibrary, $from);
             $problems = NodeProblems::merged($problems, Version::unknownKnowledge($nodes, $held));
         }
+        $problems = NodeProblems::merged($problems, array_map(fn (array $call) => $call['problems'], $judged));
         // Whenever a node names a skill, with or without `from`: without it there is no copy to fall back on. A graph
         // that names none reads nothing of the library.
         $problems = NodeProblems::merged($problems, Version::copiesFor($nodes, new Library, $from)['problems']);
@@ -84,6 +88,7 @@ class GraphsController
             'graph' => $drawn,
             'problems' => $own,
             'valid' => $valid,
+            'calls' => app(CallsResource::class)->drafted($graph, $judged),
             // A map is an object in JSON, also when it is empty or its keys are digits.
             'cases_name' => (object) ($cases?->namedNodes() ?? []),
             'cases_judge' => is_string($asked) ? $asked : null,

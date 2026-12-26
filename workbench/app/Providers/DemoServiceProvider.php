@@ -81,6 +81,11 @@ class DemoServiceProvider extends ServiceProvider
         if (env('PLEXUS_DEMO_FORMS') === '1') {
             config(['plexus.temperatures' => ['demo-agent' => 0.7]]);
         }
+
+        // The demo of subflow.spec.ts alone (demo-subflow in docker-compose.yml) is seeded with the flows that call flows.
+        if (env('PLEXUS_DEMO_SUBFLOW') === '1') {
+            config(['demo.subflow' => true]);
+        }
     }
 
     public function boot(): void
@@ -111,7 +116,8 @@ class DemoServiceProvider extends ServiceProvider
         // The tool the demo's skill `draft-message` brings, so that a version may hold the skill. Run only by the
         // demo's Caller for the model `demo-agent`; every other model answers from the spec alone.
         $this->app->make(Plexus::class)->tool('send_message', SendMessageTool::class);
-        // The tool of the flow `rated`, whose two arguments its tool node's panel draws as rows. It is never run.
+        // The tool of the flow `rated`, whose two arguments its tool node's panel draws as rows, and of the called flow of
+        // the demo that is given the flows that call flows.
         $this->app->make(Plexus::class)->tool('look_up', LookUpTool::class);
         // Two node types of an application: one whose form holds a JSON field, one with no form. No seeded flow holds them.
         $this->app->make(Plexus::class)->node(new DemoNoteNode);

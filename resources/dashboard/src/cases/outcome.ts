@@ -1,5 +1,6 @@
 import type { CaseTried } from '../types'
 import { APPROVALS } from './approvals'
+import { SUBFLOWS } from './subflows'
 import { isObject, list, sentence } from '../plain'
 import { endedWords, faultsOf, isSessionEnded, messageOf } from '../api'
 
@@ -187,7 +188,7 @@ export function afterReadAgain(outcome: SaveOutcome, read: boolean): SaveOutcome
   return read ? null : { ...outcome, alert: CASE_WORDS.rereadFailed }
 }
 
-const RANK = ['id', 'group', 'turns', 'approvals', 'checks', 'good', 'bad', 'runs', 'groups', 'judge', 'set']
+const RANK = ['id', 'group', 'turns', 'approvals', 'subflows', 'checks', 'good', 'bad', 'runs', 'groups', 'judge', 'set']
 
 const ordinal = (index: string): number => Number(index) + 1
 
@@ -206,6 +207,8 @@ function labelOf(path: string, optionLabel: OptionLabel): string {
       return `Turn ${ordinal(second)}`
     case 'approvals':
       return third === '' ? APPROVALS.heading : APPROVALS.place(ordinal(third), second)
+    case 'subflows':
+      return third === '' ? SUBFLOWS.heading : SUBFLOWS.place(ordinal(third), second)
     case 'checks':
       return third === '' || third === 'use' ? `Check ${ordinal(second)}` : `Check ${ordinal(second)}, ${optionLabel(Number(second), third) ?? third}`
     case 'good':

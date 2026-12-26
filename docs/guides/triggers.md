@@ -8,6 +8,8 @@ A record is an Eloquent model. Plexus calls it a record, since a node's `model` 
 
 The end of a flow's run can start a flow too. Your code names nothing for it: the trigger names the flow it listens to and the fields of its output that may go into a run (see [When a flow's run ends](#when-a-flows-run-ends)). Such an ending is an event like the others on this page, except that it has no window.
 
+A node of another flow can play a flow that starts at any of these, whether its trigger is on or only watches. Such a run's `triggered_by` is `subflow`, and its `caller` is `flow:<slug>`, the slug of the flow that calls (see [A flow that calls a flow](building-a-flow.md#a-flow-that-calls-a-flow)).
+
 A new trigger only watches. It records what it would have started, and starts nothing until a person turns it on (see [A new trigger only watches](#a-new-trigger-only-watches)).
 
 You need a queue with a worker (see [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus)) and the migration `2026_12_14_000001_create_plexus_listeners_and_firings_and_add_chain_run_id_to_plexus_runs` (see [Installing](../reference/installation.md#installing)). Until it has run, no event is heard, and a version that starts at one is not activated: `A version that starts at a record, an event or the end of a flow's run cannot be activated here yet: run the migrations.` A trigger with a window also needs your application's scheduler to run `plexus:schedule` every minute (see [Housekeeping](../reference/housekeeping.md#housekeeping)).
@@ -292,7 +294,7 @@ On the canvas you tick these fields. The panel lists what the newest version of 
 
 A condition of a flow trigger compares a path that `fields` lists, as `{"field": "order.id", "equals": 4711}` does. It takes `equals`, `not_equals` or `in`. A run that ended without that field does not meet it, whichever of the three it is, so a trigger with a condition starts nothing at a failed run.
 
-Every stored run of the named flow counts when it ends, whatever started it: your code, a chat, a schedule, a webhook or another trigger. A run that waits at a node has not ended. These start nothing and are not recorded:
+Every stored run of the named flow counts when it ends, whatever started it: your code, a chat, a schedule, a webhook, another trigger or a call from another flow. A run that waits at a node has not ended. These start nothing and are not recorded:
 
 - a run that an evaluation plays;
 - a refusal that was not stored, such as that of a chat's turn (see [A refused run](fences.md#a-refused-run));

@@ -12,7 +12,7 @@ export interface ClipSource {
   version: { id: number; number: number }
 }
 
-export interface ClipNode extends Omit<GraphNode, 'problems'> {
+export interface ClipNode extends Omit<GraphNode, 'problems' | 'call'> {
   at: { x: number; y: number }
 }
 
@@ -41,7 +41,7 @@ export function clipOf(graph: Graph, ids: readonly string[], places: Positions, 
     v: 1,
     source: { flow: { slug: source.flow.slug, name: source.flow.name }, version: { id: source.version.id, number: source.version.number } },
     nodes: chosen.map((node) => {
-      const { problems: _problems, ...kept } = node
+      const { problems: _problems, call: _call, ...kept } = node
       const place = found.get(node.id)
 
       return {

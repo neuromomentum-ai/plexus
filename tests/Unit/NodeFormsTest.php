@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class NodeFormsTest extends TestCase
 {
-    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes', 'returns'];
+    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes', 'returns', 'given'];
 
     private const SOURCES = ['models', 'providers', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events', 'classes', 'flows'];
 
@@ -18,7 +18,7 @@ class NodeFormsTest extends TestCase
     public static function types(): array
     {
         $types = [];
-        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'output'] as $type) {
+        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'subflow', 'output'] as $type) {
             $types[$type] = [$type];
         }
 
@@ -39,12 +39,15 @@ class NodeFormsTest extends TestCase
                 $this->assertIsString($field['default'], "{$type}.{$field['key']}: default");
                 $this->assertArrayHasKey('template', $field, "{$type}.{$field['key']}: a default goes beside template alone");
             }
-            foreach (['key', 'label', 'kind', 'help'] as $name) {
+            // The help of what a called flow is given names its version, so the dashboard writes it.
+            $worded = ($field['kind'] ?? null) !== 'given';
+            $this->assertSame($worded, array_key_exists('help', $field), "{$type}.{$field['key']}: help");
+            foreach (['key', 'label', 'kind', ...($worded ? ['help'] : [])] as $name) {
                 $this->assertIsString($field[$name] ?? null, "{$type}: {$name}");
                 $this->assertNotSame('', $field[$name]);
             }
             $this->assertContains($field['kind'], self::KINDS);
-            $this->assertStringEndsWith('.', $field['help']);
+            $this->assertStringEndsWith('.', $field['help'] ?? '.');
 
             if (! array_key_exists('options', $field)) {
                 $this->assertNotContains($field['kind'], ['choice', 'names'], "{$type}.{$field['key']} needs options");
@@ -168,6 +171,10 @@ class NodeFormsTest extends TestCase
                 'tool' => ['choice', 'Tool', 'tools', null],
                 'arguments' => ['arguments', 'Arguments', null, null],
             ],
+            'subflow' => [
+                'flow' => ['choice', 'Flow', 'flows', null],
+                'input' => ['given', 'Input', null, null],
+            ],
             'output' => [
                 'text' => ['long_text', 'Text', null, null],
                 'data' => ['values', 'Data', null, null],
@@ -198,6 +205,7 @@ class NodeFormsTest extends TestCase
             'approval.feedback_for' => ['types' => ['agent'], 'none' => 'Nobody'],
             'delay.for' => ['units' => ['minute', 'hour', 'day'], 'required' => true, 'help' => 'How long the run waits, from 1 minute to 30 days. Required.'],
             'guard.use' => ['help' => 'The name of a registered guard. Required.'],
+            'subflow.flow' => ['help' => 'One of the flows here. Its run is played inside this run, and this node goes on when that run has ended.'],
         ];
 
         foreach ($expected as $where => $field) {
@@ -276,7 +284,7 @@ class NodeFormsTest extends TestCase
             foreach ($registry->nodeType($type)->form() as $field) {
                 $this->assertSame(
                     in_array($field['key'], $required[$type] ?? [], true),
-                    str_ends_with($field['help'], ' Required.'),
+                    str_ends_with($field['help'] ?? '', ' Required.'),
                     "{$type}.{$field['key']}",
                 );
             }

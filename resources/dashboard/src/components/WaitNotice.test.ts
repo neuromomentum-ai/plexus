@@ -7,7 +7,7 @@ import { mountsApps } from '../testing'
 
 const wait = (id: number, change: Partial<WaitListed> = {}): WaitListed => ({
   id, node_id: 'review', kind: 'person', round: 1, rounds: 3, question: 'Publish this?', shown: null, due_at: '2026-12-13T14:20:00Z', answer: null, note: null,
-  answered_by: null, answered_at: null, resumed_at: null, step: 3, waiting_since: '2026-12-10T07:00:41Z', run_id: 2040 + id, flow: { slug: 'daily-news', name: 'Daily news' }, ...change,
+  answered_by: null, answered_at: null, resumed_at: null, step: 3, waiting_since: '2026-12-10T07:00:41Z', run: null, run_id: 2040 + id, flow: { slug: 'daily-news', name: 'Daily news' }, ...change,
 })
 
 let router: Router

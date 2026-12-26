@@ -7,10 +7,11 @@ import { focusFirstInvalid } from '../navigation'
 import { inputOf } from '../runInput'
 import { changedPaths, formFieldsOf, inputFrom, stateFrom, untouchedAsRead, type FormState } from '../runInputForm'
 import { alreadyAfter, creditedWords, introWords, newKey, notStarted, RUN_NOW, runOutcome, spentWords } from '../runNow'
-import { KEPT_UNREAD, keptFor, type KeptRead, NOTHING_NAMED, startForm, startOf, UNREAD, withSource } from '../startFields'
+import { keptFor, type KeptRead, startForm, startOf, UNREAD, withSource } from '../startFields'
 import type { RunNowRead } from '../types'
 import FillFromStart from './FillFromStart.vue'
 import InputForm from './InputForm.vue'
+import NothingNamed from './NothingNamed.vue'
 import RunInput from './RunInput.vue'
 import { useModal } from './modal'
 import DialogAlert from './DialogAlert.vue'
@@ -53,8 +54,6 @@ const kept = ref<KeptRead>([])
 const fields = computed(() => (source.value === null ? formFieldsOf(read.value?.takes) : startForm(source.value, kept.value === UNREAD ? [] : kept.value)))
 // Nothing names the fields of the event: there is no form to fill, and the button is off.
 const unknown = computed(() => source.value !== null && fields.value === null)
-// What is said in the place of the form then: that nothing names them, or that the read of them failed.
-const unsaid = computed(() => (kept.value === UNREAD ? KEPT_UNREAD : NOTHING_NAMED))
 // What a firing chosen to fill the form held: its keys the form does not show go with the run, and so does each field
 // the person has not touched since, as the firing held it. Null until a firing is chosen.
 const filled = ref<Record<string, unknown> | null>(null)
@@ -219,9 +218,7 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
       </dl>
 
       <FillFromStart v-if="source !== null && fields !== null" :id="`${ids}-fill`" :slug="slug" kind="firing" :source="source" @fill="fill" />
-      <p v-if="unknown" class="m-0 rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5" :class="wrapClass">
-        {{ unsaid.before }}<code class="font-mono text-[13px]">{{ source!.name }}</code>{{ unsaid.after }}
-      </p>
+      <NothingNamed v-if="unknown" :name="source!.name" :unread="kept === UNREAD" />
       <InputForm v-else-if="fields !== null" :id="`${ids}-input`" ref="form" :model-value="state" :fields="fields" :problems="problems" @update:model-value="stateEdited" />
       <RunInput v-else :id="ids" ref="input" v-model="typed" :problem="null" />
 

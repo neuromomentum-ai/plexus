@@ -10,6 +10,7 @@ use Illuminate\Support\Str;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Resources\ChainResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
+use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -19,13 +20,14 @@ use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Runs\WaitKind;
 
 /** The runs and a run's steps, for the dashboard: a read, which writes nothing. */
 class RunsController
 {
     private const PER_PAGE = 50;
 
-    public function index(Request $request, RunResource $resource): JsonResponse
+    public function index(Request $request, RunResource $resource, WaitResource $waits): JsonResponse
     {
         $query = Run::query();
         $page = 1;
@@ -47,9 +49,10 @@ class RunsController
             ->get();
 
         $latest = $this->latestWaits($runs);
+        $called = $waits->runs($latest);
 
         return response()->json([
-            'runs' => $runs->map(fn (Run $run) => $resource->summary($run, $latest[$run->getKey()] ?? null))->all(),
+            'runs' => $runs->map(fn (Run $run) => $resource->summary($run, $latest->get($run->getKey()), $called))->all(),
             'page' => $page,
             'pages' => max(1, intdiv($total + self::PER_PAGE - 1, self::PER_PAGE)),
             'total' => $total,
@@ -73,27 +76,36 @@ class RunsController
 
     /**
      * The latest wait of each waiting run of the page, by run id, in one query; those runs get their versions' graphs
-     * in another. Nothing is read when the page holds no waiting run, or the waits' migration has not run.
+     * in another, and `shown` is read, in one more, of the waits for a run alone. Nothing is read when the page holds no
+     * waiting run, or the waits' migration has not run.
      *
      * @param  Collection<int, Run>  $runs
-     * @return array<int, Wait>
+     * @return Collection<int, Wait>
      */
-    private function latestWaits(Collection $runs): array
+    private function latestWaits(Collection $runs): Collection
     {
         $waiting = $runs->where('status', RunStatus::WAITING);
         if ($waiting->isEmpty() || ! Wait::migrated()) {
-            return [];
+            return new Collection;
         }
 
         // The graph says how many rounds an approval allows.
         $waiting->load('version:id,number,hash,graph');
 
-        return Wait::query()
+        $latest = Wait::query()
             ->whereIn('run_id', $waiting->modelKeys())
             ->orderBy('id')
             ->get(['id', 'run_id', 'node_id', 'kind', 'round', 'due_at', 'answer', 'answered_at', 'resumed_at'])
-            ->keyBy('run_id')
-            ->all();
+            ->keyBy('run_id');
+
+        $forARun = $latest->where('kind', WaitKind::RUN);
+        if ($forARun->isNotEmpty()) {
+            // A run's id there; the text a person is shown may be long.
+            $shown = Wait::query()->whereKey($forARun->modelKeys())->pluck('shown', 'id');
+            $forARun->each(fn (Wait $wait) => $wait->setAttribute('shown', $shown->get($wait->getKey())));
+        }
+
+        return $latest;
     }
 
     /**
@@ -191,7 +203,7 @@ class RunsController
             'chain' => 'chain must be a whole number.',
             'thread' => 'thread must be a thread id.',
             'status' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            'triggered_by' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow or unattended.',
+            'triggered_by' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow or unattended.',
             'from', 'to', 'page' => ListParameters::sentence($name),
             default => 'version must be a whole number.',
         };

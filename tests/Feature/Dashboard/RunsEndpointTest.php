@@ -295,6 +295,17 @@ class RunsEndpointTest extends TestCase
         $this->assertSame([$ended->getKey()], $this->ids('?triggered_by=unattended'));
     }
 
+    // Fails without: StartedBy::SUBFLOW in StartedBy::ALL and StartedBy::UNATTENDED, which the filter reads
+    public function test_a_run_a_flow_called_is_listed_by_its_word_and_as_unattended(): void
+    {
+        $version = $this->decide();
+        $this->addRun($version, ['triggered_by' => 'manual']);
+        $called = $this->addRun($version, ['triggered_by' => 'subflow']);
+
+        $this->assertSame([$called->getKey()], $this->ids('?triggered_by=subflow'));
+        $this->assertSame([$called->getKey()], $this->ids('?triggered_by=unattended'));
+    }
+
     public function test_the_filter_and_the_detail_of_an_expired_run_close_nothing(): void
     {
         $version = $this->decide();
@@ -450,8 +461,8 @@ class RunsEndpointTest extends TestCase
             '?status[]=done' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             '?status[]=expired' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
             '?status=Unwell' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow or unattended.',
-            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow or unattended.',
+            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow or unattended.',
+            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow or unattended.',
             '?from=yesterday' => 'from must be a date as YYYY-MM-DD.',
             '?from=2026-02-30' => 'from must be a date as YYYY-MM-DD.',
             '?to=2026-13-01' => 'to must be a date as YYYY-MM-DD.',
@@ -752,7 +763,7 @@ class RunsEndpointTest extends TestCase
         $this->assertSame([
             'id', 'status', 'failure', 'flow', 'version', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'asked', 'answered', 'ended_at',
             'called_model', 'expired', 'wait', 'finished_at', 'input', 'output', 'error', 'fixed', 'caller', 'tag', 'thread_id', 'thread', 'evaluation', 'steps',
-            'queued_at', 'expires_at', 'expired_error', 'running_ms', 'abandoned', 'waits', 'late',
+            'queued_at', 'expires_at', 'expired_error', 'running_ms', 'abandoned', 'waits', 'late', 'awaited_by',
         ], array_keys($detail));
         $this->assertSame(['slug' => 'decide', 'name' => Flow::where('slug', 'decide')->value('name')], $detail['flow']);
         $this->assertSame(['id' => $version->getKey(), 'number' => 1, 'hash' => $version->hash], $detail['version']);
@@ -772,7 +783,7 @@ class RunsEndpointTest extends TestCase
 
         $this->assertSame($steps->pluck('sequence')->all(), array_column($detail['steps'], 'sequence'));
         $this->assertSame($steps->pluck('node_id')->all(), array_column($detail['steps'], 'node_id'));
-        $keys = ['sequence', 'node_id', 'type', 'port', 'duration_ms', 'cost_usd', 'provider', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'input', 'output', 'error', 'failure', 'loaded_skills', 'turns', 'kept_skills', 'running_ms'];
+        $keys = ['sequence', 'node_id', 'type', 'port', 'duration_ms', 'cost_usd', 'provider', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'input', 'output', 'error', 'failure', 'loaded_skills', 'turns', 'kept_skills', 'running_ms', 'called', 'said'];
         foreach ($detail['steps'] as $step) {
             $this->assertSame($keys, array_keys($step));
         }
@@ -827,7 +838,7 @@ class RunsEndpointTest extends TestCase
         $this->assertSame(
             ['sequence' => 1, 'node_id' => 'start', 'type' => 'trigger.manual', 'port' => null, 'duration_ms' => null, 'cost_usd' => null, 'provider' => null, 'model' => null,
                 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'input' => null, 'output' => null, 'error' => null, 'failure' => null,
-                'loaded_skills' => [], 'turns' => null, 'kept_skills' => [], 'running_ms' => 5000],
+                'loaded_skills' => [], 'turns' => null, 'kept_skills' => [], 'running_ms' => 5000, 'called' => null, 'said' => false],
             $detail['steps'][0],
         );
     }
@@ -1225,8 +1236,8 @@ class RunsEndpointTest extends TestCase
         $listed = fn () => collect($this->getJson('/plexus/api/runs')->assertOk()->json('runs'))->keyBy('id');
         $runs = $listed();
 
-        $this->assertSame(['kind' => 'person', 'round' => 1, 'rounds' => 3, 'due_at' => now()->addDays(3)->utc()->toIso8601String(), 'late_minutes' => null], $runs[$news->getKey()]['wait']);
-        $this->assertSame(['kind' => 'time', 'round' => 1, 'rounds' => null, 'due_at' => now()->addHours(2)->utc()->toIso8601String(), 'late_minutes' => null], $runs[$later->getKey()]['wait']);
+        $this->assertSame(['kind' => 'person', 'round' => 1, 'rounds' => 3, 'due_at' => now()->addDays(3)->utc()->toIso8601String(), 'late_minutes' => null, 'run' => null], $runs[$news->getKey()]['wait']);
+        $this->assertSame(['kind' => 'time', 'round' => 1, 'rounds' => null, 'due_at' => now()->addHours(2)->utc()->toIso8601String(), 'late_minutes' => null, 'run' => null], $runs[$later->getKey()]['wait']);
         $this->assertNull($runs[$done->getKey()]['wait']);
 
         $this->waitOf($news)->update(['due_at' => now()->subMinutes(7)]);

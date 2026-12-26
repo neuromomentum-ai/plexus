@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import type { Graph } from '../graph/edit'
+import { inputField } from './fields/testing'
+import type { InputField } from './fields/inputFields'
 import type { Given, GraphNode } from '../types'
 import { sourcesFor, type Source } from '../values/offered'
 import ValueList from './ValueList.vue'
@@ -23,7 +25,7 @@ const silent = (start: GraphNode): Graph => ({
 const { mount, unmount } = mountsApps()
 
 /** Mounts the list as a field opens it: a choice or a close is kept, and a close takes the list away. */
-async function shown(sources: Source[]): Promise<{ root: HTMLElement; chosen: string[]; closed: () => number }> {
+async function shown(sources: Source[], field?: InputField): Promise<{ root: HTMLElement; chosen: string[]; closed: () => number }> {
   const held = reactive({ open: true })
   const chosen: string[] = []
   let closes = 0
@@ -34,6 +36,7 @@ async function shown(sources: Source[]): Promise<{ root: HTMLElement; chosen: st
             id: 'prompt',
             sources,
             at: null,
+            field,
             onChoose: (path: string) => chosen.push(path),
             onClose: () => {
               closes++
@@ -442,5 +445,63 @@ describe('the list as a whole', () => {
 
     expect(removed.mock.calls.some(([type]) => type === 'mouseup')).toBe(true)
     removed.mockRestore()
+  })
+})
+
+describe('the list of values for a field', () => {
+  /** A line whose agent `sort` gives a text, a whole number and a list of texts, opened at `write` for the field. */
+  const typed: Graph = {
+    nodes: [
+      givingNode('start', 'trigger.manual', [], true),
+      givingNode('sort', 'agent', [{ path: 'title', type: 'string' }, { path: 'count', type: 'integer' }, { path: 'tags', type: 'string', list: true }]),
+      givingNode('write', 'agent', AGENT),
+    ],
+    edges: [link('start', 'sort'), link('sort', 'write')],
+  }
+  const TAGS = inputField('tags', { list: true })
+  const own = (): Source[] => sourcesFor(typed, 'write').filter((source) => source.key === 'sort')
+  const pale = (root: HTMLElement): string[] => [...root.querySelectorAll('[role="option"][aria-disabled="true"]')].map((row) => row.firstElementChild!.textContent!)
+  const rowOf = (root: HTMLElement, words: string): HTMLElement => [...root.querySelectorAll<HTMLElement>('[role="option"]')].find((row) => row.firstElementChild!.textContent === words)!
+
+  // Fails without: a value of another type than the field's shown pale, in its place among the rest.
+  it('marks the values of another type than the field', async () => {
+    const { root } = await shown(own(), TAGS)
+
+    expect(pale(root)).toEqual(['title', 'count'])
+  })
+
+  // Fails without: a pale value chosen by a press.
+  it('chooses no pale value by a press, and stays open', async () => {
+    const { root, chosen, closed } = await shown(own(), TAGS)
+    rowOf(root, 'count').click()
+
+    expect(chosen).toEqual([])
+    expect(closed()).toBe(0)
+
+    rowOf(root, 'tags').click()
+
+    expect(chosen).toEqual(['nodes.sort.tags'])
+  })
+
+  // Fails without: a pale value chosen by Enter where the arrows stand at it.
+  it('chooses no pale value by Enter', async () => {
+    const { root, chosen } = await shown(own(), TAGS)
+    await press(box(root), 'ArrowDown')
+    await press(box(root), 'Enter')
+
+    expect(chosen).toEqual([])
+
+    await press(box(root), 'ArrowDown')
+    await press(box(root), 'ArrowDown')
+    await press(box(root), 'Enter')
+
+    expect(chosen).toEqual(['nodes.sort.tags'])
+  })
+
+  // Fails without: every value offered as it is where no field is given.
+  it('marks none with no field', async () => {
+    const { root } = await shown(own())
+
+    expect(pale(root)).toEqual([])
   })
 })

@@ -1,17 +1,19 @@
 import { sameConfig } from '../graph/edit'
-import { clone, isObject, same } from '../plain'
+import { clone, isObject, same, without } from '../plain'
 import { changedStill, leftOrSent } from '../runInputForm'
 import { approvalsForm, writeApprovals } from './approvals'
+import type { ByNodeForm } from './byNode'
 import { writeCheck } from './checks'
 import { writeExample, type ExampleForm } from './examples'
 import { filledTurn, givenOf, nextRuleKey, nextTurnKey, plainRules, toSetPayload, writeTurn, type CaseForm, type JudgeForm, type Rule, type SetForm, type TurnForm } from './form'
+import { subflowsForm, writeSubflows } from './subflows'
 
 /** The forms of a case and of the case set as the browser keeps them: without what the server says of them, and without the keys their rows are drawn by. */
 
 /** Raised when `KeptCase` changes, so a draft of the shape before is shown and not opened. */
-export const CASE_SHAPE = 1
+export const CASE_SHAPE = 2
 /** Raised when `KeptSet` or `KeptCase` changes. */
-export const SET_SHAPE = 1
+export const SET_SHAPE = 2
 
 /** A turn with what a save would send of it, which is read again where the newest version names other fields. */
 type KeptTurn = Omit<TurnForm, 'key'> & { written: unknown }
@@ -39,12 +41,13 @@ const heldCounts = (example: ExampleForm): number[] => [example, ...(Array.isArr
 
 /** The keys stand in one order, however the form was made: forms are compared as JSON. */
 export function keptCase(form: CaseForm): KeptCase {
-  const { id, group, turns, approvals, checks, good, bad, rest } = form
+  const { id, group, turns, approvals, subflows, checks, good, bad, rest } = form
 
   return {
     id,
     group,
     approvals,
+    subflows,
     checks,
     good,
     bad,
@@ -83,19 +86,30 @@ function resumedTurn({ written, ...held }: KeptTurn, at: number, now: CaseForm):
   )
 }
 
+/** A part by nodes as it was `left`, at the nodes asked for `now`, or the one read now where that is no edit. */
+function resumedByNode<Node extends { id: string }, Row>(
+  left: ByNodeForm<Node, Row>,
+  now: ByNodeForm<Node, Row>,
+  form: (read: unknown, nodes: readonly Node[]) => ByNodeForm<Node, Row>,
+  write: (part: ByNodeForm<Node, Row>) => unknown,
+): ByNodeForm<Node, Row> {
+  const asked = (part: ByNodeForm<Node, Row>) => part.nodes.map((node) => without(node, ['rows']))
+
+  return leftOrRead(same(asked(left), asked(now)) ? left : form(write(left), now.nodes), now, write)
+}
+
 /**
- * The kept case in the form as it is read `now`: its turns by the fields read now, its answers at the approvals asked for
- * now. A check, an example or the answers that are by now what they were left as are those read.
+ * The kept case in the form as it is read `now`: its turns by the fields read now, its answers and results at the nodes
+ * asked for now. A check, an example or a part by nodes that is by now what it was left as is the one read.
  */
-export function resumedCase({ turns, approvals: answers, ...held }: KeptCase, now: CaseForm): CaseForm {
-  const nodes = now.approvals.nodes.map((node) => node.id)
-  const approvals = same(nodes, answers.nodes.map((node) => node.id)) ? answers : approvalsForm(writeApprovals(answers), nodes)
+export function resumedCase({ turns, approvals, subflows, ...held }: KeptCase, now: CaseForm): CaseForm {
   const examples = (kind: 'good' | 'bad'): ExampleForm[] => held[kind].map((example, at) => leftOrRead(example, now[kind][at], writeExample, heldCounts))
 
   return {
     ...held,
     turns: turns.map((turn, at) => resumedTurn(turn, at, now)),
-    approvals: leftOrRead(approvals, now.approvals, writeApprovals),
+    approvals: resumedByNode(approvals, now.approvals, approvalsForm, writeApprovals),
+    subflows: resumedByNode(subflows, now.subflows, subflowsForm, writeSubflows),
     checks: held.checks.map((check, at) => leftOrRead(check, now.checks[at], writeCheck)),
     good: examples('good'),
     bad: examples('bad'),

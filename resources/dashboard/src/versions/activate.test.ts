@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { wordsOf } from '../lineParts'
 import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, triggerOffLine, triggerOnLine, timesMisfitLines, misfitParts, triggerOnParagraph, refusalLines, unopenedWords, useActivate, VERSIONS_UNREAD } from './activate'
-import type { ActivatedVersion, GraphNode, Overrule, PassedBy } from '../types'
+import type { ActivatedVersion, Callers, GraphNode, Overrule, PassedBy } from '../types'
 import { TRIGGER_QUEUE, TRIGGER_WAS_ON } from '../testing'
 
 describe('overruleLines', () => {
@@ -312,7 +312,8 @@ describe('useActivate', () => {
   type Read = NonNullable<ReturnType<Parameters<typeof useActivate>[0]['read']>>
   const pressed = { id: 7, number: 4 }
   const row = (state: string): NonNullable<Read['version']> => ({ id: 7, number: 4, state, passed_by: null })
-  const readOf = (over: Partial<Read> = {}): Read => ({ version: row('draft'), may: true, why: null, flow: 'Greeter', active: 3, ...over })
+  const CALLERS: Callers = { versions: 0, flows: 0, shown: [], more: 0 }
+  const readOf = (over: Partial<Read> = {}): Read => ({ version: row('draft'), may: true, why: null, flow: 'Greeter', active: 3, callers: CALLERS, ...over })
 
   /** A page with a `main` holding its heading, and a button that holds the focus as the press leaves it. */
   function page(): { heading: HTMLElement; button: HTMLButtonElement } {
@@ -418,7 +419,7 @@ describe('useActivate', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
-  // Fails without: activate() opening the dialog with the version, the flow and the active number as read again.
+  // Fails without: activate() opening the dialog with the version, the flow, the active number and the callers as read again.
   it('opens the dialog with what was read again, and says nothing', async () => {
     const { button } = page()
     const open = vi.fn()
@@ -427,7 +428,7 @@ describe('useActivate', () => {
 
     await activation.activate(pressed, null)
 
-    expect(open).toHaveBeenCalledWith(found.version, 'Greeter', 3)
+    expect(open).toHaveBeenCalledWith(found.version, 'Greeter', 3, CALLERS)
     expect(activation.activated.value).toBe('')
     expect(activation.saidOn.value).toBeNull()
     expect(document.activeElement).toBe(button)
@@ -470,7 +471,7 @@ describe('useActivate', () => {
     expect(document.activeElement).toBe(button)
   })
 
-  // Fails without: wasActivated() reading again before the words, saying them on the card activated and focusing the heading; forget() taking them back.
+  // Fails without: wasActivated() reading again before the words, saying them on the card activated, the callers' line kept apart, and focusing the heading; forget() taking them back.
   it('reads again after an activation, then says it on its card and focuses the heading; forget() takes it back', async () => {
     const { heading } = page()
     const order: string[] = []
@@ -489,18 +490,21 @@ describe('useActivate', () => {
       flow: { slug: 'greeter', name: 'Greeter', active_version: null },
       retired: null,
       notes: ['The queue is not running.'],
+      callers: { active: 1, passed: 0, later: false },
     }
 
     await activation.wasActivated(answer)
 
     expect(order).toEqual(['read with ""'])
     expect(activation.activated.value).toBe(activatedWords(5, ['The queue is not running.']))
+    expect(activation.activatedAfter.value).toBe('1 active version of another flow goes on calling an earlier version.')
     expect(activation.saidOn.value).toBe(5)
     expect(document.activeElement).toBe(heading)
 
     activation.forget()
 
     expect(activation.activated.value).toBe('')
+    expect(activation.activatedAfter.value).toBeNull()
     expect(activation.saidOn.value).toBeNull()
   })
 
@@ -510,11 +514,13 @@ describe('useActivate', () => {
     let came: (value: boolean) => void = () => {}
     const activation = useActivate({ readAgain: () => new Promise<boolean>((resolve) => (came = resolve)), read: () => readOf(), open: vi.fn() })
     activation.activated.value = 'Version 3 is active.'
+    activation.activatedAfter.value = '1 passed version can no longer be activated.'
     activation.saidOn.value = 3
 
     const press = activation.activate(pressed, null)
 
     expect(activation.activated.value).toBe('')
+    expect(activation.activatedAfter.value).toBeNull()
     expect(activation.saidOn.value).toBeNull()
     came(true)
     await press

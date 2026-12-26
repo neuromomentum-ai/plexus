@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use NeuroMomentum\Plexus\Evaluation\Overruling;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Runs\WaitKind;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
@@ -40,6 +41,29 @@ class Wait extends Model
     public function flow(): BelongsTo
     {
         return $this->belongsTo(Flow::class);
+    }
+
+    /** The id of the run a wait of kind `run` waits for; null for any other kind. */
+    public function awaited(): ?int
+    {
+        return $this->kind === WaitKind::RUN && $this->shown !== null ? (int) $this->shown : null;
+    }
+
+    /**
+     * The open wait of the run that called $called and waits for it; null where none does. A run that nothing called
+     * costs no statement.
+     *
+     * @internal
+     */
+    public static function waitingFor(Run $called): ?self
+    {
+        if ($called->triggered_by !== StartedBy::SUBFLOW || $called->origin_run_id === null) {
+            return null;
+        }
+        $wait = self::query()->useWritePdo()->where('run_id', $called->origin_run_id)->where('kind', WaitKind::RUN)->whereNull('answer')
+            ->first(['id', 'run_id', 'flow_id', 'kind', 'shown']);
+
+        return $wait?->awaited() === $called->getKey() ? $wait : null;
     }
 
     /**

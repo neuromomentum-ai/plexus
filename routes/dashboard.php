@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use NeuroMomentum\Plexus\Http\Controllers\CallsController;
 use NeuroMomentum\Plexus\Http\Controllers\CasesController;
 use NeuroMomentum\Plexus\Http\Controllers\DocumentsController;
 use NeuroMomentum\Plexus\Http\Controllers\EvaluatingController;
@@ -131,6 +132,10 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     Route::post('api/versions/{id}/documents', [DocumentsController::class, 'store'])
         ->middleware('plexus.can:editPlexus')
         ->name('plexus.api.versions.documents');
+    // Drafts a version again with the versions of other flows it would call now, for one who edits.
+    Route::post('api/versions/{id}/calls', [CallsController::class, 'store'])
+        ->middleware('plexus.can:editPlexus')
+        ->name('plexus.api.versions.calls');
     // Makes a version the one its flow runs: what the host lets run in production has an ability of its own.
     Route::post('api/versions/{id}/activate', [VersionsController::class, 'activate'])
         ->middleware('plexus.can:activatePlexus')

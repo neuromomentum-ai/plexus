@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Finite;
 use NeuroMomentum\Plexus\Dashboard\NewFlow;
+use NeuroMomentum\Plexus\Dashboard\Resources\CallersResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\CaseResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\FenceResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\FlowResource;
@@ -102,7 +103,7 @@ class FlowsController
         return response()->json($fences->page($flow, $page));
     }
 
-    public function versions(Request $request, string $slug, VersionResource $resource): JsonResponse
+    public function versions(Request $request, string $slug, VersionResource $resource, CallersResource $callers): JsonResponse
     {
         $flow = Flow::bySlug($slug);
 
@@ -116,6 +117,8 @@ class FlowsController
             'flow' => ['slug' => $flow->slug, 'name' => $flow->name],
             // Every version's evaluations, and the overrules of those they follow, in one query each, not one a version.
             'versions' => $resource->summaries($versions),
+            // Said by the dialog that activates a version.
+            'callers' => $callers->of($flow, $versions),
             // Asked once for the list: the page shows or hides every card's export link, edit, activate and evaluate by it.
             'can' => [
                 'export' => Abilities::allows($request, 'exportPlexus'),
@@ -162,9 +165,12 @@ class FlowsController
 
         $check = Graph::check($graph, $registry);
         $problems = NodeProblems::merged([], $check['nodes']);
+        // Asked before the pieces are judged: it reads all the called flows together, and the pieces then find them known.
+        $calling = Version::subflowProblems($nodes, $flow);
         $unread = $this->unread($graph, $registry, $from);
         $problems = NodeProblems::merged($problems, $unread['nodes']);
         $problems = NodeProblems::merged($problems, Version::unknownKnowledge($nodes, array_keys($knowledge)));
+        $problems = NodeProblems::merged($problems, $calling);
         // The library's current text of each skill the agents name, else the copy of the version edited from. A graph
         // that names none reads nothing: no query, no directory.
         $copies = Version::copiesFor($nodes, new Library, $from);

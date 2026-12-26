@@ -4,11 +4,12 @@ import type { Graph } from '../../graph/edit'
 import type { Field, TypedName } from '../../types'
 import type { PieceLook } from '../../values/editor'
 import { pieceState, sourcesFor } from '../../values/offered'
-import { drawable, inWords, pathWords, piecesOf, sourceOf } from '../../values/path'
+import { drawable, goneLines, pathWords, piecesOf, sourceOf } from '../../values/path'
 import { askedFrom, changedAt, takenBack, type Place } from '../../values/refocus'
 import { ariaDescribedBy } from './ids'
 import Note from './Note.vue'
-import { labelClass, noteClass, wideButtonClass } from './style'
+import { fieldNameClass, labelClass, noteClass, wideButtonClass } from './style'
+import { wrapClass } from '../../style'
 import { textFrom, textNote, textShown } from './values'
 import ValueTextBox from './ValueTextBox.vue'
 import { wideHeading } from './wide'
@@ -34,6 +35,8 @@ const props = defineProps<{
   rows?: number
   /** The label is a name, drawn in the code font. */
   code?: boolean
+  /** The name in the weight of the names of an input's fields. */
+  strong?: boolean
   /** The type of the value in words, said beside the label. */
   type?: string
   /** A fault of the field as a whole, said under it, and its box drawn refused. */
@@ -82,7 +85,7 @@ const paths = computed(() => new Set(piecesOf(text.value).map((piece) => piece.p
 /** The field's own fault, then the node's problems that name a path it holds, said with its label and the path in words. */
 const faults = computed(() => [
   ...(props.fault === undefined ? [] : [props.fault]),
-  ...props.problems.filter((problem) => paths.value.has(/^reads (\S+), and /.exec(problem)?.[1] ?? '')).map((problem) => `${props.field.label} ${inWords(problem)}`),
+  ...goneLines(props.field.label, paths.value, props.problems),
 ])
 
 /** Once for each node a piece reads that not every run passes before this one. */
@@ -163,11 +166,13 @@ onBeforeUnmount(() => clearTimeout(pause))
   <div class="flex min-w-0 flex-col gap-1">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="min-w-0"
-        ><span :id="labelId" :class="[labelClass, code ? 'font-mono [overflow-wrap:anywhere]' : '']" @click="fieldBox?.focus()">{{ field.label }}</span
+        ><span :id="labelId" :class="strong ? [fieldNameClass, wrapClass] : [labelClass, code ? 'font-mono [overflow-wrap:anywhere]' : '']" @click="fieldBox?.focus()">{{ field.label }}</span
         ><template v-if="type !== undefined">{{ ' ' }}<span class="text-[13px] leading-[18px] text-muted">{{ type }}</span></template>
       </div>
       <button type="button" :class="wideButtonClass" @click="wideView?.open()">Open{{ ' ' }}<span class="sr-only">{{ field.label }}{{ ' ' }}</span>wide</button>
     </div>
+    <!-- What a form puts between the name and the box, such as the switch of a field; nothing elsewhere. -->
+    <slot />
     <ValueTextBox
       ref="fieldBox"
       :text="first"

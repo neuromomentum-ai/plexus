@@ -7,8 +7,10 @@ use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Graph\Pieces;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -20,6 +22,7 @@ use NeuroMomentum\Plexus\Sources;
 use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\NamedFlows;
 use NeuroMomentum\Plexus\Triggers\Trigger;
+use NeuroMomentum\Plexus\Versions\Pins;
 
 /**
  * A version as the dashboard shows it. A read never writes: the mark is shown as stored (nothing here settles it),
@@ -158,13 +161,45 @@ final class VersionResource
      * One version, its evaluations and how many plays of the evaluation it follows are overruled: no note is read, so
      * a flow's band says nothing of who overruled and why.
      *
+     * @param  Graph|list<string>|null  $built  as {@see self::built()} answers it, or null to build it here
      * @return array<string, mixed>
      */
-    public function summary(Version $version): array
+    public function summary(Version $version, Graph|array|null $built = null): array
     {
         $followed = $this->evaluation($version);
 
-        return $this->summarised($version, $followed, EvaluationResource::overruledOf($followed[0] === null ? [] : [$followed[0]->getKey()]), null, self::activeId($followed[2]), null);
+        return $this->summarised($version, $followed, EvaluationResource::overruledOf($followed[0] === null ? [] : [$followed[0]->getKey()]), null, self::activeId($followed[2]), null, $built ?? $this->built($version));
+    }
+
+    /**
+     * The graph of the version, or the problems that say why it cannot be built. Each build validates the whole graph
+     * again, so a read builds it once and hands it to all that ask of it.
+     *
+     * @return Graph|list<string>
+     */
+    private function built(Version $version): Graph|array
+    {
+        if (! is_array($version->graph)) {
+            // The engine reads a graph as an object; a stored value of another shape is a problem to tell, not to throw.
+            return ['graph must be an object'];
+        }
+
+        try {
+            return $version->graph($this->registry);
+        } catch (InvalidGraph $e) {
+            return $e->problems();
+        }
+    }
+
+    /**
+     * Whether a component other than a called flow has changed; null where the version's summary cannot say of any.
+     *
+     * @param  array<string, mixed>  $summary
+     * @param  Graph|list<string>  $built
+     */
+    private static function otherChanged(Version $version, array $summary, Graph|array $built): ?bool
+    {
+        return $built instanceof Graph && $summary['components_changed'] === true ? $version->otherComponentsChangedWith($built) : $summary['components_changed'];
     }
 
     /** The id of the flow's active version, as the flow read holds it: null with none, and when the flow is gone. */
@@ -195,6 +230,8 @@ final class VersionResource
 
         $followed = $this->followedOf($list);
         $this->knowNamed($list, $followed);
+        app(Pins::class)->know($list);
+        $calls = app(CallsResource::class);
         $latest = $this->latestOf($list, $followed);
 
         $evaluations = self::evaluationsOf(array_keys($list));
@@ -205,9 +242,17 @@ final class VersionResource
         $counts = array_map(fn (array $read) => $read['overruled'], $overrules);
 
         // The flow each version's evaluation was found with is the one its pass is weighed against again.
-        return array_values(array_map(fn (Version $version) => $this->summarised($version, $followed[$version->getKey()], $counts, $evaluations[$version->getKey()], self::activeId($followed[$version->getKey()][2]), $latest[$version->getKey()])
-            + ['passed_by' => $this->passedBy($passes->get($version->passedById() ?? 0), $overrules, $followed[$version->getKey()][2])]
-            + ['held_skills' => $this->heldSkills($version)], $list));
+        return array_values(array_map(function (Version $version) use ($followed, $counts, $evaluations, $latest, $passes, $overrules, $calls) {
+            $built = $this->built($version);
+            $row = $this->summarised($version, $followed[$version->getKey()], $counts, $evaluations[$version->getKey()], self::activeId($followed[$version->getKey()][2]), $latest[$version->getKey()], $built);
+
+            return $row + [
+                'passed_by' => $this->passedBy($passes->get($version->passedById() ?? 0), $overrules, $followed[$version->getKey()][2]),
+                'held_skills' => $this->heldSkills($version),
+                'calls' => $calls->of($version),
+                'other_components_changed' => self::otherChanged($version, $row, $built),
+            ];
+        }, $list));
     }
 
     /**
@@ -382,9 +427,10 @@ final class VersionResource
      * @param  array{evaluations: list<array{id: int, status: string}>, evaluations_count: int}|null  $evaluations  read for a list, or null to read them here
      * @param  int|null  $activeId  the id of the flow's active version, as the flow the evaluation was found with holds it (null with none, or no flow)
      * @param  array{evaluation: ?Evaluation, abandoned: bool}|null  $latest  the version's latest evaluation and its abandoned mark, read for a list, or null to read it here
+     * @param  Graph|list<string>  $built  as {@see self::built()} answers it
      * @return array<string, mixed>
      */
-    private function summarised(Version $version, array $followed, array $overruled, ?array $evaluations, ?int $activeId, ?array $latest): array
+    private function summarised(Version $version, array $followed, array $overruled, ?array $evaluations, ?int $activeId, ?array $latest, Graph|array $built): array
     {
         $readable = true;
         $problems = [];
@@ -398,15 +444,12 @@ final class VersionResource
 
         $graph = $version->graph;
 
-        if (! is_array($graph)) {
-            // The engine reads a graph as an object; a stored value of another shape is a problem to tell, not to throw.
+        if (is_array($built)) {
             $readable = false;
-            $problems = ['graph must be an object'];
+            $problems = $built;
         } else {
             try {
-                // Built once and asked everything: each build validates the whole graph again.
-                $built = $version->graph($this->registry);
-                $callsModel = $built->callsModel();
+                $callsModel = $version->callsModelWith($built);
                 $changed = $version->componentsChangedWith($built);
                 // Asked as stored: a reading settles no mark.
                 $why = $version->whyNotActivatableAsStoredWith($built, $activeId);
@@ -575,7 +618,9 @@ final class VersionResource
         usort($held, 'strcmp');
 
         $passed = $version->passedBy();
-        $summary = $this->summary($version);
+        $built = $this->built($version);
+        $summary = $this->summary($version, $built);
+        $calls = app(CallsResource::class);
 
         return $summary + [
             // Who set a judge's flag aside on the pass the mark rests on, and why: what activating it stands on.
@@ -585,7 +630,10 @@ final class VersionResource
                 'name' => $flow?->name,
                 'active_version' => $this->active($active, $version, $summary),
             ],
-            'graph' => GraphResource::of($version->graph, $this->registry),
+            'graph' => GraphResource::of($version->graph, $this->registry, (new Pieces($this->registry, returns: app(Pins::class)->returns($version)))->of($version->graph)),
+            'calls' => $calls->of($version, takes: true),
+            'other_components_changed' => self::otherChanged($version, $summary, $built),
+            'called_approvals' => $calls->approvals($version),
             // An empty map is an object in JSON.
             'positions' => (object) $version->positions(),
             'knowledge' => $names,

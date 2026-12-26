@@ -1,5 +1,6 @@
 /** The readings of nodes given new ids, rewritten where a setting holds them: pure, so each is tested alone. */
 import type { Field, GraphNode } from '../types'
+import { entryForm } from '../values/entry'
 import { piecesOf, STATES } from '../values/path'
 import { holds } from './reads'
 import { isObject } from '../plain'
@@ -40,6 +41,13 @@ function inText(text: string, ids: ReadonlyMap<string, string>): string {
   return at === 0 ? text : written + text.slice(at)
 }
 
+/** The map with each of its values as `one` gives it; the very map where none changes. */
+function mapped(map: Config, one: (value: unknown, key: string) => unknown): Config {
+  const next = Object.entries(map).map(([key, value]): [string, unknown] => [key, one(value, key)])
+
+  return next.every(([key, value]) => value === map[key]) ? map : Object.fromEntries(next)
+}
+
 /** The value with every string in it read by `inText`; the very value where none changes. */
 function walked(value: unknown, ids: ReadonlyMap<string, string>): unknown {
   if (typeof value === 'string') {
@@ -52,13 +60,7 @@ function walked(value: unknown, ids: ReadonlyMap<string, string>): unknown {
     return next.every((inner, at) => inner === value[at]) ? value : next
   }
 
-  if (isObject(value)) {
-    const next = Object.entries(value).map(([key, inner]): [string, unknown] => [key, walked(inner, ids)])
-
-    return next.every(([key, inner]) => inner === value[key]) ? value : Object.fromEntries(next)
-  }
-
-  return value
+  return isObject(value) ? mapped(value, (inner) => walked(inner, ids)) : value
 }
 
 /** A condition's cases, a list or a map by port, with each case's bare `path` moved. */
@@ -79,13 +81,26 @@ function casesMoved(cases: unknown, ids: ReadonlyMap<string, string>): unknown {
     return next.every((found, at) => found === cases[at]) ? cases : next
   }
 
-  if (isObject(cases)) {
-    const next = Object.entries(cases).map(([port, found]): [string, unknown] => [port, one(found)])
+  return isObject(cases) ? mapped(cases, one) : cases
+}
 
-    return next.every(([port, found]) => found === cases[port]) ? cases : Object.fromEntries(next)
+/** A sub-flow's `input`, or a group's own entries, with each text and chosen path moved; a fixed value and what is no map as they are. */
+function givenMoved(entries: unknown, ids: ReadonlyMap<string, string>): unknown {
+  const one = (entry: unknown): unknown => {
+    if (typeof entry === 'string') {
+      return inText(entry, ids)
+    }
+
+    const given = entryForm(entry)
+
+    if (given?.form === 'path' && typeof given.held === 'string') {
+      return mapped(entry as Config, (path) => moved(path as string, ids))
+    }
+
+    return given?.form === 'fields' ? mapped(entry as Config, (fields) => givenMoved(fields, ids)) : entry
   }
 
-  return cases
+  return isObject(entries) ? mapped(entries, one) : entries
 }
 
 /** The value of a field of the form with each node it names moved: its own id, or the fields of a group or of each row. */
@@ -109,13 +124,11 @@ function carried(value: unknown, field: Field, ids: ReadonlyMap<string, string>)
 
 /** The settings with each one the form names given through `carried`; the very settings where none changes. */
 function byForm(config: Config, form: readonly Field[], ids: ReadonlyMap<string, string>): Config {
-  const next = Object.entries(config).map(([key, value]): [string, unknown] => {
+  return mapped(config, (value, key) => {
     const field = form.find((found) => found.key === key)
 
-    return [key, field === undefined ? value : carried(value, field, ids)]
+    return field === undefined ? value : carried(value, field, ids)
   })
-
-  return next.every(([key, value]) => value === config[key]) ? config : Object.fromEntries(next)
 }
 
 /**
@@ -133,8 +146,14 @@ export function reread(config: Record<string, unknown>, ids: ReadonlyMap<string,
       return [key, value]
     }
 
-    const read = walked(value, ids)
     const field = form.find((found) => found.key === key)
+
+    // A fixed value is given to the called run as it is, and never read for placeholders.
+    if (field?.kind === 'given') {
+      return [key, givenMoved(value, ids)]
+    }
+
+    const read = walked(value, ids)
 
     return [key, field === undefined ? read : carried(read, field, ids)]
   })

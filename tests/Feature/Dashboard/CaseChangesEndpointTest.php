@@ -187,6 +187,21 @@ class CaseChangesEndpointTest extends TestCase
         $this->assertContains(['what' => 'The case declining-1, its approvals', 'was' => '1', 'became' => '2'], $rows);
     }
 
+    // Fails without: a change of what a case's called flows answer said among its rows, counted by nodes.
+    public function test_a_change_of_a_cases_subflows_is_said(): void
+    {
+        $this->flow();
+        $set = $this->fixture();
+        $set['cases'][0]['subflows'] = ['note' => ['refused']];
+        $this->store($set);
+        $set['cases'][0]['subflows']['thanks'] = ['failed'];
+        $this->store($set);
+
+        $rows = $this->getJson('/plexus/api/flows/decide/case-changes')->assertOk()->json('data.0.changes');
+
+        $this->assertContains(['what' => 'The case declining-1, what its called flows answer', 'was' => '1', 'became' => '2'], $rows);
+    }
+
     public function test_more_than_ten_cases_changed_are_one_whole_set_row(): void
     {
         $this->flow();

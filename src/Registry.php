@@ -13,6 +13,8 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Nodes\Fields;
 use NeuroMomentum\Plexus\Nodes\NodeType;
+use NeuroMomentum\Plexus\Nodes\SubflowNode;
+use NeuroMomentum\Plexus\Nodes\Waits;
 use NeuroMomentum\Plexus\Triggers\EventSource;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
 
@@ -72,6 +74,18 @@ class Registry
     public function has(string $type): bool
     {
         return isset($this->nodes[$type]);
+    }
+
+    /**
+     * Whether a node of this type waits by itself; one that calls a flow waits only where the run it called does.
+     *
+     * @internal
+     */
+    public function waits(string $type): bool
+    {
+        $node = $this->nodeType($type);
+
+        return $node instanceof Waits && ! $node instanceof SubflowNode;
     }
 
     /** @return list<string> */

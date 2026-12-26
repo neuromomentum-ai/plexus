@@ -211,6 +211,8 @@ class NodeGivesTest extends TestCase
             'judge' => ['judge', [], [['path' => 'verdict', 'type' => 'string'], ['path' => 'reason', 'type' => 'string'], ['path' => 'attempt', 'type' => 'integer']]],
             'guard' => ['guard', [], [$text, ['path' => 'changed', 'type' => 'boolean']]],
             'tool' => ['tool', [], [['path' => 'result', 'type' => 'string']]],
+            // Fails without: SubflowNode::gives() naming what each of its three ports puts out.
+            'subflow' => ['subflow', [], [['path' => 'run', 'type' => 'integer'], ['path' => 'output', 'type' => 'any'], ['path' => 'failure', 'type' => 'string'], ['path' => 'error', 'type' => 'string']]],
             'output with data' => ['output', ['data' => ['title' => '{{ last.text }}', 'link' => 'x']], [
                 $text,
                 ['path' => 'fixed', 'type' => 'boolean'],

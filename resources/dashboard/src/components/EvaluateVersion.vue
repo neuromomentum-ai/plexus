@@ -13,6 +13,7 @@ import {
   monthLines,
   NO_WORKER,
   playButton,
+  playsForReal,
   playsLine,
   spentLine,
   startRefusal,
@@ -97,6 +98,8 @@ const plays = computed(() => {
 })
 const spent = computed(() => (replay.value && estimate.value !== null ? spentLine(estimate.value.limit.spent) : null))
 const elsewhere = computed(() => (estimate.value !== null && estimate.value.estimate === null ? elsewhereLine(estimate.value.elsewhere) : null))
+/** The called flows the plays play for real. */
+const forReal = computed(() => playsForReal(estimate.value?.calls ?? []).join(' '))
 /**
  * The month's lines. With no queue worker only what evaluations have cost: the ceiling binds a start from the dashboard
  * and not the console, where this reader goes next.
@@ -322,6 +325,7 @@ defineExpose({ open, close })
           <p v-if="spent !== null && stage === 'ready'" class="m-0" :class="wrapClass">{{ spent }}</p>
           <p v-if="!stored" class="m-0" :class="wrapClass">{{ estimateLine(estimate.estimate) }}</p>
           <p v-if="elsewhere !== null && !stored" :class="helpClass">{{ elsewhere }}</p>
+          <p v-if="forReal !== '' && !stored" class="m-0" :class="wrapClass">{{ forReal }}</p>
         </div>
         <div class="flex min-w-0 flex-col gap-1">
           <p v-for="(line, index) in month" :key="index" class="m-0" :class="wrapClass">{{ line }}</p>

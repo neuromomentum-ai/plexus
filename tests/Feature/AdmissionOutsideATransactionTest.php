@@ -6,14 +6,20 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Fences\Fences;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Firing;
+use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
+use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
+use NeuroMomentum\Plexus\Tests\Support\DraftsCallers;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\Triggers\Pending;
+use NeuroMomentum\Plexus\Versions\Pins;
 
 /**
  * The count of a limit read where no transaction is open, as a chat's is read: from the write connection. Without
@@ -21,6 +27,7 @@ use NeuroMomentum\Plexus\Triggers\Pending;
  */
 class AdmissionOutsideATransactionTest extends TestCase
 {
+    use DraftsCallers;
     use ListeningFlow;
 
     protected function setUp(): void
@@ -90,5 +97,41 @@ class AdmissionOutsideATransactionTest extends TestCase
 
         $this->assertSame(['started' => 1], array_filter((new Pending)->sweep()));
         $this->assertSame([$flow->getKey()], Run::query()->useWritePdo()->pluck('flow_id')->all());
+    }
+
+    // Fails without: useWritePdo() in both readers of Pins
+    public function test_the_version_a_flow_calls_is_read_from_the_write_connection(): void
+    {
+        $this->decide([]);
+        $registry = $this->app->make(Registry::class);
+        $caller = Version::draft(Flow::create(['slug' => 'caller', 'name' => 'Caller']), Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'call', 'type' => 'subflow', 'config' => ['flow' => $this->flow->slug]],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'call']]], $registry));
+        $pins = $this->app->make(Pins::class);
+        $pins->forget();
+        $replica = new \PDO('sqlite::memory:');
+        $replica->exec('create table plexus_flows (id integer, slug text, active_version_id integer)');
+        $replica->exec('create table plexus_versions (id integer, flow_id integer, hash text)');
+        DB::connection()->setReadPdo($replica);
+
+        $this->assertSame(['flow:decide' => $this->version->hash], $pins->now(['decide']));
+        $this->assertTrue($this->version->is($pins->called($caller, 'decide')));
+    }
+
+    // Fails without: useWritePdo() on the flows of the callers, and on the flow a version is deleted from
+    public function test_a_version_is_kept_for_a_caller_the_read_connection_does_not_have(): void
+    {
+        $note = $this->flow('customer-note');
+        $called = $this->active($note);
+        $caller = $this->active($this->flow('thanks'), ['customer-note']);
+        $this->active($note, step: 'later');
+        $replica = new \PDO('sqlite::memory:');
+        $replica->exec('create table plexus_flows (id integer, slug text, active_version_id integer)');
+        DB::connection()->setReadPdo($replica);
+
+        $this->assertTrue($caller->is($this->app->make(Pins::class)->callers($note)->sole()));
+        $this->expectExceptionMessage('Version 1 is called by a version of another flow and cannot be deleted.');
+        $called->delete();
     }
 }

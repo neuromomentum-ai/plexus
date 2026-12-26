@@ -34,7 +34,7 @@ interface Sent {
   steps: string[]
 }
 
-async function drawn(value: unknown, more: { graph?: Graph; problems?: string[] } = {}): Promise<{ root: HTMLElement; sent: Sent }> {
+async function drawn(value: unknown, more: { graph?: Graph; problems?: string[]; under?: string } = {}): Promise<{ root: HTMLElement; sent: Sent }> {
   const sent: Sent = { updates: [], seals: 0, steps: [] }
   const { root } = mount({
     render: () =>
@@ -51,7 +51,7 @@ async function drawn(value: unknown, more: { graph?: Graph; problems?: string[] 
         onUpdate: (text: unknown) => sent.updates.push(text),
         onSeal: () => sent.seals++,
         onHistory: (step: string) => sent.steps.push(step),
-      }),
+      }, more.under === undefined ? undefined : () => h('b', { id: 'under' }, more.under)),
   })
   await nextTick()
 
@@ -165,5 +165,16 @@ describe('ValueText', () => {
     expect(dialog.hasAttribute('open')).toBe(true)
     expect(document.activeElement).toBe(dialog.querySelector('[role=textbox]'))
     expect(EditorView.findFromDOM(dialog.querySelector<HTMLElement>('.cm-editor')!)!.state.selection.main.head).toBe(6)
+  })
+})
+
+describe('what a form puts under the name of a text with values', () => {
+  // Fails without: the slot between the name and the box, where a field's switch stands.
+  it('draws it after the name and before the box', async () => {
+    const { root } = await drawn('', { under: 'The switch' })
+    const under = root.querySelector('#under')!
+
+    expect(root.querySelector('#prompt-label')!.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(under.compareDocumentPosition(root.querySelector('[role=textbox]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

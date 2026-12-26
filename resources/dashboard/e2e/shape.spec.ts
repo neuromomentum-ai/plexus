@@ -2,7 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { cardOf, foldOf, handleOfPort, idField, leadsTo, middleOf, nodesOf, problemsOf, saveButton, stateOf, toListButton, typeOf, typesOf, typesUnread } from './canvas'
 import { isSaveOfShapable, PATH, SEEDED, sentOf, standing } from './editable'
 import { ARRANGER, VIEWER } from './demo'
-import { panelOf, scan, settled, sideways } from './page'
+import { ALL_WIDTHS, panelOf, scan, settled, sideways } from './page'
+import { fits } from './tables'
 
 // The shape of a graph edited in the node's panel, against the demo's seeded flow `editable`
 // (workbench/database/seeders/DemoSeeder.php): `start` (a chat trigger) leads to `answer`, which leads to `route`, whose
@@ -465,7 +466,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   const status = typesOf(page).getByRole('status')
   await expect(status).toBeAttached()
   await expect(status).toHaveText('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(18)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(19)
 
   await searchOf(page).fill('label')
   await expect(typesOf(page).getByRole('button')).toHaveCount(1)
@@ -478,7 +479,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   await expect(typesOf(page).getByRole('heading')).toHaveCount(0)
 
   await searchOf(page).fill('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(18)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(19)
   await expect(status).toHaveText('')
   expect(sent).toEqual([])
 })
@@ -529,7 +530,7 @@ test.describe('at 768 px', () => {
   })
 })
 
-for (const width of [375, 1280]) {
+for (const width of ALL_WIDTHS) {
   test.describe(`the list of types open at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 } })
 
@@ -541,6 +542,7 @@ for (const width of [375, 1280]) {
       }
 
       await expect(typeOf(page, 'Agent')).toBeVisible()
+      await fits(page, typesOf(page))
       await scan(page)
       await searchOf(page).fill('qwxz')
       await expect(typesOf(page).getByText('No type is named so.', { exact: true })).toBeVisible()

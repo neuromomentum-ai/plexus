@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Engine;
 
+use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 
@@ -19,6 +20,9 @@ final class RunContext
 
     /** When the run must end, as a microtime(true) value, or null for no limit; a model node reads it to bound its call. */
     public ?float $deadline = null;
+
+    /** The case's answers, while an evaluation plays the run, or null; the interpreter sets it. */
+    public ?CaseAnswers $answers = null;
 
     private array $data;
 
@@ -56,7 +60,7 @@ final class RunContext
 
     /**
      * Writes a dot path, making the levels on the way; a node keeps its own state under `visits`, `feedback`, `asked`,
-     * `loaded` and `noes`, and the interpreter counts the waits of each node under `waits`.
+     * `loaded`, `noes` and `calls`, and the interpreter counts the waits of each node under `waits`.
      */
     public function set(string $path, mixed $value): void
     {

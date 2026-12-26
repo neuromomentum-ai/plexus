@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { withCalls } from '../graph/calls'
 import { place } from '../graph/place'
 import { useResource } from '../resource'
 import type { VersionDetail } from '../types'
@@ -31,6 +32,8 @@ const emit = defineEmits<{
 const { data, state } = useResource<{ version: VersionDetail }>(() => `versions/${props.versionId}`)
 
 const version = computed(() => (state.value === 'ready' ? (data.value?.version ?? null) : null))
+/** The version's graph with each sub-flow node's call, which its card says. */
+const graph = computed(() => (version.value === null ? null : withCalls(version.value.graph, (node) => version.value?.calls?.find((call) => call.node === node.id))))
 
 // What is not placed is placed here and never saved: a map only reads, whoever is reading.
 const positions = computed(() => (version.value === null ? {} : place(version.value.graph.nodes, version.value.graph.edges, version.value.positions)))
@@ -64,7 +67,7 @@ watch(
     <div class="absolute inset-0">
       <GraphCanvas
         ref="drawing"
-        :graph="version.graph"
+        :graph="graph!"
         :positions="positions"
         mode="map"
         :movable="false"

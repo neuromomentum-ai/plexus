@@ -3,10 +3,9 @@
 namespace NeuroMomentum\Plexus\Queued;
 
 use Illuminate\Contracts\Bus\Dispatcher;
+use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
-use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\Worker;
-use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Fences\Breaker;
@@ -280,18 +279,17 @@ class QueuedRuns
      * held, the holder is answered and nothing is raised.
      *
      * @param  Origin|null  $origin  the run that started it; given only where Listener::migrated()
+     * @param  bool  $reporting  a host's listener that throws is reported, and the refused run is answered
      */
-    public function refuse(Flow $flow, Version $version, #[\SensitiveParameter] array $input, string $by, ?string $caller, ?string $tag, ?string $key, Refusal $refusal, ?Origin $origin = null): Run
+    public function refuse(Flow $flow, Version $version, #[\SensitiveParameter] array $input, string $by, ?string $caller, ?string $tag, ?string $key, Refusal $refusal, ?Origin $origin = null, bool $reporting = false): Run
     {
-        $now = now();
-        $attributes = Run::refusedColumns($flow, $version, null, $by, $caller, $tag, $input, $refusal) + ['queued_at' => $now, 'started_at' => $now, 'finished_at' => $now]
-            + ($origin?->columns() ?? []);
+        $attributes = Run::refusedNow($flow, $version, $by, $caller, $tag, $input, $refusal, $origin);
         $run = $key === null
             ? Run::create($attributes)
             : Run::query()->createOrFirst(['flow_id' => $flow->getKey(), 'request_key' => $key], $attributes);
 
         if ($run->wasRecentlyCreated) {
-            $this->ended($run, $flow);
+            $this->ended($run, $flow, $reporting);
         }
 
         return $run;
@@ -373,10 +371,13 @@ class QueuedRuns
         }
     }
 
-    /** Tells the triggers, then raises the event: a host's listener that throws loses no firing. */
-    private function ended(Run $run, ?Flow $flow = null): void
+    /**
+     * Tells the triggers, then raises the event: a host's listener that throws loses no firing. With $reporting, what it
+     * throws is reported and not let out.
+     */
+    private function ended(Run $run, ?Flow $flow = null, bool $reporting = false): void
     {
         app(Firings::class)->ofRun($run, $flow);
-        app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
+        app(Ending::class)->raise($run, $reporting);
     }
 }

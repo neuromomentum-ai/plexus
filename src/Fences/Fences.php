@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Lock;
+use NeuroMomentum\Plexus\Versions\Reach;
 
 /** What stands in front of a run: each fence may refuse it, before any model is called or any row written. */
 class Fences
@@ -84,18 +85,13 @@ class Fences
         // A stored graph that does not validate here is not this fence's to judge: the run fails on it and is
         // recorded, as it is without a budget.
         try {
-            $nodes = $version->graph($this->registry)->nodes();
+            $graph = $version->graph($this->registry);
         } catch (InvalidGraph) {
             return null;
         }
 
-        foreach ($nodes as $node) {
-            if (! $this->registry->nodeType($node['type'])->callsModel()) {
-                continue;
-            }
-
-            $model = $node['config']['model'] ?? null;
-            if (! is_string($model) || Prices::find($model) === null) {
+        foreach (Reach::models($graph, $this->registry) as ['model' => $model]) {
+            if ($model === null || Prices::find($model) === null) {
                 return $this->refuse($flow, 'unpriced');
             }
         }

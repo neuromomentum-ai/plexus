@@ -29,8 +29,10 @@ export const noteCodeClass = 'font-mono text-[12px] text-ink'
 export const monoClass = 'font-mono text-[13px]'
 /** The name or id of a row, in mono and medium weight. */
 export const monoNameClass = 'font-mono text-[13px] font-medium'
+/** A link by a name, which may break over lines. */
+export const nameLink = 'font-medium text-ink underline'
 /** A link to a run, kept on one line. */
-export const runLink = 'whitespace-nowrap font-medium text-ink underline'
+export const runLink = `whitespace-nowrap ${nameLink}`
 
 /** A one-line box of a form page, 36 px high, and the same 40 px high. */
 export const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink'

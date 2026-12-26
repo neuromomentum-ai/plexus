@@ -4,7 +4,8 @@ import { accentButtonClass, monoClass, wrapClass } from '../style'
 import { computed, ref, useId } from 'vue'
 import { failureOf, post } from '../api'
 import { activateQuestion, documentsParagraph, misfitParts, overruleLines, refusalLines, timesMisfitLines, triggerOnParagraph } from '../versions/activate'
-import type { ActivatedVersion, DocumentsAgainst, PassedBy } from '../types'
+import { callersLines } from '../versions/calls'
+import type { ActivatedVersion, Callers, DocumentsAgainst, PassedBy } from '../types'
 import { useModal } from './modal'
 import LineParts from './LineParts.vue'
 import ModalDialog from './ModalDialog.vue'
@@ -15,9 +16,9 @@ import { ariaDescribedBy } from './fields/ids'
 import { figure } from '../format'
 
 /**
- * The dialog that activates a version. `open()` takes the version, the flow's name and the number of the version that
- * answers now. While the request is in flight Cancel and Escape do nothing. A refusal is said inside, with the
- * server's notes; the page reads again on either answer.
+ * The dialog that activates a version. `open()` takes the version, the flow's name, the number of the version that
+ * answers now and who calls the flow. While the request is in flight Cancel and Escape do nothing. A refusal is said
+ * inside, with the server's notes; the page reads again on either answer.
  */
 const emit = defineEmits<{ activated: [answer: ActivatedVersion]; refused: [] }>()
 
@@ -29,9 +30,11 @@ const { foot, cancelButton } = useDialogFoot()
 const alertBox = ref<HTMLElement | null>(null)
 const lines = ref<string[]>([])
 const target = ref({ id: 0, number: 0, flow: '', active: null as number | null })
-// What the pass of the version stands on, when a person set aside a judge's flag on it: read with the version, from the
-// pass its mark rests on, so it is said even when the flow's cases were replaced since.
-const overrules = ref<ReturnType<typeof overruleLines>>(null)
+/**
+ * The lists of what the reader should know before pressing: the plays a person set aside on the pass the version's mark
+ * rests on, said even when the flow's cases were replaced since, and the versions of other flows that call this one.
+ */
+const listed = ref<{ heading: string; label: string; rows: { line: string; note: string | null }[]; more: string | null; after: string }[]>([])
 // What the version would answer with when its documents are behind their source or the library: activating is refused nothing for it.
 const documents = ref<string | null>(null)
 // Said when activating turns the version's trigger on at once.
@@ -43,9 +46,16 @@ async function open(
   version: { id: number; number: number; passed_by: PassedBy | null; documents?: DocumentsAgainst; trigger_on?: boolean; trigger_queue?: string | null; times_misfit?: string[] },
   flow: string,
   active: number | null,
+  callers: Callers | null = null,
 ): Promise<void> {
+  const overrules = overruleLines(version.passed_by)
+  const called = callersLines(callers, version.number, active)
+
   target.value = { id: version.id, number: version.number, flow, active }
-  overrules.value = overruleLines(version.passed_by)
+  listed.value = [
+    ...(overrules === null ? [] : [{ heading: overrules.heading, label: 'Plays overruled', rows: overrules.plays, more: overrules.more, after: overrules.stands }]),
+    ...(called === null ? [] : [{ heading: called.heading, label: 'Versions that call this flow', rows: called.lines.map((line) => ({ line, note: null })), more: called.more, after: called.after }]),
+  ]
   documents.value = documentsParagraph(version)
   triggerOn.value = triggerOnParagraph(version)
   timesMisfit.value = timesMisfitLines(version)
@@ -102,23 +112,23 @@ defineExpose({ open })
         <LineParts :parts="misfitParts(line, target.number)" :code="monoClass" />
       </p>
 
-      <div v-if="overrules !== null" class="flex min-w-0 flex-col gap-1">
-        <p class="m-0" :class="wrapClass">{{ overrules.heading }}</p>
-        <!-- A long list scrolls on its own, about ten lines high, and is reached by keyboard. A play's line, then its note
-             under it, a step quieter: text as written, its line breaks kept, never quoted. -->
+      <div v-for="list in listed" :key="list.label" class="flex min-w-0 flex-col gap-1">
+        <p class="m-0" :class="wrapClass">{{ list.heading }}</p>
+        <!-- A long list scrolls on its own, about ten lines high, and is reached by keyboard. A row's line, then the note
+             of a play under it, a step quieter: text as written, its line breaks kept, never quoted. -->
         <ul
           tabindex="0"
-          :aria-label="`Plays overruled (${figure(overrules.plays.length)})`"
+          :aria-label="`${list.label} (${figure(list.rows.length)})`"
           class="m-0 max-h-[12.5rem] min-w-0 list-disc overflow-y-auto pl-5 text-[13px]"
         >
-          <li v-for="(play, index) in overrules.plays" :key="index" :class="wrapClass">
-            <span class="block min-w-0 text-ink">{{ play.line }}</span>
-            <span v-if="play.note !== null" class="block min-w-0 whitespace-pre-wrap text-muted">{{ play.note }}</span>
+          <li v-for="(row, index) in list.rows" :key="index" :class="wrapClass">
+            <span class="block min-w-0 text-ink">{{ row.line }}</span>
+            <span v-if="row.note !== null" class="block min-w-0 whitespace-pre-wrap text-muted">{{ row.note }}</span>
           </li>
         </ul>
-        <p v-if="overrules.more !== null" class="m-0 min-w-0 text-[13px] text-muted">{{ overrules.more }}</p>
-        <!-- Said of all of them, after the list, in ink: what activating this pass stands on. -->
-        <p class="m-0" :class="wrapClass">{{ overrules.stands }}</p>
+        <p v-if="list.more !== null" class="m-0 min-w-0 text-[13px] text-muted">{{ list.more }}</p>
+        <!-- Said of all of them, after the list, in ink: what activating stands on, or what it means for them. -->
+        <p class="m-0" :class="wrapClass">{{ list.after }}</p>
       </div>
 
       <div v-if="lines.length > 0" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 text-[13px] text-fail-ink">

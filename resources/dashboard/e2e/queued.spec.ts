@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { applied, articleNamed, changed, scan, sideways, type Row } from './page'
+import { applied, articleNamed, box, changed, scan, sideways, type Row } from './page'
 
 // A run that waits on the queue and a stored refusal, on the pages that exist: the runs' list, a run's page and a flow's
 // card. The rows a test needs are the demo's real answer changed in the test, never the HTML. It writes nothing.
@@ -124,8 +124,8 @@ async function flowsUnwell(page: Page, counts: Record<string, number>): Promise<
   )
 }
 
-const one = 'Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record, an event or a flow\'s end did not end well.'
-const three = 'Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event or a flow\'s end did not end well.'
+const one = 'Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow did not end well.'
+const three = 'Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow did not end well.'
 
 const answered = (page: Page) => page.getByRole('heading', { name: /^Answered/ })
 const refusal = { status: 'refused', failure: 'budget', output: { text: 'Closed for today.' }, answered: 'Closed for today.' }
@@ -148,13 +148,13 @@ test('the runs list says Refused and overlap of a run a schedule asked for, and 
   await expect(row.getByRole('cell', { name: 'schedule', exact: true })).toBeVisible()
 })
 
-test('the runs filter offers schedule, webhook, record, event and flow after evaluation, and asking for any of them is answered', async ({ page }) => {
+test('the runs filter offers schedule, webhook, record, event, flow and subflow after evaluation, and asking for any of them is answered', async ({ page }) => {
   await page.goto('/plexus/runs')
 
   const select = page.getByLabel('Triggered by')
-  await expect(select.locator('option')).toHaveText(['Any', 'manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'schedule, webhook, record, event or flow'])
-  // How many of each the demo holds, of which the page lists the newest fifty; a webhook asked for none.
-  for (const [kind, found] of [['schedule', 1], ['webhook', 0], ['record', 27], ['event', 3], ['flow', 50], ['unattended', 50]] as const) {
+  await expect(select.locator('option')).toHaveText(['Any', 'manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'schedule, webhook, record, event, flow or subflow'])
+  // How many of each the demo holds, of which the page lists the newest fifty; a webhook and a call asked for none.
+  for (const [kind, found] of [['schedule', 1], ['webhook', 0], ['record', 27], ['event', 3], ['flow', 50], ['subflow', 0], ['unattended', 50]] as const) {
     await select.selectOption(kind)
     const asked = page.waitForResponse((response) => response.url().includes('/plexus/api/runs?') && response.url().includes(`triggered_by=${kind}`))
     await page.getByRole('button', { name: 'Show' }).click()
@@ -165,6 +165,16 @@ test('the runs filter offers schedule, webhook, record, event and flow after eva
     await expect(page.getByText('No runs match.')).toHaveCount(found === 0 ? 1 : 0)
     await expect(page.getByText(/must be manual/)).toHaveCount(0)
   }
+})
+
+// Fails without: the bound on the select, which its longest choice would widen until the buttons fall to a row of their own.
+test('the buttons of the runs filter stand on the row of its dates at 1280 px', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/plexus/runs')
+
+  const date = await box(page.getByLabel('To (UTC)'))
+  expect((await box(page.getByRole('button', { name: 'Show', exact: true }))).y).toBe(date.y)
+  expect((await box(page.getByRole('link', { name: 'Clear', exact: true }))).y).toBe(date.y)
 })
 
 test('the runs list says Queued of a run a webhook asked for, and webhook as who triggered it', async ({ page }) => {
@@ -564,7 +574,7 @@ for (const [name, open, said] of pages) {
   })
 }
 
-test("a flow's card says how many runs a schedule, a webhook, a record, an event or a flow's end asked for did not end well, one and several", async ({ page }) => {
+test("a flow's card says how many runs a schedule, a webhook, a record, an event, a flow's end or a call from a flow asked for did not end well, one and several", async ({ page }) => {
   // Fails without: the sign's paragraph in Flows.vue (:191-197).
   await flowsUnwell(page, { decide: 3, cased: 1 })
   await page.goto('/plexus/flows')
@@ -612,7 +622,7 @@ for (const width of [375, 1280, 1920, 2560]) {
     await flowsUnwell(page, { decide: 1000 })
     await page.goto('/plexus/flows')
     const card = articleNamed(page, 'Decide, then act')
-    const sign = card.getByText('Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event or a flow\'s end did not end well.', { exact: true })
+    const sign = card.getByText('Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end or a call from a flow did not end well.', { exact: true })
     await expect(sign).toBeVisible()
 
     const outer = (await card.boundingBox())!

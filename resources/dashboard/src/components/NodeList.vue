@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { count } from '../format'
+import { wordsOf } from '../lineParts'
+import { callLine, type CallLine } from '../graph/calls'
 import { alongRoute } from '../graph/order'
 import { drawable, modelOf, typeWords } from '../graph/shape'
 import type { RouteLocationRaw } from 'vue-router'
@@ -8,7 +10,7 @@ import type { CanvasLine } from '../trigger'
 import type { GraphEdge, GraphNode } from '../types'
 import PortLeads from './PortLeads.vue'
 import StartedLine from './StartedLine.vue'
-import { compare } from '../plain'
+import { compare, sentence } from '../plain'
 import TriangleMark from './TriangleMark.vue'
 
 /**
@@ -32,6 +34,9 @@ const drawn = computed(() => drawable(props.graph))
 
 /** Along the route: the trigger first, then each node as the connections reach it; what none reaches last. */
 const ordered = computed(() => alongRoute(drawn.value))
+
+/** What a row says of the flow its node calls; null with no flow set, and for a node that calls none. */
+const calledBy = (node: GraphNode): CallLine | null => (node.known && sentence(node.config.flow) !== null ? callLine(node) : null)
 
 const list = ref<HTMLElement | null>(null)
 
@@ -88,7 +93,7 @@ const lines = computed(() => {
         >
           <span class="break-all font-mono text-[13px] font-medium">{{ node.id }}</span>
           <span class="text-muted">
-            {{ typeWords(node.type) }}<template v-if="!node.known">, not registered here</template><template v-if="node.calls_model === true">, calls a model<template v-if="modelOf(node) !== null">, {{ modelOf(node) }}</template></template>
+            {{ typeWords(node.type) }}<template v-if="calledBy(node) !== null">, calls <span v-for="(part, p) in calledBy(node)!.parts" :key="p" :class="p > 0 ? 'text-warn-ink' : undefined">{{ wordsOf([part]) }}</span></template><template v-if="!node.known">, not registered here</template><template v-if="node.calls_model === true">, calls a model<template v-if="modelOf(node) !== null">, {{ modelOf(node) }}</template></template>
           </span>
           <span v-if="(node.problems ?? []).length > 0" class="font-medium text-fail-ink">
             <TriangleMark :size="12" :drawing="14" split class="mr-1 inline-block align-[-1px] fill-none stroke-fail-ink stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]" />{{ count((node.problems ?? []).length, 'problem') }}

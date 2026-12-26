@@ -52,6 +52,7 @@ use NeuroMomentum\Plexus\Nodes\ManualTrigger;
 use NeuroMomentum\Plexus\Nodes\OutputNode;
 use NeuroMomentum\Plexus\Nodes\RecordTrigger;
 use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
+use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Redaction\PatternRedactor;
@@ -62,6 +63,8 @@ use NeuroMomentum\Plexus\Support\SettingsAuthor;
 use NeuroMomentum\Plexus\Triggers\Firings;
 use NeuroMomentum\Plexus\Triggers\Listening;
 use NeuroMomentum\Plexus\Triggers\NamedFlows;
+use NeuroMomentum\Plexus\Versions\Pins;
+use NeuroMomentum\Plexus\Versions\Reach;
 
 class PlexusServiceProvider extends ServiceProvider
 {
@@ -94,6 +97,9 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->scoped(Playing::class);
         $this->app->scoped(Firings::class);
         $this->app->scoped(NamedFlows::class);
+        // Scoped: what the versions call is read once a request and once a queued job.
+        $this->app->scoped(Pins::class);
+        $this->app->scoped(Reach::class);
         // Scoped: whether the waits' migration has run is asked at most once a request and once a queued job.
         $this->app->scoped(Wait::MIGRATED, fn () => Wait::tableThere());
         $this->app->scoped(Tick::MIGRATED, fn () => Tick::tableThere());
@@ -113,17 +119,16 @@ class PlexusServiceProvider extends ServiceProvider
             $registry->node(new OutputNode);
             $registry->node(new ConditionNode);
             $registry->node(new GuardNode($registry));
-            // Resolved at each call, so a Caller bound later (or in a test) is the one used.
-            // A built-in type's version is raised when what it sends a model changes, so every version that uses the
-            // type is another version and asks for an evaluation of its own. The one exception is a node's stored
-            // `temperature`, which is sent with the type's version unchanged. The types that wait (delay, approval)
-            // are raised when what they wait for or how they go on changes.
+            // The Caller is resolved at each call, so one bound later (or in a test) is used. A type's version is raised when
+            // what it sends a model changes (a node's `temperature` aside); that of a type that waits, when what it waits for
+            // or how it goes on does; that of subflow, when what it gives the called run or the port it leaves by does.
             $registry->node(new AgentNode($registry, fn () => $app->make(Caller::class)), '2');
             $registry->node(new JudgeNode(fn () => $app->make(Caller::class)), '1');
             $registry->node(new ClassifyNode($registry, fn () => $app->make(Caller::class)), '3');
             $registry->node(new DelayNode, '1');
             $registry->node(new ApprovalNode, '1');
             $registry->node(new ToolNode($registry, $app));
+            $registry->node(new SubflowNode($registry), '1');
             $registry->history('thread', History::thread(...));
             $registry->guard('not_empty', Guards::notEmpty(...), ['fallback'], null, Guards::notEmptyProblems(...), Guards::NOT_EMPTY_FIELDS);
             $registry->check('equals', Checks::equals(...), ['text'], Checks::equalsProblems(...), Checks::FIELDS['equals']);

@@ -46,9 +46,10 @@ final class RunNamesTest extends TestCase
         $this->assertSame('record', StartedBy::RECORD);
         $this->assertSame('event', StartedBy::EVENT);
         $this->assertSame('flow', StartedBy::FLOW);
-        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow'], StartedBy::ALL);
+        $this->assertSame('subflow', StartedBy::SUBFLOW);
+        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow'], StartedBy::ALL);
         $this->assertSame(['manual', 'schedule', 'webhook', 'record', 'event', 'flow'], StartedBy::QUEUED);
-        $this->assertSame(['schedule', 'webhook', 'record', 'event', 'flow'], StartedBy::UNATTENDED);
+        $this->assertSame(['schedule', 'webhook', 'record', 'event', 'flow', 'subflow'], StartedBy::UNATTENDED);
     }
 
     // Fails without: a wait's kind and answer equal to the words its row holds, and the answers after which the run goes on.
@@ -56,11 +57,13 @@ final class RunNamesTest extends TestCase
     {
         $this->assertSame('person', WaitKind::PERSON);
         $this->assertSame('time', WaitKind::TIME);
+        $this->assertSame('run', WaitKind::RUN);
         $this->assertSame('yes', WaitAnswer::YES);
         $this->assertSame('no', WaitAnswer::NO);
         $this->assertSame('none', WaitAnswer::NONE);
         $this->assertSame('passed', WaitAnswer::PASSED);
+        $this->assertSame('ended', WaitAnswer::ENDED);
         $this->assertSame('stopped', WaitAnswer::STOPPED);
-        $this->assertSame(['yes', 'no', 'none', 'passed'], WaitAnswer::GOES_ON);
+        $this->assertSame(['yes', 'no', 'none', 'passed', 'ended'], WaitAnswer::GOES_ON);
     }
 }

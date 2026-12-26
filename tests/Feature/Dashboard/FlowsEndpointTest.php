@@ -392,7 +392,7 @@ class FlowsEndpointTest extends TestCase
 
         $response = $this->getJson('/plexus/api/flows/decide/versions')->assertOk();
 
-        $this->assertSame(['flow', 'versions', 'can'], array_keys($response->json()));
+        $this->assertSame(['flow', 'versions', 'callers', 'can'], array_keys($response->json()));
         $this->assertSame(['slug' => 'decide', 'name' => Flow::where('slug', 'decide')->value('name')], $response->json('flow'));
         $this->assertSame([2, 1], array_column($response->json('versions'), 'number'));
         $this->assertSame([$second->getKey(), $first->getKey()], array_column($response->json('versions'), 'id'));
@@ -722,8 +722,8 @@ class FlowsEndpointTest extends TestCase
         // The flow and its versions; for the whole list, the evaluations of every version (by a window), the overrules of
         // those the versions follow; the flows of the versions, the evaluation each version follows (one window a flow),
         // the latest of each (max(id)), and those evaluations loaded with their counts; whether the running latests are
-        // abandoned (the flows of the running evaluations, then the rows). Nothing a version.
-        $n = 2 + 1 + 1 + 4 + 2;
+        // abandoned (the flows of the running evaluations, then the rows); and who calls the flow. Nothing a version.
+        $n = 2 + 1 + 1 + 4 + 2 + 1;
         $this->assertSame([[$n, 2], [$n, 2], [$n, 2]], $counts);
     }
 
@@ -734,7 +734,7 @@ class FlowsEndpointTest extends TestCase
         $counts = $this->versionsListCounts(true);
 
         // As where the cases do not read: the followed window holds the filters of the rule of the latest that counts.
-        $n = 2 + 1 + 1 + 4 + 2;
+        $n = 2 + 1 + 1 + 4 + 2 + 1;
         $this->assertSame([[$n, 2], [$n, 2], [$n, 2]], $counts);
     }
 

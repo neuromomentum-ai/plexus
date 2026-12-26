@@ -18,9 +18,12 @@ final class WaitAnswer
     /** The time waited for has passed. */
     public const string PASSED = 'passed';
 
+    /** The run waited for has ended. */
+    public const string ENDED = 'ended';
+
     /** The run was stopped while it waited. */
     public const string STOPPED = 'stopped';
 
     /** The answers after which the run goes on. */
-    public const array GOES_ON = [self::YES, self::NO, self::NONE, self::PASSED];
+    public const array GOES_ON = [self::YES, self::NO, self::NONE, self::PASSED, self::ENDED];
 }

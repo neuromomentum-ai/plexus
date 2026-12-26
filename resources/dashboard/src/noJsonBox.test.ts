@@ -18,6 +18,13 @@ describe('no JSON box is left outside the node form', () => {
     expect(importers).toEqual(['components/NodeForm.vue'])
   })
 
+  // Fails without: what a called run is given drawn by its own fields, so it falls to the JSON box of the settings no form knows.
+  it('has the node form draw what a called run is given by its fields', () => {
+    const form = sources['./components/NodeForm.vue']!
+
+    expect(form).toMatch(/<GivenField\s+v-else-if="field\.kind === 'given'"/)
+  })
+
   // Fails without: a case or settings page that reads a typed text as JSON.
   it('has no page of cases or settings parse a typed text as JSON', () => {
     const pages = Object.entries(sources).filter(([path]) => {

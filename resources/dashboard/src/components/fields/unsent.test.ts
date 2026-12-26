@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, reactive, ref, shallowRef, type Component, type Ref } from 'vue'
-import { button, choose, mountsApps, press, settle, type, typeNoNumber } from '../../testing'
+import { inputFrom, stateFrom } from '../../runInputForm'
+import { button, choose, control, mountsApps, press, settle, type, typeNoNumber } from '../../testing'
 import type { Field } from '../../types'
 import { portedNode } from '../../graph/testing'
 import { nodeForm } from '../testing'
 import AddressRows from '../AddressRows.vue'
+import InputForm from '../InputForm.vue'
 import ClassesField from './ClassesField.vue'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
@@ -18,6 +20,7 @@ import NumberField from './NumberField.vue'
 import OptionRows from './OptionRows.vue'
 import RowsField from './RowsField.vue'
 import SchemaField from './SchemaField.vue'
+import { inputField } from './testing'
 import { heldFrom, heldText, moveNode, provideUnsent, renamedTexts, type Unsent } from './unsent'
 
 const { mount, unmount } = mountsApps()
@@ -613,7 +616,7 @@ describe('a row added and left empty', () => {
 const components = import.meta.glob<string>('../**/*.vue', { query: '?raw', import: 'default', eager: true })
 
 /** Emit `invalid` for a child's box and hold no text of their own. */
-const PASSES_ON = ['CaseFields', 'FieldOf', 'GroupField', 'GuardOptions', 'JudgeModel', 'ModelSettings', 'NodeForm', 'OutputParts']
+const PASSES_ON = ['CaseFields', 'FieldOf', 'GivenField', 'GivenRows', 'GroupField', 'GuardOptions', 'JudgeModel', 'ModelSettings', 'NodeForm', 'OutputParts']
 /** Work their `invalid` out from the model, which the page holds. */
 const FROM_THE_MODEL = ['CheckOptions', 'HeldRows', 'JudgeRules', 'StepRows']
 /** Lists what the page's map holds, where a text is kept already. */
@@ -636,5 +639,21 @@ describe('every component that says invalid', () => {
     const passing = says.filter(([, source]) => !holds(source)).map(([path]) => name(path))
 
     expect([...PASSES_ON, ...FROM_THE_MODEL, ...FROM_THE_MAP].filter((one) => !passing.includes(one))).toEqual([])
+  })
+})
+
+describe('the form of what a run is given', () => {
+  // Fails without: the controls of "Run now", a schedule and a case left with no key: they send a text as typed, which the server refuses.
+  it('keeps no text and says nothing of one', async () => {
+    const fields = [inputField('order', { type: 'integer' }), inputField('sizes', { type: 'integer', list: true })]
+    const map = ref<Unsent>(new Map())
+    const model = ref(stateFrom(fields, { sizes: [1] }))
+    const root = form(map, () => h(InputForm, { id: 'x', fields, modelValue: model.value, problems: {}, 'onUpdate:modelValue': (next: typeof model.value) => (model.value = next) }))
+
+    await type(control(root, 'order Whole number'), '12x')
+    await type(root.querySelector<HTMLInputElement>('[aria-label="sizes, value 1"]')!, '1x')
+
+    expect(inputFrom(fields, model.value)).toEqual({ order: '12x', sizes: ['1x'] })
+    expect([map.value.size, root.querySelector('[aria-invalid="true"]')]).toEqual([0, null])
   })
 })

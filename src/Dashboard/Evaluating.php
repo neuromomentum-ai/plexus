@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Dashboard;
 
+use NeuroMomentum\Plexus\Dashboard\Resources\CallsResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Evaluation\Estimate;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
@@ -14,7 +15,6 @@ use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NotReplayable;
 use NeuroMomentum\Plexus\Exceptions\TurnsDoNotFit;
-use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Jobs\PlayEvaluation;
@@ -74,6 +74,7 @@ final class Evaluating
             "php artisan plexus:eval {$flow->slug} {$version->number}",
             $refusal,
             $read['unpriced'],
+            self::calls($version),
         ), $read['cases']];
     }
 
@@ -95,6 +96,7 @@ final class Evaluating
             "php artisan plexus:eval {$flow->slug} --replay={$evaluation->getKey()}",
             $refusal,
             $read['unpriced'],
+            self::calls($version),
         ), $read['cases']];
     }
 
@@ -160,7 +162,7 @@ final class Evaluating
         }
 
         try {
-            $spent = self::cents(self::micros((string) $evaluation->cost_usd));
+            $spent = self::cents(Spending::micros((string) $evaluation->cost_usd));
             $reopened = $this->underTheCeiling(fn () => $this->alone((int) $evaluation->flow_id, (int) $evaluation->version_id, $evaluation->getKey(), $limit, $spent, fn () => $this->evaluator->reopen($evaluation, $limit, true, $cases)));
         } catch (CheckThrew $threw) {
             // Nothing was changed: the transaction is rolled back.
@@ -453,9 +455,10 @@ final class Evaluating
      *
      * @param  ?array<string, mixed>  $refusal  the sentence as `refusal`, with what it names (`problems`, `running`)
      * @param  list<string>  $unpriced
+     * @param  list<array<string, mixed>>  $calls  as CallsResource::played() answers them
      * @return array<string, mixed>
      */
-    private function shape(Flow $flow, ?int $plays, ?int $cases, ?int $runs, string $spent, string $command, ?array $refusal, array $unpriced): array
+    private function shape(Flow $flow, ?int $plays, ?int $cases, ?int $runs, string $spent, string $command, ?array $refusal, array $unpriced, array $calls): array
     {
         $estimate = $plays === null ? null : Estimate::of($flow, $plays);
         $month = Spending::thisMonth();
@@ -473,7 +476,7 @@ final class Evaluating
             'elsewhere' => $estimate === null && $plays !== null ? Estimate::elsewhere($flow, $plays) : null,
             'limit' => [
                 'suggested' => Estimate::suggestedLimit($estimate, $spent),
-                'spent' => self::cents(self::micros($spent)),
+                'spent' => self::cents(Spending::micros($spent)),
             ],
             'month' => [
                 'usd' => $month['usd'],
@@ -492,23 +495,25 @@ final class Evaluating
             'command' => $command,
             'refusal' => $refusal['refusal'] ?? null,
             'unpriced' => $unpriced,
+            'calls' => $calls,
         ] + array_diff_key($refusal ?? [], ['refusal' => true]);
     }
 
-    /** Whole millionths of a USD from a decimal string as the columns store it, so money is compared without a float. */
-    private static function micros(string $usd): int
+    /**
+     * The versions of other flows an evaluation of this version would call, as CallsResource::played() answers them.
+     * Resolved here: a controller may be kept past its request, and what the resource reads is remembered for one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function calls(Version $version): array
     {
-        if (preg_match('/^(\d+)(?:\.(\d{1,6})\d*)?$/D', $usd, $parts) !== 1) {
-            return (int) Chain::millionths((float) $usd);
-        }
-
-        return (int) $parts[1] * 1_000_000 + (int) str_pad($parts[2] ?? '', 6, '0');
+        return app(CallsResource::class)->played($version);
     }
 
     /** Whole cents of an amount of two decimals as shown. */
     private static function inCents(string $usd): int
     {
-        return intdiv(self::micros($usd), 10_000);
+        return intdiv(Spending::micros($usd), 10_000);
     }
 
     /** Millionths of a USD as two decimals, to the nearest cent. */

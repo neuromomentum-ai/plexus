@@ -4,6 +4,8 @@ import { computed, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, useId, watch
 import { ApiError, post } from '../api'
 import { stopLimit } from '../evaluation'
 import { shortDate, timeLeft } from '../format'
+import { awaitedWords, calledLink, endsWords } from '../runs/called'
+import { RUN_STATUS } from '../runs/names'
 import { answerProblem, closedWords, noted, noteNotKept, refusalOf, roundWords, stopNoteNotKept, stopProblem, WAIT, type Does, type Refusal } from '../runs/waits'
 import type { RunAnswer, RunWait } from '../types'
 import { ariaDescribedBy } from './fields/ids'
@@ -14,10 +16,10 @@ import { wrapClass } from '../style'
 
 /**
  * What a run waits for, answered or stopped here; keyed by the wait's id, so that nothing typed outlives its wait.
- * `settled` hears what a press that was sent came to, null with nothing to say, unless that is said at the field: a
- * prop, not an event, since a box the run has taken off the page emits nothing.
+ * `awaitedBy` is the run that waits for this one. `settled`, a prop since a box taken off the page emits nothing, hears
+ * what a sent press came to: null with nothing to say, and no call where that is said at the field.
  */
-const props = defineProps<{ runId: number; wait: RunWait; approve: boolean; late: string | null; now: number; settled: (runId: number, refusal: Refusal | null) => void }>()
+const props = defineProps<{ runId: number; wait: RunWait; approve: boolean; late: string | null; now: number; awaitedBy?: number | null; settled: (runId: number, refusal: Refusal | null) => void }>()
 const emit = defineEmits<{ pressed: []; gone: [] }>()
 
 const COMMAND = 'php artisan plexus:schedule'
@@ -30,11 +32,16 @@ const REST_MS = 1000
 const ids = useId()
 const open = computed(() => props.wait.answer === null)
 const timed = computed(() => props.wait.kind === 'time')
+const forRun = computed(() => props.wait.kind === 'run')
 const left = computed(() => timeLeft(props.wait.due_at, props.now))
 const round = computed(() => roundWords(props.wait))
 /** The server takes a stop of a wait that is open, or closed so that the run goes on and not taken on by a job. */
 const stoppable = computed(() => props.approve && props.wait.answer !== 'stopped' && props.wait.resumed_at === null)
 const answered = computed(() => props.wait.answer === 'yes' || props.wait.answer === 'no')
+/** The way to the awaited run; null of one no longer stored. */
+const awaited = computed(() => (props.wait.run?.stored ? calledLink(props.wait.run) : null))
+/** The awaited run where a stop ends it too: one that waits, or was answered and is not taken on by a job. */
+const stoppedToo = computed(() => (open.value && forRun.value && props.wait.run?.status === RUN_STATUS.waiting ? props.wait.run : null))
 
 const note = ref('')
 const stopNote = ref('')
@@ -88,7 +95,7 @@ watch(
 )
 watch(
   // `sent` too: as a press goes and comes to its end, the page clears and draws its alert above the box.
-  [asking, () => props.wait.answer, () => props.approve, () => props.late === null, () => fault.value === null, sent],
+  [asking, () => props.wait.answer, () => props.approve, () => props.late === null, () => fault.value === null, () => stoppedToo.value === null, sent],
   restAnew,
   { immediate: true },
 )
@@ -227,9 +234,9 @@ defineExpose({ focus: focusHeading })
     >
       <h2 :id="`${ids}-heading`" ref="heading" tabindex="-1" class="m-0 flex items-center gap-2 text-sm font-semibold leading-5">
         <WaitMark :size="14" />
-        {{ WAIT.person }}
+        {{ forRun ? WAIT.run : WAIT.person }}
       </h2>
-      <span class="font-medium">{{ WAIT.until(shortDate(wait.due_at), left) }}</span>
+      <span v-if="!forRun" class="font-medium">{{ WAIT.until(shortDate(wait.due_at), left) }}</span>
     </div>
 
     <div class="flex min-w-0 flex-col max-sm:px-3 max-sm:pb-3.5 max-sm:pt-3" :class="bodyClass">
@@ -253,7 +260,17 @@ defineExpose({ focus: focusHeading })
       <WarningNote v-if="late !== null" max="80ch"><template v-for="(part, at) in late.split(COMMAND)" :key="at"><span v-if="at > 0" class="font-mono text-[13px]">{{ COMMAND }}</span>{{ part }}</template></WarningNote>
       <p v-else-if="!open && wait.answer !== 'stopped'" class="m-0 text-muted">{{ WAIT.goesOn }}</p>
 
-      <template v-if="open && !timed">
+      <template v-if="open && forRun">
+        <div class="flex min-w-0 flex-col items-start gap-2">
+          <p v-if="wait.run" class="m-0 max-w-full text-xl font-bold leading-7" :class="wrapClass">
+            <RouterLink v-if="awaited !== null" :to="awaited.to" class="text-ink underline">{{ awaited.text }}</RouterLink><template v-else>Run {{ wait.run.id }}</template>{{ awaitedWords(wait.run) }}
+          </p>
+          <p class="m-0 max-w-[80ch] text-muted">{{ WAIT.runGoesOn }}</p>
+          <RouterLink v-if="wait.run && awaited !== null" :to="awaited.to" class="inline-flex h-11 items-center rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink no-underline">{{ WAIT.openRun(wait.run.id) }}</RouterLink>
+        </div>
+        <p v-if="!approve" class="m-0 text-muted">{{ WAIT.cannotStop }}</p>
+      </template>
+      <template v-else-if="open && !timed">
         <h3 v-if="wait.question" class="m-0 text-xl font-bold leading-7" :class="wrapClass">{{ wait.question }}</h3>
 
         <template v-if="!asking">
@@ -300,18 +317,19 @@ defineExpose({ focus: focusHeading })
           </div>
         </template>
       </template>
-      <p v-else-if="open && !approve" class="m-0 text-muted">{{ WAIT.cannot }}</p>
+      <p v-else-if="open && !approve" class="m-0 text-muted">{{ WAIT.cannotStop }}</p>
 
       <template v-if="stoppable">
         <div
           v-if="asking"
           role="group"
           :aria-labelledby="`${ids}-ask`"
-          :aria-describedby="answered ? `${ids}-kept` : undefined"
+          :aria-describedby="ariaDescribedBy(answered ? `${ids}-kept` : '', stoppedToo === null ? '' : `${ids}-too`)"
           class="flex min-w-0 flex-col gap-3 rounded-lg border border-line-strong px-4 py-3.5 max-sm:p-3"
         >
           <p :id="`${ids}-ask`" ref="question" tabindex="-1" class="m-0 font-semibold">{{ WAIT.stopAsk(runId) }}</p>
           <p v-if="answered" :id="`${ids}-kept`" class="m-0 text-muted">{{ WAIT.answerKept }}</p>
+          <p v-if="stoppedToo !== null" :id="`${ids}-too`" class="m-0 font-semibold">{{ WAIT.stopsToo(stoppedToo.id) }}</p>
           <div v-if="open" class="flex max-w-[720px] min-w-0 flex-col gap-1">
             <label :for="`${ids}-stop-note`" class="self-start font-semibold">{{ WAIT.note }}</label>
             <textarea
@@ -342,6 +360,8 @@ defineExpose({ focus: focusHeading })
           <p class="m-0 flex-[1_1_260px] text-muted max-sm:flex-none">{{ WAIT.stopHelp }}</p>
         </div>
       </template>
+
+      <p v-if="awaitedBy" class="m-0 text-muted">{{ endsWords(awaitedBy) }}</p>
     </div>
   </section>
 </template>

@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
@@ -30,9 +31,10 @@ final class RunResource
      * input and output; it never reads a step. Whether a step called a model comes as `called_model` from the list's
      * own query, or from the steps when they are loaded. `$latest` is the run's latest wait, read by the caller.
      *
+     * @param  array<int, array<string, mixed>>  $called  as WaitResource::runs() answers them of that wait
      * @return array<string, mixed>
      */
-    public function summary(Run $run, ?Wait $latest = null): array
+    public function summary(Run $run, ?Wait $latest = null, array $called = []): array
     {
         $input = $run->input;
         $output = $run->output;
@@ -62,6 +64,7 @@ final class RunResource
                 'rounds' => WaitResource::rounds($latest, $run->version->graph),
                 'due_at' => EvaluationResource::date($latest->due_at),
                 'late_minutes' => WaitResource::minutesLate($run, $latest),
+                'run' => $called[$latest->awaited() ?? 0] ?? null,
             ] : null,
         ];
     }
@@ -83,8 +86,9 @@ final class RunResource
     }
 
     /**
-     * The summary and what the page of one run shows. Its steps are one query, its waits one and the evaluation link
-     * at most two; a database the waits' migration has not reached is not asked for waits.
+     * The summary and what the page of one run shows. Its steps are one query, its waits one, the runs these
+     * called or wait for at most two and the evaluation link at most two; a database the waits' migration has not reached
+     * is not asked for waits.
      *
      * @return array<string, mixed>
      */
@@ -92,13 +96,16 @@ final class RunResource
     {
         $waits = Wait::migrated() ? $run->waits()->get(WaitResource::COLUMNS) : new EloquentCollection;
         $latest = $waits->last();
+        $awaiting = Wait::migrated() ? Wait::waitingFor($run) : null;
+        $calls = self::calls($run, $waits);
+        $called = $this->waits->runs($waits, array_values($calls));
         $output = $run->output;
         $allowed = self::turnsAllowed($run->version->graph);
         $abandoned = self::abandoned($run);
         // Being played: running, and not for longer than a run is let run. An abandoned run says no time at work.
         $played = $run->status === RunStatus::RUNNING && ! $abandoned;
 
-        return $this->summary($run, $latest) + [
+        return $this->summary($run, $latest, $called) + [
             'finished_at' => EvaluationResource::date($run->finished_at),
             'input' => $run->input,
             'output' => $output,
@@ -115,7 +122,7 @@ final class RunResource
                 'runs' => self::ofThread($run->thread_id, withStart: true),
             ],
             'evaluation' => $this->evaluation($run),
-            'steps' => $run->steps->map(fn (Step $step) => $this->step($step, $allowed, $played))->all(),
+            'steps' => $run->steps->map(fn (Step $step) => $this->step($step, $allowed, $played, $called[$calls[$step->getKey()] ?? 0] ?? null))->all(),
             'queued_at' => EvaluationResource::date($run->queued_at),
             // Until when a waiting run may wait: the rule of `Run::inQueue()`, said as a time.
             'expires_at' => $run->status === RunStatus::QUEUED && $run->started_at !== null
@@ -126,8 +133,10 @@ final class RunResource
             // How long a run being played has run so far, by the server's clock, so a page need not trust its own.
             'running_ms' => $played ? self::since($run->started_at) : null,
             'abandoned' => $abandoned,
-            'waits' => $waits->map(fn (Wait $wait) => $this->waits->row($wait, $run->version->graph, $run->steps))->all(),
+            'waits' => $waits->map(fn (Wait $wait) => $this->waits->row($wait, $run->version->graph, $run->steps, $called))->all(),
             'late' => WaitResource::lateness($run, $latest),
+            // The run that called this one and waits for it.
+            'awaited_by' => $awaiting === null ? null : (int) $awaiting->run_id,
         ];
     }
 
@@ -195,9 +204,10 @@ final class RunResource
 
     /**
      * @param  array<string, int>  $allowed  the model turns each agent node of the run's version is allowed, by node id
+     * @param  ?array<string, mixed>  $called  the run the step called
      * @return array<string, mixed>
      */
-    private function step(Step $step, array $allowed, bool $played): array
+    private function step(Step $step, array $allowed, bool $played, ?array $called): array
     {
         return [
             'sequence' => $step->sequence,
@@ -222,7 +232,32 @@ final class RunResource
             // The step at work: one not yet finished of a run being played. A step left unfinished by a run that
             // ended otherwise is not at work, and says no time.
             'running_ms' => $played && $step->finished_at === null ? self::since($step->started_at) : null,
+            'called' => $called,
+            // The case gave the call its result, and no run was called.
+            'said' => $step->type === 'subflow' && is_array($step->output) && ($step->output['run'] ?? null) === null && ($step->output['error'] ?? null) === CaseAnswers::SAID,
         ];
+    }
+
+    /**
+     * The runs the sub-flow steps of a run called, by the id of the step: the one its output names, or else the one
+     * its wait is for.
+     *
+     * @param  EloquentCollection<int, Wait>  $waits  the run's waits
+     * @return array<int, int>
+     */
+    private static function calls(Run $run, EloquentCollection $waits): array
+    {
+        $waited = $waits->keyBy('step');
+        $calls = [];
+        foreach ($run->steps->where('type', 'subflow') as $step) {
+            $called = is_array($step->output) ? ($step->output['run'] ?? null) : null;
+            $called ??= $waited->get((int) $step->sequence)?->awaited();
+            if (is_int($called)) {
+                $calls[$step->getKey()] = $called;
+            }
+        }
+
+        return $calls;
     }
 
     /**

@@ -34,7 +34,7 @@ export function askedBy(triggeredBy: string, caller: string | null): string {
   }
 
   const name = caller === null ? '' : caller.slice(caller.indexOf(':') + 1)
-  const prefixes: Record<string, string> = { [STARTED_BY.schedule]: 'schedule:', [STARTED_BY.webhook]: 'hook:', [STARTED_BY.record]: 'record:', [STARTED_BY.event]: 'event:', [STARTED_BY.flow]: 'flow:' }
+  const prefixes: Record<string, string> = { [STARTED_BY.schedule]: 'schedule:', [STARTED_BY.webhook]: 'hook:', [STARTED_BY.record]: 'record:', [STARTED_BY.event]: 'event:', [STARTED_BY.flow]: 'flow:', [STARTED_BY.subflow]: 'flow:' }
   const prefix = prefixes[triggeredBy]
 
   if (prefix === undefined || caller === null || !caller.startsWith(prefix) || name === '') {
@@ -47,6 +47,7 @@ export function askedBy(triggeredBy: string, caller: string | null): string {
     [STARTED_BY.record]: `by an event of the record ${name}`,
     [STARTED_BY.event]: `by the event ${name}`,
     [STARTED_BY.flow]: `by the end of a run of the flow ${name}`,
+    [STARTED_BY.subflow]: `by a call from the flow ${name}`,
   }
 
   return sentences[triggeredBy]!

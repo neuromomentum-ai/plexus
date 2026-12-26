@@ -3,8 +3,9 @@ import { fieldsFrom, type InputField } from '../components/fields/inputFields'
 import { clone } from '../plain'
 import type { FormState } from '../runInputForm'
 import type { CaseData } from '../types'
-import { newCase, newRule, newTurn, toCase, toForm, toSetForm, toSetPayload, turnEdited, turnUnshown, type CaseForm } from './form'
+import { newCase, newRule, newTurn, NO_NODES, toCase, toForm, toSetForm, toSetPayload, turnEdited, turnUnshown, type CaseForm } from './form'
 import { keptCase, keptSet, resumedCase, resumedSet } from './kept'
+import { askedAt } from './testing'
 
 const list = (...fields: Record<string, unknown>[]): InputField[] => fieldsFrom(fields)!
 const TOPIC = { name: 'topic', type: 'string' }
@@ -21,7 +22,7 @@ const typed = (form: CaseForm, state: FormState): CaseForm => ({ ...form, turns:
 describe('a case as it is kept', () => {
   // Fails without: what the page reads from the server is written to the browser's storage, or a row's own key keeps a change typed back an edit.
   it('holds neither the fields nor the source, and is the same for a turn taken out and added again', () => {
-    const form = newCase(['g'], [], list(TOPIC))
+    const form = newCase(['g'], NO_NODES, list(TOPIC))
     const kept = keptCase(form)
 
     expect(kept).not.toHaveProperty('fields')
@@ -35,10 +36,10 @@ describe('a case as it is kept', () => {
   it('comes back as it was left, each turn with a key of its own', () => {
     const read = stored({ topic: 'x', count: 2, more: 1 })
     const fields = list(TOPIC, COUNT)
-    const form = typed(toForm(read, [], fields), { count: { text: '12a' } })
+    const form = typed(toForm(read, NO_NODES, fields), { count: { text: '12a' } })
     form.turns.push(newTurn(fields))
 
-    const again = back(form, toForm(read, [], fields))
+    const again = back(form, toForm(read, NO_NODES, fields))
 
     expect(JSON.stringify(keptCase(again))).toBe(JSON.stringify(keptCase(form)))
     expect(toCase(again)).toEqual(toCase(form))
@@ -48,7 +49,7 @@ describe('a case as it is kept', () => {
 
 // Fails without: a field typed in and put back still counts as an edit, and its draft stays.
 it('is the same once a field changed is changed back', () => {
-  const form = toForm(stored({ topic: 'x' }), [], list(TOPIC))
+  const form = toForm(stored({ topic: 'x' }), NO_NODES, list(TOPIC))
 
   const again = typed(typed(form, { topic: { text: 'y' } }), { topic: { text: 'x' } })
 
@@ -61,21 +62,22 @@ it.each([
   ['fields', list(TOPIC, COUNT), { topic: 'x', count: 2 }, { count: 2, topic: 'y' }, (form: CaseForm) => typed(form, { topic: { text: 'y' } })],
   ['a box', null, { text: 'x', more: 1 }, { more: 1, text: 'y' }, (form: CaseForm) => ({ ...form, turns: [{ ...form.turns[0]!, text: 'y' }] })],
 ])('is no edit of a case whose turn in %s became what was typed', (_, fields, before, since, type) => {
-  const read = toForm(stored(since), [], fields)
+  const read = toForm(stored(since), NO_NODES, fields)
 
-  expect(keptCase(back(type(toForm(stored(before), [], fields)), read))).toEqual(keptCase(read))
+  expect(keptCase(back(type(toForm(stored(before), NO_NODES, fields)), read))).toEqual(keptCase(read))
 })
 
-// Fails without: a check, an example or an answer that became what was typed still counted as an edit for what it was typed over, and the draft offered for good.
-it('is no edit of a case whose checks, examples and answers became what was typed', () => {
-  const before = stored('Hi', { checks: [{ use: 'length', most: 1 }], good: [{ text: 'a', ended_at: 'done' }], bad: [{ text: 'b', earlier: [{ text: 'c' }] }], approvals: { sign: [{ answer: 'yes' }] } })
-  const since = stored('Hi', { checks: [{ use: 'length', most: 2 }], good: [{ text: 'z', ended_at: 'done' }], bad: [{ text: 'b', earlier: [{ text: 'd' }] }], approvals: { sign: [{ answer: 'no' }] } })
-  const form = toForm(before, ['sign'])
+// Fails without: a check, an example, an answer or a result that became what was typed still counted as an edit for what it was typed over, and the draft offered for good.
+it('is no edit of a case whose checks, examples, answers and results became what was typed', () => {
+  const before = stored('Hi', { checks: [{ use: 'length', most: 1 }], good: [{ text: 'a', ended_at: 'done' }], bad: [{ text: 'b', earlier: [{ text: 'c' }] }], approvals: { sign: [{ answer: 'yes' }] }, subflows: { note: ['failed'] } })
+  const since = stored('Hi', { checks: [{ use: 'length', most: 2 }], good: [{ text: 'z', ended_at: 'done' }], bad: [{ text: 'b', earlier: [{ text: 'd' }] }], approvals: { sign: [{ answer: 'no' }] }, subflows: { note: ['refused'] } })
+  const form = toForm(before, askedAt(['sign'], { note: 'Customer note' }))
   form.checks[0]!.options.most = 2
   form.good[0]!.text = 'z'
   ;(form.bad[0]!.earlier as { text: string }[])[0]!.text = 'd'
   form.approvals.nodes[0]!.rows[0]!.answer = 'no'
-  const read = toForm(since, ['sign'])
+  form.subflows.nodes[0]!.rows[0]!.result = 'refused'
+  const read = toForm(since, askedAt(['sign'], { note: 'Customer note' }))
 
   expect(keptCase(back(form, read))).toEqual(keptCase(read))
 })
@@ -97,9 +99,9 @@ describe('a kept turn the newest version no longer fits', () => {
   // Fails without: what was typed in a field that is gone is dropped without a word.
   it('keeps what was typed in a field no longer named, says its name under the turn, and sends it', () => {
     const read = stored({ topic: 'x', count: 2 })
-    const form = typed(toForm(read, [], list(TOPIC, COUNT)), { count: { text: '7' } })
+    const form = typed(toForm(read, NO_NODES, list(TOPIC, COUNT)), { count: { text: '7' } })
 
-    const again = back(form, toForm(read, [], list(TOPIC)))
+    const again = back(form, toForm(read, NO_NODES, list(TOPIC)))
 
     expect(turnUnshown(again.turns[0]!, again.fields)).toEqual(['count'])
     expect(toCase(again).turns).toEqual([{ topic: 'x', count: 7 }])
@@ -108,9 +110,9 @@ describe('a kept turn the newest version no longer fits', () => {
   // Fails without: a field of a group that is gone takes what was typed in it along.
   it('does so inside a group too', () => {
     const read = stored({ order: { number: 'A', paid: true } })
-    const form = typed(toForm(read, [], list(ORDER)), { order: { group: { number: { text: 'B' }, paid: { choice: 'false' } } } })
+    const form = typed(toForm(read, NO_NODES, list(ORDER)), { order: { group: { number: { text: 'B' }, paid: { choice: 'false' } } } })
 
-    const again = back(form, toForm(read, [], list({ ...ORDER, fields: [{ name: 'number', type: 'string' }] })))
+    const again = back(form, toForm(read, NO_NODES, list({ ...ORDER, fields: [{ name: 'number', type: 'string' }] })))
 
     expect(turnUnshown(again.turns[0]!, again.fields)).toEqual(['order.paid'])
     expect(toCase(again).turns).toEqual([{ order: { number: 'B', paid: false } }])
@@ -121,15 +123,15 @@ describe('a kept turn the newest version no longer fits', () => {
     ['a box, now fields', null, list({ name: 'text', type: 'string' }), 'Hello'],
     ['fields, now a box', list({ name: 'text', type: 'string' }), null, 'Hello'],
   ])('carries the text from %s', (_, before, now, text) => {
-    const form = toForm(stored('Hi'), [], before)
+    const form = toForm(stored('Hi'), NO_NODES, before)
     const changed = before === null ? { ...form, turns: [{ ...form.turns[0]!, text }] } : typed(form, { text: { text } })
 
-    expect(toCase(back(changed, toForm(stored('Hi'), [], now))).turns).toEqual([text])
+    expect(toCase(back(changed, toForm(stored('Hi'), NO_NODES, now))).turns).toEqual([text])
   })
 
   // Fails without: the field for a turn stored as a number is drawn empty once the version names fields, while the save sends the number.
   it('shows a turn stored as a number that nobody touched in its field, and sends it as stored', () => {
-    const again = back(toForm(stored(5), []), toForm(stored(5), [], list({ name: 'text', type: 'string' })))
+    const again = back(toForm(stored(5), NO_NODES), toForm(stored(5), NO_NODES, list({ name: 'text', type: 'string' })))
 
     expect(again.turns[0]!.state).toEqual({ text: { text: '5' } })
     expect(toCase(again).turns).toEqual([5])
@@ -138,9 +140,9 @@ describe('a kept turn the newest version no longer fits', () => {
   // Fails without: a field the version now gives a list to choose from is drawn with what its box held, and shows nothing chosen.
   it('carries what was typed in a field that is drawn otherwise now', () => {
     const read = stored({ topic: 'x' })
-    const form = typed(toForm(read, [], list(TOPIC)), { topic: { text: 'sport' } })
+    const form = typed(toForm(read, NO_NODES, list(TOPIC)), { topic: { text: 'sport' } })
 
-    const again = back(form, toForm(read, [], list({ ...TOPIC, one_of: ['sport', 'x'] })))
+    const again = back(form, toForm(read, NO_NODES, list({ ...TOPIC, one_of: ['sport', 'x'] })))
 
     expect(again.turns[0]!.state).toEqual({ topic: { choice: 'sport' } })
   })
@@ -148,13 +150,26 @@ describe('a kept turn the newest version no longer fits', () => {
   // Fails without: an answer given at an approval the version no longer asks for is dropped.
   it('keeps the answers at an approval no longer asked, and asks at a new one', () => {
     const read = stored('Hi', { approvals: { sign: [{ answer: 'yes' }] } })
-    const form = toForm(read, ['sign'])
+    const form = toForm(read, askedAt(['sign']))
     form.approvals.nodes[0]!.rows[0]!.answer = 'no'
 
-    const again = back(form, toForm(read, ['other']))
+    const again = back(form, toForm(read, askedAt(['other'])))
 
     expect(again.approvals.nodes.map((node) => node.id)).toEqual(['other'])
     expect(toCase(again).approvals).toEqual({ sign: [{ answer: 'no' }] })
+  })
+
+  // Fails without: a result added and not saved is dropped from the draft, or drawn under the name the called flow had.
+  it('keeps a result added, under the name its flow has now, and one at a node no longer asked', () => {
+    const read = stored('Hi')
+    const form = toForm(read, askedAt([], { note: 'Customer note', gone: 'Restock' }))
+    form.subflows.nodes[0]!.rows.push({ result: 'refused' })
+    form.subflows.nodes[1]!.rows.push({ result: 'failed' })
+
+    const again = back(form, toForm(read, askedAt([], { note: 'Note to a customer' })))
+
+    expect(again.subflows.nodes).toEqual([{ id: 'note', name: 'Note to a customer', rows: [{ result: 'refused' }] }])
+    expect(toCase(again).subflows).toEqual({ note: ['refused'], gone: ['failed'] })
   })
 })
 
@@ -205,7 +220,7 @@ describe('a set as it is kept', () => {
 
 // Fails without: a field called `key` in a turn's input is taken for the turn's own key and is not kept.
 it('keeps a field of the input that is called key', () => {
-  const form = toForm(stored({ key: '7', more: { key: 1 } }), [], list({ name: 'key', type: 'string' }))
+  const form = toForm(stored({ key: '7', more: { key: 1 } }), NO_NODES, list({ name: 'key', type: 'string' }))
 
   expect(toCase(back(form, form))).toEqual(toCase(form))
   expect(keptCase(form).turns[0]!.state).toEqual({ key: { text: '7' } })

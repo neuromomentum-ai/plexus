@@ -2,15 +2,15 @@
 
 namespace NeuroMomentum\Plexus\Queued;
 
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
+use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
-use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\Worker;
-use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\WaitAnswered;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Jobs\ResumeRun;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\WaitAnswer;
@@ -159,7 +160,60 @@ class WaitingRuns
 
         $this->ended($run, reporting: true);
 
+        // The run it waited for is stopped after it, so the events come from the top down.
+        if (($called = $wait->awaited()) !== null) {
+            $level = $connection->transactionLevel();
+            try {
+                $this->stopCalled($called, $name, $note);
+            } catch (\InvalidArgumentException|WaitAnswered) {
+                // It has ended, or it is being played and ends by itself, or it was answered since it was read and goes on.
+            } catch (\Throwable $error) {
+                // A level still raised: the savepoint was gone, since the database had ended the caller's transaction itself.
+                if ($connection->transactionLevel() !== $level) {
+                    throw $error;
+                }
+                Reporting::quietly($error);
+            }
+        }
+
         return $run;
+    }
+
+    /**
+     * stop() for the run a caller waited for, or was to wait for, by its id; one no longer stored is passed by.
+     *
+     * @internal for the package's own endings of a caller.
+     *
+     * @throws \InvalidArgumentException|WaitAnswered
+     */
+    public function stopCalled(int $run, string $by, ?string $note = null): void
+    {
+        $called = Run::query()->useWritePdo()->find($run);
+        if ($called !== null) {
+            $this->stop($called, $by, $note);
+        }
+    }
+
+    /**
+     * Answers the wait of the run that waits for $ended, once, with WaitAnswer::ENDED, and hands its job over (send()).
+     * False where nothing waits for it: no origin, a caller that no longer waits, a wait already answered or for another
+     * run. A fault is reported and answers false: the sweep does what is left.
+     */
+    public function wake(Run $ended): bool
+    {
+        try {
+            $wait = Wait::waitingFor($ended);
+            if ($wait === null || ! $this->close($wait, WaitAnswer::ENDED, now())) {
+                return false;
+            }
+            $this->send($wait);
+
+            return true;
+        } catch (\Throwable $error) {
+            Reporting::quietly($error);
+
+            return false;
+        }
     }
 
     /**
@@ -196,9 +250,9 @@ class WaitingRuns
     }
 
     /**
-     * What a tick does with the waits: an open one past its due_at is closed and its job handed over (`closed`), an
-     * answered one whose job was never sent or is overdue is sent again (`sent`). `held` counts those no queue plays;
-     * `fault` is the first throw, which costs its wait alone. The caller asks Wait::migrated() first.
+     * What a tick does with the waits: an open one past its due_at is closed, one for a run once that run has ended, and
+     * its job handed over (`closed`); an answered one whose job was never sent or is overdue is sent again (`sent`).
+     * `held` counts those no queue plays; `fault` is the first throw. The caller asks Wait::migrated() first.
      *
      * @return array{closed: int, sent: int, held: int, fault: ?\Throwable}
      */
@@ -244,11 +298,23 @@ class WaitingRuns
             }
         }
 
+        [$forRuns, $due] = $due->partition(fn (Wait $wait) => $wait->kind === WaitKind::RUN);
+        try {
+            $due = $due->concat($this->whoseRunEnded($forRuns));
+        } catch (\Throwable $error) {
+            Reporting::quietly($error);
+            $counts['fault'] ??= $error;
+        }
+
         foreach ($due as $wait) {
             // A wait closed and not handed over is handed over by a later tick, as an answer no job took.
             try {
-                $answer = $wait->kind === WaitKind::PERSON ? WaitAnswer::NONE : WaitAnswer::PASSED;
-                if (Wait::query()->whereKey($wait->getKey())->whereNull('answer')->update(['answer' => $answer, 'answered_at' => $now]) !== 1) {
+                $answer = match ($wait->kind) {
+                    WaitKind::PERSON => WaitAnswer::NONE,
+                    WaitKind::RUN => WaitAnswer::ENDED,
+                    default => WaitAnswer::PASSED,
+                };
+                if (! $this->close($wait, $answer, $now)) {
                     continue;
                 }
                 $counts['closed']++;
@@ -262,6 +328,34 @@ class WaitingRuns
         }
 
         return $counts;
+    }
+
+    /**
+     * Those of these waits for a run whose run has ended or is no longer stored.
+     *
+     * @param  Collection<int, Wait>  $waits
+     * @return Collection<int, Wait>
+     */
+    private function whoseRunEnded(Collection $waits): Collection
+    {
+        if ($waits->isEmpty()) {
+            return $waits;
+        }
+
+        $awaited = Wait::query()->whereKey($waits->modelKeys())->get(['id', 'kind', 'shown'])
+            ->mapWithKeys(fn (Wait $wait) => [$wait->getKey() => $wait->awaited()]);
+        // From the writer: a run a replica does not hold yet is not one that is gone.
+        $going = Run::query()->useWritePdo()->whereIn('id', $awaited->filter()->values()->all())->get(['id', 'status'])
+            ->reject(fn (Run $run) => in_array($run->status, FlowTrigger::ENDINGS, true))
+            ->modelKeys();
+
+        return $waits->reject(fn (Wait $wait) => in_array($awaited->get($wait->getKey()), $going, true));
+    }
+
+    /** Closes a wait with an answer nobody gave, only while it is open: true when this write closed it. */
+    private function close(Wait $wait, string $answer, CarbonInterface $at): bool
+    {
+        return Wait::query()->whereKey($wait->getKey())->whereNull('answer')->update(['answer' => $answer, 'answered_at' => $at]) === 1;
     }
 
     /**
@@ -402,8 +496,9 @@ class WaitingRuns
     }
 
     /**
-     * Tells the triggers, then raises the event, once the writes that ended the run have committed; with $reporting, a
-     * listener that throws is reported and the call that ended the run answers it as ended.
+     * Tells the triggers, then raises the event and wakes the run that waits for this one, once the writes that ended the
+     * run have committed; with $reporting, a listener that throws is reported and the call that ended the run answers it
+     * as ended.
      */
     private function ended(Run $run, bool $reporting = false): void
     {
@@ -411,9 +506,9 @@ class WaitingRuns
         app(Firings::class)->ofRun($run);
         DB::connection($run->getConnectionName())->afterCommit(function () use ($run, $reporting) {
             try {
-                app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
-            } catch (\Throwable $error) {
-                $reporting ? Reporting::quietly($error) : throw $error;
+                app(Ending::class)->raise($run, $reporting);
+            } finally {
+                $this->wake($run);
             }
         });
     }

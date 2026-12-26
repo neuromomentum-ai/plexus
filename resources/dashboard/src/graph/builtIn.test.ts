@@ -31,6 +31,13 @@ describe('BUILT_IN_TYPES', () => {
     ])
   })
 
+  // Fails without: the sub-flow entry missing from the palette, placed anywhere but after the tool, or marked as a node that waits.
+  it('offers the sub-flow after the tool, in the group code decides, as a node that does not wait', () => {
+    const at = BUILT_IN_TYPES.findIndex((row) => row.type === 'tool')
+
+    expect(BUILT_IN_TYPES[at + 1]).toEqual({ type: 'subflow', words: 'Sub-flow', group: 'Code decides', line: 'Calls another flow' })
+  })
+
   // Fails without: the two types that wait left out of the table, or standing in a group of their own out of order.
   it('ends with the two types that wait, in a group of their own after the others', () => {
     expect([...new Set(BUILT_IN_TYPES.map((row) => row.group))]).toEqual(['A model decides', 'Code decides', 'Start and end', 'People and time'])

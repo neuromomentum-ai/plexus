@@ -103,6 +103,7 @@ class RegistryEndpointTest extends TestCase
         $this->assertSame([false, false], [$nodes['output']['trigger'], $nodes['output']['calls_model']]);
         $this->assertSame('instructions', $nodes['agent']['form'][0]['key']);
         $this->assertSame(['input'], array_column($nodes['trigger.chat']['form'], 'key'));
+        $this->assertSame([false, false, ['flow', 'input']], [$nodes['subflow']['trigger'], $nodes['subflow']['calls_model'], array_column($nodes['subflow']['form'], 'key')]);
 
         $types = $nodes->keys()->all();
         $sorted = $types;

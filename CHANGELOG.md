@@ -6,6 +6,40 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A flow can call another flow at one of its steps and go on with what that flow returned.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. If you cache your routes, run `php artisan route:cache` again too. There is no migration.
+
+### Before you update
+
+- A node type of your own named `subflow`, registered without a version, now gets version 1. The versions of your flows that use it then say "A component this version uses has changed since it was made." The active version goes on running. See [what to do](docs/reference/installation.md#a-node-type-of-your-own-named-approval-or-delay).
+- If you go back to 0.5.5 later, first activate a version without a `subflow` node in every flow whose active version has one, and let the runs that are queued or wait there end. See [Going back to 0.5.5](docs/reference/installation.md#going-back-to-055).
+
+The rest happens only once one of your flows has a `subflow` node of Plexus's own.
+
+- A run that calls a flow waits while the called run waits. `RunWaiting` is raised for it, and `Plexus::waiting()` lists its wait, with the kind `run`. Nobody answers such a wait. Where your code mails or lists what waits for a person, pass over each wait whose `kind` is not `person`. When the called run has ended, the wait's answer is `ended`.
+- `Plexus::stop()` on a run that waits for a run it called stops the called run too, unless a job is playing that one at the moment.
+- Each refused call is stored as a run with the status `refused`, and `RunEnded` is raised for it, except in an evaluation. Its `failure` is `input` where the input did not fit the called version, or the reason of a fence or of the chain. A called run that is played and never waits raises no `RunEnded`.
+- A run's `triggered_by` can be `subflow`, with the caller `flow:<slug>`, the slug of the flow that calls. Let it through where your code reads this value. A flow trigger's run has a caller of the same form, so a limit `by: caller` counts the two together where the slug is the same.
+- Called runs count among those of `triggered_by=unattended` in the list of runs, and in the number on a flow's card of runs that did not end well.
+- A version that calls a flow which calls a model needs a passed evaluation before it can be activated, also when its own nodes call none.
+- `Version::delete()` throws for a version that an active or a passed version of another flow calls.
+- With `plexus.redact_steps` on, a step's input and its error are masked, and its output is not. The error of a called run that failed stands in the output of the step that called it, under `error`, as it was written. See [Runs, steps and messages](docs/reference/run-records.md).
+
+### Added
+
+- The node `subflow`, "Sub-flow" on the canvas, plays another flow inside the run and leaves by `out`, `failed` or `refused`. Its `input` gives the called run each field as a text with templates, a value from the run, a fixed value or a group of these, and the canvas draws the fields that the called version names. The called flow's own fences and budget are asked, and its run is stored apart with its own steps and cost. See [A flow that calls a flow](docs/guides/building-a-flow.md#a-flow-that-calls-a-flow) and [`subflow`](docs/reference/node-types.md#subflow).
+- A version calls the version that was active in the called flow when it was drafted, and goes on calling it when another is activated there. "Draft with the version active now", on a version's card and on its canvas, drafts it again with the versions active now. The route is `POST api/versions/{id}/calls`. `GET api/flows/{slug}/versions` and the answer of an activation say in `callers` which versions of other flows call this one, and the dialog that activates a version lists them.
+- A step that called a flow names the called run on the page of a run, says how it ended and what it cost, and links to it. The box of a run that waits for a called run links to that run too. See [The dashboard](docs/guides/dashboard.md).
+- An evaluation of a flow that calls another by a `subflow` node plays the called version for real and counts its cost. A case that needs a call to end `refused` or `failed` says so in its key `subflows`: the node's id and the results in order. See [The case set](docs/guides/evaluating.md#the-case-set).
+- The form of a case has a part "What a called flow answers" for these results, and asks the approvals of the flows it calls under "What the person answers". The dialog before an evaluation names the flows the version itself calls, which are played for real unless a case says how the call ends.
+
+### Changed
+
+- Two refusals of the dashboard's API name the new words: `kind must be person, time or run.` for `GET api/waits`, and for `GET api/runs` `triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow or unattended.` Code of yours that compares them needs the new words.
+- The `wait` of a waiting run in `GET api/runs` and `GET api/runs/{id}`, and each row of `GET api/waits`, always has the key `run`. It is null where a person or a time is waited for.
+- The read of a flow's versions and an activation in the dashboard ask which versions of other flows call this one. That is one database statement more where none does.
+
 ## [0.5.5] - 2026-12-25
 
 The end of one flow's run can start another flow. The page of a run shows the chain of runs it belongs to, and a chain can have a budget.

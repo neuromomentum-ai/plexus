@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import { fieldsOf } from '../registry'
-import type { Field, GraphNode, Registry } from '../types'
+import type { Field, GraphNode, InputTakes, NodeCall, Registry } from '../types'
 import NodePanel from './NodePanel.vue'
 import { stepNode, triggerNode } from '../graph/testing'
-import { linesOf, mountsApps, NoLinkStub, settleTimers } from '../testing'
+import { AnchorStub, linesOf, mountsApps, NoLinkStub, settleTimers, words } from '../testing'
 import { REGISTRY } from './testing'
-import { MODEL } from './fields/testing'
+import { fieldsToStore, type InputField } from './fields/inputFields'
+import { inputField, MODEL } from './fields/testing'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -385,5 +386,246 @@ describe("NodePanel: a stored node's structured answer", () => {
     const stored = await panel([])
 
     expect(stored.querySelector('pre')?.textContent).toContain('"properties"')
+  })
+})
+
+describe('NodePanel: a node that calls a flow', () => {
+  const call = { node: 'step', flow: { slug: 'customer-note', name: 'Customer note' }, version: { number: 3, hash: 'd47a0b92ffffffff' }, active: { number: 3, hash: 'd47a0b92ffffffff' }, behind: false }
+  const node: GraphNode = { ...stepNode('subflow', { flow: 'customer-note' }), ports: ['out', 'failed', 'refused'], reads: ['input.fields.id'] }
+
+  async function panel(editing: boolean, callChecked = false): Promise<HTMLElement> {
+    const { root } = mount({ render: () => h(NodePanel, { graph: { nodes: [node], edges: [] }, node, scrolls: false, editing, call, callChecked, registry: null }) }, { before: (app) => app.component('RouterLink', AnchorStub) })
+    await nextTick()
+
+    return root
+  }
+
+  // Fails without: the line of a stored version missing, or standing above what the node reads or under its settings; or the ports' sentence missing.
+  it('says the version between what the node reads and its stored settings, and what each port means', async () => {
+    const text = words(await panel(false))
+    const at = (part: string): number => text.indexOf(part)
+
+    expect(text).toContain('out: the called run ended done; this node puts out its output and its run. failed: it failed.')
+    expect(text).toContain('Version 3 d47a0b92, the version of Customer note that was active when this version was made.')
+    expect(at('Reads from the run')).toBeLessThan(at('The version it calls'))
+    expect(at('The version it calls')).toBeLessThan(at('Settings, as stored'))
+  })
+
+  // Fails without: a read-only panel of an edited graph saying a version was made where the call is the one a save would take.
+  it('says of a checked call what a save would take, also read-only', async () => {
+    expect(words(await panel(false, true))).toContain('Saved now, this version will call version 3 d47a0b92 of Customer note, the one active there.')
+  })
+
+  // Fails without: the line drawn twice on an edited canvas, where the form draws it under "Flow".
+  it('leaves the line to the form while the node is edited', async () => {
+    expect(words(await panel(true))).not.toContain('The version it calls')
+  })
+})
+
+describe("NodePanel: a stored sub-flow's input", () => {
+  const FIELDS: InputField[] = [
+    inputField('order', { type: 'integer', required: true }),
+    inputField('tone', { values: ['warm', 'plain'] }),
+    inputField('greeting'),
+    inputField('price', { type: 'number' }),
+    inputField('gift', { type: 'boolean' }),
+    inputField('tags', { list: true }),
+    inputField('notice', { type: 'group', required: true, fields: [inputField('title', { required: true }), inputField('city')] }),
+    inputField('lots', { type: 'group', list: true, fields: [inputField('name', { required: true }), inputField('quantity', { type: 'integer' })] }),
+  ]
+  const INPUT = {
+    reference: { path: 'input.fields.reference' },
+    lots: { value: [{ name: 'Paper', quantity: 20 }, { quantity: 4, name: 'Ink' }] },
+    notice: { fields: { city: { value: 'Vilnius' }, title: { path: 'input.fields.title' }, extra: 'Note' } },
+    tags: { value: ['late', 'gift'] },
+    gift: { value: true },
+    price: { value: 48.5 },
+    greeting: 'Dear {{ input.fields.name }}, thank you.',
+    tone: { value: 'warm' },
+    order: { value: 1042 },
+  }
+  const version = { number: 3, hash: 'd47a0b92ffffffff' }
+  const EVENT: InputTakes = { version: 3, trigger: 'trigger.event', source: 'order-paid', on: [], named: [], fields: null }
+
+  async function panel(input: unknown, fields: InputField[] | InputTakes | null | 'gone' = FIELDS, editing = false): Promise<HTMLElement> {
+    const named = (): InputTakes => ({ version: 3, trigger: 'trigger.manual', source: null, on: [], named: [], fields: Array.isArray(fields) ? fieldsToStore(fields)! : null })
+    const takes = fields === 'gone' ? null : fields === null || Array.isArray(fields) ? named() : fields
+    const call: NodeCall = { node: 'step', flow: { slug: 'customer-note', name: 'Customer note' }, version, active: version, behind: false, takes }
+    const node: GraphNode = { ...stepNode('subflow', input === undefined ? { flow: 'customer-note' } : { flow: 'customer-note', input }), ports: ['out'] }
+    const { root } = mount({ render: () => h(NodePanel, { graph: { nodes: [node], edges: [] }, node, scrolls: false, editing, call, registry: null }) }, { before: (app) => app.component('RouterLink', AnchorStub) })
+    await nextTick()
+
+    return root
+  }
+
+  /** The names drawn, in their order, a group's own among them. */
+  const names = (root: HTMLElement): string[] => [...root.querySelectorAll('dd dl dt code')].map((code) => code.textContent!)
+  /** What stands under a name: its value and what is said of it. */
+  const under = (root: HTMLElement, name: string): string => {
+    const term = [...root.querySelectorAll('dd dl dt')].find((one) => one.querySelector('code')?.textContent === name)!
+
+    return words(term.parentElement as HTMLElement).replace(words(term as HTMLElement), '').trim()
+  }
+
+  // Fails without: a stored input shown as a block of JSON, or in the order it was written and not that of the fields.
+  it('reads each entry under its name and type, in the order of the fields the called version takes', async () => {
+    const root = await panel(INPUT)
+
+    expect(names(root)).toEqual(['order', 'tone', 'greeting', 'price', 'gift', 'tags', 'notice', 'title', 'city', 'extra', 'lots', 'name', 'quantity', 'name', 'quantity', 'reference'])
+    expect(words(root)).toContain('order Whole number, required')
+    expect(words(root)).toContain('tone Text, one of warm, plain')
+    expect(root.querySelector('pre')).toBeNull()
+  })
+
+  // Fails without: a fixed value in quotes or braces, a yes or no as a boolean, or a list and its items run together.
+  it('reads a fixed value as a value, a list one under the other and a list of groups item by item', async () => {
+    const root = await panel(INPUT)
+
+    expect([under(root, 'order'), under(root, 'tone'), under(root, 'price'), under(root, 'gift')]).toEqual(['1042', 'warm', '48.5', 'Yes'])
+    expect([...root.querySelectorAll('li')].map((item) => item.textContent)).toEqual(expect.arrayContaining(['late', 'gift']))
+    expect(words(root).replace(/ /g, '')).toContain('Item1nameText,requiredPaperquantityWholenumber20Item2nameText,requiredInk')
+  })
+
+  // Fails without: a chosen value or a value inside a text read as stored braces and not as its piece.
+  it('reads a value of the run as its piece, in a text and alone', async () => {
+    const root = await panel(INPUT)
+
+    expect([...root.querySelectorAll('[data-path]')].map((piece) => piece.getAttribute('data-path'))).toEqual(['input.fields.name', 'input.fields.title', 'input.fields.reference'])
+    expect(under(root, 'greeting')).toContain('Dear')
+  })
+
+  // Fails without: an entry the called version does not name shown with nothing said, or with a button to remove it.
+  it('says of a field the version does not name that it is not taken, at any depth, with no button', async () => {
+    const root = await panel(INPUT)
+
+    expect(under(root, 'reference')).toContain('Version 3 of Customer note does not take it.')
+    expect(under(root, 'extra')).toContain('Version 3 of Customer note does not take it.')
+    expect(under(root, 'tone')).not.toContain('does not take it')
+    expect([...root.querySelectorAll('dd dl button')]).toEqual([])
+  })
+
+  // Fails without: the one text of a version that names no field taken for a field it does not take.
+  it('takes the text of a version that names no field', async () => {
+    const root = await panel({ text: 'Hello' }, null)
+
+    expect(under(root, 'text')).toBe('Hello')
+    expect(words(root).replace(/ /g, '')).toContain('textTextHello')
+  })
+
+  // Fails without: nothing drawn, or the entries said not to be taken, where the version pinned is gone.
+  it('reads the entries by their names alone where the version it calls is gone', async () => {
+    const root = await panel({ order: { path: 'input.fields.id' }, tone: { value: 'warm' }, tags: { value: ['late'] }, notice: { fields: { title: 'Roof' } } }, 'gone')
+
+    expect(names(root)).toEqual(['order', 'tone', 'tags', 'notice', 'title'])
+    expect(under(root, 'tone')).toBe('warm')
+    expect(words(root)).not.toContain('does not take it')
+    expect(words(root)).not.toContain('Text')
+  })
+
+  // Fails without: an entry of none of the four forms, or a form that does not suit its field, drawn as though it did.
+  it('shows as stored an entry of none of the forms and one its field cannot be', async () => {
+    const root = await panel({ order: 12, tone: { fields: { a: 'b' } }, greeting: { other: 1 }, tags: { value: {} }, price: { value: 'dear' } })
+
+    expect(under(root, 'tone').replace(/\s/g, '')).toContain('{"fields":{"a":"b"}}')
+    expect(under(root, 'greeting').replace(/\s/g, '')).toBe('{"other":1}')
+    expect(under(root, 'tags').replace(/\s/g, '')).toBe('{}')
+    expect(under(root, 'price')).toBe('"dear"')
+    expect(under(root, 'order')).toBe('12')
+  })
+
+  // Fails without: an empty text stored as it is drawn as a name with nothing under it.
+  it('shows an empty text as two quotes, plain or fixed', async () => {
+    const root = await panel({ greeting: '', tone: '', title: { value: '' }, reference: '' }, [...FIELDS, inputField('title')])
+
+    expect([under(root, 'greeting'), under(root, 'tone'), under(root, 'title')]).toEqual(['""', '""', '""'])
+    expect(under(root, 'reference')).toContain('""')
+  })
+
+  // Fails without: the kept starts of an event asked for where there is no input to read by them, or beside the form that asks itself.
+  it('asks for no kept start where it draws no input', async () => {
+    get.mockClear()
+    await panel(undefined, EVENT)
+    await panel({ fields: { value: {} } }, EVENT, true)
+    await settleTimers()
+
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  // Fails without: an entry said not to be taken by a version whose fields are only inferred from the newest start kept.
+  it('says of no entry that it is not taken where the fields come from the newest start kept', async () => {
+    get.mockResolvedValue({ fields: [{ name: 'total', type: 'number', list: false }] })
+    const root = await panel({ fields: { fields: { total: { value: 5 }, gone: 'x' } }, other: 'y' }, EVENT)
+    await settleTimers()
+
+    expect(under(root, 'total')).toBe('5')
+    expect(words(root)).toContain('total Number')
+    expect(words(root)).not.toContain('does not take it')
+  })
+
+  // Fails without: a list of values or of items read to a screen reader as a list with no name.
+  it('names each list by the name it stands under', async () => {
+    const root = await panel(INPUT)
+    const named = [...root.querySelectorAll('dd dl ul')].map((list) => root.querySelector(`[id="${list.getAttribute('aria-labelledby')}"] code`)?.textContent)
+
+    expect(named).toEqual(['tags', 'lots'])
+  })
+
+  // Fails without: a list with nothing in it, a no or a nought read as nothing or as stored.
+  it('reads an empty list, a no and a nought', async () => {
+    const root = await panel({ tags: { value: [] }, gift: { value: false }, price: { value: 0 } })
+
+    expect([under(root, 'tags'), under(root, 'gift'), under(root, 'price')]).toEqual(['An empty list.', 'No', '0'])
+  })
+
+  // Fails without: the fields of a record, an event or a flow not read by what the call takes, or the source's name drawn among them.
+  it.each<[string, InputTakes, unknown, string[], string]>([
+    ['a record', { version: 3, trigger: 'trigger.record', source: 'order', on: ['created'], named: [{ name: 'total', type: 'number', list: false }], fields: null }, { fields: { fields: { total: { value: 5 } } }, key: '7' }, ['key', 'fields', 'total'], 'total Number'],
+    ['an event', { version: 3, trigger: 'trigger.event', source: 'order-paid', on: [], named: [{ name: 'total', type: 'number', list: false }], fields: null }, { fields: { fields: { total: { value: 5 } } } }, ['fields', 'total'], 'total Number'],
+    ['a flow', { version: 3, trigger: 'trigger.flow', source: 'tenders', on: ['done'], named: [{ name: 'notice.city', type: 'string', list: false }], fields: null }, { fields: { fields: { notice: { fields: { city: { value: 'Vilnius' } } } } }, run: { path: 'input.run' } }, ['run', 'fields', 'notice', 'city'], 'city Text'],
+  ])("reads what a flow that starts at %s is given under its fields", async (_source, takes, input, expected, typed) => {
+    const root = await panel(input, takes)
+
+    expect(names(root)).toEqual(expected)
+    expect(words(root)).toContain(typed)
+    expect(words(root)).not.toContain('does not take it')
+    expect(words(root)).not.toContain('Text, always')
+  })
+
+  // Fails without: an entry given a type, or said not to be taken, while the kept start is read or where it cannot be.
+  it.each([
+    ['is read', () => new Promise(() => {})],
+    ['cannot be read', () => Promise.reject(new Error('gone'))],
+  ])('reads the entries by their names alone while the kept start %s', async (_state, answer) => {
+    get.mockImplementationOnce(answer)
+    const root = await panel({ fields: { fields: { total: { value: 5 } } } }, EVENT)
+    await settleTimers()
+
+    expect(names(root)).toEqual(['fields', 'total'])
+    expect(words(root)).not.toContain('Number')
+    expect(words(root)).not.toContain('does not take it')
+  })
+
+  /** What stands under the stored key `input`; null where no such key is drawn. */
+  const stored = (root: HTMLElement): string | null => [...root.querySelectorAll('dt')].find((term) => term.textContent === 'input')?.nextElementSibling?.textContent?.replace(/\s/g, '') ?? null
+
+  // Fails without: an input that is no map drawn as entries, or an empty one as an empty block.
+  it.each<[unknown, string]>([
+    ['a text', 'atext'],
+    [['a'], '["a"]'],
+    [{}, '{}'],
+    [null, 'null'],
+  ])('shows an input that is no map of entries as stored: %j', async (input, expected) => {
+    const root = await panel(input)
+
+    expect(root.querySelector('dd dl')).toBeNull()
+    expect(stored(root)).toBe(expected)
+  })
+
+  // Fails without: a key or a block drawn for an input that is not stored.
+  it('draws nothing of an input that is not stored', async () => {
+    const root = await panel(undefined)
+
+    expect(stored(root)).toBeNull()
+    expect(root.querySelector('dd dl')).toBeNull()
   })
 })

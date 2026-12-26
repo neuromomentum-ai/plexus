@@ -164,6 +164,14 @@ export const FLOW_UNREAD = 'The flow could not be read again: try once more, or 
 
 export const regionOf = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 
+/** The box in which a person answers a run that waits. */
+export const personBox = (page: Page) => regionOf(page, 'Waiting for a person')
+
+export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+/** The page's own pace, 10 seconds while a run waits or is queued, and the worker's play. */
+export const PLAYED = { timeout: 25_000 }
+
 /** The part of a flow's box "How this flow is started" that says its trigger's mode and holds the buttons that set it. */
 export const triggerPartOf = (box: Locator) => box.getByRole('group', { name: 'The trigger', exact: true })
 

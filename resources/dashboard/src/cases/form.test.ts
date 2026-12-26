@@ -4,8 +4,8 @@ import { recordFields, type StartSource } from '../startFields'
 import type { FormState, ItemsState } from '../runInputForm'
 import { fieldsFrom } from '../components/fields/inputFields'
 import { newCheck } from './checks'
-import { caseBody, filledTurn, firstGroup, judgeForm, judgeWaits, newCase, newExample, newGroup, newRule, newTurn, setBody, setFaults, toCase, toForm, toSetForm, toSetPayload, tryBody, turnEdited, turnFaults, turnUnshown, withoutStored, writeJudge } from './form'
-import { caseOf } from './testing'
+import { caseBody, filledTurn, firstGroup, judgeForm, judgeWaits, newCase, newExample, newGroup, newRule, newTurn, NO_NODES, setBody, setFaults, toCase, toForm, toSetForm, toSetPayload, tryBody, turnEdited, turnFaults, turnUnshown, withoutStored, writeJudge } from './form'
+import { askedAt, caseOf } from './testing'
 
 /** A case holding every kind of key the form does not show. */
 const everything = (): CaseData => ({
@@ -116,17 +116,30 @@ describe('toForm and toCase', () => {
   it('gives back the answers of a person as read, drawn or not, and no key for a case without them', () => {
     const answered = { ...everything(), approvals: { gone: [{ answer: 'none' }], review: [{ note: 'Shorter.', answer: 'no' }, { answer: 'yes' }] } }
 
-    expect(toCase(toForm(answered, ['review']))).toEqual(answered)
-    expect(JSON.stringify(toCase(toForm(answered, [])).approvals)).toBe(JSON.stringify(answered.approvals))
-    expect(toCase(toForm(everything(), ['review']))).not.toHaveProperty('approvals')
+    expect(toCase(toForm(answered, askedAt(['review'])))).toEqual(answered)
+    expect(JSON.stringify(toCase(toForm(answered, NO_NODES)).approvals)).toBe(JSON.stringify(answered.approvals))
+    expect(toCase(toForm(everything(), askedAt(['review'])))).not.toHaveProperty('approvals')
   })
 
   // Fails without: a new case drawing the approvals of the flow's version.
   it('gives a blank case the approval nodes to answer at, and sends none until one is answered', () => {
-    const form = newCase(['answering'], ['review'])
+    const form = newCase(['answering'], askedAt(['review']))
 
-    expect(form.approvals.nodes).toEqual([{ id: 'review', rows: [] }])
+    expect(form.approvals.nodes).toEqual([{ id: 'review', flow: null, rows: [] }])
     expect(toCase(form)).not.toHaveProperty('approvals')
+  })
+
+  // Fails without: the results of called flows written beside the answers, drawn or not, and the key left out of a case without them.
+  it('gives back what a called flow answers as read, takes one added, and has no key for a case without it', () => {
+    const called = { ...everything(), subflows: { gone: ['failed'], note: ['refused'] } }
+    const form = toForm(everything(), askedAt([], { note: 'Customer note' }))
+
+    expect(toCase(toForm(called, askedAt([], { note: 'Customer note' })))).toEqual(called)
+    expect(toCase(toForm(called)).subflows).toEqual(called.subflows)
+    expect(toCase(form)).not.toHaveProperty('subflows')
+
+    form.subflows.nodes[0]!.rows.push({ result: 'failed' })
+    expect(toCase(form).subflows).toEqual({ note: ['failed'] })
   })
 
   it('gives a blank case one turn, one example of each kind and the first group', () => {
@@ -156,7 +169,7 @@ const BY_HAND = fieldsFrom([
 describe('a turn drawn by the fields the newest version names', () => {
   // Fails without: a turn written by inputFrom() of its fields' state.
   it("writes the fields' values, and nothing for one left at Not given", () => {
-    const form = toForm(caseOf([{ text: 'Hi' }]), [], CHAT)
+    const form = toForm(caseOf([{ text: 'Hi' }]), NO_NODES, CHAT)
     form.turns[0] = turnEdited(form.turns[0]!, { ...form.turns[0]!.state, order: { text: '1042' } })
 
     expect(form.turns[0]!.state.tone).toEqual({ choice: '' })
@@ -165,7 +178,7 @@ describe('a turn drawn by the fields the newest version names', () => {
 
   // Fails without: the keys no field names kept in the turn's rest.
   it('opens a stored turn with the keys no field names in its rest, and writes them back', () => {
-    const form = toForm(caseOf([{ text: 'Hi', order: 1042, more: true }]), [], CHAT)
+    const form = toForm(caseOf([{ text: 'Hi', order: 1042, more: true }]), NO_NODES, CHAT)
 
     expect(form.turns[0]!.rest).toEqual({ more: true })
     expect(toCase(form).turns).toEqual([{ text: 'Hi', order: 1042, more: true }])
@@ -173,7 +186,7 @@ describe('a turn drawn by the fields the newest version names', () => {
 
   // Fails without: a turn of a list with no text written from its fields alone.
   it('writes no text for a list that names none', () => {
-    const form = newCase(['g'], [], BY_HAND)
+    const form = newCase(['g'], NO_NODES, BY_HAND)
     form.turns[0]!.state = { ...form.turns[0]!.state, order: { text: '7' } }
 
     expect(toCase(form).turns).toEqual([{ order: 7 }])
@@ -181,13 +194,13 @@ describe('a turn drawn by the fields the newest version names', () => {
 
   // Fails without: an empty new turn of a list that names no text written as the text '' and refused in the wrong sentence.
   it('writes an empty new turn of a list that names no text as an object without text', () => {
-    expect(toCase(newCase(['g'], [], BY_HAND)).turns).toEqual([{}])
+    expect(toCase(newCase(['g'], NO_NODES, BY_HAND)).turns).toEqual([{}])
   })
 
   // Fails without: a turn read as a string written back as one while it holds only its text.
   it('keeps a turn read as a string a string', () => {
-    expect(toCase(toForm(caseOf(['Hi']), [], CHAT)).turns).toEqual(['Hi'])
-    expect(toCase(newCase(['g'], [], CHAT)).turns).toEqual([''])
+    expect(toCase(toForm(caseOf(['Hi']), NO_NODES, CHAT)).turns).toEqual(['Hi'])
+    expect(toCase(newCase(['g'], NO_NODES, CHAT)).turns).toEqual([''])
   })
 
   // Fails without: a new turn given a state other than the fields' empty one.
@@ -206,7 +219,7 @@ const TONED = fieldsFrom([
 describe('a turn whose stored values the newest list no longer takes', () => {
   // Fails without: a field the person has not touched written back as stored, so that the save's check refuses it.
   it('writes back untouched what the fields cannot hold: a number in a choice of texts, a number in a text', () => {
-    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }, { text: 'Bye', tone: true }]), [], TONED)
+    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }, { text: 'Bye', tone: true }]), NO_NODES, TONED)
 
     expect(toCase(form).turns).toEqual([{ text: 'Hi', tone: 5, note: 1042 }, { text: 'Bye', tone: true }])
   })
@@ -214,7 +227,7 @@ describe('a turn whose stored values the newest list no longer takes', () => {
   // Fails without: a required choice the turn does not hold shown at its first value, or written while untouched.
   it('gives a required choice the turn does not hold no value while it is untouched', () => {
     const fields = fieldsFrom([{ name: 'text', type: 'string', required: true }, { name: 'mood', type: 'string', required: true, one_of: ['a', 'b'] }, { name: 'urgent', type: 'boolean', required: true }])
-    const form = toForm(caseOf([{ text: 'Hi' }]), [], fields)
+    const form = toForm(caseOf([{ text: 'Hi' }]), NO_NODES, fields)
 
     expect(form.turns[0]!.state).toMatchObject({ mood: { choice: '' }, urgent: { choice: '' } })
     form.turns[0] = turnEdited(form.turns[0]!, { ...form.turns[0]!.state, text: { text: 'Hello' } })
@@ -224,7 +237,7 @@ describe('a turn whose stored values the newest list no longer takes', () => {
 
   // Fails without: turnEdited() marking the fields whose state changed as the person's.
   it('writes a touched field from the form, and the others as stored', () => {
-    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }]), [], TONED)
+    const form = toForm(caseOf([{ text: 'Hi', tone: 5, note: 1042 }]), NO_NODES, TONED)
     form.turns[0] = turnEdited(form.turns[0]!, { ...form.turns[0]!.state, tone: { choice: 'plain' } })
 
     expect(form.turns[0]!.touched).toEqual(['tone'])
@@ -255,7 +268,7 @@ describe('filledTurn', () => {
 
     expect(turn.state).toEqual({ order: { text: '1042' }, tone: { choice: 'warm' } })
     expect(turn.rest).toEqual({ channel: 'mail' })
-    expect(toCase({ ...newCase(['g'], [], BY_HAND), turns: [turn] }).turns).toEqual([{ order: 1042, tone: 'warm', channel: 'mail' }])
+    expect(toCase({ ...newCase(['g'], NO_NODES, BY_HAND), turns: [turn] }).turns).toEqual([{ order: 1042, tone: 'warm', channel: 'mail' }])
   })
 })
 
@@ -372,9 +385,9 @@ describe('a turn of a flow that starts at a record', () => {
 
   // Fails without: the record's name written into a turn made in the form, where the form never asks for it.
   it("writes a new turn with the record's name, and a filled one as it was caught", () => {
-    const made = newCase(['g'], [], fields, source)
+    const made = newCase(['g'], NO_NODES, fields, source)
     made.turns[0] = turnEdited(made.turns[0]!, { ...made.turns[0]!.state, key: { text: '7' } })
-    const filled = newCase(['g'], [], fields, source)
+    const filled = newCase(['g'], NO_NODES, fields, source)
     filled.turns[0] = filledTurn(caught, fields)
 
     expect(toCase(made).turns).toEqual([{ record: 'orders', key: '7', changed: [] }])
@@ -394,7 +407,7 @@ describe('a turn whose group is touched in one field', () => {
     const source: StartSource = { kind: 'record', name: 'order', named: [{ name: 'id', type: 'integer', list: false }, any('paid'), any('note'), any('meta')], on: ['updated'] }
     const fields = recordFields(source.named, source.on)
     const stored = { record: 'order', event: 'updated', key: '7', fields: { id: 7, paid: true, note: null, meta: { a: 1 } } }
-    const form = toForm(caseOf([stored]), [], fields, source)
+    const form = toForm(caseOf([stored]), NO_NODES, fields, source)
     const state = form.turns[0]!.state
     const group = state.fields as { group: FormState }
     form.turns[0] = turnEdited(form.turns[0]!, { ...state, fields: { ...group, group: { ...group.group, id: { text: '8' } } } })
@@ -407,7 +420,7 @@ describe('a turn whose group is touched in one field', () => {
   it('writes back as stored the items of a list of groups the person did not touch, and the untouched fields of the one edited', () => {
     const fields = fieldsFrom([{ name: 'items', type: 'group', list: true, fields: [{ name: 'title', type: 'string' }, { name: 'value', type: 'number' }] }])!
     const stored = { items: [{ title: 'A', value: '5' }, { title: 'B', value: 'x' }] }
-    const form = toForm(caseOf([stored]), [], fields)
+    const form = toForm(caseOf([stored]), NO_NODES, fields)
     const items = form.turns[0]!.state.items as ItemsState
     form.turns[0] = turnEdited(form.turns[0]!, { items: { ...items, items: [items.items[0]!, { ...items.items[1]!, title: { text: 'C' } }] } })
 

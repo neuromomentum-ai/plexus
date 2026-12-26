@@ -75,7 +75,7 @@ final class Trigger
             return null;
         }
         $flow = $kind === StartedBy::FLOW;
-        // Nothing of the named flow is in a version's components, whatever a host's own component is spelled.
+        // A flow trigger takes nothing from the components: `flow:<slug>` there is a flow this version calls, or a host's own.
         $held = ! $flow && is_array($host) ? ($host["{$kind}:{$source}"] ?? null) : null;
 
         $when = $config['when'] ?? null;

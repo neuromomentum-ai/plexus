@@ -11,25 +11,26 @@ import { CASES } from '../cases/page'
 import { focusAfter, focusControlAfter, removeRowInPlace } from '../navigation'
 import { alsoGivenParts, type FormState } from '../runInputForm'
 import { TIME } from '../schedules/write'
-import { KEPT_UNREAD, NOTHING_NAMED } from '../startFields'
 import type { Graph } from '../graph/edit'
 import type { CheckDetail, InputTakes } from '../types'
 import CaseApprovals from './CaseApprovals.vue'
+import CaseSubflows from './CaseSubflows.vue'
 import CheckOptions from './CheckOptions.vue'
 import FieldFaults from './FieldFaults.vue'
 import FormSection from './FormSection.vue'
 import FillFromStart from './FillFromStart.vue'
 import InputForm from './InputForm.vue'
 import LineParts from './LineParts.vue'
+import NothingNamed from './NothingNamed.vue'
 import OutputParts from './OutputParts.vue'
 import StoredOnly from './fields/StoredOnly.vue'
 import { borderOf } from './fields/style'
 import { keyMaker, removedAt, same, without } from '../plain'
 import { faultAria } from './fields/ids'
-import { boxedAreaClass, codeClass, formButtonClass, formLabelClass, helpClass, inputClass, linkButtonClass, wrapClass } from '../style'
+import { boxedAreaClass, formButtonClass, formLabelClass, helpClass, inputClass, linkButtonClass, wrapClass } from '../style'
 
 /**
- * The fields of a case: id and group, turns, the answers the flow's version asks for, checks with their options, and
+ * The fields of a case: id and group, turns, what a person and a called flow answer, checks with their options, and
  * good and bad examples. The form is the page's, changed in place; the page says what the server answered by field
  * (`faults`, `idOf`). `typed` and `moved` tell the page of a field typed, a row added or removed, a check chosen anew.
  * A turn is the form of the fields the newest version names, or a text box where it names none.
@@ -322,9 +323,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
         />
       </div>
       <!-- Nothing names the fields of the event the flow starts at, or they could not be read: there is no form to fill, and no text the run would be given. -->
-      <p v-else-if="form.source !== null" :id="idOf(`turns.${at}`)" class="m-0 rounded-lg border border-line bg-ground px-3 py-2.5 text-[13px] leading-5" :class="wrapClass">
-        {{ (form.source.unread ? KEPT_UNREAD : NOTHING_NAMED).before }}<code :class="codeClass">{{ form.source.name }}</code>{{ (form.source.unread ? KEPT_UNREAD : NOTHING_NAMED).after }}
-      </p>
+      <NothingNamed v-else-if="form.source !== null" :id="idOf(`turns.${at}`)" :name="form.source.name" :unread="form.source.unread" />
       <template v-else>
         <label :for="idOf(`turns.${at}`)" :class="formLabelClass">{{ CASES.turn(at + 1) }}</label>
         <textarea
@@ -352,6 +351,8 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
   </FormSection>
 
   <CaseApprovals v-if="form.approvals.nodes.length > 0" :form="form.approvals" :faults="faults" :id-of="idOf" @typed="(path) => emit('typed', path)" @moved="(prefix) => emit('moved', prefix)" />
+
+  <CaseSubflows v-if="form.subflows.nodes.length > 0" :form="form.subflows" :faults="faults" :id-of="idOf" @typed="(path) => emit('typed', path)" @moved="(prefix) => emit('moved', prefix)" />
 
   <FormSection :id="`${ids}-checks`" :heading="CASES.checks" :lead="CASES.checksHelp">
     <fieldset v-for="(check, at) in form.checks" :key="rowKey(check)" :class="rowClass">

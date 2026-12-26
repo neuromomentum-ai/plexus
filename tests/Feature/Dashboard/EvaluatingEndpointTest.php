@@ -166,9 +166,10 @@ class EvaluatingEndpointTest extends TestCase
             'command' => 'php artisan plexus:eval decide 1',
             'refusal' => null,
             'unpriced' => [],
+            'calls' => [],
         ]);
         $this->assertSame(
-            ['plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced'],
+            ['plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'calls'],
             array_keys($this->estimate($version)->json()),
         );
     }
@@ -436,6 +437,7 @@ class EvaluatingEndpointTest extends TestCase
             'command' => 'php artisan plexus:eval decide --replay='.$failed->getKey(),
             'refusal' => null,
             'unpriced' => [],
+            'calls' => [],
         ]);
     }
 
@@ -1370,7 +1372,7 @@ class EvaluatingEndpointTest extends TestCase
         $this->assertSame("The flow decide's stored cases no longer validate here:", $start->json('message'));
         $this->assertSame("The flow decide's stored cases no longer validate here:", $start->json('refusal'));
         $this->assertSame([self::CHECK_SENTENCE], $start->json('problems'));
-        $this->assertSame(['message', 'plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'problems'], array_keys($start->json()));
+        $this->assertSame(['message', 'plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'calls', 'problems'], array_keys($start->json()));
         $this->assertStringNotContainsString('The host broke.', $start->getContent());
         $this->assertSame(0, Evaluation::query()->count());
         Queue::assertNothingPushed();
@@ -1396,7 +1398,7 @@ class EvaluatingEndpointTest extends TestCase
         $this->assertSame("The flow decide's stored cases no longer validate here:", $replay->json('message'));
         $this->assertSame("The flow decide's stored cases no longer validate here:", $replay->json('refusal'));
         $this->assertSame([self::CHECK_SENTENCE], $replay->json('problems'));
-        $this->assertSame(['message', 'plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'problems'], array_keys($replay->json()));
+        $this->assertSame(['message', 'plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'calls', 'problems'], array_keys($replay->json()));
         $this->assertStringNotContainsString('The host broke.', $replay->getContent());
         $this->assertSame('error', $failed->fresh()->status);
         $this->assertSame($turn, $failed->fresh()->turn);
@@ -1424,7 +1426,7 @@ class EvaluatingEndpointTest extends TestCase
         $this->assertSame("The flow decide's stored cases no longer validate here:", $replay->json('message'));
         $this->assertSame("The flow decide's stored cases no longer validate here:", $replay->json('refusal'));
         $this->assertSame([self::CHECK_SENTENCE], $replay->json('problems'));
-        $this->assertSame(['message', 'plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'problems'], array_keys($replay->json()));
+        $this->assertSame(['message', 'plays', 'cases', 'runs', 'estimate', 'elsewhere', 'limit', 'month', 'worker', 'command', 'refusal', 'unpriced', 'calls', 'problems'], array_keys($replay->json()));
         $this->assertStringNotContainsString('The host broke.', $replay->getContent());
         $this->assertSame('error', $failed->fresh()->status);
         $this->assertSame($turn, $failed->fresh()->turn);

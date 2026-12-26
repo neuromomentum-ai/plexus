@@ -6,14 +6,16 @@ import { CHAIN, foot, lead, moreWords, placeLine, startedWords } from './words'
 const said = (line: ReturnType<typeof placeLine>): string => `${line.before}${line.run === null ? '' : `Run ${line.run}`}${line.middle}${line.first === null ? '' : `Run ${line.first}`}${line.after}`
 
 describe('placeLine', () => {
-  // Fails without: one of the three places a run may have in its chain.
-  it.each<[string, RunChain, number, string]>([
-    ['of a run the first one started', sevenRuns(), 5122, 'Started by Run 5120, which began its chain.'],
-    ['of a run further down', spentChain(), 5306, 'Started by Run 5304, in the chain that Run 5301 began.'],
-    ['of the first run', sevenRuns({ starter: null }), 5120, 'It began a chain of 7 runs.'],
-    ['of the first run with a big chain', bigChain({ starter: null, runs: 4312 }), 6001, 'It began a chain of 4,312 runs.'],
-  ])('says the place %s', (_, chain, own, words) => {
-    expect(said(placeLine(chain, own))).toBe(words)
+  // Fails without: one of the three places a run may have in its chain, or the starter said to wait only where it does.
+  it.each<[string, RunChain, number, number | null, string]>([
+    ['of a run the first one started', sevenRuns(), 5122, null, 'Started by Run 5120, which began its chain.'],
+    ['of a run further down', spentChain(), 5306, null, 'Started by Run 5304, in the chain that Run 5301 began.'],
+    ['of the first run', sevenRuns({ starter: null }), 5120, null, 'It began a chain of 7 runs.'],
+    ['of the first run with a big chain', bigChain({ starter: null, runs: 4312 }), 6001, null, 'It began a chain of 4,312 runs.'],
+    ['of a run the first one waits for', sevenRuns(), 5122, 5120, 'Started by Run 5120, which began its chain and waits for this run.'],
+    ['of a run further down that its starter waits for', spentChain(), 5306, 5304, 'Started by Run 5304, which waits for this run, in the chain that Run 5301 began.'],
+  ])('says the place %s', (_, chain, own, awaitedBy, words) => {
+    expect(said(placeLine(chain, own, awaitedBy))).toBe(words)
   })
 })
 

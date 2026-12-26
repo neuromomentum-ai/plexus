@@ -10,20 +10,23 @@ import { READ_THE_SKILL, skillOptionLines } from '../skills/words'
 import { skillPageOf } from '../skills/write'
 import { OWN_FLOW, useReturns, type HeldReturns } from '../returns'
 import { givenLines, GIVEN, useKeptOf } from '../startFields'
+import { SUBFLOW } from '../graph/calls'
 import { inEventOrder } from '../graph/shape'
-import type { Field, GraphNode, HeldBase, HeldSkill, Registry } from '../types'
+import type { Field, GraphNode, HeldBase, HeldSkill, NodeCall, Registry } from '../types'
 import ChoiceField from './fields/ChoiceField.vue'
 import ModelSettings from './fields/ModelSettings.vue'
 import AddModelHere from './AddModelHere.vue'
 import { useAddedModels } from './fields/addedModels'
 import ArgumentsField from './fields/ArgumentsField.vue'
 import CasesField from './fields/CasesField.vue'
+import { fieldsSaid, useCalledForm } from './fields/calledForm'
 import { changesOf, type Change } from './fields/changes'
 import ClassesField from './fields/ClassesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
 import DataField from './fields/DataField.vue'
 import DurationField from './fields/DurationField.vue'
 import FieldsField from './fields/FieldsField.vue'
+import GivenField from './fields/GivenField.vue'
 import GroupField from './fields/GroupField.vue'
 import JsonField from './fields/JsonField.vue'
 import ListField from './fields/ListField.vue'
@@ -39,6 +42,7 @@ import SchemaField from './fields/SchemaField.vue'
 import TextField from './fields/TextField.vue'
 import ValueText from './fields/ValueText.vue'
 import ToggleField from './fields/ToggleField.vue'
+import CalledVersion from './CalledVersion.vue'
 import TriangleMark from './TriangleMark.vue'
 import TakenFields from './TakenFields.vue'
 import GuardOptions from './GuardOptions.vue'
@@ -61,6 +65,7 @@ import {
   fieldRows,
   givenAtOnce,
   givenOffer,
+  groupFrom,
   heldPath,
   keepIfSame,
   MODEL_BLOCK,
@@ -111,6 +116,9 @@ const props = defineProps<{
   returnsHeld?: HeldReturns
   /** Where the page holds the texts its nodes' boxes cannot send; none where nothing holds them. */
   unsent?: Unsent
+  /** A sub-flow node's call, and whether it is the check's: the version a save would take. */
+  call?: NodeCall
+  callChecked?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -140,7 +148,7 @@ if (props.unsent !== undefined) {
 }
 
 /** The node as the list of its kept texts asks for it. */
-const keptPart = (): Part => partOfNode(props.node, withAdded.value)
+const keptPart = (): Part => partOfNode(props.node, withAdded.value, fieldsSaid(called.value))
 /** A guard node's guard: a text of none of the node's own fields is one of its options'. */
 const guardChosen = (): unknown => (props.node.type === 'guard' ? props.node.config.use : null)
 const isOfGuard = (path: string): boolean => path !== 'others' && fieldAt(path, props.form) === undefined
@@ -165,6 +173,9 @@ const start = computed(() => {
 const kept = useKeptOf(() => props.slug, () => start.value)
 /** The same fields, for the values a field offers: none while they are read or where they could not be. */
 const keptNames = computed(() => (Array.isArray(kept.value) ? kept.value : []))
+
+/** What the called version takes, by which a sub-flow node's `input` is drawn; null for another node and with no version. */
+const called = useCalledForm(() => props.call)
 
 const given = computed(() => (source.value === null ? null : givenLines(source.value, kept.value)))
 const config = computed(() => props.node.config)
@@ -380,7 +391,9 @@ function emptiedTo(field: Field): { set: boolean; value: unknown } {
           ? was.value === undefined || conditionsFrom(was.value) !== null
           : field.kind === 'arguments' || field.kind === 'values'
             ? was.value === undefined || namedTexts(was.value) !== null
-            : drawsStored(field.kind, was.value)
+            : field.kind === 'given'
+              ? groupFrom(was.value) !== null
+              : drawsStored(field.kind, was.value)
 
   return drawn ? was : { set: false, value: undefined }
 }
@@ -745,6 +758,22 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @update="setClasses(field, $event)"
             @invalid="flag(field.key, $event)"
           />
+          <GivenField
+            v-else-if="field.kind === 'given'"
+            :field="field"
+            :value="valueOf(field.key)"
+            :id="slots.get(field)!.id"
+            :described-by="slots.get(field)!.described"
+            :node="node"
+            :called="called"
+            :graph="graph"
+            :problems="problems"
+            :kept="keptNames"
+            @update="set(field, $event)"
+            @invalid="flag(field.key, $event)"
+            @history="emit('history', $event)"
+            @seal="emit('seal')"
+          />
           <JsonField
             v-else
             :field="field"
@@ -758,14 +787,16 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @invalid="flag(field.key, $event)"
           />
           <AddModelHere v-if="field === modelField" :registry="registry" @added="(model: string, provider: string) => modelAdded(field, model, provider)" />
-          <!-- The input's rows, the cases, the conditions, the data and the classes say their help under their label, as the boards draw it; the arguments, a text with values and the fields a flow returns, their own. -->
-          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'schema' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && field.kind !== 'returns' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[wrapClass, note, 'text-muted']">
+          <!-- The input's rows, the cases, the conditions, the data and the classes say their help under their label; the arguments, a text with values, the fields a flow returns and what a called run is given, their own. -->
+          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'schema' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && field.kind !== 'returns' && field.kind !== 'given' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[wrapClass, note, 'text-muted']">
             <template v-if="slots.get(field)!.none !== null">{{ slots.get(field)!.none!.before }}<code :class="noteCodeClass">{{ slots.get(field)!.none!.code }}</code>.</template>
             <template v-else>{{ helpOf(field) }}</template>
           </p>
-          <WarnLine v-if="slots.get(field)!.line !== null" warn :id="slots.get(field)!.changed!">{{ slots.get(field)!.line }}</WarnLine>
+          <!-- With no version of the called flow known, its input is not drawn, and no line stands under it. -->
+          <WarnLine v-if="slots.get(field)!.line !== null && (field.kind !== 'given' || called !== null)" warn :id="slots.get(field)!.changed!">{{ slots.get(field)!.line }}</WarnLine>
         </div>
       </div>
+      <CalledVersion v-if="node.type === SUBFLOW && row.some((field) => field.key === 'flow')" :call="call" :checked="callChecked" />
       <ModelSettings
         v-if="blockDrawn && r === blockAfter"
         :model="config.model"
@@ -822,6 +853,6 @@ const note = 'm-0 text-[13px] leading-[18px]'
       <WarnLine v-if="othersSlot.line !== null" warn :id="othersSlot.changed!">{{ othersSlot.line }}</WarnLine>
     </div>
 
-    <KeptTexts v-if="unsent !== undefined" :id="`${ids}-kept`" :stem="`${ids}-`" :part="keptPart" :owner="guardChosen" :owns="isOfGuard" />
+    <KeptTexts v-if="unsent !== undefined" :id="`${ids}-kept`" :stem="`${ids}-`" :part="keptPart" :owner="guardChosen" :owns="isOfGuard" :again="() => called" />
   </div>
 </template>

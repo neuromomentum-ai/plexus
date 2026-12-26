@@ -8,17 +8,18 @@ import type { StoredEntry } from './fields/values'
 import WarnLine from './WarnLine.vue'
 
 /**
- * The texts of a part of a form that no box of it shows, each with "Remove"; the form is at fault while there is one. The ids
- * of its boxes begin with `stem`, and `part` is asked for once there is a text. `owner` names the check or the guard chosen:
- * its texts, all of them or those `owns` takes, go as another is. `check` is the number of the check they stand under.
+ * The texts of a part of a form that no box of it shows, each with "Remove"; the form is at fault while there is one. The ids of
+ * its boxes begin with `stem`. As `owner`, the check or the guard chosen, is another, its texts go, or those `owns` takes; as
+ * `again` is another, they are looked for again. `check` is the number of the check they stand under.
  */
-const props = defineProps<{ id: string; stem: string; part: () => Part; owner?: () => unknown; owns?: (path: string) => boolean; check?: number }>()
+const props = defineProps<{ id: string; stem: string; part: () => Part; owner?: () => unknown; owns?: (path: string) => boolean; again?: () => unknown; check?: number }>()
 const emit = defineEmits<{ invalid: [invalid: boolean] }>()
 
 const { texts: kept, remove: takeOut } = useWithoutBox(
   () => props.stem,
   () => props.owner?.(),
   (path) => props.owns?.(path) ?? true,
+  () => props.again?.(),
 )
 const texts = computed(() => {
   const said = [...kept.value].map(([path, text]) => ({ path, ...keptText(path, text, kept.value, props.part()) }))

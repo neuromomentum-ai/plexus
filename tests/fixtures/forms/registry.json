@@ -386,6 +386,25 @@
             ]
         },
         {
+            "type": "subflow",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "flow",
+                    "label": "Flow",
+                    "kind": "choice",
+                    "help": "One of the flows here. Its run is played inside this run, and this node goes on when that run has ended.",
+                    "options": "flows"
+                },
+                {
+                    "key": "input",
+                    "label": "Input",
+                    "kind": "given"
+                }
+            ]
+        },
+        {
             "type": "tool",
             "trigger": false,
             "calls_model": false,

@@ -4,10 +4,10 @@ import { CHAIN, placeLine, runsOfChain } from '../chain/words'
 import type { RunChain } from '../types'
 import ChainRunName from './ChainRunName.vue'
 
-/** Where a run stands in its chain, and the way to the list of the chain's runs. */
-const props = defineProps<{ chain: RunChain; own: number }>()
+/** Where a run stands in its chain, and the way to the list of the chain's runs. `awaitedBy` is the run that waits for this one. */
+const props = defineProps<{ chain: RunChain; own: number; awaitedBy?: number | null }>()
 
-const line = computed(() => placeLine(props.chain, props.own))
+const line = computed(() => placeLine(props.chain, props.own, props.awaitedBy ?? null))
 </script>
 
 <template>

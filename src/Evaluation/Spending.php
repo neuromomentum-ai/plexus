@@ -145,7 +145,7 @@ class Spending
     }
 
     /** Whole millionths of a USD: the columns hold six decimals, so rounding there only clears a float's noise. */
-    private static function micros(string $usd): int
+    public static function micros(string $usd): int
     {
         return (int) Chain::millionths((float) $usd);
     }

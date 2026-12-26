@@ -347,7 +347,7 @@ class QueuedRunsTest extends TestCase
                 $this->assertSame('A key is 1 to 191 characters.', $error->getMessage());
             }
         }
-        foreach (['chat', 'evaluation'] as $by) {
+        foreach (['chat', 'evaluation', StartedBy::SUBFLOW] as $by) {
             try {
                 $runs->ask($this->flow, ['text' => 'Hi'], $by);
                 $this->fail('Another kind of start was accepted.');

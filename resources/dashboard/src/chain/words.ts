@@ -1,4 +1,4 @@
-import { count, date, leastSpent, spentSum } from '../format'
+import { count, date, leastSpent, millionths, spentSum } from '../format'
 import { askedBy } from '../runs'
 import type { ChainRow, RunChain } from '../types'
 
@@ -22,17 +22,22 @@ const SO_FAR = {
   queued: 'So far: a run of the chain is still queued. ',
 } as const
 
-/** Where the page's run stands in its chain, around the runs the line names: the one that started it and the first. */
-export function placeLine(chain: RunChain, own: number): { before: string; run: number | null; middle: string; first: number | null; after: string } {
+/**
+ * Where the page's run stands in its chain, around the runs the line names: the one that started it and the first.
+ * `awaitedBy` is the run that waits for the page's run, if one does.
+ */
+export function placeLine(chain: RunChain, own: number, awaitedBy: number | null): { before: string; run: number | null; middle: string; first: number | null; after: string } {
   if (chain.starter === null || chain.first === own) {
     return { before: `It began a chain of ${count(chain.runs, 'run')}.`, run: null, middle: '', first: null, after: '' }
   }
 
+  const awaited = chain.starter === awaitedBy
+
   if (chain.starter === chain.first) {
-    return { before: 'Started by ', run: chain.starter, middle: ', which began its chain.', first: null, after: '' }
+    return { before: 'Started by ', run: chain.starter, middle: `, which began its chain${awaited ? ' and waits for this run' : ''}.`, first: null, after: '' }
   }
 
-  return { before: 'Started by ', run: chain.starter, middle: ', in the chain that ', first: chain.first, after: ' began.' }
+  return { before: 'Started by ', run: chain.starter, middle: `${awaited ? ', which waits for this run' : ''}, in the chain that `, first: chain.first, after: ' began.' }
 }
 
 /** The first line of the box: how many runs, how deep, and when the first one began it. */
@@ -49,9 +54,6 @@ export const runsOfChain = (chain: RunChain) => ({ name: 'runs', query: { chain:
 
 /** What started a run; its stored word where there is nothing more to say. */
 export const startedWords = (row: ChainRow): string => askedBy(row.triggered_by, row.caller) || row.triggered_by
-
-/** A sum in whole numbers, as a run's cost is kept. */
-const millionths = (usd: string): number => Math.round(Number(usd) * 1_000_000)
 
 /** Under the tree: the sum, or the least it can be, against its budget and whose budget it is, or the line of a chain that no budget bounds. */
 export function foot(chain: RunChain): {

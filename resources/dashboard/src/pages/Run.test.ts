@@ -3,7 +3,7 @@ import { h, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { sevenRuns } from '../chain/fixture'
 import { mountsApps, setVisible } from '../testing'
-import type { RunAnswer, RunChain } from '../types'
+import type { RunAnswer, RunChain, RunStep } from '../types'
 import Run from './Run.vue'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
@@ -18,7 +18,7 @@ const answerOf = (chain?: RunChain | null, over: Partial<RunAnswer['run']> = {})
     id: 5122, status: 'done', failure: null, flow: { slug: 'paid-order-thanks', name: 'Paid order, thanks' }, version: { id: 9, number: 2, hash: '4be19c07' },
     triggered_by: 'flow', caller: 'flow:order-follow-up', started_at: '2026-12-13T10:42:02Z', finished_at: '2026-12-13T10:42:03Z', duration_ms: 1840, cost_usd: '0.002700',
     asked: 'Order 17', answered: 'Thanks', ended_at: 'end', called_model: true, expired: false, input: { text: 'Order 17' }, output: { text: 'Thanks' }, error: null, fixed: null,
-    tag: null, thread_id: null, thread: null, evaluation: null, steps: [], queued_at: '2026-12-13T10:42:02Z', expires_at: null, expired_error: null, ...over,
+    tag: null, thread_id: null, thread: null, evaluation: null, steps: [], queued_at: '2026-12-13T10:42:02Z', expires_at: null, expired_error: null, awaited_by: null, ...over,
   },
   chain,
 })
@@ -59,6 +59,24 @@ describe("a run's chain on its page", () => {
 
     expect(root.querySelector('nav[aria-label="Its chain"]')!.textContent).toContain('Started by Run 5120, which began its chain.')
     expect([...root.querySelectorAll('h2')].map((heading) => heading.textContent).slice(1, 4)).toEqual([' Answered at end', 'Its chain', 'The route on the graph'])
+  })
+
+  // Fails without: the run that waits for this one handed to the line under the facts.
+  it('says that the run which started this one waits for it', async () => {
+    await opened(sevenRuns(), { awaited_by: 5120 })
+
+    expect(root.querySelector('nav[aria-label="Its chain"]')!.textContent).toContain('Started by Run 5120, which began its chain and waits for this run.')
+  })
+
+  // Fails without: the run that waits for this one handed to the box of a waiting run.
+  it('says in the box of its wait how the run that waits for it goes on', async () => {
+    const waits = [{
+      id: 7, node_id: 'review', kind: 'person', round: 1, rounds: 3, question: 'Send it?', shown: null, due_at: '2026-12-15T12:10:00Z', answer: null, note: null,
+      answered_by: null, answered_at: null, resumed_at: null, step: 2, waiting_since: '2026-12-13T12:10:00Z', run: null,
+    }]
+    await opened(null, { status: 'waiting', finished_at: null, awaited_by: 5120, waits })
+
+    expect(root.textContent).toContain('When this run ends, run 5120 goes on: by out when it ended done')
   })
 
   // Fails without: the chain asked for before its line, its box and its reads: null of a run in none, absent from an older application's answer.
@@ -159,5 +177,34 @@ describe("a run's chain on its page", () => {
     await vi.advanceTimersByTimeAsync(1000)
 
     expect(barEnd()).toBeCloseTo(95)
+  })
+})
+
+describe('a step that called a run, on its page', () => {
+  const called = { id: 5401, stored: true, flow: { slug: 'order-checker', name: 'Order checker' }, version: 4, status: 'done', failure: null, duration_ms: 1840, cost_usd: 0.0042, wait: null }
+  const step: RunStep = {
+    sequence: 1, node_id: 'check', type: 'subflow', port: 'out', duration_ms: 12, cost_usd: null, provider: null, model: null, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
+    input: { input: {} }, output: { run: 5401, output: {} }, error: null, failure: null, loaded_skills: [], called, said: false,
+  }
+  const row = () => root.querySelector('tbody tr')!
+
+  // Fails without: the link under the node's button and outside it, the run named under USD, and the sentence in the step's panel.
+  it('leads to the called run from its row and its panel, and says where the cost is', async () => {
+    await opened(null, { steps: [step] })
+
+    const link = row().querySelector('a')!
+    expect(link.textContent).toBe('Run 5401 of Order checker')
+    expect(link.getAttribute('href')).toBe('/runs/5401')
+    expect(link.closest('button')).toBeNull()
+    expect(row().lastElementChild!.textContent).toBe('in run 5401')
+    expect(root.querySelector('[aria-labelledby="step-heading"] a[href="/runs/5401"]')!.parentElement!.textContent).toContain("it is not in this run's 0.00270 USD.")
+  })
+
+  // Fails without: no link drawn to the page of a run that is gone.
+  it('leads nowhere where the called run is no longer stored', async () => {
+    await opened(null, { steps: [{ ...step, called: { ...called, stored: false, flow: null, version: null, status: null, duration_ms: null, cost_usd: null } }] })
+
+    expect(root.querySelector('a[href="/runs/5401"]')).toBeNull()
+    expect(root.textContent).toContain('It called run 5401, which is no longer stored.')
   })
 })

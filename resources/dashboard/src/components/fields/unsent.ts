@@ -16,6 +16,8 @@ interface Provided {
   key: (id: string) => string | null
   /** Whether the form is going away, and its boxes with it. */
   leaving: () => boolean
+  /** Whether a box that goes now leaves its entry, for another box or the list of the texts without one. */
+  leaves?: () => boolean
 }
 
 const UNSENT: InjectionKey<Provided> = Symbol('unsent')
@@ -60,6 +62,15 @@ export function provideUnsent(map: Ref<Unsent>, key: (id: string) => string = (i
     left = true
   })
   provide(UNSENT, { map, key, leaving: () => left })
+}
+
+/** For a component whose boxes may give way to others: one that goes while `leaves` says so leaves its entry. */
+export function provideLeaving(leaves: () => boolean): void {
+  const above = inject(UNSENT, null)
+
+  if (above !== null) {
+    provide(UNSENT, { ...above, leaves })
+  }
 }
 
 /** The key of a box of a page's form: the box's path on the page, without the id the form's ids begin with. */
@@ -165,7 +176,7 @@ function entryOf(provided: Provided, map: Unsent, me: Holder): { write: (key: st
       }
     },
     leave() {
-      if (goes()) {
+      if (goes() || provided.leaves?.() === true) {
         me.drawn = false
       } else if (at !== null) {
         take(at)
@@ -207,10 +218,10 @@ export function useUnsent(id: () => string): { was: () => string | undefined; ho
 
 /**
  * The texts of a part of a form that no box shows, by their path in the part, whose boxes' DOM ids begin with `stem`. They
- * are looked for once the part is drawn; one goes as a box takes it up, with `remove`, or, where `owns` says it is one of
- * its texts, as the person chooses another `owner`.
+ * are looked for once the part is drawn and once `again` is another; one goes as a box takes it up, with `remove`, or,
+ * where `owns` says it is one of its texts, as the person chooses another `owner`.
  */
-export function useWithoutBox(stem: () => string, owner: () => unknown, owns: (path: string) => boolean): { texts: ComputedRef<Unsent>; remove: (path: string) => void } {
+export function useWithoutBox(stem: () => string, owner: () => unknown, owns: (path: string) => boolean, again: () => unknown): { texts: ComputedRef<Unsent>; remove: (path: string) => void } {
   const provided = inject(UNSENT, null)
   const listed = shallowReactive(new Map<string, { text: string; entry: ReturnType<typeof entryOf> }>())
 
@@ -219,7 +230,7 @@ export function useWithoutBox(stem: () => string, owner: () => unknown, owns: (p
     listed.delete(path)
   }
 
-  onMounted(() => {
+  function look(): void {
     const map = provided?.map.value
     const start = provided?.key(stem()) ?? null
 
@@ -236,7 +247,10 @@ export function useWithoutBox(stem: () => string, owner: () => unknown, owns: (p
         listed.set(path, { text, entry })
       }
     }
-  })
+  }
+
+  onMounted(look)
+  watch(again, look, { flush: 'post' })
   // The part may move, as a check does when the one above it is removed: its texts go with it, as those of its boxes do.
   watch(
     () => provided?.key(stem()) ?? null,

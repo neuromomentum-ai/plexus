@@ -55,6 +55,14 @@ describe('FillFromStart', () => {
     )
   })
 
+  // Fails without: the words of a run that another flow called, with the flow's slug and without it.
+  it('names a run that a flow called by that flow, and as a call where the flow is not known', async () => {
+    const called = { ...START, by: 'subflow', source: 'order-checker', version: 4 }
+    const { root } = await drawn([called, { ...called, source: null, version: 3 }])
+
+    expect([...choiceOf(root)!.options].slice(1).map((option) => option.textContent)).toEqual(['16 Dec 09:12, called by order-checker, version 4', '16 Dec 09:12, by a call, version 3'])
+  })
+
   // Fails without: a choice emitting the chosen start's input.
   it('fills with what the chosen run was given', async () => {
     const { root, filled } = await drawn([START, { ...START, input: { order: 7 } }])

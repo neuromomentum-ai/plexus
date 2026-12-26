@@ -8,6 +8,8 @@ const field = (key: string, kind: Field['kind']): Field => ({ key, label: key, k
 
 const judgeForm: Field[] = [field('feedback_for', 'node'), field('rubric', 'long_text')]
 
+const subflowForm: Field[] = [field('flow', 'choice'), field('input', 'given')]
+
 describe('reread', () => {
   it('rewrites each placeholder that reads the node, and no other byte', () => {
     // Fails without: the placeholders of a text given the new id.
@@ -102,6 +104,30 @@ describe('reread', () => {
     const config = { use: 'limit', text: '{{ nodes.sort.text }}', target: 'sort' }
 
     expect(reread(config, sortToRank, form)).toEqual({ config: { use: 'limit', text: '{{ nodes.rank.text }}', target: 'sort' }, changed: 1 })
+  })
+
+  it("follows a renamed node in a sub-flow's input: in a text, in a chosen path and inside a group", () => {
+    // Fails without: the bare path of an entry, at any depth, given the new id.
+    const input = { note: 'Hi {{ nodes.sort.text }}', order: { path: 'nodes.sort.structured.id' }, notice: { fields: { title: { path: 'nodes.sort.text' }, buyer: { fields: { city: '{{ nodes.sort.city }}', code: { path: 'input.code' } } } } } }
+
+    expect(reread({ flow: 'sort', input }, sortToRank, subflowForm)).toEqual({
+      config: { flow: 'sort', input: { note: 'Hi {{ nodes.rank.text }}', order: { path: 'nodes.rank.structured.id' }, notice: { fields: { title: { path: 'nodes.rank.text' }, buyer: { fields: { city: '{{ nodes.rank.city }}', code: { path: 'input.code' } } } } } } },
+      changed: 1,
+    })
+  })
+
+  it("leaves a fixed value of a sub-flow's input as it is, whatever it holds", () => {
+    // Fails without: a sub-flow's input read by its entries and not by every text in it.
+    const config = { input: { note: { value: '{{ nodes.sort.text }}' }, notice: { fields: { tags: { value: ['{{ nodes.sort.text }}'] } } }, other: { path: 'nodes.sort.text', value: 'nodes.sort.text' } } }
+
+    expect(reread(config, sortToRank, subflowForm).config).toBe(config)
+  })
+
+  it.each([['a text', '{{ nodes.sort.text }}'], ['a list', ['{{ nodes.sort.text }}']]])("leaves %s in the place of a sub-flow's input as it is", (_, input) => {
+    // Fails without: a kept text, which a box of the input could not send, left as it was typed.
+    const config = { input }
+
+    expect(reread(config, sortToRank, subflowForm).config).toBe(config)
   })
 
   it('answers the same object for a config that reads only other nodes, or names the id in prose', () => {

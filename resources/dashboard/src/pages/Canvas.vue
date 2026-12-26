@@ -50,6 +50,7 @@ import { KEPT, offered, standsForPage, type Offer } from '../drafts/offer'
 import type { Entry as KeptEntry } from '../drafts/store'
 import { useLeaving } from '../leaving'
 import { canvasPlace, focusDrawn, focusHeading, leaveQuestion, useMedia } from '../navigation'
+import { callOf, withCalls } from '../graph/calls'
 import { useGraphCheck, withChecked } from '../graph/check'
 import { useCanvasEdits } from '../graph/canvasEdits'
 import { toggled } from '../graph/choice'
@@ -80,7 +81,7 @@ import { missing, place, placeAdded, tidy } from '../graph/place'
 import { layoutWords, useLayoutSave } from '../graph/save'
 import { renamedWords } from '../graph/panelWords'
 import { readersOf } from '../graph/reads'
-import { announce, callsModel, savedWords, saveWords, takeAnnouncement, useVersionSave } from '../graph/saveVersion'
+import { announce, savedWords, saveWords, takeAnnouncement, useVersionSave } from '../graph/saveVersion'
 import { CARD_BASE, CARD_PORT_ROW, CARD_WIDTH, cardSize, drawable, type Positions } from '../graph/shape'
 import { labelClass, controlClass, borderOf, noteClass, borderedOffClass, primaryOnClass } from '../components/fields/style'
 import { fieldsOfNode } from '../components/fields/values'
@@ -92,7 +93,7 @@ import { canvasLine, type CanvasLine } from '../trigger'
 import { triggerOffLine, triggerOnLine } from '../versions/activate'
 import { takeDrafted } from '../versions/documents'
 import { fieldsOf, startingConfig } from '../registry'
-import type { Field, FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
+import type { Callers, Field, FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
 import { compare, has, same } from '../plain'
 import EvaluationMark from '../components/EvaluationMark.vue'
 
@@ -100,7 +101,7 @@ const props = defineProps<{ slug: string; number: string }>()
 const router = useRouter()
 
 // The address names the version by its number; the API by its id, which the flow's list of versions gives.
-const list = useResource<{ flow: { slug: string; name: string }; versions: VersionSummary[] }>(
+const list = useResource<{ flow: { slug: string; name: string }; versions: VersionSummary[]; callers?: Callers }>(
   () => `flows/${encodeURIComponent(props.slug)}/versions`,
 )
 const summary = computed(() => shownVersion(list.state.value, list.data.value, props.slug, props.number))
@@ -223,7 +224,8 @@ const refused = computed(() => refusalShown(save.refusal.value, edits.graph.valu
 // what the refusal of a save said of them.
 const shownGraph = computed(() => {
   const base = edits.graph.value ?? version.value?.graph ?? { nodes: [], edges: [] }
-  const checked = isEdited.value && check.answer.value !== null ? withChecked(base, check.answer.value) : base
+  const called = withCalls(base, (node) => version.value?.calls?.find((call) => call.node === edits.origin(node.id)))
+  const checked = isEdited.value && check.answer.value !== null ? withChecked(called, check.answer.value) : called
 
   return refused.value === null ? checked : withProblems(checked, refused.value.nodes)
 })
@@ -492,13 +494,13 @@ watch(
 )
 const saidOfSave = computed(() => {
   if (save.state.value === 'idle') {
-    // The version the press of "Draft with the current documents" made says what it is, in the place a save's would.
+    // The version a press of either draft button made says what it is, in the place a save's would.
     if (draftedArrival.value !== null) {
       return draftedArrival.value
     }
 
-    // Said of the version the page shows, once it is the one the save made: its graph says whether it calls a model.
-    return arrival.value !== null && version.value?.number === arrival.value ? savedWords(arrival.value, callsModel(shownGraph.value)) : ''
+    // Said once the page shows the version the save made, which knows whether it or a flow it calls calls a model.
+    return arrival.value !== null && version.value?.number === arrival.value ? savedWords(arrival.value, version.value.calls_model === true) : ''
   }
 
   const answered = save.answer.value
@@ -700,6 +702,9 @@ function fitAfterDraw(): void {
 }
 
 const selectedNode = computed(() => shownGraph.value.nodes.find((node) => node.id === selected.value) ?? null)
+/** The chosen sub-flow node's call, and whether it is the check's entry and not the stored version's. */
+const selectedCall = computed(() => (selectedNode.value === null ? undefined : callOf(selectedNode.value)))
+const selectedCallChecked = computed(() => isEdited.value && selectedCall.value !== undefined && (check.answer.value?.calls ?? []).includes(selectedCall.value))
 /** Whether the open node's provider was set by following a model: held here, so a redraw of the form keeps it. */
 const followingOf = panelHolder(() => ({ followed: false }))
 /** What the open flow trigger's flow returns, held here for the same. */
@@ -1579,6 +1584,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
       :number
       :version
       :flow-name="flowName"
+      :callers="list.data.value?.callers ?? null"
       :is-edited="isEdited"
       :may-edit="mayEdit"
       :said="saidOfSave"
@@ -1854,6 +1860,8 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
           :rename="renameSelected"
           :form="registry.data.value === null ? undefined : fieldsOf(registry.data.value, selectedNode.type)"
           :slug="slug"
+          :call="selectedCall"
+          :call-checked="selectedCallChecked"
           :registry="registry.data.value"
           class="lg:w-[clamp(340px,26vw,440px)] lg:flex-none lg:overflow-y-auto lg:[contain:size]"
           @select="choose"
@@ -1881,6 +1889,8 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
               :following="followingOf(selectedNode.id)"
               :returns-held="returnsOf(selectedNode.id)"
               :unsent="unsent"
+              :call="selectedCall"
+              :call-checked="selectedCallChecked"
               @change="(config: Record<string, unknown>, ports?: { from: string; to: string }[]) => edits.setConfig(id, config, ports)"
               @invalid="(key: string, invalid: boolean) => flag(id, key, invalid)"
               @history="(step: 'undo' | 'redo') => (step === 'undo' ? undo() : redo())"

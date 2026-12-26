@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configuredAt } from '../testing'
+import type { NodeCall } from '../types'
 import { draftedWords, takeDrafted } from './documents'
-import { draftWithCurrentDocuments, useDraft } from './draft'
+import { draftWithActiveVersions, draftWithCurrentDocuments, offeredDrafts, useDraft } from './draft'
 
 const REFUSED = 'The source of "documents" cannot be read here, so no draft was made.'
 
@@ -74,6 +75,29 @@ describe('draftWithCurrentDocuments', () => {
   })
 })
 
+describe('draftWithActiveVersions', () => {
+  // Fails without: its own button named where the session has ended.
+  it('names its button where the session has ended', async () => {
+    answers(401, { message: 'Unauthenticated.' })
+
+    expect(await draftWithActiveVersions(7)).toMatchObject({ sentence: 'Your session has ended: reload the page to draft with the version active now.', stale: false })
+  })
+})
+
+describe('offeredDrafts', () => {
+  const documents = { behind: ['manual'], unreadable: [] }
+  const none = { behind: [], unreadable: [] }
+  const call = (behind: boolean): NodeCall => ({ node: 'note', flow: null, version: null, active: null, behind })
+
+  // Fails without: a call that is behind offering its own button, apart from the documents, and neither on a version that cannot be run.
+  it('offers each button where its own part of the version is behind', () => {
+    expect(offeredDrafts({ readable: true, documents, calls: [call(false), call(true)] })).toEqual(['documents', 'calls'])
+    expect(offeredDrafts({ readable: true, documents: none, calls: [call(true)] })).toEqual(['calls'])
+    expect(offeredDrafts({ readable: true, documents, calls: [call(false)] })).toEqual(['documents'])
+    expect(offeredDrafts({ readable: false, documents, calls: [call(true)] })).toEqual([])
+  })
+})
+
 describe('useDraft', () => {
   const pressed = { id: 7, number: 2, documents: { behind: ['documents'], unreadable: [] } }
 
@@ -95,7 +119,7 @@ describe('useDraft', () => {
     page()
     answers(201, { version: { id: 9, number: 3, hash: 'h', state: 'draft' }, created: true })
     const order: string[] = []
-    const drafting: (number | null)[] = []
+    const drafting: unknown[] = []
     const draft = useDraft({
       slug: () => 'greeter',
       readAgain: async () => true,
@@ -110,15 +134,27 @@ describe('useDraft', () => {
       },
     })
 
-    const press = draft.draft(pressed)
-    expect(draft.drafting.value).toBe(7)
+    const press = draft.draft(pressed, 'documents')
+    expect(draft.drafting.value).toEqual({ id: 7, kind: 'documents' })
     await press
 
     expect(order).toEqual(['beforeGo', 'go 3'])
-    expect(drafting).toEqual([7])
+    expect(drafting).toEqual([{ id: 7, kind: 'documents' }])
     expect(draft.drafting.value).toBeNull()
     expect(draft.draftSaid.value).toBeNull()
     expect(takeDrafted('greeter', '3')).toBe(draftedWords(3, 2, 1, false))
+  })
+
+  // Fails without: the words of the button pressed announced; the new version's page would speak of documents.
+  it('announces a version made with the versions active now in its own words', async () => {
+    page()
+    answers(201, { version: { id: 9, number: 3, hash: 'h', state: 'draft' }, created: true })
+    const draft = useDraft({ slug: () => 'greeter', readAgain: async () => true, offered: () => true, go: async () => undefined })
+
+    await draft.draft(pressed, 'calls')
+
+    expect(vi.mocked(fetch).mock.calls[0]![0]).toBe('/plexus/api/versions/7/calls')
+    expect(takeDrafted('greeter', '3')).toBe('Version 3 is version 2 with the versions it calls as they are now.')
   })
 
   // Fails without: a move that failed forgetting the words kept for the new version's page.
@@ -128,7 +164,7 @@ describe('useDraft', () => {
     const go = vi.fn(async () => ({ type: 'aborted' }))
     const draft = useDraft({ slug: () => 'greeter', readAgain: async () => true, offered: () => true, go })
 
-    await draft.draft(pressed)
+    await draft.draft(pressed, 'documents')
 
     expect(go).toHaveBeenCalledWith(3)
     expect(takeDrafted('greeter', '3')).toBeNull()
@@ -151,7 +187,7 @@ describe('useDraft', () => {
       go: vi.fn(),
     })
 
-    await draft.draft(pressed)
+    await draft.draft(pressed, 'documents')
 
     const words = { id: 7, sentence: 'The sources give nothing new: no version was made.', number: null, failed: false }
     expect(said).toEqual([words])
@@ -170,10 +206,10 @@ describe('useDraft', () => {
     const offered = vi.fn(() => false)
     const draft = useDraft({ slug: () => 'greeter', readAgain: async () => true, offered, go: vi.fn() })
 
-    await draft.draft(pressed)
+    await draft.draft(pressed, 'documents')
 
     expect(draft.draftSaid.value).toEqual({ id: 7, sentence: REFUSED, number: null, failed: true })
-    expect(offered).toHaveBeenCalledWith(7)
+    expect(offered).toHaveBeenCalledWith(7, 'documents')
     expect(document.activeElement).toBe(heading)
   })
 
@@ -184,7 +220,7 @@ describe('useDraft', () => {
     const readAgain = vi.fn(async () => true)
     const draft = useDraft({ slug: () => 'greeter', readAgain, offered: () => false, go: vi.fn() })
 
-    await draft.draft(pressed)
+    await draft.draft(pressed, 'documents')
 
     expect(readAgain).not.toHaveBeenCalled()
     expect(draft.draftSaid.value?.failed).toBe(true)
@@ -199,10 +235,10 @@ describe('useDraft', () => {
     const readAgain = vi.fn(() => new Promise<boolean>((resolve) => (came = resolve)))
     const draft = useDraft({ slug: () => 'greeter', readAgain, offered: () => true, go: vi.fn() })
 
-    const first = draft.draft(pressed)
+    const first = draft.draft(pressed, 'documents')
     await vi.waitFor(() => expect(readAgain).toHaveBeenCalled())
-    await draft.draft({ ...pressed, id: 8 })
-    expect(draft.drafting.value).toBe(7)
+    await draft.draft({ ...pressed, id: 8 }, 'calls')
+    expect(draft.drafting.value).toEqual({ id: 7, kind: 'documents' })
     came(true)
     await first
 

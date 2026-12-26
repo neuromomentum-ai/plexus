@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isReactive, ref } from 'vue'
 import type { Graph } from './edit'
 import { copiesOf, duplicated, duplicatedGroup, freeId } from './duplicate'
-import { edge, judgeForm, modelNode, noForm, routeToForm } from './testing'
+import { edge, judgeForm, modelNode, nodeOfType, noForm, routeToForm } from './testing'
 
 
 describe('freeId', () => {
@@ -30,6 +30,13 @@ describe('duplicated', () => {
       modelNode('mystery', { known: false, trigger: null, calls_model: null, ports: ['x', 'y'] }),
     ],
     edges: [edge('start', 'out', 'decide'), edge('decide', 'loop', 'decide'), edge('decide', 'out', 'route'), edge('route', 'out', 'decide')],
+  })
+
+  // Fails without: the call of the original carried to the copy.
+  it('leaves the call of the original behind', () => {
+    const original = nodeOfType('note', 'subflow', { call: { node: 'note', flow: null, version: null, active: null, behind: false } })
+
+    expect('call' in duplicated({ nodes: [original], edges: [] }, 'note', noForm)!.node).toBe(false)
   })
 
   it('copies the node under the next free id with only its connections to itself', () => {

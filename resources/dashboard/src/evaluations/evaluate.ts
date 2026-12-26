@@ -57,6 +57,13 @@ export function estimateLine(estimate: EvaluationEstimate['estimate']): string {
     : `Estimated cost: about ${estimate.usd} USD, from evaluation ${estimate.evaluation} of ${day(estimate.on)}.`
 }
 
+/** What the plays play besides the version: each called flow, for real, and once that its cost is the evaluation's; nothing where none is called. */
+export function playsForReal(calls: { node: string; flow: { name: string }; version: number }[]): string[] {
+  const lines = calls.map(({ node, flow, version }) => `Each play that reaches the node ${node} plays ${flow.name}, version ${version}, for real and outside its fences, unless its case says how that call ends.`)
+
+  return lines.length === 0 ? [] : [...lines, "What that costs is part of this evaluation's cost and of its limit."]
+}
+
 /** What as many plays cost where the flow was played elsewhere: a hint, said under the no-estimate sentence only. */
 export function elsewhereLine(elsewhere: string | null): string | null {
   return elsewhere === null ? null : `Played elsewhere, as many plays cost about ${elsewhere} USD, at prices that may not be these.`

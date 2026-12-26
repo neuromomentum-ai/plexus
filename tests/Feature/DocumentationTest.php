@@ -5179,8 +5179,8 @@ class DocumentationTest extends TestCase
         $this->assertContains('ROADMAP.md', $this->documentationFiles());
 
         // Fails without: a version under each of the roadmap's first two parts, and the milestones' address for a reader to follow.
-        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## Now', '## Next', 'ROADMAP.md'));
-        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## Next', '## Later', 'ROADMAP.md'));
+        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## Now', '## v0.6: ', 'ROADMAP.md'));
+        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## v0.6: ', '## Later', 'ROADMAP.md'));
         $this->assertStringContainsString('https://github.com/neuromomentum-ai/plexus/milestones', $this->page('ROADMAP.md'));
 
         // Fails without: the copy the suite on Laravel 12 runs in taking ROADMAP.md, where the link test would find no such file.
@@ -5904,7 +5904,8 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.7...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.8...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.5.8]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.8\n", $text);
         $this->assertStringContainsString("\n[0.5.7]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.7\n", $text);
         $this->assertStringContainsString("\n[0.5.6]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.6\n", $text);
         $this->assertStringContainsString("\n[0.5.5]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.5\n", $text);
@@ -5952,15 +5953,19 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: 0.5.7's own heading and its first sentence under it, and v0.5.8 alone under the roadmap's Now with v0.5.9 alone under Next, before v0.6.
-    public function test_the_changelog_dates_0_5_7_and_the_roadmap_goes_on_from_v0_5_8(): void
+    // Fails without: 0.5.8's own heading and its first sentence under it, and v0.5.9 alone under the roadmap's Now, before v0.6.
+    public function test_the_changelog_dates_0_5_8_and_the_roadmap_goes_on_from_v0_5_9(): void
+    {
+        $this->assertStringContainsString("\n\n## [0.5.8] - 2026-12-27\n\nThe mail about a run that waits for a person shows up to 20,000 characters ", $this->page('CHANGELOG.md'));
+        $this->assertStringNotContainsString('### v0.5.8: ', $this->page('ROADMAP.md'));
+        $this->assertMatchesRegularExpression('/\A## Now\n\n### v0\.5\.9: A loading mark\n[^#]+\z/', $this->between('## Now', '## v0.6: ', 'ROADMAP.md'));
+    }
+
+    // Fails without: 0.5.7's own heading and its first sentence under it, and the roadmap's part of v0.5.7 taken away.
+    public function test_the_changelog_dates_0_5_7_and_the_roadmap_names_it_no_more(): void
     {
         $this->assertStringContainsString("\n\n## [0.5.7] - 2026-12-26\n\nA mail can start a flow, ", $this->page('CHANGELOG.md'));
         $this->assertStringNotContainsString('### v0.5.7: ', $this->page('ROADMAP.md'));
-        $now = $this->between('## Now', '## Next', 'ROADMAP.md');
-        $this->assertStringStartsWith("## Now\n\n### v0.5.8: A better approval mail\n", $now);
-        $this->assertSame(1, substr_count($now, "\n### "));
-        $this->assertMatchesRegularExpression('/\A## Next\n\n### v0\.5\.9: A loading mark\n[^#]+\z/', $this->between('## Next', '## v0.6: ', 'ROADMAP.md'));
     }
 
     // Fails without: 0.5.6's own heading and its first sentence under it, and the roadmap's part of v0.5.6 taken away.

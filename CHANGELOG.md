@@ -6,6 +6,8 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-27
+
 The mail about a run that waits for a person shows up to 20,000 characters of the text, and it and the weekly digest have a new look.
 
 After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. Until they restart, a mail about a waiting run can fail, because an old worker has the old code and reads the new view. The error is reported once and the mail is not sent again. Also run `php artisan view:clear`. Blade compiles a view again only when its file is newer than the compiled copy, and Composer keeps the file dates of a release, so without this your application can go on showing the old look. `php artisan view:cache` and `php artisan optimize` already clear it. There is no migration.
@@ -18,6 +20,7 @@ After updating, run `php artisan plexus:install` to copy the dashboard's new fil
 - A `digest.blade.php` you published goes on working with its own look and still names each flow by its slug. It also gets `flow_name` in each row and `app_name`.
 - A view of your own replaces the HTML of its mail alone. The plain-text part is the package's unless you [replace it too](docs/guides/waiting.md#telling-someone).
 - A published config file that holds `digest.per_mail` keeps its own number. If yours has 200 there and you read the digest in Gmail, set `digest.per_mail` to 50 and `digest.mails` to 20.
+- If you go back to 0.5.7 later, run `php artisan view:clear` right after it. Until then both mails can fail. See [Going back to 0.5.7](docs/reference/installation.md#going-back-to-057).
 
 ### Added
 
@@ -527,7 +530,8 @@ After updating, run `php artisan plexus:install` and `php artisan migrate`. The 
 - The library's pages read which versions hold a skill or a knowledge base from a new table, `plexus_version_copies`, which its migration fills from the versions there and `php artisan plexus:copies` writes again; what a source gives is kept for `source_cache_seconds` (60), and the versions list costs the same number of queries whatever its length, and one more only for a version whose pass stands on overrules.
 - A check that throws while a write reads the stored cases of a flow, or while an imported file's own cases are read, no longer fails the write whole: the stored set reads as one that no longer validates here, and the console's overrule and import and the evaluate dialog say the check's sentence; a file with such cases is refused as a file with a problem; `plexus:eval` at a new evaluation's start, an evaluation's play, `plexus:cases <flow> <file>` and `Plexus::cases()` still let the exception out.
 
-[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.7...HEAD
+[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.5.8...HEAD
+[0.5.8]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.8
 [0.5.7]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.7
 [0.5.6]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.6
 [0.5.5]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.5

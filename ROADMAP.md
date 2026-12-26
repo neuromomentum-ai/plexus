@@ -10,13 +10,6 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## Now
 
-### v0.5.8: A better approval mail
-
-- **The mail shows the whole text to approve.** Today it cuts the text at 2000 characters, and the rest is only in the dashboard.
-- **It says what is asked.** The subject is planned to name the flow and the time limit. In the mail, the question and the text are planned to stand apart, with a button that opens the run in the dashboard, and a plain text part for mail programs that show no HTML. Your application can still replace the view with its own.
-
-## Next
-
 ### v0.5.9: A loading mark
 
 - **A page that is still reading shows a mark drawn from the logo.** Today it shows the word "Reading…" until its data arrives, and on a long list that word can stay on the screen for a while. The mark is planned to be the logo's three branches in motion.

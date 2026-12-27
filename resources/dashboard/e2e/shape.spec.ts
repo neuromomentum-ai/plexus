@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { cardOf, foldOf, handleOfPort, idField, leadsTo, middleOf, nodesOf, problemsOf, saveButton, stateOf, toListButton, typeOf, typesOf, typesUnread } from './canvas'
 import { isSaveOfShapable, PATH, SEEDED, sentOf, standing } from './editable'
 import { ARRANGER, VIEWER } from './demo'
-import { ALL_WIDTHS, panelOf, scan, settled, sideways } from './page'
+import { ALL_WIDTHS, hold, panelOf, scan, settled, sideways } from './page'
 import { fits } from './tables'
 
 // The shape of a graph edited in the node's panel, against the demo's seeded flow `editable`
@@ -990,12 +990,7 @@ test.describe('on shapable', () => {
 
   // Fails without: the card a drag carries handed to Vue Flow where the drag has it (GraphCanvas.vue): the answer put it back, and its drop was lost.
   test('a card that is being dragged when the check answers stays under the pointer, and stays where it is let go', async ({ page }) => {
-    let answer = (): void => {}
-    const held = new Promise<void>((resolve) => (answer = resolve))
-    await page.route('**/plexus/api/graphs/check', async (route) => {
-      await held
-      await route.continue()
-    })
+    const answer = await hold(page, '**/plexus/api/graphs/check')
     await shapableOpened(page)
     await ready(page)
     await typeOf(page, 'Output').click()

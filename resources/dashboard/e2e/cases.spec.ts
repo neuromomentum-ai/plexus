@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { VIEWER } from './demo'
 import { filledFromTheMail, MAIL_FLOW } from './mail'
-import { changed, field, fileText, groupOf, regionOf, type Row, recordsDialogs, said, saveCase, scan, sideways } from './page'
+import { changed, field, fileText, groupOf, hold, regionOf, type Row, recordsDialogs, said, saveCase, scan, sideways } from './page'
 import { DISCARD, pressLine, servedAs } from './kept'
 
 // A flow's cases: the box "Its cases" on the flow's page, the cases' page (at a
@@ -360,14 +360,7 @@ test.describe("a case's page", () => {
   })
 
   test("says no lead while the cases are being read, then the changer's", async ({ page }) => {
-    let release: () => void = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    await page.route(READ, async (route) => {
-      await held
-      await route.fallback()
-    })
+    const release = await hold(page, READ)
     await page.goto(caseAt('answering-2'))
     await expect(page.getByRole('heading', { name: 'The case answering-2', level: 1 })).toBeVisible()
 

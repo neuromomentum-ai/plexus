@@ -701,7 +701,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
 
         <section aria-label="The selected play" tabindex="0" :class="panel">
           <p v-if="selectedId === null" class="m-0 text-muted">{{ noPlay }}</p>
-          <PageState v-else :state="playState" :message="playMessage">
+          <PageState v-else :state="playState" :message="playMessage" look="part">
             <template v-if="play">
               <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 ref="playHeading" tabindex="-1" :class="headingClass">

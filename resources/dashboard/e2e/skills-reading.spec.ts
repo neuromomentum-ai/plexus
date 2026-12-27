@@ -4,7 +4,7 @@ import { MARKUP, VIEWER } from './demo'
 import { openSections, sectionsOf } from './head'
 import { chooseShown, chooseShownAndRead } from './canvas'
 import { entryOf, termOf } from './library'
-import { panelOf, scan, sideways, versionCardOf } from './page'
+import { hold, panelOf, scan, sideways, versionCardOf } from './page'
 import { DRAFT_MESSAGE, NAME_RULE, OFFICE_HOURS, SKILLS_PAGE, skillsOf } from './skills'
 
 // Reading the library of skills and one skill, and a version's skills where a version is shown, against the demo's seed (workbench/database/seeders/DemoSeeder.php): the
@@ -807,14 +807,7 @@ test.describe("the agent's form of a version that holds skills", () => {
     })
     // The web fonts are held back until the test lets them go, so the form is first drawn, and measured, in the face
     // drawn while they load: no fixed wait, however slow the page is to come.
-    let letGo: () => void = () => {}
-    const held = new Promise<void>((resolve) => {
-      letGo = resolve
-    })
-    await page.route('**/*.woff2', async (route) => {
-      await held
-      await route.continue()
-    })
+    const letGo = await hold(page, '**/*.woff2')
     // Not waiting for the page's load, which waits for the fonts.
     await page.goto('/plexus/flows/held-skills/versions/2', { waitUntil: 'domcontentloaded' })
     await chooseShown(page)

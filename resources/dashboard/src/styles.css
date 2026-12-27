@@ -228,6 +228,101 @@
     animation: plexus-flow 0.9s linear infinite;
   }
 
+  /* The logo's strokes, still in the head. The mark of a read dims the logo and runs a bright stroke from its stem along the three routes. */
+  .plexus-mark {
+    fill: none;
+    stroke: var(--color-accent);
+    stroke-width: 2;
+    stroke-linecap: round;
+    flex: none;
+  }
+
+  .plexus-mark-whole {
+    opacity: 0.25;
+  }
+
+  .plexus-mark-run {
+    stroke-dasharray: 0.32 2;
+    stroke-dashoffset: 0.45;
+    animation: plexus-mark-run 1.2s linear infinite;
+  }
+
+  /* What waits keeps its room and stays in the page: a read that ends within 0.3 s shows nothing. */
+  .plexus-wait {
+    animation: plexus-wait 0.3s step-end both;
+  }
+
+  /* The window before the dashboard starts, drawn by the view: the mark with the name beside it, in the head's proportion. */
+  .plexus-window-reads {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    gap: 17px;
+    height: 100dvh;
+    color: var(--color-ink);
+    font-size: 37px;
+    line-height: 48px;
+    font-weight: 700;
+  }
+
+  /* What the window says of a program that has not come after 10 s, 24 px under the mark and out of the row. */
+  .plexus-window-late {
+    position: absolute;
+    top: calc(50% + 48px);
+    inset-inline: 0;
+    padding-inline: 20px;
+    color: var(--color-muted);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+    text-align: center;
+    animation: plexus-window-late 10s step-end both;
+  }
+
+  /* With less motion the whole logo stands still; the wait holds. */
+  @media (prefers-reduced-motion: reduce) {
+    .plexus-mark-whole {
+      opacity: 1;
+    }
+
+    .plexus-mark-run {
+      display: none;
+      animation: none;
+    }
+  }
+
+  @keyframes plexus-mark-run {
+    0% {
+      stroke-dashoffset: 0.45;
+    }
+
+    85%,
+    100% {
+      stroke-dashoffset: -1.15;
+    }
+  }
+
+  @keyframes plexus-wait {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes plexus-window-late {
+    from {
+      visibility: hidden;
+    }
+
+    to {
+      visibility: visible;
+    }
+  }
+
   /* The node at work's halo pulses; with reduced motion it stays lit. */
   .plexus-at-work {
     animation: plexus-pulse 1.6s ease-in-out infinite;

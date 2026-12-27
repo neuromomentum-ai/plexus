@@ -63,7 +63,7 @@ class WaitMailTest extends TestCase
         $address = 'http://localhost/plexus/runs/'.$run->getKey();
 
         $this->assertTrue($mail->hasTo('editor@example.com') && $mail->hasTo('chief@example.com'));
-        $this->assertSame('Approval needed: News, answer by '.$due->format('j M H:i'), $mail->subject);
+        $this->assertSame('Approval needed: News, answer by '.$due->format('j M H:i T'), $mail->subject);
         foreach ([
             '>Approval needed<',
             '>A run of News waits for your answer<',
@@ -86,7 +86,7 @@ class WaitMailTest extends TestCase
         $this->assertMatchesRegularExpression('#<a href="'.preg_quote($address, '#').'"[^>]*>Open run '.$run->getKey().'</a>#', $html);
     }
 
-    // Fails without: the format `j M H:i` in the application's zone.
+    // Fails without: the format `j M H:i T` in the application's zone.
     public function test_the_subject_gives_the_time_limit_in_the_applications_zone_with_a_day_of_one_digit()
     {
         config(['app.timezone' => 'Europe/Vilnius']);
@@ -94,7 +94,7 @@ class WaitMailTest extends TestCase
 
         $html = $mail->render();
 
-        $this->assertSame('Approval needed: News, answer by 7 Jan 09:05', $mail->subject);
+        $this->assertSame('Approval needed: News, answer by 7 Jan 09:05 EET', $mail->subject);
         $this->assertStringContainsString('2027-01-07 09:05 EET', $html);
     }
 

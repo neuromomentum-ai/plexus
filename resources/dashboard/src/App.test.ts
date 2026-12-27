@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import App from './App.vue'
 import { remove, write } from './drafts/store'
 import { draftEntry } from './drafts/testing'
+import { LOGO_PATH } from './mark'
 import { configuredAt, mountsApps, settleTimers, words } from './testing'
 
 vi.mock('./runs/waitCount', async () => {
@@ -112,5 +113,14 @@ describe('App: the mark of the unsaved edits', () => {
     configuredAt('/plexus', null)
 
     expect(mark(await opened())).toBeNull()
+  })
+})
+
+describe('App: the logo in the head', () => {
+  // Fails without: the still `<PlexusMark :size="22" />` in the head's Plexus link of App.vue.
+  it('stands still in the Plexus link', async () => {
+    const paths = (await opened()).querySelectorAll('a[href="/"] svg path')
+
+    expect([...paths].map((path) => path.getAttribute('d'))).toEqual([LOGO_PATH])
   })
 })

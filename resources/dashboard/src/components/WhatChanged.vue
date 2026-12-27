@@ -177,7 +177,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
 
     <p v-if="shown === null" class="m-0">This flow has one version: there is nothing to compare it with.</p>
 
-    <PageState v-else :state="state" :message="message">
+    <PageState v-else :state="state" :message="message" look="part">
       <template v-if="comparison !== null">
         <div class="flex flex-col gap-1 text-[15px] leading-[22px]">
           <p v-for="(sentence, i) in sentences" :key="i" class="m-0 max-w-[80ch]">{{ sentence }}</p>

@@ -5,6 +5,7 @@ import { place } from '../graph/place'
 import { useResource } from '../resource'
 import type { VersionDetail } from '../types'
 import GraphCanvas from './GraphCanvas.vue'
+import ReadingMark from './ReadingMark.vue'
 
 const props = defineProps<{
   versionId: number
@@ -52,7 +53,7 @@ watch(
 </script>
 
 <template>
-  <p v-if="state === 'loading'" class="m-0 text-muted">Reading the graph…</p>
+  <p v-if="state === 'loading'" class="m-0 text-muted"><ReadingMark>Reading the graph…</ReadingMark></p>
   <p v-else-if="version === null" class="m-0 text-muted">The graph of this version cannot be shown.</p>
   <!-- A picture of what the page says in words: hidden from a screen reader, with no tab stop; Vue Flow draws nothing
        in a box of no height. -->

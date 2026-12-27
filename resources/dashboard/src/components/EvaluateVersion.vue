@@ -31,6 +31,7 @@ import DialogForm from './DialogForm.vue'
 import { newest } from '../plain'
 import { evaluationPlace, focusDrawn } from '../navigation'
 import ErrorLine from './ErrorLine.vue'
+import ReadingMark from './ReadingMark.vue'
 
 /**
  * The dialog through which a version is evaluated, or an evaluation that ended in an error replayed: nothing is played
@@ -292,7 +293,7 @@ defineExpose({ open, close })
   >
     <DialogForm :ids="ids" :heading="title" @submit="submit">
 
-      <p v-if="reading" role="status" class="m-0 text-muted">Reading the estimate…</p>
+      <p v-if="reading" role="status" class="m-0 text-muted"><ReadingMark>Reading the estimate…</ReadingMark></p>
 
       <div v-else-if="failure !== null" ref="alertBox" role="alert" tabindex="-1" class="m-0 text-[13px] text-fail-ink" :class="wrapClass">
         {{ failure.message }}

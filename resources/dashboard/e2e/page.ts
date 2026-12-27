@@ -33,6 +33,23 @@ export async function changed<T>(route: Route, change: (body: T) => void): Promi
   await route.fulfill({ response: real, json: body })
 }
 
+/** Holds every request to an address, and answers with what lets them go. */
+export async function hold(page: Page, address: string | RegExp): Promise<() => void> {
+  let letGo: () => void = () => {}
+  const gate = new Promise<void>((resolve) => {
+    letGo = resolve
+  })
+  await page.route(address, async (route) => {
+    await gate
+    await route.fallback()
+  })
+
+  return letGo
+}
+
+/** The read of the list of runs with no filter set. */
+export const RUNS_READ = /\/plexus\/api\/runs$/
+
 /** The page's aside: beside the list or the drawing, the panel of what is chosen. */
 export const panelOf = (page: Page) => page.getByRole('complementary')
 

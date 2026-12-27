@@ -1,8 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { runNow, write } from './api'
 import { NAME, VIEWER } from './demo'
-import { button, PLAYED, personBox, saveCase } from './page'
+import { button, hold, PLAYED, personBox, saveCase } from './page'
 import { pressLine } from './kept'
 
 // Runs that wait, played for real on a demo of its own (`demo-waiting`, playwright.config.ts): the flows `reviewed` (waits for a
@@ -298,10 +298,9 @@ const staleOf = (page: Page) => page.getByRole('alert').filter({ has: page.getBy
 
 /**
  * Opens the case, types a note and saves it, refused because the cases have changed meanwhile. From then on the flow's
- * reads are answered by `flow`, and its active version, the newest too, is another one, whose approval is `sign-off` in place of
- * `review`.
+ * active version, the newest too, is another one, whose approval is `sign-off` in place of `review`.
  */
-async function staleCase(page: Page, flow: (route: Route) => Promise<void> = (route) => route.fallback()): Promise<void> {
+async function staleCase(page: Page): Promise<void> {
   const NEXT = 990_001
   const { flow: read } = (await (await page.request.get('/plexus/api/flows/reviewed')).json()) as { flow: { active_version: { id: number } } }
   const version = await (await page.request.get(`/plexus/api/versions/${read.active_version.id}`)).text()
@@ -316,7 +315,6 @@ async function staleCase(page: Page, flow: (route: Route) => Promise<void> = (ro
     Object.assign(body.flow.latest_version, { id: NEXT })
     await route.fulfill({ response: real, json: body })
   })
-  await page.route(FLOW_READ, flow)
   await page.route(`**/plexus/api/flows/reviewed/cases/${CASE}`, (route) => route.fulfill({ status: 409, json: { message: 'The cases of this flow have been changed since the page read them: read them again.' } }))
   await saveCase(page).click()
   await expect(staleOf(page)).toBeVisible()
@@ -324,12 +322,8 @@ async function staleCase(page: Page, flow: (route: Route) => Promise<void> = (ro
 
 // Fails without: the flow read again with the cases, and the form made anew only once both are there.
 test('read again after another change, a case asks the answers of the version activated meanwhile', async ({ page }) => {
-  let answer: () => void = () => undefined
-  const held = new Promise<void>((resolve) => (answer = resolve))
-  await staleCase(page, async (route) => {
-    await held
-    await route.fallback()
-  })
+  await staleCase(page)
+  const answer = await hold(page, FLOW_READ)
 
   const asked = page.waitForRequest(FLOW_READ)
   await staleOf(page).getByRole('button', { name: 'Read them again', exact: true }).click()

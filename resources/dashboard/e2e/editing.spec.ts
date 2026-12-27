@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
 import { alsoOf, cardOf, instructions, problemsOf, saveButton, stateOf } from './canvas'
 import { isCheck, isSave, MODEL, ORIGINAL, standing, withEfforts, writesOf } from './editable'
 import { VIEWER } from './demo'
-import { applied, panelOf } from './page'
+import { applied, hold, panelOf } from './page'
 import { servedAs } from './kept'
 
 // Editing a node's settings and saving a version, against the demo's seeded flow `editable`
@@ -809,12 +809,7 @@ test('agreeing to open another version gives the edits up at once, not when that
 
   // The other version's read is held: the page is still on what it has of this one, and loading.
   const two = await stored(page.request, 2)
-  let release = (): void => {}
-  const held = new Promise<void>((resolve) => (release = resolve))
-  await page.route(`**/plexus/api/versions/${two.id}`, async (route) => {
-    await held
-    await route.fallback()
-  })
+  const release = await hold(page, `**/plexus/api/versions/${two.id}`)
   await page.getByLabel('Version', { exact: true }).selectOption('2')
   await page.getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${CANVAS}/2$`))

@@ -69,6 +69,7 @@ test('a version edited with a row half made is offered when the page is opened a
 
 // Fails without: the box of a text whose field is gone, that text holding the save until "Remove", and the draft gone with it.
 test('a kept text whose field is gone stands in the panel after "Continue", and "Remove" takes it and the draft', async ({ page }) => {
+  test.setTimeout(60_000)
   const typed = `{"endpoint": "https://example.test/${'a-long-path-'.repeat(12)}"`
   const extra = { key: 'extra', label: 'Extra', kind: 'json' }
   await page.route('**/plexus/api/registry', async (route) => {

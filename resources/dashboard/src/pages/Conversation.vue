@@ -5,6 +5,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
 import PageState from '../components/PageState.vue'
+import ReadingMark from '../components/ReadingMark.vue'
 import { get } from '../api'
 import { type Bubble, bubbles, CONVERSATIONS, conversationPath, conversationTitle, runsOfThread, withEarlier } from '../conversations/page'
 import { EARLIER_TURNS, headWords, keyShown, retentionLine } from '../conversations/words'
@@ -129,7 +130,7 @@ const smallClass = 'm-0 text-[13px] leading-5'
             :disabled="earlierState === 'reading'"
             @click="earlier"
           >
-            {{ earlierState === 'reading' ? CONVERSATIONS.readingEarlier : EARLIER_TURNS }}
+            <ReadingMark v-if="earlierState === 'reading'">{{ CONVERSATIONS.readingEarlier }}</ReadingMark><template v-else>{{ EARLIER_TURNS }}</template>
           </button>
           <p role="status" :class="earlierState === 'failed' ? 'm-0 text-fail' : 'sr-only'">{{ earlierState === 'failed' ? CONVERSATIONS.earlierUnread : '' }}</p>
         </div>

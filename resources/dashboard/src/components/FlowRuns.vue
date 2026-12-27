@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
+import ReadingMark from './ReadingMark.vue'
 import RowFacts from './RowFacts.vue'
 import RunCost from './RunCost.vue'
 import RunStatus from './RunStatus.vue'
@@ -28,7 +29,7 @@ defineExpose({ reload: () => reload(true) })
       <h2 :id="headingId" :class="headingClass">Its latest runs</h2>
       <RouterLink :to="{ name: 'runs', query: { flow: slug } }" class="font-medium text-ink underline">All runs of this flow</RouterLink>
     </div>
-    <p v-if="state === 'loading'" class="m-0 text-muted">Reading…</p>
+    <p v-if="state === 'loading'" class="m-0 text-muted"><ReadingMark>Reading…</ReadingMark></p>
     <p v-else-if="state !== 'ready'" class="m-0 text-muted">The runs could not be read.</p>
     <p v-else-if="rows.length === 0" class="m-0 text-muted">No runs yet.</p>
     <template v-else>

@@ -6,15 +6,19 @@ use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
+use NeuroMomentum\Plexus\Tests\Support\ReadsTheMark;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class ShellTest extends TestCase
 {
     use BindsAssets;
+    use ReadsTheMark;
 
     private const UNPUBLISHED = "The dashboard's files are not published. Run php artisan plexus:install.";
 
     private const OLDER = "The dashboard's files are older than the package. Run php artisan plexus:install.";
+
+    private const OLDER_MANIFEST = '{"src/main.ts":{"file":"assets/main-old.js","css":[],"isEntry":true}}';
 
     protected function defineEnvironment($app)
     {
@@ -271,10 +275,57 @@ class ShellTest extends TestCase
 
     public function test_files_older_than_the_package_are_said_and_still_loaded(): void
     {
-        $this->bindAssets('{"src/main.ts":{"file":"assets/main-old.js","css":[],"isEntry":true}}');
+        $this->bindAssets(self::OLDER_MANIFEST);
 
         $this->get('/plexus')
             ->assertSee(self::OLDER, false)
             ->assertSee('vendor/plexus/assets/main-old.js', false);
+    }
+
+    // Fails without: the mark, the name, the word and the late sentence the view writes inside #plexus where the files are the package's own
+    public function test_the_window_holds_the_mark_when_the_files_are_published_and_current(): void
+    {
+        $this->bindAssets(self::MANIFEST);
+
+        $window = $this->window();
+
+        $this->assertStringStartsWith('<div class="plexus-window-reads plexus-wait" role="status">', $window);
+        $this->assertSame(1, substr_count($window, '<svg'));
+        $this->assertStringContainsString('<svg class="plexus-mark" aria-hidden="true" width="48" height="48" viewBox="0 0 22 22">', $window);
+        $this->assertStringContainsString('<span aria-hidden="true">Plexus</span>', $window);
+        $this->assertStringContainsString('<span class="sr-only">Reading…</span>', $window);
+        $this->assertSame(1, substr_count($window, '<span class="plexus-window-late">Still loading. If nothing changes, reload the page.</span>'));
+        $this->assertStringNotContainsString('style=', $window);
+    }
+
+    // Fails without: the view's condition, under which a window with no stylesheet for the mark, or an older one, stays empty
+    public function test_the_window_holds_no_mark_without_current_files(): void
+    {
+        $this->assertSame('', $this->window());
+
+        $this->bindAssets(self::OLDER_MANIFEST);
+
+        $this->assertSame('', $this->window());
+    }
+
+    // Fails without: the view drawing the dashboard's paths, each of the three routes with the class and length that run it
+    public function test_the_views_logo_is_the_dashboards_logo(): void
+    {
+        $this->bindAssets(self::MANIFEST);
+
+        preg_match_all('/ d="([^"]+)"/', $this->window(), $drawn);
+
+        $this->assertCount(4, $this->dashboardsMark());
+        $this->assertSame($this->dashboardsMark(), $drawn[1]);
+        $this->assertSame(3, preg_match_all('/<path class="plexus-mark-run" pathLength="1" d="/', $this->window()));
+    }
+
+    /** What the page holds inside `<div id="plexus">` before the dashboard starts. */
+    private function window(): string
+    {
+        preg_match('#<div id="plexus">(.*)</div>\s*<script type="application/json" id="plexus-config">#s', $this->get('/plexus')->assertOk()->getContent(), $found);
+        $this->assertArrayHasKey(1, $found, 'The page has no #plexus element.');
+
+        return $found[1];
     }
 }

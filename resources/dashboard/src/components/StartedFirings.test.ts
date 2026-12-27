@@ -92,6 +92,16 @@ describe('StartedFirings', () => {
     expect(asked.times).toBe(1)
     expect([showMore(root).getAttribute('aria-disabled'), showMore(root).textContent?.trim()]).toEqual(['true', 'Reading…'])
   })
+
+  // Fails without: the small mark inside the button.
+  it('draws the small mark in the button while the earlier ones are read', async () => {
+    const { root, props } = draw()
+
+    props.loading = true
+    await nextTick()
+
+    expect(showMore(root).querySelector('svg.plexus-mark')).not.toBeNull()
+  })
 })
 
 describe('StartedFirings: the focus once the earlier ones have come', () => {

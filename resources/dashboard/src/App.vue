@@ -2,6 +2,7 @@
 import { iconClass, monoClass, wrapClass } from './style'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import PlexusMark from './components/PlexusMark.vue'
 import WaitMark from './components/WaitMark.vue'
 import WaitNotice from './components/WaitNotice.vue'
 import { config } from './config'
@@ -159,15 +160,7 @@ const currentDraftsClass = `${currentRowClass} head:shadow-none`
           <!-- A custom link: the navigation item below is the current page, and the brand must not claim it too. -->
           <RouterLink v-slot="{ href, navigate }" to="/" custom>
             <a :href="href" class="flex min-h-12 flex-none items-center gap-2 text-[17px] font-bold text-ink no-underline max-head:-ml-1.5 max-head:px-1.5 max-head:-outline-offset-2" @click="navigate($event); choose($event)">
-            <svg
-              aria-hidden="true"
-              width="22"
-              height="22"
-              viewBox="0 0 22 22"
-              class="fill-none stroke-accent stroke-2 [stroke-linecap:round]"
-            >
-              <path d="M3 11h5M8 11c4 0 3 -7 7 -7h4M8 11c4 0 3 7 7 7h4M8 11h11" />
-            </svg>
+            <PlexusMark :size="22" />
             <span>Plexus</span>
             </a>
           </RouterLink>

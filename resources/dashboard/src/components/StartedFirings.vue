@@ -3,6 +3,7 @@ import { computed, onBeforeUpdate, onUpdated, ref, useId, watch } from 'vue'
 import { firingFacts, firingFields, footWords, LISTENER } from '../listener'
 import type { FlowListener, KeptFiring } from '../types'
 import LineParts from './LineParts.vue'
+import ReadingMark from './ReadingMark.vue'
 import RowFacts from './RowFacts.vue'
 import { helpClass, wrapClass } from '../style'
 
@@ -87,7 +88,7 @@ onUpdated(() => {
         class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
         @click="showMore"
       >
-        {{ loading ? LISTENER.reading : LISTENER.more }}
+        <ReadingMark v-if="loading">{{ LISTENER.reading }}</ReadingMark><template v-else>{{ LISTENER.more }}</template>
       </button>
     </p>
   </div>

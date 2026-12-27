@@ -6,6 +6,22 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+The dashboard shows the Plexus mark while it reads.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Also run `php artisan view:clear`: until you do, Blade can go on using the page it compiled before, and the window stays blank while the dashboard's files load. `php artisan view:cache` and `php artisan optimize` already clear it. There is no migration.
+
+### Before you update
+
+- If you go back to 0.5.8 later, run `php artisan view:clear` right after it. See [Going back to 0.5.8](docs/reference/installation.md#going-back-to-058).
+
+### Added
+
+- A loading mark. Where the dashboard reads for longer than 0.3 seconds it draws the Plexus logo with a signal running along its three routes: alone on a page that reads, before the sentence where a part or a button reads, and with the name beside it while the dashboard's own files load. If they have not come after 10 seconds, the window also says `Still loading. If nothing changes, reload the page.` With reduced motion asked of the browser the mark stands still, and a page shows `Reading…` beside it.
+
+### Changed
+
+- The subject of the mail about a waiting run names the time zone after the time limit, as in `Approval needed: Morning news, answer by 27 Dec 09:00 UTC`. The time is in your application's time zone, as before.
+
 ## [0.5.8] - 2026-12-27
 
 The mail about a run that waits for a person shows up to 20,000 characters of the text, and it and the weekly digest have a new look.

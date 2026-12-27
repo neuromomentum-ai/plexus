@@ -27,6 +27,8 @@ fi
 
 rm -rf /tmp/demo
 cp -r vendor/orchestra/testbench-core/laravel /tmp/demo
+# A page compiled from an older view would be served in place of the checkout's own.
+rm -f /tmp/demo/storage/framework/views/*.php
 
 if [ -n "$PLEXUS_DEMO_DB" ]; then
     cp /demo-given.sqlite "$DB_DATABASE"

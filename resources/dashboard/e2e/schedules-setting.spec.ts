@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { token } from './api'
-import { said } from './page'
+import { hold, said } from './page'
 import { addOf, STALE_BOX, STALE_FORM } from './scheduler'
 
 // What one who may set times does on the Schedules page: a time of any flow is added, edited, switched and deleted for
@@ -194,12 +194,7 @@ test('in a narrower table a time is switched, edited and deleted from the menu o
 
 // Fails without: the list's own box counted as a focus that fell; the keyboard would be left on the list, away from the time.
 test('a window that crosses a width while a time is being switched gives the focus to the row once it is written', async ({ page }) => {
-  let letGo = (): void => {}
-  const held = new Promise<void>((resolve) => (letGo = resolve))
-  await page.route('**/plexus/api/flows/daily-news/schedules', async (route) => {
-    await held
-    await route.continue()
-  })
+  const letGo = await hold(page, '**/plexus/api/flows/daily-news/schedules')
   await page.goto('/plexus/schedules')
   await button(page, 'Switch on the time month-end of Daily news').click()
   await expect(addOf(page)).toHaveAttribute('aria-disabled', 'true')

@@ -7,6 +7,7 @@ import { EVALUATION_STATUS } from '../evaluations/names'
 import { useResource } from '../resource'
 import type { EvaluationComparison, EvaluationDetail } from '../types'
 import { subheadClass, headingClass } from '../style'
+import ReadingMark from './ReadingMark.vue'
 
 /**
  * The evaluation set beside the one before it, or one the reader chooses. Nothing changes on choosing: "Compare" keeps
@@ -51,7 +52,7 @@ const missing = computed(() => `There is no evaluation ${asked.value ?? ''} to c
 const answered = ref<string | null>(null)
 
 /** The panel's one status line: what is read, what was refused, or which evaluation this one is set beside. */
-const line = computed((): { text: string; tone: 'heading' | 'muted' | 'refused' } => {
+const line = computed((): { text: string; tone: 'heading' | 'muted' | 'refused'; reads?: boolean } => {
   if (answered.value !== null) {
     return { text: answered.value, tone: 'muted' }
   }
@@ -69,7 +70,7 @@ const line = computed((): { text: string; tone: 'heading' | 'muted' | 'refused' 
   }
 
   if (state.value === 'loading' || state.value === 'ready') {
-    return { text: 'Reading…', tone: 'muted' }
+    return { text: 'Reading…', tone: 'muted', reads: true }
   }
 
   if (state.value === 'forbidden') {
@@ -165,7 +166,7 @@ const tones = { heading: 'm-0 font-semibold break-words', muted: 'm-0 text-muted
       </form>
 
       <!-- One element for the panel's whole life, so a screen reader hears what "Compare" led to. -->
-      <p role="status" :class="tones[line.tone]">{{ line.text }}</p>
+      <p role="status" :class="tones[line.tone]"><ReadingMark v-if="line.reads">{{ line.text }}</ReadingMark><template v-else>{{ line.text }}</template></p>
 
       <template v-if="shown !== null">
         <p v-if="shown.better.length > 0 || shown.worse.length > 0" class="m-0 text-muted">{{ legendOf(shown) }}</p>

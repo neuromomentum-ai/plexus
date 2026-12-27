@@ -4,7 +4,7 @@ import { openSections, sectionsOf } from './head'
 import { chooseShownAndRead } from './canvas'
 import { HARBOUR_OFFICE, INFORMED_VERSIONS, KNOWLEDGE_PAGE, LONG, NO_BASE } from './knowledge'
 import { entryOf, termOf } from './library'
-import { articleNamed, panelOf, scan, sideways } from './page'
+import { articleNamed, hold, panelOf, scan, sideways } from './page'
 import { servedAs } from './kept'
 
 // Reading the library of knowledge and one base, against the demo's seed (workbench/database/seeders/DemoSeeder.php):
@@ -595,14 +595,7 @@ test.describe('one base', () => {
   })
 
   test('going from one base to another, the former base\'s description and date are not shown under the new name while it is read', async ({ page }) => {
-    let release: () => void = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    await page.route('**/plexus/api/knowledge/prices', async (route) => {
-      await held
-      await route.continue()
-    })
+    const release = await hold(page, '**/plexus/api/knowledge/prices')
     await base(page)
     const former = 'What the Harbour Office does, when it is open and how to reach it.'
     await expect(page.getByText(former, { exact: true })).toBeVisible()

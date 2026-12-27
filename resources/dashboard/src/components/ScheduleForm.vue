@@ -20,6 +20,7 @@ import KeptFoot from './KeptFoot.vue'
 import KeptOffer from './KeptOffer.vue'
 import LineParts from './LineParts.vue'
 import RunInput from './RunInput.vue'
+import ReadingMark from './ReadingMark.vue'
 import { borderOf, roomyControlClass, roomyLabelClass, roomyNoteClass, offClass } from './fields/style'
 import { DIALOG_WIDTH_WIDE, useModal } from './modal'
 import DialogAlert from './DialogAlert.vue'
@@ -790,7 +791,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
             </p>
             <p :class="helpClass">{{ nextWords(said.next) }}</p>
           </template>
-          <p v-else-if="said.kind === 'reading'" class="m-0 text-muted">{{ TIME.reading }}</p>
+          <p v-else-if="said.kind === 'reading'" class="m-0 text-muted"><ReadingMark>{{ TIME.reading }}</ReadingMark></p>
           <p v-else-if="said.kind === 'unread'" class="m-0 text-muted">{{ TIME.unread }}</p>
         </div>
 

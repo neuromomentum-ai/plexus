@@ -123,6 +123,7 @@ use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\OrderPaid;
+use NeuroMomentum\Plexus\Tests\Support\ReadsTheMark;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -141,6 +142,7 @@ class DocumentationTest extends TestCase
 {
     use ApprovalFlow;
     use ListeningFlow;
+    use ReadsTheMark;
     use RefreshDatabase;
     use ScheduledFlow;
     use TakesInput;
@@ -6355,7 +6357,7 @@ class DocumentationTest extends TestCase
     {
         $part = $this->between('### Telling someone', "\n### ", 'docs/guides/waiting.md');
 
-        foreach (['`waits.shown_characters`', '20,000', '"The most a wait\'s mail shows, in characters"', '`Approval needed: <flow name>, answer by <time>`'] as $said) {
+        foreach (['`waits.shown_characters`', '20,000', '"The most a wait\'s mail shows, in characters"', '`Approval needed: <flow name>, answer by <time>`', '09:00 UTC'] as $said) {
             $this->assertStringContainsString($said, $part);
         }
         $this->assertStringNotContainsString('2,000 characters', $part);
@@ -6728,9 +6730,9 @@ class DocumentationTest extends TestCase
 
         // Fails without: the file drawing the path the dashboard's own head draws, in the brand's red.
         $glyph = file_get_contents(__DIR__.'/../../docs/images/plexus.svg');
-        preg_match('/<path d="([^"]+)"/', file_get_contents(__DIR__.'/../../resources/dashboard/src/App.vue'), $drawn);
-        $this->assertNotEmpty($drawn[1] ?? null);
-        $this->assertStringContainsString('<path d="'.$drawn[1].'"', $glyph);
+        [$logo] = $this->dashboardsMark();
+        $this->assertNotEmpty($logo);
+        $this->assertStringContainsString('<path d="'.$logo.'"', $glyph);
         $this->assertStringContainsString('stroke="#C8260A"', $glyph);
         $this->assertStringContainsString('xmlns="http://www.w3.org/2000/svg"', $glyph);
     }

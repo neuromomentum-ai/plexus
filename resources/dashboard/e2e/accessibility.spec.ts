@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { MARKUP, VIEWER } from './demo'
 import { openSections } from './head'
 import { MAIL_FLOW } from './mail'
-import { articleNamed, scan } from './page'
+import { articleNamed, hold, RUNS_READ, scan } from './page'
 import { flowReadWithScheduler } from './scheduler'
 import { PATH } from './editable'
 import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE } from './knowledge'
@@ -141,6 +141,14 @@ test('the Evaluation of a draft, with a play of three turns open', async ({ page
 
 test('a run that is a turn of a thread', async ({ page }) => {
   await openedTurnOfAThread(page)
+  await scan(page)
+})
+
+// Fails without: the mark in the status line of a page that reads.
+test('Runs, while its list reads', async ({ page }) => {
+  await hold(page, RUNS_READ)
+  await page.goto('/plexus/runs')
+  await expect(page.getByRole('main').getByRole('status').locator('svg')).toHaveCSS('opacity', '1')
   await scan(page)
 })
 

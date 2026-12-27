@@ -47,6 +47,10 @@ A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or 
 
 Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that package describes. The dashboard's Settings page says of each provider named there whether it has a key, and never shows, stores or takes one (see [Settings](../guides/settings.md)). An agent node that names no provider and no model uses the SDK's defaults. A flow that holds no agent, judge or classify node needs no provider at all. The breaker and the digest use the application's cache store, and the digest its mailer: for the breaker to rest a flow for every process, the store must be one the processes share (the `array` store is not).
 
+## Going back to 0.5.8
+
+After you go back, run `php artisan view:clear` and `php artisan plexus:install`. The page that Blade compiled from 0.5.9 is newer than the file of 0.5.8, so Blade goes on using it. Until you clear it, the loading mark shows without its styles while the dashboard's files load.
+
 ## Going back to 0.5.7
 
 After you go back, run `php artisan view:clear`, `php artisan plexus:install` and `php artisan queue:restart`. The views that Blade compiled from 0.5.8 are newer than the files of 0.5.7, so Blade goes on using them. They ask for a class and for values that 0.5.7 does not have, so the mail about a waiting run and the weekly digest can fail until you clear them.

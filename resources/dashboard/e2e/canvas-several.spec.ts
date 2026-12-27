@@ -32,7 +32,7 @@ import {
 } from './canvas'
 import { layoutsOf, PATH, type Positions, SEEDED } from './editable'
 import { ARRANGER, VIEWER } from './demo'
-import { panelOf, scan, settled, still } from './page'
+import { hold, panelOf, scan, settled, still } from './page'
 
 // Several nodes chosen at once, against the demo's seeded flow `editable` (workbench/database/seeders/DemoSeeder.php):
 // `start` leads to `answer`, which leads to `route`, whose `declined` port leads to `declined` and whose `else` port to
@@ -273,14 +273,7 @@ test.describe('a right-click', () => {
   test('on a chosen card of three while the registry is read keeps the choice; once it has come, the menu is 3 nodes', async ({ page }) => {
     await layoutsOf(page)
     // The registry held until the test lets it go, as a demo serving a whole suite may hold it.
-    let release: () => void = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    await page.route('**/plexus/api/registry', async (route) => {
-      await held
-      await route.continue()
-    })
+    const release = await hold(page, '**/plexus/api/registry')
 
     await shown(page)
     await expect(typesUnread(page)).toHaveCount(1)
@@ -311,14 +304,7 @@ test.describe('a right-click', () => {
 test("while the node types are read an editor's Delete, F2, Ctrl+V and Ctrl+D say so, and Delete acts once they are read", async ({ page }) => {
   // Fails without: the last branch of onKey()'s refusal in Canvas.vue.
   await layoutsOf(page)
-  let release: () => void = () => {}
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route('**/plexus/api/registry', async (route) => {
-    await held
-    await route.continue()
-  })
+  const release = await hold(page, '**/plexus/api/registry')
 
   await shown(page)
   await expect(typesUnread(page)).toHaveCount(1)

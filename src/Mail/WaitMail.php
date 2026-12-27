@@ -23,7 +23,7 @@ class WaitMail extends Mailable
         $length = mb_strlen($text ?? '');
         $cut = $length > $limit ? ['shown' => $limit, 'of' => $length] : null;
 
-        $subject = "Approval needed: {$flow->name}".($due === null ? '' : ', answer by '.$due->format('j M H:i'));
+        $subject = "Approval needed: {$flow->name}".($due === null ? '' : ', answer by '.$due->format('j M H:i T'));
 
         return $this->subject($subject)->view('plexus::waiting', [
             'question' => $this->wait->question(),

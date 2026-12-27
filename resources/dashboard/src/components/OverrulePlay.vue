@@ -10,6 +10,7 @@ import ErrorLine from './ErrorLine.vue'
 import { areaClass, labelClass, noteClass } from './fields/style'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
+import ReadingMark from './ReadingMark.vue'
 import DialogFoot from './DialogFoot.vue'
 import { useDialogFoot } from './dialogFoot'
 import { newest } from '../plain'
@@ -34,6 +35,7 @@ onBeforeUnmount(() => {
 const ids = useId()
 const NO_NAME = { overrule: 'Your name could not be read, so the overrule cannot be recorded.', withdraw: 'Your name could not be read, so the withdrawal cannot be recorded.' }
 const UNREAD = 'What this would change could not be read.'
+const ASKING = 'Reading what this would change…'
 
 /** A play only the judge's flag failed, not overruled: the one an overrule is offered for. */
 const overrulable = computed(() => props.play.mark === PLAY_MARK.judge && props.play.overruled === null)
@@ -483,7 +485,7 @@ const alertClass = `m-0 ${wrapClass} text-[13px] leading-[18px] text-fail-ink`
     <section v-if="does === 'overrule' && standing" :aria-labelledby="`${ids}-heading`" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line px-3.5 pb-3.5 pt-3">
       <h3 :id="`${ids}-heading`" ref="heading" tabindex="-1" class="m-0 text-[15px] font-semibold leading-[22px]">Overrule the judge</h3>
 
-      <p v-if="reading && fits === null" role="status" class="m-0 text-muted">Reading what this would change…</p>
+      <p v-if="reading && fits === null" role="status" class="m-0 text-muted"><ReadingMark>{{ ASKING }}</ReadingMark></p>
       <div v-else-if="unread" ref="stateBox" tabindex="-1" class="flex min-w-0 flex-col items-start gap-2">
         <p role="alert" :class="alertClass">{{ UNREAD }}</p>
         <button type="button" :class="secondary" @click="readAgain">Try again</button>
@@ -520,7 +522,7 @@ const alertClass = `m-0 ${wrapClass} text-[13px] leading-[18px] text-fail-ink`
           <button type="submit" :aria-disabled="busy || reading ? 'true' : undefined" :aria-describedby="busy || reading ? `${ids}-busy` : undefined" :class="accentButtonClass">
             Overrule this play
           </button>
-          <p v-if="busy || reading" :id="`${ids}-busy`" role="status" :class="[noteClass, 'text-muted']">{{ reading ? 'Reading what this would change…' : 'Recording the overrule…' }}</p>
+          <p v-if="busy || reading" :id="`${ids}-busy`" role="status" :class="[noteClass, 'text-muted']"><ReadingMark v-if="reading">{{ ASKING }}</ReadingMark><template v-else>Recording the overrule…</template></p>
           <p v-if="underButton" ref="noticeBox" :key="noticePresses" :role="moved ? undefined : 'alert'" tabindex="-1" :class="alertClass">{{ noticeShown }}</p>
         </div>
       </form>
@@ -531,7 +533,7 @@ const alertClass = `m-0 ${wrapClass} text-[13px] leading-[18px] text-fail-ink`
     <div v-else-if="does === 'withdraw' && standing" class="flex min-w-0 flex-col items-start gap-2">
       <!-- Read again with a foresight in hand (before the dialog asks, or after a refusal in it), the button stays where
            it is, so that the focus can come back to it. -->
-      <p v-if="reading && fits === null" role="status" class="m-0 text-muted">Reading what this would change…</p>
+      <p v-if="reading && fits === null" role="status" class="m-0 text-muted"><ReadingMark>{{ ASKING }}</ReadingMark></p>
       <div v-else-if="unread" ref="stateBox" tabindex="-1" class="flex min-w-0 flex-col items-start gap-2">
         <p role="alert" :class="alertClass">{{ UNREAD }}</p>
         <button type="button" :class="secondary" @click="readAgain">Try again</button>
@@ -550,7 +552,7 @@ const alertClass = `m-0 ${wrapClass} text-[13px] leading-[18px] text-fail-ink`
         >
           Withdraw the overrule
         </button>
-        <p v-if="reading" :id="`${ids}-asking`" role="status" :class="[noteClass, 'text-muted']">Reading what this would change…</p>
+        <p v-if="reading" :id="`${ids}-asking`" role="status" :class="[noteClass, 'text-muted']"><ReadingMark>{{ ASKING }}</ReadingMark></p>
       </template>
     </div>
 
@@ -578,7 +580,7 @@ const alertClass = `m-0 ${wrapClass} text-[13px] leading-[18px] text-fail-ink`
           <p class="m-0 text-muted">With the judge's flag counted again:</p>
           <p v-for="(line, index) in lines" :key="index" class="m-0" :class="wrapClass">{{ line }}</p>
         </div>
-        <p v-else-if="does === 'withdraw' && reading" role="status" class="m-0 text-muted">Reading what this would change…</p>
+        <p v-else-if="does === 'withdraw' && reading" role="status" class="m-0 text-muted"><ReadingMark>{{ ASKING }}</ReadingMark></p>
         <p v-else-if="does === 'withdraw' && blocked !== null && blocked !== dialogRefusal" class="m-0" :class="wrapClass">{{ blocked }}</p>
 
         <p v-if="dialogRefusal !== null" ref="dialogAlert" role="alert" tabindex="-1" :class="alertClass">{{ dialogRefusal }}</p>

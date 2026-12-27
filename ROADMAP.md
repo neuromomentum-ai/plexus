@@ -8,13 +8,6 @@ Before v1.0.0 the second number names a stage of the work, and the third a part 
 
 Plexus is an engine for agent flows that must be trusted. Every new piece goes through the gates that exist today: versions are immutable and hashed, a version that calls a model goes live only after an evaluation of that exact version has passed, and fences stand in front of every run that an application, a schedule, a webhook or an event starts. An evaluation plays a flow outside the fences.
 
-## Now
-
-### v0.5.9: A loading mark
-
-- **A page that is still reading shows a mark drawn from the logo.** Today it shows the word "Reading…" until its data arrives, and on a long list that word can stay on the screen for a while. The mark is planned to be the logo's three branches in motion.
-- **One mark for every page.** Pages, long lists and the parts of a page that read on their own are planned to show the same one.
-
 ## v0.6: The flow's shape
 
 This stage covers what happens when a step fails, and adds two nodes that shape the work between steps.

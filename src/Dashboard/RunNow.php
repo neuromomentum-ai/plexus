@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Fences\Fences;
+use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Fences\Spend;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
@@ -77,7 +78,7 @@ final class RunNow
 
         $refusal = app(Fences::class)->check($flow, $version, null, self::caller($actor), null);
 
-        return $refusal === null ? null : $this->fence($refusal->reason, $refusal->text);
+        return $refusal === null ? null : Refusal::answer($refusal->reason, $refusal->text);
     }
 
     /**
@@ -139,23 +140,24 @@ final class RunNow
      */
     private function spent(Flow $flow): array
     {
-        $day = now('UTC')->startOfDay();
-        $usd = Spend::of($flow, $day);
-        $partial = Spend::partial($flow, $day);
+        $day = Spend::startOf('day', now('UTC'));
         $budget = $flow->setting('budget');
         $number = fn (mixed $value) => (is_int($value) || is_float($value)) && is_finite($value) && $value > 0;
+        $readable = is_array($budget) && $number($budget['usd_rate'] ?? null) && $number($budget['day'] ?? null)
+            && is_string($budget['currency'] ?? null) && $budget['currency'] !== '';
+        $amount = $readable ? Spend::inCurrency($flow, $day, $budget['usd_rate']) : Spend::of($flow, $day);
+        $partial = Spend::partial($flow, $day);
 
-        if (is_array($budget) && $number($budget['usd_rate'] ?? null) && $number($budget['day'] ?? null)
-            && is_string($budget['currency'] ?? null) && $budget['currency'] !== '') {
+        if ($readable) {
             return [
-                'amount' => number_format($usd * $budget['usd_rate'], 2, '.', ''),
+                'amount' => number_format($amount, 2, '.', ''),
                 'currency' => $budget['currency'],
                 'day' => number_format($budget['day'], 2, '.', ''),
                 'partial' => $partial,
             ];
         }
 
-        return ['amount' => number_format($usd, 2, '.', ''), 'currency' => 'USD', 'day' => null, 'partial' => $partial];
+        return ['amount' => number_format($amount, 2, '.', ''), 'currency' => 'USD', 'day' => null, 'partial' => $partial];
     }
 
     /**
@@ -208,8 +210,7 @@ final class RunNow
 
         // A run that is not stored is a fence's refusal that came between the look and the asking.
         if (! $run->exists) {
-            $text = is_array($run->output) ? ($run->output['text'] ?? '') : '';
-            $refused = $this->fence((string) $run->failure, is_string($text) ? $text : '');
+            $refused = Refusal::answerFor($run);
 
             return [$refused['status'], ['message' => $refused['message'], 'reason' => $refused['reason']]];
         }
@@ -231,25 +232,5 @@ final class RunNow
         }
 
         return ['message' => InputDoesNotFit::SENTENCE, 'problems' => $problems, 'status' => 422];
-    }
-
-    /**
-     * A fence's refusal: the flow's own words for the reason, else the hook's sentence; 429 for a limit, else 503.
-     *
-     * @return array{message: string, reason: string, status: int}
-     */
-    private function fence(string $reason, string $text): array
-    {
-        return [
-            'message' => $text !== '' ? $text : match ($reason) {
-                'rate' => 'Too many runs of this flow were asked for. Try again later.',
-                'budget' => "The flow's budget is spent.",
-                'resting' => 'The flow is resting after repeated failures of its provider.',
-                'unpriced' => 'The flow cannot be run: a model it calls has no price.',
-                default => 'The flow refused the run.',
-            },
-            'reason' => $reason,
-            'status' => $reason === 'rate' ? 429 : 503,
-        ];
     }
 }

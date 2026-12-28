@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Graph\NodeProblems;
+use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
@@ -89,18 +90,7 @@ class FlowsController
             return $this->missing();
         }
 
-        $given = $request->query('page');
-        $page = 1;
-        if ($given !== null && $given !== '') {
-            $digits = is_string($given) ? ltrim($given, '0') : '';
-            if (! is_string($given) || ! ctype_digit($given) || $digits === '') {
-                return response()->json(['message' => 'page must be a whole number of 1 or more.'], 422);
-            }
-            // Past any page that could hold a row, yet an offset that stays an integer.
-            $page = strlen($digits) > 9 ? 999999999 : (int) $digits;
-        }
-
-        return response()->json($fences->page($flow, $page));
+        return ListParameters::paged($request, fn (int $page): array => $fences->page($flow, $page));
     }
 
     public function versions(Request $request, string $slug, VersionResource $resource, CallersResource $callers): JsonResponse

@@ -189,6 +189,18 @@ class GraphCheckEndpointTest extends TestCase
         return ['schedule' => ['trigger.schedule'], 'webhook' => ['trigger.webhook']];
     }
 
+    // Fails without: GraphResource asking FailureSettings::ports() for a node's ports
+    public function test_a_step_that_leaves_by_its_failure_is_answered_with_the_port_and_that_it_leads_nowhere(): void
+    {
+        $this->open();
+        $graph = $this->graphOf();
+        $graph['nodes'][1]['config']['on_failure'] = 'error';
+
+        $decide = collect($this->checkGraph($graph)->assertOk()->json('graph.nodes'))->firstWhere('id', 'decide');
+
+        $this->assertSame([['out', 'error'], ['the port error is on and leads nowhere']], [$decide['ports'], $decide['problems']]);
+    }
+
     public function test_a_classifiers_new_label_has_its_port(): void
     {
         $this->open();
@@ -614,6 +626,7 @@ class GraphCheckEndpointTest extends TestCase
 
         $this->checkGraph($graph, ['from' => $version->getKey()])->assertOk();
         $this->checkGraph(['nodes' => 5])->assertOk();
+        $this->check(str_repeat(' ', 262145).'{"graph": {"nodes": 5}}')->assertOk();
 
         $this->assertSame([], $writing);
         $this->assertSame($before, $this->rows());

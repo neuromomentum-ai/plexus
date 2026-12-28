@@ -9,6 +9,7 @@ import type { RouteLocationRaw } from 'vue-router'
 import type { CanvasLine } from '../trigger'
 import type { GraphEdge, GraphNode } from '../types'
 import PortLeads from './PortLeads.vue'
+import RowMenuButton from './RowMenuButton.vue'
 import StartedLine from './StartedLine.vue'
 import { compare, sentence } from '../plain'
 import TriangleMark from './TriangleMark.vue'
@@ -99,17 +100,7 @@ const lines = computed(() => {
             <TriangleMark :size="12" :drawing="14" split class="mr-1 inline-block align-[-1px] fill-none stroke-fail-ink stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]" />{{ count((node.problems ?? []).length, 'problem') }}
           </span>
         </button>
-        <button
-          v-if="menus"
-          type="button"
-          :aria-label="`Actions for ${node.id}`"
-          aria-haspopup="menu"
-          :aria-expanded="expanded === node.id ? 'true' : 'false'"
-          class="flex h-11 w-11 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-ink hover:bg-badge"
-          @click="emit('menu', node.id, $event.currentTarget as HTMLElement)"
-        >
-          <span aria-hidden="true" class="text-lg leading-none">⋯</span>
-        </button>
+        <RowMenuButton v-if="menus" :name="`Actions for ${node.id}`" :open="expanded === node.id" roomy @press="emit('menu', node.id, $event)" />
       </div>
       <div v-if="started?.has(node.id) && startedTo !== undefined" class="pl-[18px]">
         <StartedLine :line="started.get(node.id)!" :to="startedTo" :may="startedMay" />

@@ -2,7 +2,7 @@ import type { CaseTried } from '../types'
 import { APPROVALS } from './approvals'
 import { SUBFLOWS } from './subflows'
 import { isObject, list, sentence } from '../plain'
-import { endedWords, faultsOf, isSessionEnded, messageOf } from '../api'
+import { DELETE_UNANSWERED, endedWords, faultsOf, gotNoAnswer, isSessionEnded, messageOf, stampOf, writeRefusal } from '../api'
 
 /**
  * What the dashboard says of a flow's cases while one who may change them saves, deletes or tries a case or the set's
@@ -28,40 +28,35 @@ export interface SaveOutcome {
   stamp: string | null
   /** The refusal of a change made from cases another changed; the page reads them again. */
   stale: boolean
+  /** No answer came: the change may have been made. */
+  lost: boolean
   alert: string | null
   /** The server's sentences, whole, by place: `id`, `group`, `turns.0`, `checks.1.phrases`, `good.2`, `runs`, `groups.name.kind`, `judge.model`, `set`. */
   fields: Record<string, string[]>
 }
 
-export function saveOutcome(kind: Kind, status: number, body: unknown): SaveOutcome {
-  const refused = (alert: string, extra: Partial<SaveOutcome> = {}): SaveOutcome => ({ saved: false, stamp: null, stale: false, alert, fields: {}, ...extra })
+export function saveOutcome(kind: Kind, status: number, body: unknown, does: 'save' | 'delete' = 'save'): SaveOutcome {
+  const refused = (alert: string, extra: Partial<SaveOutcome> = {}): SaveOutcome => ({ saved: false, stamp: null, stale: false, lost: false, alert, fields: {}, ...extra })
   const noun = kind === 'case' ? 'case' : 'set'
 
   if (status === 200) {
-    return { saved: true, stamp: isObject(body) && typeof body.stamp === 'string' ? body.stamp : null, stale: false, alert: null, fields: {} }
-  }
-
-  if (status === 409) {
-    return refused(CASE_WORDS.stale, { stale: true })
+    return { saved: true, stamp: stampOf(body), stale: false, lost: false, alert: null, fields: {} }
   }
 
   if (status === 422) {
     return refused(messageOf(body) ?? (kind === 'case' ? CASE_WORDS.caseProblems : CASE_WORDS.setProblems), { fields: faultsOf(body) })
   }
 
-  if (status === 403) {
-    return refused(CASE_WORDS.notAllowed)
-  }
+  const alert = writeRefusal(status, {
+    forbidden: CASE_WORDS.notAllowed,
+    ended: endedWords(`save the ${noun}`),
+    gone: messageOf(body) ?? `The ${noun} is no longer here.`,
+    stale: CASE_WORDS.stale,
+    failed: `The ${noun} could not be saved.`,
+    lost: does === 'delete' ? DELETE_UNANSWERED : `No answer came: the ${noun} may have been saved. Look at the flow's cases before saving it again.`,
+  })
 
-  if (isSessionEnded(status)) {
-    return refused(endedWords(`save the ${noun}`))
-  }
-
-  if (status === 404) {
-    return refused(messageOf(body) ?? `The ${noun} is no longer here.`)
-  }
-
-  return refused(`The ${noun} could not be saved.`)
+  return refused(alert, { stale: status === 409, lost: gotNoAnswer(status) })
 }
 
 /** How an example did, as the legend of its fieldset says it: a bad one that fails does what it should. */

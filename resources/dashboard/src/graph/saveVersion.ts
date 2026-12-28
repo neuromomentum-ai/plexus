@@ -1,5 +1,5 @@
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { ApiError, endedWords, isSessionEnded, messageOf, post } from '../api'
+import { ApiError, endedWords, gotNoAnswer, messageOf, namesVersion, post, stateOf } from '../api'
 import type { SavedVersion } from '../types'
 import { isStrings, oneShot } from '../plain'
 import { graphToSend, type Graph } from './edit'
@@ -17,11 +17,12 @@ export interface Refusal {
 }
 
 const AGAIN = 'Another version was saved at the same moment: save again.'
+const UNANSWERED = "No answer came: the version may have been saved. Look at the flow's versions before saving it again."
 
 /**
  * What the page says of each state. `answer` is the version the server answered, which for `same` may be another than
- * the one the page is on; `sentence` is the server's own, for the states that carry it. `problems` has no words of its
- * own: they are shown where the check's are.
+ * the one the page is on; `sentence` is the server's own under `again`, and under `failed` the server's or the page's of no
+ * answer; null where there is none. `problems` has no words of its own: they are shown where the check's are.
  */
 export function saveWords(state: SaveState, answer: SavedVersion | null, sentence: string | null): string {
   switch (state) {
@@ -87,9 +88,7 @@ function problemsOf(body: unknown): { problems: string[]; nodes: Map<string, str
 }
 
 function answered(reply: unknown): reply is SavedVersion {
-  const found = reply as SavedVersion | null
-
-  return typeof found?.created === 'boolean' && typeof found.version?.number === 'number'
+  return namesVersion(reply) && typeof (reply as Partial<SavedVersion>).created === 'boolean'
 }
 
 /**
@@ -99,6 +98,8 @@ function answered(reply: unknown): reply is SavedVersion {
 export function useVersionSave(options: { slug: () => string; from: () => number | null; graph: () => Graph | null; positions: () => Positions; note: () => string }) {
   const state = ref<SaveState>('idle')
   const sentence = ref<string | null>(null)
+  /** Whether the save that failed got no answer: its version may have been saved all the same. */
+  const lost = ref(false)
   const answer = shallowRef<SavedVersion | null>(null)
   const refusal = shallowRef<Refusal | null>(null)
 
@@ -109,6 +110,7 @@ export function useVersionSave(options: { slug: () => string; from: () => number
   function forget(): void {
     state.value = 'idle'
     sentence.value = null
+    lost.value = false
     answer.value = null
     refusal.value = null
   }
@@ -146,6 +148,7 @@ export function useVersionSave(options: { slug: () => string; from: () => number
     const mine = epoch
     state.value = 'saving'
     sentence.value = null
+    lost.value = false
     answer.value = null
     refusal.value = null
 
@@ -179,7 +182,10 @@ export function useVersionSave(options: { slug: () => string; from: () => number
       return stored
     }
 
-    if (!(failure instanceof ApiError)) {
+    // A success that names no version leaves as much open as no answer.
+    if (!(failure instanceof ApiError) || gotNoAnswer(failure.status)) {
+      sentence.value = UNANSWERED
+      lost.value = true
       state.value = 'failed'
 
       return null
@@ -190,20 +196,16 @@ export function useVersionSave(options: { slug: () => string; from: () => number
     if (named !== null) {
       refusal.value = { ...named, of: graph }
       state.value = 'problems'
-    } else if (failure.status === 403) {
-      state.value = 'refused'
-    } else if (isSessionEnded(failure.status)) {
-      state.value = 'ended'
     } else if (failure.status === 409) {
       sentence.value = messageOf(failure.body)
       state.value = 'again'
     } else {
       sentence.value = failure.status === 422 ? failure.sentence : null
-      state.value = 'failed'
+      state.value = stateOf(failure)
     }
 
     return null
   }
 
-  return { state, sentence, answer, refusal, save, clear }
+  return { state, sentence, lost, answer, refusal, save, clear }
 }

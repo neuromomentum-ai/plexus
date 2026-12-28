@@ -107,6 +107,24 @@ class HookTokensEndpointTest extends TestCase
         $this->assertSame(0, HookToken::query()->count());
     }
 
+    // Fails without: this route's own reading of a body: no bound, no sentence of a body's shape, and the flow looked for first.
+    public function test_a_body_is_read_with_no_bound_and_one_that_is_no_object_is_one_of_no_fields(): void
+    {
+        $raw = fn (string $body, string $slug = 'decide', string $type = 'application/json') => $this->call('POST', "/plexus/api/flows/{$slug}/hook-tokens", [], [], [], ['CONTENT_TYPE' => $type, 'HTTP_ACCEPT' => 'application/json'], $body);
+        $nested = fn (int $levels) => '{"name":"deep","a":'.str_repeat('[', $levels - 1).str_repeat(']', $levels - 1).'}';
+
+        $raw('name=crm', 'nothing', 'text/plain')->assertNotFound();
+        foreach (['', 'not json', 'null', '"crm"', '["crm"]', $nested(33)] as $body) {
+            $raw($body)->assertStatus(422)->assertExactJson(['message' => self::UNSOUND, 'problems' => ['name' => [self::UNSOUND]]]);
+        }
+        $this->assertSame(0, HookToken::query()->count());
+
+        $raw(str_repeat(' ', 262145).'{"name":"long"}')->assertCreated();
+        $raw($nested(32))->assertCreated();
+        $raw('{"name":"infinite","n":1e999}')->assertCreated();
+        $this->assertSame(3, HookToken::query()->count());
+    }
+
     public function test_a_token_is_made_while_hooks_are_off_as_the_console_makes_one(): void
     {
         config(['plexus.hooks.path' => null]);
@@ -155,7 +173,19 @@ class HookTokensEndpointTest extends TestCase
 
         $this->call('DELETE', '/plexus/api/flows/decide/hook-tokens/'.$mine->getKey(), [], [], [], ['CONTENT_TYPE' => 'text/plain', 'HTTP_ACCEPT' => 'application/json'], 'bye')
             ->assertStatus(415);
+        $this->call('DELETE', '/plexus/api/flows/decide/hook-tokens/abc', [], [], [], ['CONTENT_TYPE' => 'text/plain', 'HTTP_ACCEPT' => 'application/json'], 'bye')
+            ->assertStatus(415);
         $this->assertTrue(HookToken::query()->whereKey($mine->getKey())->exists());
+    }
+
+    // Fails without: an id with a leading zero is no token's, and the token it would name is kept.
+    public function test_an_id_with_a_leading_zero_deletes_nothing(): void
+    {
+        $id = $this->token('crm')[0]->getKey();
+
+        $this->deleteJson("/plexus/api/flows/decide/hook-tokens/00{$id}")->assertNotFound();
+
+        $this->assertTrue(HookToken::query()->whereKey($id)->exists());
     }
 
     public function test_a_resolver_that_throws_is_let_out_and_nothing_is_made(): void

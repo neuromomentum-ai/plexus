@@ -15,6 +15,7 @@ use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
@@ -286,6 +287,20 @@ class ConsoleTest extends TestCase
         $this->fake();
         $this->assertSame(0, Artisan::call('plexus:run', ['flow' => 'decide', '--input' => 'hi', 'version' => 1, '--json' => true]));
         $this->assertSame('Hello.', json_decode(Artisan::output(), true)['output']['text']);
+    }
+
+    // Fails without: the sentence in place of an empty error on the command's line
+    public function test_plexus_run_says_that_no_error_was_recorded_where_the_message_is_empty()
+    {
+        $graph = Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'stop', 'type' => 'fail'],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'stop']]], $this->app->make(Registry::class));
+        Version::draft(Flow::create(['slug' => 'stops', 'name' => 'Stops']), $graph);
+
+        $this->artisan('plexus:run', ['flow' => 'stops', 'version' => 1])
+            ->expectsOutputToContain('No error was recorded.')
+            ->assertExitCode(1);
     }
 
     // Fails without: a waiting run read as a failure with an empty error.

@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Engine;
 use NeuroMomentum\Plexus\Models\CatalogModel;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\RememberedTables;
+use NeuroMomentum\Plexus\Support\UtcSeconds;
 use Throwable;
 
 /**
@@ -85,7 +86,7 @@ final class ModelCatalog
                 'added' => (bool) $row->added,
                 'off' => (bool) $row->off,
                 'default' => (bool) $row->is_default,
-                'at' => $row->updated_at?->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
+                'at' => UtcSeconds::of($row->updated_at),
                 'actor' => $row->actor,
             ];
         }
@@ -269,33 +270,13 @@ final class ModelCatalog
     /** Whether plexus_catalog_models is there, or was seen once. A check that throws is reported and answers no. */
     private function tableThere(): bool
     {
-        return RememberedTables::there('plexus:catalog-table', function () {
-            try {
-                $model = new CatalogModel;
-
-                return $model->getConnection()->getSchemaBuilder()->hasTable($model->getTable());
-            } catch (Throwable $e) {
-                report($e);
-
-                return false;
-            }
-        });
+        return RememberedTables::tableThere('plexus:catalog-table', CatalogModel::class);
     }
 
     /** Whether plexus_catalog_models has its column temperature, or was seen to once. A check that throws is no. */
     public static function temperatureThere(): bool
     {
-        return RememberedTables::there('plexus:catalog-temperature', function () {
-            try {
-                $model = new CatalogModel;
-
-                return $model->getConnection()->getSchemaBuilder()->hasColumn($model->getTable(), 'temperature');
-            } catch (Throwable $e) {
-                report($e);
-
-                return false;
-            }
-        });
+        return RememberedTables::columnThere('plexus:catalog-temperature', CatalogModel::class, 'temperature');
     }
 
     /** @return array{model: string, provider: ?string, prices: ?array, from: 'plexus'|'config'|'here', under: 'plexus'|'config'|null, added: bool, off: bool, default: bool, at: ?string, actor: ?string} */

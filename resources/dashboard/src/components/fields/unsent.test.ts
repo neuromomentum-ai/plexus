@@ -323,7 +323,7 @@ describe('a box hands the page what it cannot send', () => {
   it('holds the text of a guard\'s option by its key', async () => {
     const map = ref<Unsent>(new Map())
     const describes = ref(['most'])
-    const registry = () => ({ guards: ['limit'], guard_details: [{ name: 'limit', requires: [], validates: false, fields: describes.value.map((key) => field('number', { key, label: key })) }] })
+    const registry = () => ({ nodes: [], guards: ['limit'], guard_details: [{ name: 'limit', requires: [], validates: false, fields: describes.value.map((key) => field('number', { key, label: key })) }] })
     const draw = () => nodeForm({ ...portedNode('a', 'guard', []), config: { use: 'limit' } }, map.value, { form: [field('toggle', { key: 'on' })], registry: registry() })
 
     let { root } = mount({ render: draw })
@@ -342,7 +342,7 @@ describe('a box hands the page what it cannot send', () => {
   it('holds the text of a setting of the model by its key', async () => {
     const map = ref<Unsent>(new Map())
     const names = ref(['top_k'])
-    const registry = () => ({ models: ['m'], model_settings: names.value.map((key) => ({ key, label: key, kind: 'number', path: [key], models: ['m'], max: 5 })) })
+    const registry = () => ({ nodes: [], models: ['m'], model_settings: names.value.map((key) => ({ key, label: key, kind: 'number', path: [key], models: ['m'], max: 5 })) })
     const draw = () => nodeForm({ ...portedNode('a', 'agent', []), config: { model: 'm' } }, map.value, { form: [field('choice', { key: 'model', options: 'models' })], registry: registry() })
 
     let { root } = mount({ render: draw })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, put, UnreadAnswer } from '../api'
+import { outcomeOfSend, put } from '../api'
 import { canvasPlace, focusDrawn } from '../navigation'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import DeleteKnowledge from '../components/DeleteKnowledge.vue'
@@ -21,8 +21,8 @@ import {
   movedSentence,
   named,
   ORDER,
+  ORDER_UNREAD,
   orderBody,
-  orderFailure,
   orderOutcome,
   UPLOAD,
   useSay,
@@ -128,15 +128,7 @@ async function move(id: number, by: -1 | 1): Promise<void> {
 
   // The controls stay inert until the base is read again: before that read the page holds the old order and its old stamp.
   try {
-    let outcome: ReturnType<typeof orderOutcome>
-    let status = 200
-
-    try {
-      outcome = orderOutcome(200, await put(`knowledge/${encodeURIComponent(current.name)}/order`, orderBody(next, current.stamp, current.id)))
-    } catch (error) {
-      status = error instanceof ApiError || error instanceof UnreadAnswer ? error.status : 0
-      outcome = orderFailure(error)
-    }
+    const outcome = await outcomeOfSend(() => put(`knowledge/${encodeURIComponent(current.name)}/order`, orderBody(next, current.stamp, current.id)), orderOutcome, 200, ORDER_UNREAD)
 
     orderAlert.value = outcome.alert
 
@@ -145,8 +137,8 @@ async function move(id: number, by: -1 | 1): Promise<void> {
       say(movedSentence(document.name, next.indexOf(id) + 1, next.length))
     } else if (outcome.reread) {
       say(null)
-      // A base that is gone is read as missing, so the page says it; a stale order is read again quietly, under its alert.
-      await reload(status !== 404)
+      // A base that is gone is read as missing, so the page says it; any other order is read again quietly, under its alert.
+      await reload(outcome.alert !== null)
     }
   } finally {
     moving.value = false

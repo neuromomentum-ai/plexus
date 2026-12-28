@@ -2,7 +2,7 @@ import { effectScope, ref, shallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Graph } from './edit'
 import { announce, savedWords, saveWords, takeAnnouncement, useVersionSave } from './saveVersion'
-import { configuredAt, flush } from '../testing'
+import { configuredAt, flush, NO_ANSWERS } from '../testing'
 
 const graph: Graph = {
   nodes: [{ id: 'a', type: 'x', config: { k: 1 }, ports: [], known: true, trigger: true, calls_model: false, problems: [] }],
@@ -214,20 +214,62 @@ describe('useVersionSave', () => {
     expect(s.refusal.value).toBeNull()
   })
 
+  // Fails without: the state of each refusal that has no sentence of the server, whose message is not for the reader.
   it.each([
     [403, 'refused'],
     [401, 'ended'],
     [419, 'ended'],
     [404, 'failed'],
-    [500, 'failed'],
-    [0, 'failed'],
+    [409, 'again'],
+    [413, 'failed'],
+    [422, 'failed'],
+    [429, 'failed'],
   ])('answers %i with %s', async (status, state) => {
     const s = saver()
     const done = s.save()
-    await requests[0]!.answer(status)
+    await requests[0]!.answer(status, status === 409 || status === 422 ? {} : { message: 'Not for the reader.' })
 
     expect(await done).toBeNull()
     expect(s.state.value).toBe(state)
+    expect(s.sentence.value).toBeNull()
+  })
+
+  // Fails without: a lost answer, or a success that names no version, said as a version that may have been saved.
+  it.each([...NO_ANSWERS, [201, {}] as const])('says that the version may have been saved where no answer came (%i, %j)', async (status, body) => {
+    const s = saver()
+    const done = s.save()
+    await requests[0]!.answer(status, body)
+
+    expect(await done).toBeNull()
+    expect(s.state.value).toBe('failed')
+    expect(s.sentence.value).toBe("No answer came: the version may have been saved. Look at the flow's versions before saving it again.")
+  })
+
+  // Fails without: a save that got no answer told apart from a refused one, until the next press, a clear or another version.
+  it('says that the answer was lost until the next save is pressed, whatever that one answers', async () => {
+    const s = saver()
+    const lose = async (): Promise<void> => {
+      const done = s.save()
+      await requests.at(-1)!.answer(0)
+      await done
+      expect(s.lost.value).toBe(true)
+    }
+
+    await lose()
+    const again = s.save()
+    expect(s.lost.value).toBe(false)
+    await requests.at(-1)!.answer(422, { message: 'A number in the graph is not finite.' })
+    await again
+    expect(s.state.value).toBe('failed')
+    expect(s.lost.value).toBe(false)
+
+    await lose()
+    s.clear()
+    expect(s.lost.value).toBe(false)
+
+    await lose()
+    s.from.value = 8
+    expect(s.lost.value).toBe(false)
   })
 
   it('says again for a 409, with the server sentence', async () => {

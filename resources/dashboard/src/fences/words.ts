@@ -1,6 +1,6 @@
 import type { Change, Fences, FlowListener } from '../types'
 import { REASONS, type Reason } from './form'
-import { isObject, list, sentence, shown, without } from '../plain'
+import { isObject, list, sentence, shown, uncapital, without } from '../plain'
 import { chainSum, plural } from '../format'
 import { lineJson } from '../json'
 
@@ -277,7 +277,7 @@ function refusedRows(was: unknown, became: unknown): Said[] | null {
 
   const said = (value: unknown): string => sentence(value) ?? NONE
   const rows = REASONS.filter((reason) => said(before[reason]) !== said(after[reason])).map((reason) => {
-    const label = REASON_LABELS[reason].charAt(0).toLowerCase() + REASON_LABELS[reason].slice(1)
+    const label = uncapital(REASON_LABELS[reason])
 
     return { setting: `The words ${label}`, was: said(before[reason]), became: said(after[reason]), short: `the words ${label} changed` }
   })

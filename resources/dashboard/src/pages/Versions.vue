@@ -24,7 +24,7 @@ import Unreadable from '../components/Unreadable.vue'
 import WhatChanged from '../components/WhatChanged.vue'
 import { borderedOffClass, borderedOnClass, buttonOffClass, buttonOnClass } from '../components/fields/style'
 import AskFirst, { type AskSend, type AskWords } from '../components/AskFirst.vue'
-import { apiUrl, failureOf, remove } from '../api'
+import { apiUrl, outcomeOfSend, remove } from '../api'
 import { changedSince, fileWithout, TONE_INK, verdict } from '../evaluation'
 import { history } from '../evaluations/against'
 import { VERSION_STATE } from '../evaluations/names'
@@ -267,7 +267,7 @@ function askFirst(words: AskWords, send: AskSend, focusAfter: (() => void) | nul
 
 // A switch and a delete from the box: after one that is done or stale the flow is read again, and a refusal is said in
 // the box.
-const { writing, busy, alert: boxAlert, settle, writeAtOnce, writeAsked, switchTime, deleteTime } = useTimeChanges({
+const { writing, busy, alert: boxAlert, settle, writeAtOnce, saidIfMade, writeAsked, switchTime, deleteTime } = useTimeChanges({
   timesOf: () => (shown.value === null ? null : { entries: scheduleEntries.value, stamp: shown.value.trigger.stamp }),
   reread: () => reloadShown(true),
   say: sayTime,
@@ -299,6 +299,7 @@ const { firings, more: moreKept, loading: loadingFirings, setMode, showMore } = 
   alert: boxAlert,
   settle,
   writeAtOnce,
+  saidIfMade,
   writeAsked,
 })
 
@@ -342,14 +343,7 @@ function deleteToken(token: ListedToken): void {
 
   const send: AskSend = async () => {
     writing.value = true
-    let outcome: ReturnType<typeof deleteOutcome>
-
-    try {
-      outcome = deleteOutcome(200, await remove<unknown>(`flows/${encodeURIComponent(props.slug)}/hook-tokens/${token.id}`))
-    } catch (error) {
-      const fault = failureOf(error)
-      outcome = deleteOutcome(fault.status, fault.body)
-    }
+    const outcome = await outcomeOfSend(() => remove<unknown>(`flows/${encodeURIComponent(props.slug)}/hook-tokens/${token.id}`), deleteOutcome)
 
     writing.value = false
 

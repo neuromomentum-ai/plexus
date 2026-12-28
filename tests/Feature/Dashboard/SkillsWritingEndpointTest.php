@@ -427,6 +427,8 @@ class SkillsWritingEndpointTest extends TestCase
                 ],
             ]);
         }
+        // A body has no bound: this one is an object, whose name breaks the rule.
+        $this->send('POST', '/plexus/api/skills', str_repeat(' ', 262145).'{"name":"No Name"}')->assertStatus(422)->assertJsonPath('message', 'The skill has problems.');
 
         $this->assertSame([], $this->skills());
     }

@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\LookupTool;
 use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\Support\WithoutKnowledgeMigration;
@@ -189,7 +190,31 @@ class RegistryEndpointTest extends TestCase
 
         $raw = collect($this->getJson('/plexus/api/registry')->assertOk()->json('nodes'))->firstWhere('type', 'host.raw');
 
-        $this->assertSame(['type' => 'host.raw', 'trigger' => false, 'calls_model' => true, 'form' => []], $raw);
+        $this->assertSame(['type' => 'host.raw', 'trigger' => false, 'calls_model' => true, 'form' => []], array_diff_key($raw, ['failure' => true]));
+        $this->assertSame(['try_again', 'on_failure'], array_column($raw['failure'], 'key'));
+    }
+
+    // Fails without: the key `failure` of each type in the answer.
+    public function test_each_type_says_which_settings_of_a_failure_it_shows(): void
+    {
+        $this->app->make(Registry::class)->node(new ClosureNode('host.plain', ClosureNode::spends()));
+
+        $nodes = collect($this->getJson('/plexus/api/registry')->assertOk()->json('nodes'))->keyBy('type');
+        $shown = fn (string $type): array => array_column($nodes[$type]['failure'], 'key');
+
+        foreach (['agent', 'tool'] as $type) {
+            $this->assertSame(['try_again', 'on_failure'], $shown($type), $type);
+        }
+        $this->assertSame('Each try counts in the run\'s budget. A tool that already did part of its work does it again.', $nodes['tool']['failure'][0]['help']);
+        $this->assertNotSame($nodes['tool']['failure'][0]['help'], $nodes['agent']['failure'][0]['help']);
+        $this->assertSame($nodes['judge']['failure'][0]['help'].' A tool the agent already called may be called again.', $nodes['agent']['failure'][0]['help']);
+        foreach (['guard', 'approval', 'host.plain'] as $type) {
+            $this->assertSame(['on_failure'], $shown($type), $type);
+        }
+        $this->assertSame([], $nodes['host.plain']['form']);
+        foreach (['condition', 'delay', 'subflow', 'output', 'trigger.manual'] as $type) {
+            $this->assertSame([], $shown($type), $type);
+        }
     }
 
     public function test_models_are_the_configs_and_the_catalogs_sorted(): void

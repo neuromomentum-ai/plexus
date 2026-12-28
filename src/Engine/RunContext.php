@@ -119,4 +119,10 @@ final class RunContext
     {
         return $this->data;
     }
+
+    /** Puts back what all() gave; the version, the deadline and the node's id stay as they are. */
+    public function rewind(array $data): void
+    {
+        $this->data = $data;
+    }
 }

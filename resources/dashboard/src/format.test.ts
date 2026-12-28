@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { chainSum, budgetWords, pathWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, millionths, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, spentSum, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords, when } from './format'
+import { capitalOrUnknown, chainSum, budgetWords, pathWords, centsText, count, figure, plural, date, day, duration, elapsed, evaluationCost, millionths, money, needs, rate, refusalWords, runCost, runsSentence, shortDate, shortHash, size, spentSum, stateWord, statusWord, timeLeft, unattendedWords, unendedWords, usd, wallClock, clock, stalePageWords, when } from './format'
 
 describe('money', () => {
   it('shows two decimals from a cent up', () => {
@@ -278,6 +278,13 @@ describe('stateWord', () => {
     ['', 'Unknown'],
   ])('words the state %j as %s', (state, words) => {
     expect(stateWord(state)).toBe(words)
+  })
+})
+
+describe('capitalOrUnknown', () => {
+  // Fails without: the kind of a gate that is null said as nothing.
+  it('says Unknown of a null word', () => {
+    expect(capitalOrUnknown(null)).toBe('Unknown')
   })
 })
 

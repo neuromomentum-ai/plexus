@@ -340,6 +340,7 @@ class DocumentsEndpointTest extends TestCase
         $this->open();
 
         $this->press('999')->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+        $this->press('999', str_repeat(' ', 262145).'{}')->assertNotFound();
         $this->press('abc')->assertNotFound();
         $this->press('99999999999999999999')->assertNotFound();
     }

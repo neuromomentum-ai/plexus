@@ -1,7 +1,7 @@
 import { centsText, count, day, figure, leastSpent } from '../format'
 import type { EvaluationEstimate, EvaluationMonth } from '../types'
 import { isObject } from '../plain'
-import { endedWords, isSessionEnded, messageOf } from '../api'
+import { endedWords, isSessionEnded, messageOf, writeRefusal } from '../api'
 
 /**
  * What the dialog evaluates: a version (its id and number), or an evaluation that ended in an error, to be replayed
@@ -20,6 +20,8 @@ const SESSION = endedWords('evaluate')
 const FORBIDDEN = 'You may not evaluate.'
 const UNREAD = 'The estimate could not be read.'
 const FAILED = 'The evaluation could not be started.'
+/** Said of a start that got no answer; the dialog puts the way to the flow's evaluations under it. */
+export const UNANSWERED = 'No answer came: the evaluation may have been started. Look at the evaluations before starting it again.'
 /** The most a limit may be, in cents: the server's 100000 USD. */
 const MOST = 100_000_00
 /** The server's rule for a limit as written: digits, then a point and one or two digits if any. */
@@ -183,7 +185,7 @@ export function estimateFailure(status: number): { message: string; again: boole
 
 /**
  * A refused start or replay as the dialog says it: a 422 under the field, a 409 with the estimate's shape, else the message
- * as it is (with the evaluation a 503 names). An ended session and a refused permission use the page's words; never silent.
+ * as it is (with the evaluation a 503 names). An ended session, a refused permission and a lost answer use the page's words.
  */
 export type StartRefusal =
   | { kind: 'field'; message: string }
@@ -191,14 +193,6 @@ export type StartRefusal =
   | { kind: 'said'; message: string; open: number | null }
 
 export function startRefusal(status: number, body: unknown): StartRefusal {
-  if (isSessionEnded(status)) {
-    return { kind: 'said', message: SESSION, open: null }
-  }
-
-  if (status === 403) {
-    return { kind: 'said', message: FORBIDDEN, open: null }
-  }
-
   const found = isObject(body) ? body : {}
   const message = messageOf(body) ?? FAILED
 
@@ -210,7 +204,11 @@ export function startRefusal(status: number, body: unknown): StartRefusal {
     return { kind: 'estimate', message, estimate: body }
   }
 
-  const made = isObject(found.evaluation) && typeof found.evaluation.id === 'number' ? found.evaluation.id : null
+  const open = status === 503 && isObject(found.evaluation) && typeof found.evaluation.id === 'number' ? found.evaluation.id : null
 
-  return { kind: 'said', message, open: status === 503 ? made : null }
+  if (open !== null) {
+    return { kind: 'said', message, open }
+  }
+
+  return { kind: 'said', message: writeRefusal(status, { forbidden: FORBIDDEN, ended: SESSION, failed: message, lost: UNANSWERED }), open: null }
 }

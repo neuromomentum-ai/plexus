@@ -7,7 +7,7 @@ import { LATE_MS } from './schedules/page'
 import { problemsWithApplication } from './triggerWrite'
 import type { FlowListener, KeptFiring, ListenerCondition } from './types'
 import { IS_WORDS } from './values/conditions'
-import { isSessionEnded, messageOf, SESSION_ENDED } from './api'
+import { messageOf, SESSION_ENDED, writeRefusal } from './api'
 
 /** The words of a trigger at a record, an event, a flow's end or a mail on the flow's page: pure functions of what the flow's answer holds. */
 
@@ -16,6 +16,7 @@ type Mode = FlowListener['mode']
 export const LISTENER = { label: 'The trigger', recorded: 'What it would have started, newest first', more: 'Show 20 more', reading: 'Reading…', unread: 'The earlier ones could not be read.', cut: 'Values longer than 255 characters are cut here. A run gets them whole.' } as const
 
 const FAILED = 'The trigger could not be set.'
+const UNANSWERED = 'No answer came: the trigger may have been set. This page reads it again.'
 const STALE = 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.'
 const DAY_MS = 86_400_000
 
@@ -308,14 +309,14 @@ function askedText(listener: FlowListener, after: string): AskWords['text'] {
 }
 
 /** A run that ended, as a trigger at the end of a flow's run names what it caught: the run, `of` its flow where one is given, then how it ended. */
-export const endedWords = (run: string, ending: string, of: string | null = null): [string, string] => [`Run ${run}`, `${of === null ? '' : ` of ${of}`} ended ${ending}`]
+export const runEndedWords = (run: string, ending: string, of: string | null = null): [string, string] => [`Run ${run}`, `${of === null ? '' : ` of ${of}`} ended ${ending}`]
 
 /** What a kept row says before its fields: when, then for a record the event, the record and what changed; for a flow's run, the run and how it ended, then when. An event's and a mail's say when alone. */
 export function firingFacts(listener: FlowListener, firing: KeptFiring): LinePart[][] {
   const at = date(firing.at, true)
 
   if (listener.kind === 'flow') {
-    const [run, ended] = endedWords(firing.subject ?? '', firing.event ?? '')
+    const [run, ended] = runEndedWords(firing.subject ?? '', firing.event ?? '')
 
     return [[{ text: run, to: `/runs/${firing.subject}` }, ended], ...(at === '' ? [] : [[at]])]
   }
@@ -355,15 +356,11 @@ const SAID: Record<Mode, string> = { on: 'The trigger is on.', off: 'The trigger
 export const saidOf = (mode: Mode): string => SAID[mode]
 
 /** What an answer of `PUT flows/{slug}/trigger` means: done, or stale (the box is read again), or the sentence to say. */
-export function writeOutcome(status: number, body: unknown): { done: boolean; stale: boolean; alert: string | null } {
+export function modeOutcome(status: number, body: unknown): { done: boolean; stale: boolean; alert: string | null } {
   const refused = (alert: string, stale = false) => ({ done: false, stale, alert })
 
   if (status === 200) {
     return { done: true, stale: false, alert: null }
-  }
-
-  if (status === 409) {
-    return refused(STALE, true)
   }
 
   if (status === 422) {
@@ -377,9 +374,7 @@ export function writeOutcome(status: number, body: unknown): { done: boolean; st
     return refused(problems.length > 0 ? problems.join(' ') : FAILED)
   }
 
-  if (status === 403) {
-    return refused('You may not set this trigger.')
-  }
+  const words = { forbidden: 'You may not set this trigger.', ended: SESSION_ENDED, stale: STALE, failed: FAILED, lost: UNANSWERED }
 
-  return isSessionEnded(status) ? refused(SESSION_ENDED) : refused(FAILED)
+  return refused(writeRefusal(status, words), status === 409)
 }

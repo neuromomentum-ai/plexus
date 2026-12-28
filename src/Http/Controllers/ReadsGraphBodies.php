@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Finite;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Graph\Graph;
@@ -106,6 +107,6 @@ trait ReadsGraphBodies
     /** The dashboard sends JSON; a body sent as anything else is not read as JSON whatever it holds. */
     private function refuseUnlessJson(Request $request): ?JsonResponse
     {
-        return $request->isJson() ? null : response()->json(['message' => 'The body must be JSON.'], 415);
+        return $request->isJson() ? null : JsonBody::notJson();
     }
 }

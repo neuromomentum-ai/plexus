@@ -1,22 +1,22 @@
 <script setup lang="ts">
-import { computed, useId, watch } from 'vue'
+import { computed, useId } from 'vue'
 import { useRoute } from 'vue-router'
-import ChangePager from '../components/ChangePager.vue'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
 import CaseRead from '../components/CaseRead.vue'
 import CaseSetSummary from '../components/CaseSetSummary.vue'
 import CasesTable from '../components/CasesTable.vue'
 import PageState from '../components/PageState.vue'
+import SavesList from '../components/SavesList.vue'
 import { useModels } from '../cases/models'
 import { CASES } from '../cases/page'
-import { byWords, changeTable, NO_READ } from '../cases/words'
+import { changeTable, NO_READ } from '../cases/words'
 import { footerWords, noChangeWords } from '../fences/page'
-import { date, plural } from '../format'
-import { sentence } from '../plain'
-import { flowPageTitle } from '../navigation'
+import { plural } from '../format'
+import { queryPage, sentence } from '../plain'
+import { useFlowTitle } from '../flowTitle'
 import { useResource } from '../resource'
 import type { CaseBefore, CaseChangesPage, CasesAnswer, FlowShown } from '../types'
-import { cellClass, headingClass, sectionClass, wrapClass } from '../style'
+import { cellClass, headingClass, sectionClass } from '../style'
 
 /**
  * The changes of a flow's cases, at `/flows/:slug/case-changes`: every save, newest first, fifty to a page, with the
@@ -31,11 +31,7 @@ const ids = useId()
 const one = (value: unknown): string | null => {
   return sentence(Array.isArray(value) ? value[0] : value)
 }
-const page = computed(() => {
-  const given = Number(one(route.query.page))
-
-  return Number.isInteger(given) && given > 1 ? given : 1
-})
+const page = computed(() => queryPage(route.query))
 const change = computed(() => one(route.query.change))
 
 const base = () => `flows/${encodeURIComponent(props.slug)}/case-changes`
@@ -49,15 +45,9 @@ const models = useModels(() => change.value !== null)
 const { data: flow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
 const name = computed(() => flow.value?.flow.name ?? props.slug)
 
-// The title names the flow as the heading does, once it is read, and again after the router titles another page of
-// changes by the slug; never once this page is left.
-watch([name, () => route.fullPath], () => {
-  if (route.name === 'case-changes') {
-    document.title = flowPageTitle('case-changes', name.value)
-  }
-})
+useFlowTitle('case-changes', name)
 
-const changes = computed(() => (data.value?.data ?? []).map((one) => ({ change: one, rows: changeTable(one) })))
+const changes = computed(() => (data.value?.data ?? []).map((one) => ({ id: one.id, change: one, rows: changeTable(one) })))
 
 </script>
 
@@ -98,38 +88,32 @@ const changes = computed(() => (data.value?.data ?? []).map((one) => ({ change: 
     </template>
 
     <PageState v-else :state="state" :forbidden="NO_READ">
-      <p v-if="changes.length === 0" class="m-0 text-muted">{{ page > 1 ? noChangeWords(page) : CASES.noChange }}</p>
-      <ol v-else role="list" class="m-0 flex list-none flex-col gap-3 p-0">
-        <li v-for="{ change: one, rows } in changes" :key="one.id" class="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface px-[18px] py-4">
-          <!-- The line of when and by whom names the change's table. -->
-          <p :id="`${ids}-change-${one.id}`" class="m-0 flex flex-wrap gap-x-2">
-            <b class="font-semibold">{{ date(one.at) }}</b>
-            <span class="text-muted" :class="wrapClass">{{ byWords(one) }}</span>
-          </p>
-          <table :aria-labelledby="`${ids}-change-${one.id}`" class="w-full border-collapse text-left">
-            <thead>
-              <tr class="text-muted">
-                <th scope="col" :class="[cellClass, 'w-[40%] font-medium']">{{ CASES.what }}</th>
-                <th scope="col" :class="[cellClass, 'w-[30%] font-medium']">{{ CASES.was }}</th>
-                <th scope="col" :class="[cellClass, 'w-[30%] font-medium']">{{ CASES.became }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(row, at) in rows" :key="at" class="border-t border-line">
-                <td :class="[cellClass, 'font-medium']">{{ row.what }}</td>
-                <td :class="[cellClass, row.was === 'none' ? 'text-muted' : '', row.what === `The set's hash` ? 'font-mono text-[13px]' : '']">{{ row.was }}</td>
-                <td :class="[cellClass, row.what === `The set's hash` ? 'font-mono text-[13px]' : '']">{{ row.became }}</td>
-              </tr>
-            </tbody>
-          </table>
+      <SavesList
+        :saves="changes"
+        :ids="`${ids}-change-`"
+        padding="px-[18px] py-4"
+        :widths="['w-[40%]', 'w-[30%]', 'w-[30%]']"
+        :first="CASES.what"
+        :words="CASES"
+        :none="page > 1 ? noChangeWords(page) : CASES.noChange"
+        :footer="footerWords(data !== null && data.next_page !== null)"
+        route="case-changes"
+        :params="{ slug }"
+        :page="page"
+        :next="data?.next_page"
+      >
+        <template #row="{ row }">
+          <td :class="[cellClass, 'font-medium']">{{ row.what }}</td>
+          <td :class="[cellClass, row.was === 'none' ? 'text-muted' : '', row.what === `The set's hash` ? 'font-mono text-[13px]' : '']">{{ row.was }}</td>
+          <td :class="[cellClass, row.what === `The set's hash` ? 'font-mono text-[13px]' : '']">{{ row.became }}</td>
+        </template>
+        <template #under="{ change: one }">
           <p v-if="one.hash_before !== null" class="m-0">
             <RouterLink :to="{ name: 'case-changes', params: { slug }, query: { change: String(one.id) } }" class="text-ink underline">{{ CASES.asItWas }}</RouterLink>
           </p>
-        </li>
-      </ol>
-
-      <ChangePager v-if="data" route="case-changes" :params="{ slug }" :page="page" :next="data.next_page" :newer="CASES.newer" :older="CASES.older" />
-      <p class="m-0 text-muted">{{ footerWords(data !== null && data.next_page !== null) }} {{ CASES.asItWasHint }}</p>
+        </template>
+        <template #foot>{{ ` ${CASES.asItWasHint}` }}</template>
+      </SavesList>
     </PageState>
   </div>
 </template>

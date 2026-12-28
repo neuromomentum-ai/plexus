@@ -15,7 +15,7 @@ import { KEPT_FAULT, partOfCheck, type Part } from './fields/keptText'
 import OptionRows from './fields/OptionRows.vue'
 import { rowsOf, written, type OptionRow } from './fields/options'
 import { noteClass } from './fields/style'
-import { drawsStored, nestedId, withField, type StoredEntry } from './fields/values'
+import { drawsStored, nestedId, optionFields, withField, type StoredEntry } from './fields/values'
 import { has } from '../plain'
 import KeptTexts from './KeptTexts.vue'
 
@@ -35,7 +35,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ update: [check: CheckForm]; invalid: [invalid: boolean] }>()
 
-const fields = computed(() => props.said?.fields ?? [])
+const fields = computed(() => (props.said === null ? [] : optionFields(props.said)))
 const requires = computed(() => props.said?.requires ?? [])
 const options = computed(() => props.check.options)
 const fieldKeys = computed(() => fields.value.map((field) => field.key))

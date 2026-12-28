@@ -6,6 +6,7 @@ use Closure;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\Returns;
 use NeuroMomentum\Plexus\Nodes\ConditionNode;
+use NeuroMomentum\Plexus\Nodes\FailNode;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\JudgeNode;
 use NeuroMomentum\Plexus\Nodes\ManualTrigger;
@@ -28,6 +29,7 @@ class ReturnsTest extends TestCase
         $this->registry->node(new ManualTrigger);
         $this->registry->node(new FlowTrigger);
         $this->registry->node(new OutputNode);
+        $this->registry->node(new FailNode);
         $this->registry->node(new ConditionNode);
         $this->registry->node(new JudgeNode(fn () => null));
         $this->registry->node(new ClosureNode('silent', fn () => new Outcome('out')));
@@ -91,6 +93,19 @@ class ReturnsTest extends TestCase
     private static function row(string $path, string $type, bool $list = false, ?array $ends = null, ?string $refused = null): array
     {
         return ['path' => $path, 'type' => $type, 'list' => $list, 'ends' => $ends, 'refused' => $refused];
+    }
+
+    // Fails without: the type `fail` left out of the endings.
+    public function test_a_step_that_ends_the_run_as_failed_gives_nothing_back(): void
+    {
+        $returns = $this->returns([
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'judge', 'type' => 'judge'],
+            ['id' => 'end', 'type' => 'output'],
+            ['id' => 'give_up', 'type' => 'fail'],
+        ], [['start', 'out', 'judge'], ['judge', 'pass', 'end'], ['judge', 'fail', 'give_up'], ['judge', 'exhausted', 'give_up']]);
+
+        $this->assertSame(['end'], array_column($returns['endings'], 'node'));
     }
 
     // Fails without: an ending being a node with no port or with a port no edge leaves, in the order of the ids.

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { wordsOf } from '../lineParts'
 import { activatedWords, activateGone, activateQuestion, activateReason, documentsParagraph, overruleLines, triggerOffLine, triggerOnLine, timesMisfitLines, misfitParts, triggerOnParagraph, refusalLines, unopenedWords, useActivate, VERSIONS_UNREAD } from './activate'
 import type { ActivatedVersion, Callers, GraphNode, Overrule, PassedBy } from '../types'
-import { TRIGGER_QUEUE, TRIGGER_WAS_ON } from '../testing'
+import { NO_ANSWERS, TRIGGER_QUEUE, TRIGGER_WAS_ON } from '../testing'
 
 describe('overruleLines', () => {
   const ada: Overrule = { case_id: 'declining-2', run_index: 3, by: 'ada@example.com', at: '2026-12-01T14:02:00+00:00', note: 'The reply is the fixed text.' }
@@ -142,9 +142,13 @@ describe('refusalLines', () => {
   })
 
   it('ignores what is not a sentence, and is never silent', () => {
-    expect(refusalLines(500, null)).toEqual(['The version could not be activated.'])
+    expect(refusalLines(404, null)).toEqual(['The version could not be activated.'])
     expect(refusalLines(409, { message: 5, notes: 'x', problems: [1, 'p'] })).toEqual(['The version could not be activated.', 'p'])
-    expect(refusalLines(0, null)).toEqual(['The version could not be activated.'])
+  })
+
+  // Fails without: a lost answer read as a version that may be active, alone and without the words of a server's fault.
+  it.each(NO_ANSWERS)('says that the version may have been activated where no answer came (%i, %j)', (status, body) => {
+    expect(refusalLines(status, body)).toEqual(["No answer came: the version may have been activated. Look at the flow's versions before activating it again."])
   })
 
   it('says an ended session in its own words', () => {

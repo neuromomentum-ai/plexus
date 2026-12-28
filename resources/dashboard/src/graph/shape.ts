@@ -7,6 +7,9 @@ import { callLine } from './calls'
 export type { GraphEdge, GraphNode }
 export { NOT_SET }
 
+/** The port a failed step is left by, and the value of `on_failure` that says so. */
+export const FAILURE_PORT = 'error'
+
 /** Top-left corners, as Vue Flow and the API hold them. */
 export type Positions = Record<string, { x: number; y: number }>
 

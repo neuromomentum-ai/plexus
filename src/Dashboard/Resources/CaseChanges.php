@@ -2,9 +2,9 @@
 
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
-use Carbon\CarbonInterface;
 use NeuroMomentum\Plexus\Models\CaseChange;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Support\UtcSeconds;
 
 /**
  * The history of a flow's case set as the dashboard reads it: each change said as what was and what became, by comparing
@@ -45,7 +45,7 @@ final class CaseChanges
     {
         return [
             'id' => (int) $change->getKey(),
-            'at' => $change->created_at instanceof CarbonInterface ? $change->created_at->copy()->utc()->format('Y-m-d\TH:i:s\Z') : null,
+            'at' => UtcSeconds::of($change->created_at),
             'actor' => $change->actor,
             'via' => $change->via,
             'hash_before' => $change->hash_before,

@@ -4,7 +4,7 @@ import { h, nextTick, reactive } from 'vue'
 import { ApiError } from '../api'
 import { BUILT_IN_TYPES } from '../graph/builtIn'
 import type { Graph } from '../graph/edit'
-import { fieldsOf } from '../registry'
+import { failureFieldsOf, fieldsOf } from '../registry'
 import type { Field, GraphNode, GuardDetail, Registry, ReturnedField, TypedName } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
@@ -1465,5 +1465,69 @@ describe('a sub-flow node', () => {
 
     expect(words(root)).not.toContain('Input')
     expect(root.querySelector('textarea')).toBeNull()
+  })
+})
+
+describe('what a failed step does', () => {
+  const GROUP = 'When this step fails'
+  const FAILURE = failureFieldsOf(REGISTRY, 'agent')
+  const host = registry({ nodes: [{ type: 'host.reply', trigger: false, calls_model: false, form: [], failure: FAILURE }] })
+  const stored = () => stepNode('host.reply', { a: 1, on_failure: 'error' })
+  const box = (root: HTMLElement): HTMLTextAreaElement => root.querySelector('textarea')!
+
+  // Fails without: the group drawn after every other setting of a type that shows it, and only of such a type.
+  it('draws the group last', async () => {
+    const { root } = await shown(stepNode('agent', { instructions: 'Answer.' }), fieldsOf(REGISTRY, 'agent'), REGISTRY)
+    const fields = group(root, GROUP)!
+    const controls = [...root.querySelectorAll('input, select, textarea')]
+
+    expect(controls.slice(-2)).toEqual([...fields.querySelectorAll('select')])
+    unmount()
+    expect(group((await shown(stepNode('output', {}), fieldsOf(REGISTRY, 'output'), REGISTRY)).root, GROUP)).toBeNull()
+  })
+
+  // Fails without: the two keys counted as drawn, so the box of the other settings shows, takes and drops them.
+  it('keeps the whole-JSON box of a type with no form, without the two keys', async () => {
+    const { root, changes, invalid } = await shown(stored(), [], host)
+
+    expect(JSON.parse(box(root).value)).toEqual({ a: 1 })
+    expect(group(root, GROUP)).not.toBeNull()
+
+    await type(box(root), '{ "a": 2 }')
+    expect(changes.at(-1)).toEqual({ a: 2, on_failure: 'error' })
+
+    await type(box(root), '{ "a": 2, "on_failure": "error" }')
+    expect(words(root)).toContain('on_failure has a field of its own below.')
+    expect(invalid.at(-1)).toEqual(['\u0000other', true])
+  })
+
+  // Fails without: a key left out only where the group draws it for the type.
+  it('keeps the two keys among the other settings of a type whose group does not draw them', async () => {
+    const bare = await shown(stored(), [], registry({ nodes: [{ type: 'host.reply', trigger: false, calls_model: false, form: [] }] }))
+
+    expect(JSON.parse(box(bare.root).value)).toEqual({ a: 1, on_failure: 'error' })
+    unmount()
+    const { root } = await shown(stepNode('output', { on_failure: 'error' }), fieldsOf(REGISTRY, 'output'), REGISTRY)
+
+    expect(words(root)).toContain('Also stored in this node')
+    expect(words(root)).toContain('on_failure')
+  })
+
+  // Fails without: the two keys counted as the node's own, so a guard that names no fields draws them as its options.
+  it('does not draw the two keys among the options of a guard that names no fields', async () => {
+    const { root } = await shown(stepNode('guard', { use: 'house_rule', on_failure: 'error' }), fieldsOf(REGISTRY, 'guard'), { ...REGISTRY, guard_details: [{ name: 'house_rule', requires: [], fields: [], validates: false }] })
+
+    expect([...root.querySelectorAll('input, textarea')].map((one) => (one as HTMLInputElement).value)).not.toContain('on_failure')
+    expect(words(root)).not.toContain('on_failure')
+  })
+
+  // Fails without: the line that says the settings of a failure differ from the stored version's.
+  it('says that the group changed since the stored version', async () => {
+    const { root } = await shown(stepNode('agent', { instructions: 'Answer.' }), fieldsOf(REGISTRY, 'agent'), REGISTRY)
+
+    expect(words(root)).not.toContain('Changed since version 1.')
+    await choose(control(root, 'Then'), 'error')
+
+    expect(words(root)).toContain('Changed since version 1.')
   })
 })

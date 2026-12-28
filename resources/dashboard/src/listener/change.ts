@@ -1,7 +1,7 @@
 import { ref, shallowRef, watch } from 'vue'
-import { failureOf, get, isSessionEnded, put } from '../api'
+import { get, gotNoAnswer, isSessionEnded, outcomeOfSend, put } from '../api'
 import type { AskSend, AskWords } from '../components/AskFirst.vue'
-import { askWords, buttons, LISTENER, saidOf, writeOutcome } from '../listener'
+import { askWords, buttons, LISTENER, modeOutcome, saidOf } from '../listener'
 import { FLOW_UNREAD } from '../runNow'
 import type { Outcome, useTimeChanges } from '../schedules/change'
 import type { FlowListener, KeptFiring } from '../types'
@@ -9,7 +9,7 @@ import type { FlowListener, KeptFiring } from '../types'
 type Mode = FlowListener['mode']
 
 /** The page that holds the trigger, with the one write at a time and the one alert of its box. */
-interface ListenerPage extends Pick<ReturnType<typeof useTimeChanges>, 'busy' | 'alert' | 'settle' | 'writeAtOnce' | 'writeAsked'> {
+interface ListenerPage extends Pick<ReturnType<typeof useTimeChanges>, 'busy' | 'alert' | 'settle' | 'writeAtOnce' | 'saidIfMade' | 'writeAsked'> {
   slug: () => string
   /** The trigger as the page holds it, a new object at each read of the flow; null where the flow has none. */
   listenerOf: () => FlowListener | null
@@ -24,14 +24,15 @@ interface ListenerPage extends Pick<ReturnType<typeof useTimeChanges>, 'busy' | 
 }
 
 /** What the application gives may have changed with no change of the stamp: a refusal has the box read again, unless the session has ended. */
-export async function saveMode(slug: string, mode: Mode, stamp: string): Promise<Outcome> {
-  try {
-    return writeOutcome(200, await put<unknown>(`flows/${encodeURIComponent(slug)}/trigger`, { mode, stamp }))
-  } catch (error) {
-    const { status, body } = failureOf(error)
+export function saveMode(slug: string, mode: Mode, stamp: string): Promise<Outcome> {
+  return outcomeOfSend(
+    () => put<unknown>(`flows/${encodeURIComponent(slug)}/trigger`, { mode, stamp }),
+    (status, body) => {
+      const outcome = modeOutcome(status, body)
 
-    return { ...writeOutcome(status, body), readAgain: !isSessionEnded(status) }
-  }
+      return outcome.done ? outcome : { ...outcome, readAgain: !isSessionEnded(status), refused: !gotNoAnswer(status) }
+    },
+  )
 }
 
 /**
@@ -39,7 +40,7 @@ export async function saveMode(slug: string, mode: Mode, stamp: string): Promise
  * pressed or, for `on`, when its question was asked, and the kept firings shown: the read's own, with the earlier ones
  * asked for, until the flow is read again.
  */
-export function useListenerChanges({ slug, listenerOf, queueOf, mayOf, reread, ask, busy, alert, settle, writeAtOnce, writeAsked }: ListenerPage) {
+export function useListenerChanges({ slug, listenerOf, queueOf, mayOf, reread, ask, busy, alert, settle, writeAtOnce, saidIfMade, writeAsked }: ListenerPage) {
   const firings = shallowRef<KeptFiring[]>([])
   const more = ref(false)
   const loading = ref(false)
@@ -62,6 +63,9 @@ export function useListenerChanges({ slug, listenerOf, queueOf, mayOf, reread, a
     }
   }
 
+  /** Whether the page is still the flow's and holds its trigger in this mode: a write that got no answer was made then. */
+  const isIn = (flow: string, mode: Mode): boolean => slug() === flow && listenerOf()?.mode === mode
+
   async function setMode(mode: Mode): Promise<void> {
     const listener = listenerOf()
     const flow = slug()
@@ -73,7 +77,8 @@ export function useListenerChanges({ slug, listenerOf, queueOf, mayOf, reread, a
     if (mode === 'on') {
       await askToTurnOn(flow)
     } else {
-      await writeAtOnce(() => saveMode(flow, mode, listener.stamp), saidOf(mode))
+      const outcome = await writeAtOnce(() => saveMode(flow, mode, listener.stamp), saidOf(mode))
+      await saidIfMade(outcome, saidOf(mode), () => isIn(flow, mode))
     }
   }
 
@@ -102,7 +107,7 @@ export function useListenerChanges({ slug, listenerOf, queueOf, mayOf, reread, a
     const listener = listenerOf()
 
     if (listener !== null && buttons(listener, mayOf()).some((button) => button.mode === 'on')) {
-      ask(askWords(listener, queueOf()), writeAsked(() => saveMode(flow, 'on', listener.stamp), saidOf('on')))
+      ask(askWords(listener, queueOf()), writeAsked(() => saveMode(flow, 'on', listener.stamp), saidOf('on'), () => isIn(flow, 'on')))
     }
   }
 

@@ -45,6 +45,7 @@ use NeuroMomentum\Plexus\Nodes\ClassifyNode;
 use NeuroMomentum\Plexus\Nodes\ConditionNode;
 use NeuroMomentum\Plexus\Nodes\DelayNode;
 use NeuroMomentum\Plexus\Nodes\EventTrigger;
+use NeuroMomentum\Plexus\Nodes\FailNode;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\GuardNode;
 use NeuroMomentum\Plexus\Nodes\JudgeNode;
@@ -119,6 +120,7 @@ class PlexusServiceProvider extends ServiceProvider
             $registry->node(new FlowTrigger);
             $registry->node(new MailTrigger($registry));
             $registry->node(new OutputNode);
+            $registry->node(new FailNode);
             $registry->node(new ConditionNode);
             $registry->node(new GuardNode($registry));
             // The Caller is resolved at each call, so one bound later (or in a test) is used. A type's version is raised when

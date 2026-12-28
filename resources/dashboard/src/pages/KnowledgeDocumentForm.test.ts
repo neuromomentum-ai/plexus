@@ -72,6 +72,7 @@ describe('the form of a document keeps its edits', () => {
     stamps: [1, 2],
     answer: { document: { name: 'Parking.md' } },
     stale: REFUSED.staleDocument,
+    over: { reads: get, failed: 'The document could not be saved.', button: DOCUMENT.saveOver },
     gone: { now: () => (stored = null), says: DOCUMENT.noSuchDocument },
     fresh: { id: 'harbour/new', open: openNew, boxes: (root) => [labelled(root, DOCUMENT.nameLabel)[0]!, textOf(root)], values: ['Boats.md', 'Boats.'], sends: post, unnamed: textOf },
   })

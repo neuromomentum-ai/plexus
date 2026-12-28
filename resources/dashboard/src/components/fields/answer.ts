@@ -7,7 +7,7 @@ import { FIELD_FAULTS, TYPE_WORDS, typeWords, type InputType } from './inputFiel
 import { pathWords } from '../../format'
 import { numberFrom } from './values'
 import { sameConfig } from '../../graph/edit'
-import { compare, has, isObject, isStrings, removedAt, swapped, without } from '../../plain'
+import { capital, compare, has, isObject, isStrings, removedAt, swapped, without } from '../../plain'
 
 export type SimpleType = 'string' | 'number' | 'integer' | 'boolean'
 
@@ -537,4 +537,4 @@ export function lines(answer: Answer): { path: string; words: string; what: stri
 }
 
 /** A reason as a sentence of its own: its first letter upper, and a full stop. */
-export const reasonSentence = (reason: string): string => `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`
+export const reasonSentence = (reason: string): string => `${capital(reason)}.`

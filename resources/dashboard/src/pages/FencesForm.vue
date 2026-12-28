@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { failureOf, put } from '../api'
+import { outcomeOfSend, put } from '../api'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
 import FieldFaults from '../components/FieldFaults.vue'
 import FormSection from '../components/FormSection.vue'
@@ -15,6 +15,7 @@ import { afterReadAgain, FENCES_SHAPE, FENCE_WORDS, fencesOutcome, newLimit, REA
 import { announceFencesSaved, FENCES, fieldSentence, problemPlace, refusalLine, summarySentence } from '../fences/page'
 import { currencyOf, REASON_LABELS } from '../fences/words'
 import { flowPageTitle, focusDrawn, focusDrawnId, readAgainAfterStale, removeRowInPlace } from '../navigation'
+import { useRefusedHeading } from '../refusedHeading'
 import { useResource } from '../resource'
 import { clone, withoutSaidAt } from '../plain'
 import type { Fences, FlowShown } from '../types'
@@ -48,6 +49,7 @@ const read = ref<Fences>({})
 const stamp = ref('')
 const opened = ref<FencesForm>(clone(empty))
 const form = ref<FencesForm>(clone(empty))
+const heading = useRefusedHeading()
 const outcome = ref<FencesOutcome | null>(null)
 const busy = ref(false)
 
@@ -80,6 +82,7 @@ watch(
     opened.value = toForm(shown.fences.settings)
     form.value = toForm(shown.fences.settings)
     outcome.value = null
+    heading.begun()
     kept.begun()
   },
   { immediate: true },
@@ -181,14 +184,10 @@ async function submit(): Promise<void> {
 
   busy.value = true
   const sent = kept.sending()
-  let said: FencesOutcome
-
-  try {
-    said = fencesOutcome(200, await put<unknown>(`flows/${encodeURIComponent(props.slug)}/fences`, { fences: toSettings(form.value, read.value), stamp: stamp.value }))
-  } catch (error) {
-    const fault = failureOf(error)
-    said = fencesOutcome(fault.status, fault.body)
-  }
+  const said = await outcomeOfSend(
+    () => put<unknown>(`flows/${encodeURIComponent(props.slug)}/fences`, { fences: toSettings(form.value, read.value), stamp: stamp.value }),
+    fencesOutcome,
+  )
 
   busy.value = false
 
@@ -200,6 +199,7 @@ async function submit(): Promise<void> {
     return
   }
 
+  heading.refused(said)
   outcome.value = said
   listedAtSave.value = listed.value.length
   await focusDrawn(summary)
@@ -232,7 +232,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
             v-if="outcome !== null"
             ref="summary"
             :heading-id="`${ids}-refused`"
-            :heading="FENCES.notSaved"
+            :heading="heading.over(outcome, FENCES.notSaved)"
             :alert="alertLine"
             :intro="FENCES.setThese"
             :listed="listed.length > 0"

@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
@@ -31,6 +32,7 @@ use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\ClosureFlow;
+use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\QueuedFlow;
@@ -791,5 +793,31 @@ class QueuedRunsTest extends TestCase
         $run = Run::query()->where('flow_id', $flow->getKey())->sole();
         $this->assertSame(['record', 'queued'], [$run->triggered_by, $run->status]);
         Queue::assertPushed(RunQueued::class, 1);
+    }
+
+    // Fails without: RunEnded::$failedSteps
+    public function test_the_event_of_an_ended_run_says_how_many_steps_failed()
+    {
+        $registry = $this->app->make(Registry::class);
+        $registry->node(new ClosureNode('boom', fn () => throw new \RuntimeException('no')));
+        $graph = Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'first', 'type' => 'boom', 'config' => ['on_failure' => 'error']],
+            ['id' => 'second', 'type' => 'boom', 'config' => ['on_failure' => 'error']],
+            ['id' => 'end', 'type' => 'output'],
+        ], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => 'first'],
+            ['from' => 'first', 'port' => 'error', 'to' => 'second'],
+            ['from' => 'second', 'port' => 'error', 'to' => 'end'],
+        ]], $registry);
+        $version = Version::draft(Flow::create(['slug' => 'booms', 'name' => 'Booms']), $graph);
+        $version->flow->update(['active_version_id' => $version->getKey()]);
+        Queue::fake();
+        Event::fake([RunEnded::class]);
+
+        $this->plexus()->queue('booms', []);
+        $this->app->call([Queue::pushed(RunQueued::class)->sole(), 'handle']);
+
+        Event::assertDispatched(RunEnded::class, fn (RunEnded $event) => $event->failedSteps === 2 && $event->run->status === 'done');
     }
 }

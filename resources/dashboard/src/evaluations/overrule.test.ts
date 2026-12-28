@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Gate, GateGroup, OverruleEntry, OverruleForesight } from '../types'
+import { NO_ANSWERS } from '../testing'
 import { ALREADY, CHANGED, CHANGED_BEHIND, foresightLines, historyLines, noteProblem, refusalWords, shownOf } from './overrule'
 
 const entry = (over: Partial<OverruleEntry> = {}): OverruleEntry => ({
@@ -185,6 +186,7 @@ describe('noteProblem', () => {
 describe('refusalWords', () => {
   it("says a 409's and a 422's own sentence", () => {
     expect(refusalWords(409, { message: 'That result is already overruled.' })).toBe('That result is already overruled.')
+    expect(refusalWords(409, { message: 'That overrule is already withdrawn.' }, 'withdraw')).toBe('That overrule is already withdrawn.')
     expect(refusalWords(422, { message: 'The note is too long: 2000 characters at most.' })).toBe('The note is too long: 2000 characters at most.')
   })
 
@@ -207,10 +209,29 @@ describe('refusalWords', () => {
     expect(refusalWords(404, { message: 'Not found.' })).toBe('The play is no longer there: reload the page.')
   })
 
-  it('says anything else, and a network failure, as not recorded', () => {
-    for (const status of [0, 415, 500, 503]) {
-      expect(refusalWords(status, { message: 'The body must be JSON.' })).toBe('The overrule could not be recorded.')
-      expect(refusalWords(status, null, 'withdraw')).toBe('The withdrawal could not be recorded.')
-    }
+  it('says any other refusal as not recorded', () => {
+    expect(refusalWords(415, { message: 'The body must be JSON.' })).toBe('The overrule could not be recorded.')
+    expect(refusalWords(415, null, 'withdraw')).toBe('The withdrawal could not be recorded.')
+  })
+
+  // Fails without: a status whose words follow the writer's own, for an overrule and for a withdrawal, with and without a message.
+  it.each([
+    [404, 'The play is no longer there: reload the page.', 'The play is no longer there: reload the page.'],
+    [413, 'The overrule could not be recorded.', 'The withdrawal could not be recorded.'],
+    [422, 'The overrule could not be recorded.', 'The withdrawal could not be recorded.'],
+    [429, 'The overrule could not be recorded.', 'The withdrawal could not be recorded.'],
+  ])('says a %i in its own words', (status, overrule, withdraw) => {
+    expect([refusalWords(status, null), refusalWords(status, null, 'withdraw')]).toEqual([overrule, withdraw])
+
+    // Only a 409 and a 422 are said in the server's sentence.
+    const message = 'As the server says it.'
+    const said = [refusalWords(status, { message }), refusalWords(status, { message }, 'withdraw')]
+    expect(said).toEqual(status === 422 ? [message, message] : [overrule, withdraw])
+  })
+
+  // Fails without: a lost answer read as an overrule, or a withdrawal, that may be recorded.
+  it.each(NO_ANSWERS)('says that it may have been recorded where no answer came (%i, %j)', (status, body) => {
+    expect(refusalWords(status, body)).toBe('No answer came: the overrule may have been recorded. This page reads it again.')
+    expect(refusalWords(status, body, 'withdraw')).toBe('No answer came: the withdrawal may have been recorded. This page reads it again.')
   })
 })

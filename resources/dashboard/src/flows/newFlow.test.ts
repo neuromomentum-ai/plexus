@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { NO_ANSWERS } from '../testing'
 import { MAKING, outcomeOf, slugOf, statusLine } from './newFlow'
 
 /** The server's rule for a slug (src/Dashboard/NewFlow.php), written out here on purpose. */
@@ -72,8 +73,15 @@ describe('outcomeOf', () => {
     })
   })
 
-  it('says a 201 that holds no flow as a failure', () => {
-    expect(outcomeOf(201, {})).toEqual({ go: null, fields: none, status: 'The flow could not be made.' })
+  // Fails without: a press that got no answer, or a 201 that names no version, said as a flow that may have been made.
+  it('says of a flow with no answer, whatever a proxy says, that it may have been made', () => {
+    for (const [status, body] of [...NO_ANSWERS, [201, {}]] as const) {
+      expect(outcomeOf(status, body), `${status}`).toEqual({
+        go: null,
+        fields: none,
+        status: 'No answer came: the flow may have been made. Look at the flows before making it again.',
+      })
+    }
   })
 
   it('says each field under its field on a 422 with fields, and nothing in the status', () => {
@@ -106,11 +114,12 @@ describe('outcomeOf', () => {
   it('says the server\'s sentence for any other answer, else its own', () => {
     expect(outcomeOf(409, { message: 'Another flow was made at the same moment: try again.' }).status).toBe('Another flow was made at the same moment: try again.')
     expect(outcomeOf(415, { message: 'The body must be JSON.' }).status).toBe('The body must be JSON.')
-    expect(outcomeOf(500, null).status).toBe('The flow could not be made.')
-    expect(outcomeOf(500, 'oops').status).toBe('The flow could not be made.')
-    expect(outcomeOf(502, { message: '' }).status).toBe('The flow could not be made.')
     expect(outcomeOf(409, { message: 5 }).status).toBe('The flow could not be made.')
-    expect(outcomeOf(0, null).status).toBe('The flow could not be made.')
+    expect(outcomeOf(404, null).status).toBe('The flow could not be made.')
+
+    for (const status of [404, 413, 429]) {
+      expect(outcomeOf(status, { message: 'Said by the server.' }), String(status)).toEqual({ go: null, fields: none, status: 'Said by the server.' })
+    }
   })
 })
 

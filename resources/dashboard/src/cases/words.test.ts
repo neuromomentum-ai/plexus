@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CaseChange, CaseData } from '../types'
-import { NO_CASES, NO_READ, boxLine, boxWarning, caseChecks, casePhone, caseSaid, caseCounts, casesIn, changeTable, confirmDelete, groupLine, hashLine, hashShort, judgeLine, lead, recentLine, savedWords, setLegend, whenWho, byWords } from './words'
+import { NO_CASES, NO_READ, boxLine, boxWarning, caseChecks, casePhone, caseSaid, caseCounts, casesIn, changeTable, confirmDelete, groupLine, hashLine, hashShort, judgeLine, lead, recentLine, savedWords, setLegend, whenWho } from './words'
 import { THREW } from './testing'
 
 const one = (id: string, group: string, extra: Partial<CaseData> = {}): CaseData => ({ id, group, turns: ['What does a flow cost?'], checks: [{ use: 'ends_at' }, { use: 'is_fixed' }], good: ['a'], bad: ['b'], ...extra })
@@ -145,8 +145,6 @@ const change = (changes: CaseChange['changes'], extra: Partial<CaseChange> = {})
 
 describe('G6', () => {
   it('says by whom and through what, and when', () => {
-    expect(byWords(change([]))).toBe('by ada@example.com, in the dashboard')
-    expect(byWords(change([], { actor: null, via: 'console' }))).toBe('by nobody named, from the console')
     expect(whenWho(change([]))).toBe('8 Dec 2026, 10:12, ada@example.com:')
     expect(whenWho(change([], { actor: null, via: 'console' }))).toBe('8 Dec 2026, 10:12, the console:')
   })

@@ -41,6 +41,11 @@ class ToolNode extends Node
         return 'tool';
     }
 
+    public function canTryAgain(): bool
+    {
+        return true;
+    }
+
     public function ports(array $config): array
     {
         return ['out'];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bracketedCode, failureWords, reasonWords } from './failures'
+import { bracketedCode, failedNodes, failureReason, failureWords, reasonWords, shortReason } from './failures'
 
 describe('failureWords', () => {
   it.each([
@@ -18,6 +18,7 @@ describe('failureWords', () => {
     ['chain', 'the chain of runs reached its depth'],
     ['chain_budget', "the chain's budget was spent"],
     ['input', 'its input did not fit'],
+    ['ended', 'a step of the flow ended it'],
   ])('says %s in words', (code, words) => {
     expect(failureWords(code)).toBe(words)
   })
@@ -44,6 +45,13 @@ describe('a stopped run', () => {
   })
 })
 
+describe('a run a step ended', () => {
+  // Fails without: words for the code ended, which the band would show as stored with no code in brackets.
+  it('brackets the code beside its words', () => {
+    expect(bracketedCode('ended')).toBe('ended')
+  })
+})
+
 describe('reasonWords', () => {
   // Fails without: a reason beside a failure and a refusal alone, and none beside a run that expired.
   it('gives the reason of a run that failed or was refused', () => {
@@ -52,5 +60,49 @@ describe('reasonWords', () => {
     expect(reasonWords('failed', 'expired', true)).toBe('')
     expect(reasonWords('done', 'provider')).toBe('')
     expect(reasonWords('failed', null)).toBe('')
+  })
+})
+
+describe('failureReason', () => {
+  // Fails without: failureReason(), which takes the class name off the stored error.
+  it.each([
+    ['RuntimeException: no', 'no'],
+    ['A\\B\\AgentFailed: The provider answered 529.', 'The provider answered 529.'],
+    ['The run did not end in time.', 'The run did not end in time.'],
+    [null, ''],
+  ])('reads %s as the reason', (error, reason) => {
+    expect(failureReason(error)).toBe(reason)
+  })
+})
+
+describe('shortReason', () => {
+  const words = 'x'.repeat(100)
+
+  // Fails without: shortReason(), which cuts a reason longer than 120 characters at a space, else at 120.
+  it.each([
+    ['120 characters', 'x'.repeat(120), 'x'.repeat(120)],
+    ['121 with a space', `${words} ${'y'.repeat(20)}`, `${words}…`],
+    ['121 with no space', 'x'.repeat(121), `${'x'.repeat(120)}…`],
+    ['a surrogate pair at the cut', `${'x'.repeat(119)}😀y`, `${'x'.repeat(119)}…`],
+  ])('reads %s', (_, reason, short) => {
+    expect(shortReason(reason)).toBe(short)
+  })
+})
+
+describe('failedNodes', () => {
+  const step = (node_id: string, port: string | null, failure: string | null) => ({ node_id, port, failure })
+
+  // Fails without: the steps the run went on from, and where a failed run failed, told apart from a try that passed later.
+  it('marks a step gone on from and the step a run failed at, and no other', () => {
+    const steps = [step('flaky', null, 'provider'), step('flaky', 'out', null), step('summarize', 'error', 'provider'), step('notify', null, 'node')]
+
+    expect([...failedNodes('failed', steps)]).toEqual(['summarize', 'notify'])
+    expect([...failedNodes('running', steps)]).toEqual(['summarize'])
+    expect([...failedNodes('failed', [steps[2]!, step('give_up', '', null)])]).toEqual(['summarize'])
+  })
+
+  // Fails without: the step of a stopped run left unmarked, the steps gone on from before it still marked.
+  it('marks no step a person stopped at', () => {
+    expect([...failedNodes('failed', [step('summarize', 'error', 'provider'), step('review', null, 'stopped')])]).toEqual(['summarize'])
   })
 })

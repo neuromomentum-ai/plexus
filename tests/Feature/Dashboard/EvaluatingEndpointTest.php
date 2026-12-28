@@ -610,6 +610,8 @@ class EvaluatingEndpointTest extends TestCase
         $this->start($version, [])->assertStatus(422);
         $this->start($version, '[2.50]')->assertStatus(422);
         $this->start($version, 'not json at all')->assertStatus(422);
+        // A body has no bound: the limit after the blanks is read, and the refusal is the version's.
+        $this->start($version, str_repeat(' ', 262145).'{"limit":"2.50"}')->assertStatus(409);
 
         $this->assertSame(0, Evaluation::count());
         Queue::assertNothingPushed();

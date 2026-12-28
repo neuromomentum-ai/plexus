@@ -2,17 +2,18 @@
 
 namespace NeuroMomentum\Plexus\Http\Controllers;
 
-use Carbon\CarbonInterface;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
 use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
+use NeuroMomentum\Plexus\Support\SaveTime;
 
 /**
  * The library of skills, for the dashboard: read by everyone who may view, as a node's prompt is, and written behind
@@ -21,9 +22,6 @@ use NeuroMomentum\Plexus\Skills\Library;
  */
 class SkillsController
 {
-    /** The message of a 422 for a body that is no JSON object; its problems are those of a body of no fields. */
-    private const NOT_AN_OBJECT = 'The body must be a JSON object.';
-
     /** How deep a body may nest; a skill's fields are flat, so a deeper one is not a skill's. */
     private const DEPTH = 64;
 
@@ -86,7 +84,7 @@ class SkillsController
     public function store(Request $request, Registry $registry, Container $container): JsonResponse
     {
         if (! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
         if (! $this->migrated()) {
             return $this->refused(self::NO_TABLE);
@@ -133,7 +131,7 @@ class SkillsController
     public function update(Request $request, Registry $registry, Container $container, string $name): JsonResponse
     {
         if (! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
         if (strlen($name) > SkillResource::LONGEST) {
             return $this->missing();
@@ -169,19 +167,12 @@ class SkillsController
             if ($problems !== []) {
                 return $this->unsound($problems, $this->isObject($request));
             }
-            $stored = self::instant($row);
+            $stored = SaveTime::of($row);
             if ($savedAt !== $stored || ! $this->sameRow($body, $row)) {
                 return $this->refused(self::STALE);
             }
 
-            if ($stored === null) {
-                // A stored time that cannot be read is none: the save writes over it, as over a row saved without one,
-                // and Eloquent never compares the new time with it, which would throw.
-                $row->setRawAttributes(['updated_at' => null] + $row->getAttributes(), true);
-            }
-            $row->fill([...$this->fields($body), 'author' => Actor::of($request)]);
-            $row->setUpdatedAt(self::after($row->freshTimestamp(), $stored));
-            $row->save();
+            SaveTime::save($row, [...$this->fields($body), 'author' => Actor::of($request)], $stored);
 
             return null;
         }, self::ATTEMPTS);
@@ -197,7 +188,7 @@ class SkillsController
     public function destroy(Request $request, string $name): JsonResponse
     {
         if ($request->getContent() !== '' && ! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
         if (trim($request->getContent(), " \t\n\r") !== '') {
             json_decode($request->getContent(), false, self::DEPTH);
@@ -375,29 +366,6 @@ class SkillsController
         return (new \DateTimeImmutable($sent))->getTimestamp();
     }
 
-    /**
-     * When the row was saved last, in seconds since the epoch, which is all the column holds; null when it holds no
-     * time, or one that cannot be read, as the library answers it.
-     */
-    private static function instant(Skill $row): ?int
-    {
-        try {
-            return $row->updated_at?->getTimestamp();
-        } catch (\Throwable) {
-            return null;
-        }
-    }
-
-    /**
-     * The time a save stores: the clock's, or the stored one plus a second when the clock's is not after it. The column
-     * holds seconds, so a save in the stored second would store that time again, and a page that read it would pass the
-     * check of `saved_at` and write over this save; the stored time strictly increases on every save.
-     */
-    private static function after(CarbonInterface $now, ?int $stored): CarbonInterface
-    {
-        return $stored !== null && $now->getTimestamp() <= $stored ? $now->copy()->setTimestamp($stored + 1) : $now;
-    }
-
     /** Whether plexus_skills is there: a host that updated the code may not have run the migration yet. */
     private function migrated(): bool
     {
@@ -415,17 +383,12 @@ class SkillsController
     /** @param  array<string, list<string>>  $problems */
     private function unsound(array $problems, bool $object = true): JsonResponse
     {
-        return response()->json(['message' => $object ? 'The skill has problems.' : self::NOT_AN_OBJECT, 'problems' => $problems], 422);
+        return response()->json(['message' => $object ? 'The skill has problems.' : JsonBody::NOT_AN_OBJECT, 'problems' => $problems], 422);
     }
 
     private function refused(string $message): JsonResponse
     {
         return response()->json(['message' => $message], 409);
-    }
-
-    private function notJson(): JsonResponse
-    {
-        return response()->json(['message' => 'The body must be JSON.'], 415);
     }
 
     private function missing(): JsonResponse

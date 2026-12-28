@@ -223,6 +223,8 @@ class CallsReadTest extends TestCase
     public function test_a_list_asks_no_more_for_many_runs_that_wait_for_a_run(): void
     {
         $this->waitingForTheCalled();
+        // Asked of the schema once and remembered: not a query of the list.
+        Run::countsFailedSteps();
         $asked = fn (string $address): int => count($this->statementsOf(fn () => $this->read($address)));
         $addresses = ['runs', 'waits'];
         $one = array_map($asked, $addresses);

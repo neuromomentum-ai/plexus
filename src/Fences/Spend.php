@@ -37,6 +37,23 @@ final class Spend
         return (float) $played->select($cost)->unionAll(self::resumed($flow, $from)->select($cost))->sum('cost_usd');
     }
 
+    /** When the UTC day or month (`day` or `month`) that $now is in began. */
+    public static function startOf(string $period, CarbonInterface $now): CarbonInterface
+    {
+        $utc = $now->copy()->utc();
+
+        return match ($period) {
+            'day' => $utc->startOfDay(),
+            'month' => $utc->startOfMonth(),
+        };
+    }
+
+    /** of() times $rate, which is taken as the caller holds it: what it trusts of a stored rate is the caller's to say. */
+    public static function inCurrency(Flow $flow, CarbonInterface $from, mixed $rate): float
+    {
+        return self::of($flow, $from) * $rate;
+    }
+
     /** Whether the sum of() gives for the same steps is short: true when one of them is {@see unpriced()}. */
     public static function partial(Flow $flow, CarbonInterface $from): bool
     {

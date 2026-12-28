@@ -3,7 +3,7 @@ import { h, nextTick } from 'vue'
 import { ApiError } from '../api'
 import Schedules from './Schedules.vue'
 import type { ScheduleEntry, SchedulesFlow, SchedulesRead } from '../types'
-import { MISFIT_WARNING, TIMES_QUEUE, configuredAt, mountsApps, LinkStub, NoLinkStub } from '../testing'
+import { MISFIT_WARNING, TIMES_QUEUE, TIMES_UNANSWERED, configuredAt, mountsApps, LinkStub, NoLinkStub } from '../testing'
 import { buttonNamed, pressing, storedOf, submitting } from './testing'
 
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
@@ -439,6 +439,27 @@ describe('Schedules: Edit', () => {
   })
 })
 
+describe('Schedules: the lines of what was done and refused', () => {
+  // Fails without: the two paragraphs under the heading, their classes and attributes, empty, with what was done and with what was refused.
+  it('stand between the heading and the list', async () => {
+    const drawn = () => [...root.children].slice(0, 3).map((one) => (one.tagName === 'P' ? one.outerHTML : one.tagName))
+    const alert = () => root.querySelector('[role="alert"]')
+    await opened(all())
+    expect(drawn()).toEqual(['DIV', '<p role="status" class="sr-only"></p>', expect.any(String)])
+    expect(alert()).toBeNull()
+
+    await press('Switch off the time morning of Daily news')
+    expect(drawn()[1]).toBe('<p role="status" class="m-0 text-muted [overflow-wrap:anywhere]">morning of Daily news is off.</p>')
+    expect(alert()).toBeNull()
+
+    put.mockRejectedValueOnce(new ApiError(403, null, {}))
+    await press('Switch off the time morning of Daily news')
+    expect(drawn()[2]).toBe(
+      `<p role="alert" tabindex="-1" class="m-0 max-w-[80ch] text-[13px] text-fail-ink [overflow-wrap:anywhere]"><b class="font-semibold">Daily news:</b> You may not set this flow's times.</p>`,
+    )
+  })
+})
+
 describe('Schedules: a switch', () => {
   it("sends the flow's whole list with one time turned over, reads again, says so with the flow, and goes to the row", async () => {
     await opened(all())
@@ -500,6 +521,35 @@ describe('Schedules: a switch', () => {
 
     await press('Switch off the time morning of Request sorter')
     expect(root.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  // Fails without: the page read again before the alert is drawn, and the focus placed after it; or a later read leaving the focus to that write.
+  it('that got no answer is said as an alert with the focus once the page is read again, and a later read minds the focus as before', async () => {
+    await opened(all())
+    put.mockRejectedValueOnce(new ApiError(502, null, null))
+    await press('Switch off the time morning of Daily news')
+
+    const alert = root.querySelector('[role="alert"]')!
+    expect(alert.textContent?.trim()).toBe(`Daily news: ${TIMES_UNANSWERED}`)
+    expect(document.activeElement).toBe(alert)
+    expect(rereads()).toBe(1)
+
+    buttonOf('Switch off the time morning of Request sorter').focus()
+    get.mockResolvedValue(all({ flows: [NEWS] }))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(focused()).toBe('The times')
+  })
+
+  // Fails without: the switch looked for in the times read again.
+  it('that got no answer and was made is said as done, with the focus on the row', async () => {
+    await opened(all())
+    put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    get.mockResolvedValue(all({ flows: [{ ...NEWS, stamp: 'n2', schedules: [entry('morning', { on: false, next: null })] }] }))
+    await press('Switch off the time morning of Daily news')
+
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+    expect(said()).toContain('morning of Daily news is off.')
+    expect(focused()).toBe('Edit the time morning of Daily news')
   })
 
   // Fails without: the flow's name kept with the refusal it is of; the question of another flow would take it over.
@@ -618,6 +668,39 @@ describe('Schedules: a delete', () => {
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe('The times could not be saved.')
   })
 
+  // Fails without: the write forgotten once the question says its refusal: Keep it would move the focus to the time's row, or to the button for a new one, and no read would follow.
+  it('that got no answer is said in the question once the page is read again, and Keep it gives the focus back', async () => {
+    await opened(all())
+    await press(question)
+    put.mockRejectedValueOnce(new ApiError(504, null, null))
+    await save()
+
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(TIMES_UNANSWERED)
+    expect(rereads()).toBe(1)
+
+    await press('Keep it')
+    expect(dialog()).toBeNull()
+    expect(focused()).toBe(question)
+    expect(rereads()).toBe(2)
+
+    get.mockResolvedValue(all({ flows: [NEWS] }))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(focused()).toBe('The times')
+  })
+
+  // Fails without: the time looked for in the times read again.
+  it('that got no answer and was made closes the question as done', async () => {
+    await opened(all())
+    await press(question)
+    put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    get.mockResolvedValue(all({ flows: [NEWS, { ...SORTER, stamp: 's2', schedules: [] }] }))
+    await save()
+
+    expect(dialog()).toBeNull()
+    expect(said()).toContain('morning of Request sorter is deleted.')
+    expect(focused()).toBe('Add a time')
+  })
+
   it('answered as stale closes the question, and the page says why', async () => {
     await opened(all())
     await press(question)
@@ -716,5 +799,188 @@ describe('Schedules: a flow whose newest version names fields', () => {
     expect(row.textContent).toContain(MISFIT_WARNING)
     expect(root.querySelector('tr[data-time="daily-news/morning"]')!.textContent).not.toContain(MISFIT_WARNING)
     expect(row.querySelector('[role="alert"]')).toBeNull()
+  })
+})
+
+describe('Schedules: the focus through a new reading', () => {
+  const minute = () => vi.advanceTimersByTimeAsync(60_000)
+  const MENU = 'Actions for the time morning of Request sorter'
+  const EDIT = 'Edit the time morning of Request sorter'
+  const FLIP = 'Switch off the time morning of Request sorter'
+  const menu = () => document.querySelector('[role="menu"]')
+  const link = () => root.querySelector<HTMLElement>('tbody [data-time="request-sorter/morning"] a')!
+  /** Holds the next answer of a read or a write until the test gives it. */
+  const held = (call: typeof get): ((answer: unknown) => Promise<void>) => {
+    let give: (answer: unknown) => void = () => {}
+    call.mockReturnValueOnce(new Promise((resolve) => (give = resolve)))
+
+    return async (answer) => {
+      give(answer)
+      await settled()
+    }
+  }
+
+  // Fails without: the focus left where it is by a read that keeps its place or fails, and minded by one that takes it away.
+  it.each([
+    ["a row's menu button", async () => buttonOf(MENU).focus(), 'The times'],
+    ["an item of a row's open menu", () => press(MENU), 'The times'],
+    ["a row's link", async () => link().focus(), 'The times'],
+    ['a button outside the list', async () => buttonOf('Add a time').focus(), 'Add a time'],
+  ])('on %s it stays while its row does or the read fails', async (_, place, gone) => {
+    await opened(all())
+    await place()
+    const on = document.activeElement
+    expect(on).not.toBe(document.body)
+
+    get.mockResolvedValue(all({ flows: [{ ...NEWS, stamp: 'n2' }, SORTER] }))
+    await minute()
+    expect(document.activeElement).toBe(on)
+
+    get.mockRejectedValue(new ApiError(500))
+    await minute()
+    expect(document.activeElement).toBe(on)
+
+    get.mockResolvedValue(all({ flows: [NEWS] }))
+    await minute()
+    expect([rereads(), focused()]).toEqual([3, gone])
+  })
+
+  // Fails without: the focus placed after a write whose read fails, as after one that came.
+  it.each([
+    ['done goes to the row', {}, EDIT],
+    ['that got no answer goes to the alert', new TypeError('Failed to fetch'), `Request sorter: ${TIMES_UNANSWERED}`],
+  ])('a switch %s when the read after it fails', async (_, answer, to) => {
+    await opened(all())
+    put.mockImplementationOnce(() => (answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)))
+    get.mockRejectedValue(new ApiError(500))
+    await press(FLIP)
+
+    expect([rereads(), focused()]).toEqual([1, to])
+  })
+
+  // Fails without: the alert before every other place; the row gone, the focus would go to "Add a time".
+  it('goes to the alert after a switch that got no answer, when its row is gone', async () => {
+    await opened(all())
+    put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    get.mockResolvedValue(all({ flows: [NEWS] }))
+    await press(FLIP)
+
+    expect(focused()).toBe(`Request sorter: ${TIMES_UNANSWERED}`)
+  })
+
+  // Fails without: the time that was written kept while the read after it is on its way; the focus would go to "Add a time", for the new row is not there yet.
+  it('waits after a save for the read of it, and then goes to the row', async () => {
+    await opened(all())
+    await press(EDIT)
+    await fill('Name', 'early')
+    const came = held(get)
+    await save()
+    expect([dialog(), focused()]).toEqual([null, EDIT])
+
+    await came(all({ flows: [NEWS, { ...SORTER, schedules: [entry('early')] }] }))
+    expect(focused()).toBe('Edit the time early of Request sorter')
+  })
+
+  // Fails without: the list given the focus when a question closed with nothing written has no button to go back to.
+  it('goes to the list, which may scroll, when a read has taken the row of the form that is cancelled', async () => {
+    await opened(all())
+    const late = held(get)
+    await minute()
+    await press(EDIT)
+    get.mockResolvedValue(all({ flows: [NEWS] }))
+    await late(all({ flows: [NEWS] }))
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    // Pressed without the focus of a press: what is counted is what the page gives.
+    buttonOf('Cancel').click()
+    await settled()
+
+    expect(focused()).toBe('The times')
+    expect(focus.mock.calls.flat()).toEqual([undefined])
+    focus.mockRestore()
+  })
+
+  // Fails without: a save that holds neither the reads nor the focus; the list has it at once when its row is gone.
+  it('is minded by a read that comes while a switch is on its way, and goes on to the place of the write', async () => {
+    await opened(all())
+    const wrote = held(put)
+    await press(FLIP)
+    get.mockResolvedValue(all({ flows: [NEWS] }))
+    await minute()
+    expect([rereads(), focused()]).toEqual([1, 'The times'])
+
+    await wrote({})
+    expect([rereads(), focused()]).toEqual([2, 'Add a time'])
+  })
+
+  // Fails without: the read that a closing form owes made at once, whatever save is on its way.
+  it('reads as the form closes also while a switch is on its way', async () => {
+    await opened(all())
+    await press(EDIT)
+    const wrote = held(put)
+    buttonOf(FLIP).click()
+    await press('Cancel')
+    expect(rereads()).toBe(1)
+
+    await wrote({})
+    expect([rereads(), focused()]).toEqual([2, EDIT])
+  })
+
+  // Fails without: a refusal that asks for no read left without one; the read waits for the save alone, and is made as the question closes.
+  it('owes one read after a refused delete, made as the question closes', async () => {
+    await opened(all())
+    await press('Delete the time morning of Request sorter')
+    put.mockRejectedValueOnce(new ApiError(403, null, {}))
+    await save()
+    expect([rereads(), focused()]).toEqual([0, "You may not set this flow's times."])
+
+    await press('Keep it')
+    expect([rereads(), focused()]).toEqual([1, 'Delete the time morning of Request sorter'])
+  })
+
+  // Fails without: the focus left to the write by the read after it; the list would take it first, and a screen reader would say the list.
+  it('is not given to the list on the way from a switch whose row is gone', async () => {
+    await opened(all())
+    const listFocused = vi.fn()
+    root.querySelector('section[aria-label="The times"]')!.addEventListener('focus', listFocused)
+    get.mockResolvedValue(all({ flows: [NEWS] }))
+    await press(FLIP)
+
+    expect(focused()).toBe('Add a time')
+    expect(listFocused).not.toHaveBeenCalled()
+  })
+
+  // Fails without: the menu's button taken for what was pressed by a choice from its menu; the focus would stay on it, or fall with it.
+  it.each([
+    ['the row', [NEWS, SORTER], EDIT],
+    ['"Add a time" when the row is gone', [NEWS], 'Add a time'],
+  ])("goes after a switch chosen from a row's menu to %s", async (_, flows, to) => {
+    await opened(all())
+    await press(MENU)
+    get.mockResolvedValue(all({ flows }))
+    document.querySelectorAll<HTMLElement>('[role="menuitem"]')[1]!.click()
+    await settled()
+
+    expect([put.mock.calls.length, menu(), focused()]).toEqual([1, null, to])
+  })
+
+  // Fails without: a row's menu left to itself; a press outside it that takes no focus would be answered with one.
+  it("places nothing when a press outside closes a row's menu", async () => {
+    await opened(all())
+    await press(MENU)
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await settled()
+
+    expect([menu(), rereads(), document.activeElement]).toEqual([null, 0, document.body])
+  })
+
+  // Fails without: a row's menu left out of what holds the reads.
+  it("reads by the minute while a row's menu is open, and owes nothing when it closes", async () => {
+    await opened(all())
+    await press(MENU)
+    await minute()
+    expect([menu() !== null, rereads()]).toEqual([true, 1])
+
+    await press(MENU)
+    expect([menu(), rereads(), focused()]).toEqual([null, 1, MENU])
   })
 })

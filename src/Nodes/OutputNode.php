@@ -15,6 +15,11 @@ class OutputNode extends Node
         return 'output';
     }
 
+    public function canFail(): bool
+    {
+        return false;
+    }
+
     public function ports(array $config): array
     {
         return [];

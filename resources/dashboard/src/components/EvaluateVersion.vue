@@ -2,7 +2,8 @@
 import { ariaDescribedBy } from './fields/ids'
 import { accentButtonClass, helpClass, wrapClass } from '../style'
 import { computed, ref, useId } from 'vue'
-import { failureOf, get, post } from '../api'
+import type { RouteLocationRaw } from 'vue-router'
+import { failureOf, get, post, UnreadAnswer } from '../api'
 import {
   dialogHeading,
   elsewhereLine,
@@ -17,6 +18,7 @@ import {
   playsLine,
   spentLine,
   startRefusal,
+  UNANSWERED,
   type EvaluateTarget,
 } from '../evaluations/evaluate'
 import { STORED } from '../evaluation'
@@ -29,7 +31,7 @@ import DialogFoot from './DialogFoot.vue'
 import { useDialogFoot } from './dialogFoot'
 import DialogForm from './DialogForm.vue'
 import { newest } from '../plain'
-import { evaluationPlace, focusDrawn } from '../navigation'
+import { evaluationPlace, evaluationsPlace, focusDrawn } from '../navigation'
 import ErrorLine from './ErrorLine.vue'
 import ReadingMark from './ReadingMark.vue'
 
@@ -69,8 +71,11 @@ const fieldProblem = ref<string | null>(null)
  * makes it anew and a screen reader says it again, though the focus, already on the field after Enter, does not move.
  */
 const problemPresses = ref(0)
-/** What a start's refusal said, with the evaluation a 503 names; null when nothing was refused. */
-const notice = ref<{ message: string; open: number | null } | null>(null)
+/**
+ * What a start's refusal said, with what its link opens: the evaluation a 503 names, or the flow's evaluations after a start
+ * that got no answer. Null when nothing was refused.
+ */
+const notice = ref<{ message: string; open: { says: string; to: RouteLocationRaw } | null } | null>(null)
 /** Whether the refusal or the no-worker sentence shown came from a refused start: it is then said as an alert. */
 const stateSaid = ref(false)
 /** Set once a start succeeded: nothing more is sent, and the page that opened the dialog moves on. */
@@ -190,7 +195,7 @@ function close(): void {
   modal.leave()
 }
 
-/** Following a link to an evaluation: the page moves on, and focus goes where it puts it. */
+/** Following a link to an evaluation, or to the list of them: the page moves on, and focus goes where it puts it. */
 function followed(): void {
   if (busy.value) {
     return
@@ -238,14 +243,34 @@ async function submit(): Promise<void> {
       estimate: read.estimate?.usd ?? null,
     })
 
+    // Read first: an answer that names no evaluation is said below as one that never came, with the dialog still usable.
+    const { id } = answer.evaluation
+
+    if (typeof id !== 'number') {
+      throw new UnreadAnswer(200)
+    }
+
     busy.value = false
     started.value = true
-    emit('started', answer.evaluation.id, settled)
+    emit('started', id, settled)
   } catch (error) {
     busy.value = false
     const fault = failureOf(error)
     await refused(startRefusal(fault.status, fault.body))
   }
+}
+
+/** The link under a refusal, or null where there is nothing to open. */
+function opens(refusal: ReturnType<typeof startRefusal>): { says: string; to: RouteLocationRaw } | null {
+  if (refusal.kind !== 'said' || target.value === null) {
+    return null
+  }
+
+  if (refusal.open !== null) {
+    return { says: `Open evaluation ${refusal.open}`, to: evaluationPlace(refusal.open) }
+  }
+
+  return refusal.message === UNANSWERED ? { says: 'Open the evaluations', to: evaluationsPlace(target.value.flow) } : null
 }
 
 async function refused(refusal: ReturnType<typeof startRefusal>): Promise<void> {
@@ -277,7 +302,7 @@ async function refused(refusal: ReturnType<typeof startRefusal>): Promise<void> 
     }
   }
 
-  notice.value = { message: refusal.message, open: refusal.kind === 'said' ? refusal.open : null }
+  notice.value = { message: refusal.message, open: opens(refusal) }
   await focusDrawn(alertBox)
 }
 
@@ -359,8 +384,8 @@ defineExpose({ open, close })
 
       <div v-if="notice !== null" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 text-[13px] text-fail-ink">
         <p class="m-0" :class="wrapClass">{{ notice.message }}</p>
-        <RouterLink v-if="notice.open !== null" :to="evaluationPlace(notice.open)" class="self-start font-medium text-ink underline" @click="followed">
-          Open evaluation {{ notice.open }}
+        <RouterLink v-if="notice.open !== null" :to="notice.open.to" class="self-start font-medium text-ink underline" @click="followed">
+          {{ notice.open.says }}
         </RouterLink>
       </div>
 

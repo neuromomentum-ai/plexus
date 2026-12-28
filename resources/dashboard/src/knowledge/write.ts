@@ -1,13 +1,13 @@
 import { onScopeDispose, type Ref } from 'vue'
-import { ApiError, endedWords, isSessionEnded, messageOf, problemsIn, SESSION_ENDED, told, UnreadAnswer } from '../api'
+import { DELETE_FAILED, DELETE_UNANSWERED, endedWords, gotNoAnswer, messageOf, outcomeOfSend, problemsIn, SESSION_ENDED, told, writeRefusal } from '../api'
 import { readsPlace, type ResourceState } from '../resource'
 import { LINE } from '../limits'
 import { flattenLines } from '../skills/write'
-import type { BaseDetail } from '../types'
+import type { BaseDetail, WriteAnswer } from '../types'
 import { FILE_REFUSALS, type FileRefusal, MAX_BYTES, phpTrim, storedBytes, storedText } from './files'
 import { UNKNOWN_BASE } from './library'
 import { has, isObject, sentences, swapped, without } from '../plain'
-import { countLine, placeProblems } from '../writing'
+import { brokenFields, countLine, placeProblems, problemsAlert } from '../writing'
 import { count, figure } from '../format'
 
 /**
@@ -138,11 +138,14 @@ const FAILED = {
   'new-document': 'The document could not be saved.',
 } as const
 
+const BASE_UNANSWERED = 'No answer came: the knowledge base may have been saved. Look at the knowledge bases before saving it again.'
+const DOCUMENT_UNANSWERED = 'No answer came: the document may have been saved. Look at the knowledge base before saving it again.'
+
 /**
  * What a save's answer means: status (0 is no answer) and parsed body. A 422's problems are said under their fields, those
- * of no field in the alert, so none is silent. A new document's problems are read at place 0. A 409 is said in the alert.
+ * of no field in the alert. A new document's problems are read at place 0. `sent` is false for a read before the save that failed.
  */
-export function saveOutcome(status: number, body: unknown, what: 'base' | 'description' | 'document' | 'new-document'): SaveOutcome {
+export function saveOutcome(status: number, body: unknown, what: 'base' | 'description' | 'document' | 'new-document', sent = true): SaveOutcome {
   const fields = noProblems()
 
   if (status === 200 || status === 201) {
@@ -162,30 +165,32 @@ export function saveOutcome(status: number, body: unknown, what: 'base' | 'descr
 
     const named = (Object.keys(fields) as Field[]).some((field) => fields[field].length > 0)
 
-    return { saved: false, fields, alert: others.length > 0 ? others.join(' ') : named ? null : (messageOf(body) ?? FAILED[what]), stale: false }
-  }
-
-  if (status === 403) {
-    return { saved: false, fields, alert: WRITE.notAllowed, stale: false }
-  }
-
-  if (isSessionEnded(status)) {
-    return { saved: false, fields, alert: SESSION_ENDED, stale: false }
-  }
-
-  // A new document is saved under its base's address: a 404 is the base gone, and the text typed is kept.
-  if (status === 404 && (what === 'description' || what === 'new-document')) {
-    return { saved: false, fields, alert: WRITE.deletedMeanwhile, stale: false }
-  }
-
-  if (status === 404 && what === 'document') {
-    return { saved: false, fields, alert: goneOf(body) === 'base' ? WRITE.baseGoneWithDocument : WRITE.documentGone, stale: false }
+    return { saved: false, fields, alert: problemsAlert(others, named, body, FAILED[what]), stale: false }
   }
 
   const message = messageOf(body)
   const stale = status === 409 && ((what === 'description' && message === REFUSED.staleBase) || (what === 'document' && message === REFUSED.staleDocument))
+  const failed = told(status, body) ?? FAILED[what]
+  const unanswered = what === 'base' || what === 'description' ? BASE_UNANSWERED : DOCUMENT_UNANSWERED
+  const alert = writeRefusal(status, {
+    forbidden: WRITE.notAllowed,
+    ended: SESSION_ENDED,
+    gone: goneWords(what, body) ?? failed,
+    failed,
+    lost: sent ? unanswered : FAILED[what],
+  })
 
-  return { saved: false, fields, alert: told(status, body) ?? FAILED[what], stale }
+  return { saved: false, fields, alert, stale }
+}
+
+/** What a save's 404 says is gone; null for a new base, which has no words of its own for it. */
+function goneWords(what: 'base' | 'description' | 'document' | 'new-document', body: unknown): string | null {
+  if (what === 'document') {
+    return goneOf(body) === 'base' ? WRITE.baseGoneWithDocument : WRITE.documentGone
+  }
+
+  // A new document is saved under its base's address: a 404 is the base gone, and the text typed is kept.
+  return what === 'base' ? null : WRITE.deletedMeanwhile
 }
 
 /** What is said when a write's success could not be read: the write may have been made, so each says what to do next. */
@@ -197,44 +202,29 @@ export const UNREAD = {
   order: 'The answer could not be read: the order may be saved. It is read again as it is now.',
 } as const
 
-/** What a save that threw means: a refusal as `saveOutcome` reads it, an answer that could not be read as a save that may be made, no answer as status 0. */
-export function saveFailure(error: unknown, what: 'base' | 'description' | 'document' | 'new-document'): SaveOutcome {
-  if (error instanceof ApiError) {
-    return saveOutcome(error.status, error.body, what)
-  }
+/** An upload whose answer could not be read. */
+export const ADD_UNREAD: ReturnType<typeof addOutcome> = { places: {}, alert: UNREAD.add }
 
-  if (error instanceof UnreadAnswer) {
-    return { saved: false, fields: noProblems(), alert: what === 'document' || what === 'new-document' ? UNREAD.document : UNREAD.base, stale: false }
-  }
+/** A delete whose answer could not be read: `stale`, so the dialog offers "Read it again". */
+export const DELETE_UNREAD: ReturnType<typeof deleteOutcome> = { deleted: false, alert: UNREAD.delete, stale: true }
 
-  return saveOutcome(0, null, what)
-}
+/** A move whose answer could not be read: the base is read again, under its sentence. */
+export const ORDER_UNREAD: ReturnType<typeof orderOutcome> = { moved: false, reread: true, alert: UNREAD.order }
 
-/** What an upload that threw means, as `saveFailure` says it of a save. */
-export function addFailure(error: unknown): ReturnType<typeof addOutcome> {
-  if (error instanceof ApiError) {
-    return addOutcome(error.status, error.body)
-  }
+/** What a save sent by `call` came to, with the answer of one that was made, which names what was stored. */
+export function sendSave(call: () => Promise<WriteAnswer>, what: 'base' | 'description' | 'document' | 'new-document'): Promise<SaveOutcome & { answer: WriteAnswer | null }> {
+  const unread = what === 'document' || what === 'new-document' ? UNREAD.document : UNREAD.base
 
-  return error instanceof UnreadAnswer ? { places: {}, alert: UNREAD.add } : addOutcome(0, null)
-}
+  return outcomeOfSend(
+    call,
+    (status, body) => {
+      const outcome = saveOutcome(status, body, what)
 
-/** What a delete that threw means; an answer that could not be read is `stale`, so the dialog offers "Read it again". */
-export function deleteFailure(error: unknown): ReturnType<typeof deleteOutcome> {
-  if (error instanceof ApiError) {
-    return deleteOutcome(error.status, error.body)
-  }
-
-  return error instanceof UnreadAnswer ? { deleted: false, alert: UNREAD.delete, stale: true } : deleteOutcome(0, null)
-}
-
-/** What a move that threw means; an answer that could not be read has the base read again, under its sentence. */
-export function orderFailure(error: unknown): ReturnType<typeof orderOutcome> {
-  if (error instanceof ApiError) {
-    return orderOutcome(error.status, error.body)
-  }
-
-  return error instanceof UnreadAnswer ? { moved: false, reread: true, alert: UNREAD.order } : orderOutcome(0, null)
+      return { ...outcome, answer: outcome.saved ? (body as WriteAnswer | null) : null }
+    },
+    200,
+    { saved: false, fields: noProblems(), alert: unread, stale: false, answer: null },
+  )
 }
 
 /** What a question is asked of: a base with how many documents and versions it has, or a document with the base it is of. */
@@ -290,6 +280,7 @@ export const RENAME = {
   fixed: 'A name that keeps the rule is fixed once the base is made: versions hold their copies under it.',
   newName: '"new" is the address of the form for a new knowledge base: choose another name.',
   failed: 'It could not be renamed.',
+  unanswered: 'No answer came: it may have been renamed. Look at the knowledge bases before renaming it again.',
   unread: 'The answer could not be read: it may be renamed.',
   gone: 'This knowledge base has been deleted since you opened it: nothing is renamed.',
   sessionEnded: endedWords('rename'),
@@ -328,38 +319,24 @@ export function renameOutcome(status: number, body: unknown): RenameOutcome {
       named = lines
     })
 
-    return { ...none, problems: named, alert: others.length > 0 ? others.join(' ') : named.length > 0 ? null : (messageOf(body) ?? RENAME.failed) }
+    return { ...none, problems: named, alert: problemsAlert(others, named.length > 0, body, RENAME.failed) }
   }
 
-  if (status === 409) {
-    const message = messageOf(body)
+  const message = messageOf(body)
+  const alert = writeRefusal(status, {
+    forbidden: WRITE.notAllowed,
+    ended: RENAME.sessionEnded,
+    gone: RENAME.gone,
+    stale: message ?? RENAME.failed,
+    failed: RENAME.failed,
+    lost: RENAME.unanswered,
+  })
 
-    return { ...none, alert: message ?? RENAME.failed, reread: message === REFUSED.staleBase || message === RENAME.fixed }
-  }
-
-  if (status === 404) {
-    return { ...none, alert: RENAME.gone, reread: true }
-  }
-
-  if (status === 403) {
-    return { ...none, alert: WRITE.notAllowed }
-  }
-
-  if (isSessionEnded(status)) {
-    return { ...none, alert: RENAME.sessionEnded }
-  }
-
-  return { ...none, alert: RENAME.failed }
+  return { ...none, alert, reread: status === 404 || (status === 409 && (message === REFUSED.staleBase || message === RENAME.fixed)) }
 }
 
-/** What a rename that threw means: a refusal as `renameOutcome` reads it, an answer that could not be read as a rename that may be made, no answer as status 0. */
-export function renameFailure(error: unknown): RenameOutcome {
-  if (error instanceof ApiError) {
-    return renameOutcome(error.status, error.body)
-  }
-
-  return error instanceof UnreadAnswer ? { renamed: false, name: null, problems: [], alert: RENAME.unread, reread: true } : renameOutcome(0, null)
-}
+/** A rename whose answer could not be read: it may be made, so "Read it again" is offered. */
+export const RENAME_UNREAD: RenameOutcome = { renamed: false, name: null, problems: [], alert: RENAME.unread, reread: true }
 
 /**
  * The question before a delete: its heading, what it does and the button. A base says how many documents go with it
@@ -392,6 +369,7 @@ export function deleteQuestion(target: DeleteQuestionTarget): { heading: string;
   return { heading, text: `${goes} ${held} This cannot be undone.`, button: WRITE.deleteBase }
 }
 
+
 /**
  * What a delete's answer means: deleted, or the sentence the dialog says. A 404 counts as deleted; a 200 counts when it
  * says so, carries what was written, or carries the base itself, as some servers answer. `stale` is only the
@@ -404,14 +382,6 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
     return { deleted: true, alert: null, stale: false }
   }
 
-  if (status === 403) {
-    return { deleted: false, alert: WRITE.notAllowed, stale: false }
-  }
-
-  if (isSessionEnded(status)) {
-    return { deleted: false, alert: endedWords('delete'), stale: false }
-  }
-
   const message = messageOf(body)
 
   if (status === 409 && message === RENAME.fixed) {
@@ -420,7 +390,14 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
 
   const stale = status === 409 && (message === REFUSED.staleBaseDelete || message === REFUSED.staleDocumentDelete)
 
-  return { deleted: false, alert: told(status, body) ?? 'It could not be deleted.', stale }
+  const alert = writeRefusal(status, {
+    forbidden: WRITE.notAllowed,
+    ended: endedWords('delete'),
+    failed: told(status, body) ?? DELETE_FAILED,
+    lost: DELETE_UNANSWERED,
+  })
+
+  return { deleted: false, alert, stale }
 }
 
 /**
@@ -577,6 +554,16 @@ export function refusalOfSentence(sentence: string): FileRefusal | null {
   return has(OF_SENTENCE, sentence) ? OF_SENTENCE[sentence]! : null
 }
 
+/** A sentence of the server about a file as the upload says it: the page's reason, or the sentence where there is none. */
+function reasonOf(sentence: string): string {
+  const reason = refusalOfSentence(sentence)
+
+  return reason === null ? sentence : FILE_REFUSALS[reason]
+}
+
+const ADD_FAILED = 'The documents could not be added.'
+const ADD_UNANSWERED = 'No answer came: the documents may have been added. Look at the knowledge base before adding them again.'
+
 /**
  * What the upload's answer means: added (200 or 201), or why not. A 422 names each place of the list under the page's reason
  * for the server's sentence. The body may be a string, HTML or nothing: a host's proxy answers a 413 before the application.
@@ -596,35 +583,27 @@ export function addOutcome(status: number, body: unknown): { places: Record<numb
     if (typeof problems === 'object' && problems !== null) {
       for (const [key, value] of Object.entries(problems)) {
         if (/^\d+$/.test(key) && typeof value === 'object' && value !== null) {
-          const said = Object.values(value).flatMap(sentences)
-          const reasons = said.map((one) => {
-            const reason = refusalOfSentence(one)
-
-            return reason === null ? one : FILE_REFUSALS[reason]
-          })
-
-          places[Number(key)] = [...new Set(reasons)].join(' ')
+          places[Number(key)] = [...new Set(Object.values(value).flatMap(sentences).map(reasonOf))].join(' ')
         } else {
           others.push(...sentences(value))
         }
       }
     }
 
-    const alert = others.length > 0 ? others.join(' ') : Object.keys(places).length > 0 ? null : (messageOf(body) ?? 'The documents could not be added.')
-
-    return { places, alert }
+    return { places, alert: problemsAlert(others, Object.keys(places).length > 0, body, ADD_FAILED) }
   }
 
-  const alert =
-    status === 404
-      ? 'This knowledge base has been deleted since you opened it: nothing is added.'
-      : status === 413
-        ? 'The files are too large together for one request: nothing is added. Choose fewer at a time.'
-        : status === 403
-          ? WRITE.notAllowed
-          : isSessionEnded(status)
-            ? SESSION_ENDED
-            : (told(status, body) ?? 'The documents could not be added.')
+  if (status === 413) {
+    return { places: none, alert: 'The files are too large together for one request: nothing is added. Choose fewer at a time.' }
+  }
+
+  const alert = writeRefusal(status, {
+    forbidden: WRITE.notAllowed,
+    ended: SESSION_ENDED,
+    gone: 'This knowledge base has been deleted since you opened it: nothing is added.',
+    failed: told(status, body) ?? ADD_FAILED,
+    lost: ADD_UNANSWERED,
+  })
 
   return { places: none, alert }
 }
@@ -654,11 +633,13 @@ export function orderBody(ids: readonly number[], stamp: number | null, id?: num
 }
 
 const ORDER_STALE = 'The documents of this base have changed since you opened it. They are read again as they are now: nothing was moved.'
+const ORDER_FAILED = 'The order could not be saved.'
+const ORDER_UNANSWERED = 'No answer came: the order may have been saved. This page reads it again.'
 
 /**
  * What an answer of a move means: moved, whatever a 200's body (the page reads the base again); or that the page reads the
- * base again alone (a stale order, which says its sentence over the list, and a base that is gone, which the page's own
- * reading says); or the sentence of a failure.
+ * base again alone (a stale order and a move with no answer, which say their sentence over the list, and a base that is
+ * gone, which the page's own reading says); or the sentence of a failure.
  */
 export function orderOutcome(status: number, body: unknown): { moved: boolean; reread: boolean; alert: string | null } {
   if (status === 200) {
@@ -673,49 +654,20 @@ export function orderOutcome(status: number, body: unknown): { moved: boolean; r
     return { moved: false, reread: true, alert: ORDER_STALE }
   }
 
-  const alert =
-    status === 403
-      ? WRITE.notAllowed
-      : isSessionEnded(status)
-        ? SESSION_ENDED
-        : ((status === 422 ? firstProblem(body) : null) ?? told(status, body) ?? 'The order could not be saved.')
+  const alert = writeRefusal(status, {
+    forbidden: WRITE.notAllowed,
+    ended: SESSION_ENDED,
+    failed: (status === 422 ? firstProblem(body) : null) ?? told(status, body) ?? ORDER_FAILED,
+    lost: ORDER_UNANSWERED,
+  })
 
-  return { moved: false, reread: false, alert }
-}
-
-/** Whether a text holds half of a character (a lone surrogate, as a stray paste may leave): the server refuses it, and the page does not send it. */
-export function brokenText(text: string): boolean {
-  return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)
-}
-
-/** The server's own sentence under each given field whose text holds half of a character, and nothing under the others. */
-export function brokenFields(fields: Partial<Record<Field, string>>): Record<Field, string[]> {
-  const problems = noProblems()
-
-  for (const field of Object.keys(problems) as Field[]) {
-    const text = fields[field]
-
-    if (text !== undefined && brokenText(text)) {
-      problems[field] = [`${field} must be valid UTF-8`]
-    }
-  }
-
-  return problems
+  return { moved: false, reread: gotNoAnswer(status), alert }
 }
 
 /** The reason the upload lists for a file whose name or text holds half of a character, said as an answer of the server would say it; null for a sound one. */
 export function brokenFile(file: { name: string; text: string | null }): string | null {
-  const reasons: string[] = []
-
-  if (brokenText(file.name)) {
-    reasons.push('name must be valid UTF-8')
-  }
-
-  if (file.text !== null && brokenText(file.text)) {
-    const reason = refusalOfSentence('text must be valid UTF-8')
-
-    reasons.push(reason === null ? 'text must be valid UTF-8' : FILE_REFUSALS[reason])
-  }
+  const { name, text } = brokenFields({ name: file.name, text: file.text ?? '' })
+  const reasons = [...name, ...text].map(reasonOf)
 
   return reasons.length > 0 ? reasons.join(' ') : null
 }

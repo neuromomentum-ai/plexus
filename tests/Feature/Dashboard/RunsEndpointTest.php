@@ -222,6 +222,76 @@ class RunsEndpointTest extends TestCase
         $this->assertSame([$closed, $dead], $this->ids('?status=expired&flow=decide'));
     }
 
+    // Fails without: `failed_steps` in the list's select and the answer, and the `done_failed_step` arm of the filter.
+    public function test_a_done_run_says_how_many_steps_failed_and_can_be_filtered_by_it(): void
+    {
+        $version = $this->decide();
+        $handled = $this->addRun($version, ['failed_steps' => 2])->getKey();
+        $this->addRun($version);
+        $failed = $this->addRun($version, ['status' => 'failed', 'failure' => 'provider', 'failed_steps' => 1])->getKey();
+
+        $listed = $this->getJson('/plexus/api/runs?status=done_failed_step')->assertOk()->json('runs');
+        $this->assertSame([$handled], array_column($listed, 'id'));
+        $this->assertSame(2, $listed[0]['failed_steps']);
+        $this->assertSame([$failed], $this->ids('?status=unwell'));
+        $this->assertSame(1, $this->getJson('/plexus/api/runs/'.$failed)->assertOk()->json('run.failed_steps'));
+    }
+
+    /**
+     * The `tried_again` of each step of a run of `decide` whose node may be tried twice again.
+     *
+     * @param  list<array{0: string, 1: ?string, 2: ?string}>  $rows  the node, the port it was left by and the failure
+     * @return list<?array{number: int, of: int}>
+     */
+    private function triedAgain(array $rows): array
+    {
+        $file = $this->file();
+        foreach ($file['version']['graph']['nodes'] as $index => $node) {
+            if ($node['id'] === 'decide') {
+                $file['version']['graph']['nodes'][$index]['config']['try_again'] = 2;
+            }
+        }
+        $run = $this->addRun($this->app->make(Plexus::class)->import($file));
+        foreach ($rows as $index => [$node, $port, $failure]) {
+            Step::create(['run_id' => $run->getKey(), 'sequence' => $index + 1, 'node_id' => $node, 'type' => 'agent', 'port' => $port, 'failure' => $failure, 'started_at' => '2026-11-28 08:00:00']);
+        }
+
+        return array_column($this->getJson('/plexus/api/runs/'.$run->getKey())->assertOk()->json('run.steps'), 'tried_again');
+    }
+
+    // Fails without: Run::errorSaid() in RunResource::detail(), which the page draws as it is.
+    public function test_a_failed_run_with_no_error_says_that_none_was_recorded(): void
+    {
+        $error = fn (string $status, ?string $error) => $this->getJson('/plexus/api/runs/'.$this->addRun($this->decide(), ['status' => $status, 'error' => $error])->getKey())->assertOk()->json('run.error');
+
+        $this->assertSame(['No error was recorded.', 'No error was recorded.', 'Broken.', null], [$error('failed', ''), $error('failed', null), $error('failed', 'Broken.'), $error('done', null)]);
+    }
+
+    // Fails without: `tried_again` in RunResource::detail().
+    public function test_each_row_of_a_step_that_was_tried_again_names_the_try_that_followed(): void
+    {
+        $this->assertSame([['number' => 2, 'of' => 3], ['number' => 3, 'of' => 3], null], $this->triedAgain([
+            ['decide', null, 'provider'],
+            ['decide', null, 'provider'],
+            ['decide', 'out', null],
+        ]));
+    }
+
+    // Fails without: the count ending at a row of the node that passed or was left by `error`.
+    public function test_a_step_come_to_again_in_a_loop_counts_its_tries_anew(): void
+    {
+        $second = ['number' => 2, 'of' => 3];
+
+        $this->assertSame([$second, null, $second, null, null, null], $this->triedAgain([
+            ['decide', null, 'provider'],
+            ['decide', 'out', null],
+            ['decide', null, 'provider'],
+            ['decide', 'error', 'provider'],
+            ['decide', null, 'provider'],
+            ['route', 'out', null],
+        ]));
+    }
+
     public function test_unwell_lists_the_failed_the_refused_and_the_queued_past_their_minutes(): void
     {
         // Fails without: the `'unwell' => $query->unwell()` arm of RunsController::apply().
@@ -457,10 +527,10 @@ class RunsEndpointTest extends TestCase
         $this->decide();
 
         foreach ([
-            '?status=paused' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            '?status[]=done' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            '?status[]=expired' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            '?status=Unwell' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
+            '?status=paused' => 'status must be queued, running, waiting, done, done_failed_step, failed, refused, expired or unwell.',
+            '?status[]=done' => 'status must be queued, running, waiting, done, done_failed_step, failed, refused, expired or unwell.',
+            '?status[]=expired' => 'status must be queued, running, waiting, done, done_failed_step, failed, refused, expired or unwell.',
+            '?status=Unwell' => 'status must be queued, running, waiting, done, done_failed_step, failed, refused, expired or unwell.',
             '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.',
             '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.',
             '?from=yesterday' => 'from must be a date as YYYY-MM-DD.',
@@ -516,6 +586,8 @@ class RunsEndpointTest extends TestCase
         $version = $this->decide();
         $connection = (new Run)->getConnection();
         $counts = [];
+        // Asked of the schema once and remembered: not a query of the list.
+        Run::countsFailedSteps();
 
         foreach ([1, 50] as $total) {
             while (Run::count() < $total) {
@@ -637,6 +709,33 @@ class RunsEndpointTest extends TestCase
         $this->assertSame([$f, $e, $d, $c, $b, $a], $this->ids(''));
     }
 
+    // Fails without: each of the three filters by a number reading zero, leading zeros and a number past 18 digits its own way.
+    public function test_a_number_in_a_filter_is_read_by_the_rule_of_its_filter(): void
+    {
+        $version = $this->decide();
+        $zero = $this->addRun($version, ['thread_id' => $this->thread($version, ['evaluation' => 0])->getKey()])->getKey();
+        $run = $this->addRun($version)->getKey();
+        $id = $version->getKey();
+        $none = ['999999999999999999', '9999999999999999999'];
+
+        $this->assertSame([$run, $zero], $this->ids("?version=00{$id}"));
+        foreach (['0', '000', ...$none] as $value) {
+            $this->assertSame([], $this->ids("?version={$value}"), $value);
+        }
+        // A host's own thread may hold `evaluation: 0`: no number asks for it.
+        foreach (['000', ...$none] as $value) {
+            $this->assertSame([], $this->ids("?evaluation={$value}"), $value);
+        }
+        foreach ($none as $value) {
+            $this->assertSame([], $this->ids("?chain={$value}"), $value);
+        }
+        foreach (['version' => ['-1', '1.5'], 'chain' => ['0', '000', '-1']] as $name => $values) {
+            foreach ($values as $value) {
+                $this->getJson("/plexus/api/runs?{$name}={$value}")->assertStatus(422)->assertExactJson(['message' => "{$name} must be a whole number."]);
+            }
+        }
+    }
+
     // Fails without: `chain` among the names the list walks, and the run that began the chain beside those that hold its id
     public function test_the_list_can_be_narrowed_to_a_chain(): void
     {
@@ -666,6 +765,9 @@ class RunsEndpointTest extends TestCase
             $connection->enableQueryLog();
 
             $this->assertSame([$run], $this->ids("?chain={$run}"));
+            $this->assertSame([$run], $this->ids("?chain=00{$run}"));
+            $this->assertSame([], $this->ids('?chain=9999999999999999999'));
+            $this->getJson('/plexus/api/runs?chain=0')->assertStatus(422);
             // SQLite takes the quoted name of a column that is not there for a text, so the statements are read.
             $this->assertStringNotContainsString('chain_run_id', implode("\n", array_column($connection->getQueryLog(), 'query')));
         });
@@ -688,6 +790,8 @@ class RunsEndpointTest extends TestCase
         $version = $this->decide();
         $connection = (new Run)->getConnection();
         $counts = [];
+        // Asked of the schema once and remembered: not a query of the list.
+        Run::countsFailedSteps();
 
         foreach ([1, 40] as $total) {
             while (Run::count() < $total) {
@@ -762,7 +866,7 @@ class RunsEndpointTest extends TestCase
         $detail = $response->json('run');
         $this->assertSame([
             'id', 'status', 'failure', 'flow', 'version', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'asked', 'answered', 'ended_at',
-            'called_model', 'expired', 'wait', 'finished_at', 'input', 'output', 'error', 'fixed', 'caller', 'tag', 'thread_id', 'thread', 'evaluation', 'steps',
+            'called_model', 'expired', 'failed_steps', 'wait', 'finished_at', 'input', 'output', 'error', 'fixed', 'caller', 'tag', 'thread_id', 'thread', 'evaluation', 'steps',
             'queued_at', 'expires_at', 'expired_error', 'running_ms', 'abandoned', 'waits', 'late', 'awaited_by',
         ], array_keys($detail));
         $this->assertSame(['slug' => 'decide', 'name' => Flow::where('slug', 'decide')->value('name')], $detail['flow']);
@@ -783,7 +887,7 @@ class RunsEndpointTest extends TestCase
 
         $this->assertSame($steps->pluck('sequence')->all(), array_column($detail['steps'], 'sequence'));
         $this->assertSame($steps->pluck('node_id')->all(), array_column($detail['steps'], 'node_id'));
-        $keys = ['sequence', 'node_id', 'type', 'port', 'duration_ms', 'cost_usd', 'provider', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'input', 'output', 'error', 'failure', 'loaded_skills', 'turns', 'kept_skills', 'running_ms', 'called', 'said'];
+        $keys = ['sequence', 'node_id', 'type', 'port', 'duration_ms', 'cost_usd', 'provider', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'input', 'output', 'error', 'failure', 'loaded_skills', 'turns', 'kept_skills', 'running_ms', 'called', 'said', 'tried_again'];
         foreach ($detail['steps'] as $step) {
             $this->assertSame($keys, array_keys($step));
         }
@@ -838,7 +942,7 @@ class RunsEndpointTest extends TestCase
         $this->assertSame(
             ['sequence' => 1, 'node_id' => 'start', 'type' => 'trigger.manual', 'port' => null, 'duration_ms' => null, 'cost_usd' => null, 'provider' => null, 'model' => null,
                 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'input' => null, 'output' => null, 'error' => null, 'failure' => null,
-                'loaded_skills' => [], 'turns' => null, 'kept_skills' => [], 'running_ms' => 5000, 'called' => null, 'said' => false],
+                'loaded_skills' => [], 'turns' => null, 'kept_skills' => [], 'running_ms' => 5000, 'called' => null, 'said' => false, 'tried_again' => null],
             $detail['steps'][0],
         );
     }

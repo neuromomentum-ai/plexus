@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick, ref } from 'vue'
-import { ApiError } from '../api'
+import { ApiError, UnreadAnswer } from '../api'
 import Versions from './Versions.vue'
 import { listenerOf } from '../listener/fixture'
 import type { Callers, FlowListener, FlowShown, ListedVersion, NodeCall, ScheduleEntry } from '../types'
-import { configuredAt, mountsApps, AnchorStub, words } from '../testing'
+import { configuredAt, DELETE_UNANSWERED, mountsApps, NO_ANSWERS, AnchorStub, words } from '../testing'
 import { buttonNamed, pressing, storedOf, submitting } from './testing'
 
 const { get, post, put, remove } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), remove: vi.fn() }))
@@ -362,6 +362,50 @@ describe("A flow's page: a trigger that listens", () => {
     expect(remove).toHaveBeenCalledWith('flows/daily-news/hook-tokens/7')
     expect(behind.join('')).toBe('')
     expect(lines()).toContain('ci is deleted.')
+  })
+})
+
+describe('The answer of a deleted token', () => {
+  const FAILED = 'It could not be deleted.'
+  const ENDED = 'Your session has ended: reload the page to delete it.'
+  const MESSAGE = { message: 'As the server says it.' }
+  const token = { id: 7, name: 'ci', last_four: 'abcd', author: null, created_at: null, last_used_at: null }
+  const flow = shown('a', [])
+
+  /** Presses the token's delete with one answer to give; what the question then says, null once it has closed. */
+  async function deleted(gives: () => Promise<unknown>): Promise<string | null> {
+    await open({ ...flow, trigger: { ...flow.trigger, kind: 'trigger.webhook', hooks: { address: 'https://example.test/hook', off: null, tokens: [token] } } })
+    remove.mockImplementationOnce(gives)
+    await press('Delete the token ci')
+    await save()
+    await came(flow)
+    const question = root.querySelector('dialog[open]')
+
+    return question === null ? null : (question.querySelector('[role="alert"]')?.textContent?.trim() ?? '')
+  }
+
+  // Fails without: a success that says nothing of the delete, or a request that failed, said as one that may have been made.
+  it('closes only over an answer that says it is deleted', async () => {
+    expect(await deleted(async () => ({ deleted: true }))).toBeNull()
+    expect(await deleted(async () => ({}))).toBe(DELETE_UNANSWERED)
+    expect(await deleted(async () => null)).toBe(DELETE_UNANSWERED)
+    expect(await deleted(() => Promise.reject(new UnreadAnswer(200)))).toBe(DELETE_UNANSWERED)
+  })
+
+  // Fails without: the status and the body of a refusal read by the outcome of a token's delete.
+  it.each<readonly [number, unknown, string | null]>([
+    [401, null, ENDED],
+    [419, null, ENDED],
+    [403, MESSAGE, "You may not make or delete this flow's tokens."],
+    [404, null, null],
+    [409, MESSAGE, FAILED],
+    [413, null, FAILED],
+    [422, MESSAGE, 'As the server says it.'],
+    [422, null, FAILED],
+    [429, null, FAILED],
+    ...NO_ANSWERS.map(([status, body]) => [status, body, DELETE_UNANSWERED] as const),
+  ])('says of a %i, %j what came of it', async (status, body, says) => {
+    expect(await deleted(() => Promise.reject(status === 0 ? new TypeError('Failed to fetch') : new ApiError(status, null, body)))).toBe(says)
   })
 })
 

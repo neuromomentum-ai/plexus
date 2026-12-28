@@ -280,6 +280,18 @@ describe('TimesOfFlows: the menu of a row', () => {
     expect(menus()).toEqual([])
   })
 
+  // Fails without: the button's element, its classes in their order, its attributes and its icon, closed and open.
+  it("draws the menu's button the same, closed and open", async () => {
+    const { root } = draw(FLOWS, { may: true })
+    const button = dotsOf(root, MORNING)
+
+    const closed = '<button type="button" aria-label="Actions for the time morning of Daily news" aria-haspopup="menu" aria-expanded="false" class="cursor-pointer border border-solid border-line-strong bg-surface font-medium text-ink h-8 w-8 rounded-lg px-0 @min-[1100px]/times:hidden"><span aria-hidden="true" class="text-lg leading-none">⋯</span></button>'
+
+    expect(button.outerHTML).toBe(closed)
+    await open(root, MORNING)
+    expect(button.outerHTML).toBe(closed.replace('aria-expanded="false"', 'aria-expanded="true"'))
+  })
+
   it('holds what the buttons do, and says of its button that it is open', async () => {
     const { root } = draw(FLOWS, { may: true })
     const button = await open(root, MORNING)

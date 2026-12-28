@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, shallowRef } from 'vue'
 import { ApiError } from '../api'
 import type { AskSend, AskWords } from '../components/AskFirst.vue'
+import { modeOutcome } from '../listener'
 import { FLOW_UNREAD } from '../runNow'
 import { useTimeChanges } from '../schedules/change'
 import type { FlowListener, KeptFiring } from '../types'
-import { useListenerChanges } from './change'
+import { saveMode, useListenerChanges } from './change'
 import { listenerOf, mailListenerOf } from './fixture'
-import { STALE_TRIGGER } from '../testing'
+import { STALE_TRIGGER, TRIGGER_UNANSWERED } from '../testing'
 
 const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 
@@ -52,9 +53,9 @@ function page(wait: () => Promise<void> = async () => {}) {
 
     return true
   }
-  const { busy, alert, settle, writeAtOnce, writeAsked } = useTimeChanges({ timesOf: () => null, reread, say: (sentence) => void done.push(sentence), ask })
+  const { busy, alert, settle, writeAtOnce, saidIfMade, writeAsked } = useTimeChanges({ timesOf: () => null, reread, say: (sentence) => void done.push(sentence), ask })
   const changes = useListenerChanges({
-    slug: () => is.slug, listenerOf: () => holds.value, queueOf: () => is.queue, mayOf: () => is.may, reread, ask, busy, alert, settle, writeAtOnce, writeAsked,
+    slug: () => is.slug, listenerOf: () => holds.value, queueOf: () => is.queue, mayOf: () => is.may, reread, ask, busy, alert, settle, writeAtOnce, saidIfMade, writeAsked,
   })
 
   return { ...changes, busy, alert, settle, holds, done, asked, is }
@@ -70,6 +71,34 @@ function held(call: typeof get) {
 
 const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve))
 const ids = (firings: KeptFiring[]): number[] => firings.map((firing) => firing.id)
+
+describe('saveMode', () => {
+  // Fails without: a mode that was set told with the flags of a refusal.
+  it('puts the mode with the stamp, and says a set one done with no flag of a refusal', async () => {
+    expect(await saveMode('order/follow-up', 'off', STAMP)).toStrictEqual({ done: true, stale: false, alert: null })
+    expect(put).toHaveBeenCalledWith('flows/order%2Ffollow-up/trigger', { mode: 'off', stamp: STAMP })
+  })
+
+  // Fails without: the box read again after every refusal but an ended session, or a lost answer told as a refusal.
+  it.each([
+    [401, false, true],
+    [419, false, true],
+    [403, true, true],
+    [404, true, true],
+    [409, true, true],
+    [413, true, true],
+    [422, true, true],
+    [429, true, true],
+    [500, true, false],
+    [503, true, false],
+    [0, true, false],
+  ])('says of a %i whether to read again and whether it was refused', async (status, readAgain, refused) => {
+    const body = status === 0 ? null : { message: 'As the server says it.' }
+    put.mockRejectedValueOnce(status === 0 ? new TypeError('Failed to fetch') : new ApiError(status, null, body))
+
+    expect(await saveMode('news', 'off', STAMP)).toStrictEqual({ ...modeOutcome(status, body), readAgain, refused })
+  })
+})
 
 describe("useListenerChanges: a mail trigger", () => {
   // Fails without: a mail trigger's mode set otherwise than a record trigger's, or not at all.
@@ -137,7 +166,7 @@ describe('useListenerChanges: turning on', () => {
     ends.shift()!()
     await settled()
 
-    for (const [status, said] of [[403, 'You may not set this trigger.'], [500, 'The trigger could not be set.']] as const) {
+    for (const [status, said] of [[403, 'You may not set this trigger.'], [413, 'The trigger could not be set.']] as const) {
       put.mockRejectedValueOnce(new ApiError(status))
       expect(await asked[0]!.send()).toEqual({ done: false, alert: said })
     }
@@ -147,6 +176,63 @@ describe('useListenerChanges: turning on', () => {
       await settled()
       expect(busy.value).toBe(held)
     }
+  })
+})
+
+describe('useListenerChanges: turning on, with no answer', () => {
+  // Fails without: the trigger looked at as it is read after no answer; a second press would be refused as stale beside a trigger that is on.
+  it.each([
+    ['a 500', new ApiError(500)],
+    ['no answer', new TypeError('Failed to fetch')],
+  ])('ends the question as done after %s, once the trigger read again is on', async (_, error) => {
+    const { setMode, asked, alert, done, is } = page()
+    await setMode('on')
+    put.mockRejectedValueOnce(error)
+    is.next = () => listenerOf({ mode: 'on', stamp: 'b' })
+    const outcome = await asked[0]!.send()
+
+    expect(outcome).toMatchObject({ done: true, alert: null })
+    outcome.closed!()
+    expect([alert.value, done]).toEqual([null, ['reread', 'reread', 'The trigger is on.']])
+  })
+
+  // Fails without: the wait for that read before the question says that the trigger may have been set, and the box free once it has.
+  it.each([
+    ['has it as it was', () => listenerOf()],
+    ['has no trigger any more', () => null],
+    ['did not come', () => undefined],
+  ])('stays in the question where the read %s, which is said once it is over, and sends again', async (_, next) => {
+    const ends: (() => void)[] = []
+    const { setMode, asked, alert, busy, is } = page(() => new Promise((resolve) => ends.push(resolve)))
+    void setMode('on')
+    ends.shift()!()
+    await settled()
+    put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    is.next = next
+    const answered = vi.fn()
+    void asked[0]!.send().then(answered)
+    await settled()
+    expect([answered.mock.calls, busy.value]).toEqual([[], true])
+
+    ends.shift()!()
+    await settled()
+    expect(answered.mock.calls).toEqual([[{ done: false, alert: TRIGGER_UNANSWERED }]])
+    expect([alert.value, busy.value]).toEqual([null, false])
+
+    void asked[0]!.send()
+    expect(put.mock.calls).toEqual(Array(2).fill(['flows/order%2Ffollow-up/trigger', { mode: 'on', stamp: STAMP }]))
+  })
+
+  // Fails without: the flow compared once the read is over; another flow's trigger would answer for the one left.
+  it('is not taken for done by the trigger of another flow', async () => {
+    const { setMode, asked, is } = page()
+    await setMode('on')
+    put.mockRejectedValueOnce(new ApiError(500))
+    is.next = () => listenerOf({ mode: 'on' })
+    const sent = asked[0]!.send()
+    is.slug = 'paid-thanks'
+
+    expect(await sent).toEqual({ done: false, alert: TRIGGER_UNANSWERED })
   })
 })
 
@@ -244,7 +330,7 @@ describe('useListenerChanges: turning off and watching', () => {
     [422, 'The fields differ.', ['reread']],
     [403, 'You may not set this trigger.', ['reread']],
     [409, STALE_TRIGGER, ['reread']],
-    [0, 'The trigger could not be set.', ['reread']],
+    [0, TRIGGER_UNANSWERED, ['reread']],
     [401, 'Your session has ended: reload the page to save.', []],
     [419, 'Your session has ended: reload the page to save.', []],
   ])("says a refusal of %i as the box's alert", async (status, said, reads) => {
@@ -266,6 +352,44 @@ describe('useListenerChanges: turning off and watching', () => {
     ended()
     await settled()
     expect([alert.value, busy.value]).toEqual(['You may not set this trigger.', false])
+  })
+})
+
+describe('useListenerChanges: turning off and watching, with no answer', () => {
+  // Fails without: the trigger looked at as it is read after no answer; the box would say it may have been set beside the mode pressed.
+  it.each([
+    ['off', new ApiError(500), 'The trigger is off.'],
+    ['trial', new TypeError('Failed to fetch'), 'The trigger watches only.'],
+  ] as const)('says %s as done once the trigger read again has it, and takes the alert back', async (mode, error, said) => {
+    let ended: () => void = () => {}
+    const { setMode, alert, done, holds, is } = page(() => new Promise((resolve) => (ended = resolve)))
+    holds.value = listenerOf({ mode: 'on' })
+    put.mockRejectedValueOnce(error)
+    is.next = () => listenerOf({ mode })
+    const set = setMode(mode)
+    await settled()
+    expect([alert.value, done]).toEqual([TRIGGER_UNANSWERED, ['reread']])
+
+    ended()
+    await set
+    expect([alert.value, done]).toEqual([null, ['reread', said]])
+  })
+
+  // Fails without: the look at whether the read came, and at the flow it is of; a mode the page held before, or another flow's, would answer.
+  it.each<[string, Page['next'], string, FlowListener['mode']]>([
+    ['the read has it as it was', () => listenerOf({ mode: 'on' }), 'order/follow-up', 'on'],
+    ['the read did not come, though the page holds the mode pressed', () => undefined, 'order/follow-up', 'off'],
+    ['the page is of another flow by then', () => listenerOf({ mode: 'off' }), 'paid-thanks', 'on'],
+  ])('keeps the alert where %s', async (_, next, slug, mode) => {
+    const { setMode, alert, busy, done, holds, is } = page()
+    holds.value = listenerOf({ mode })
+    put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    is.next = next
+    const set = setMode('off')
+    is.slug = slug
+    await set
+
+    expect([alert.value, busy.value, done]).toEqual([TRIGGER_UNANSWERED, false, ['reread']])
   })
 })
 

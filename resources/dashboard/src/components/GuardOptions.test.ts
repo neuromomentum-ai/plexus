@@ -3,12 +3,13 @@ import { h, reactive } from 'vue'
 import type { OptionContext } from '../registry'
 import type { GuardDetail, Registry } from '../types'
 import GuardOptions from './GuardOptions.vue'
-import { NO_FALLBACK, control, describing, mountsApps, settle, type, typeNoNumber } from '../testing'
+import { NO_FALLBACK, choose, control, describing, mountsApps, settle, type, typeNoNumber } from '../testing'
 import { GUARD_LIMIT, WITHHOLD } from './testing'
 
 const MONEY: GuardDetail = { name: 'money', requires: ['currency', 'strict'], fields: [], validates: false }
 const TENDER: GuardDetail = { name: 'tender', requires: ['lang', 'pattern'], fields: [{ key: 'pattern', label: 'Pattern', kind: 'pattern' }], validates: true }
 const CEILING: GuardDetail = { name: 'ceiling', requires: [], fields: [{ key: 'most', label: 'Most', kind: 'number' }], validates: false }
+const TONE: GuardDetail = { name: 'tone', requires: ['mode'], fields: [{ key: 'mode', label: 'Mode', kind: 'choice', options: ['strict', 'lax'], default: 'strict' }], validates: false }
 const TWINS: GuardDetail = {
   name: 'twins',
   requires: ['fallback', 'fallback_text'],
@@ -19,7 +20,7 @@ const TWINS: GuardDetail = {
   validates: false,
 }
 
-const REGISTRY = { guards: ['withhold', 'money', 'tender', 'limit', 'ceiling', 'twins'], guard_details: [WITHHOLD, MONEY, TENDER, GUARD_LIMIT, CEILING, TWINS] } as unknown as Registry
+const REGISTRY = { guards: ['withhold', 'money', 'tender', 'limit', 'ceiling', 'twins', 'tone'], guard_details: [WITHHOLD, MONEY, TENDER, GUARD_LIMIT, CEILING, TWINS, TONE] } as unknown as Registry
 const CONTEXT: OptionContext = { registry: REGISTRY, knowledge: [], skills: [], graph: { nodes: [] } }
 
 const { mount } = mountsApps()
@@ -114,6 +115,16 @@ describe('GuardOptions', () => {
         ['fallback', 'No.'],
       ],
     ])
+  })
+
+  // Fails without: a required option's default stored when it is chosen, since the guard refuses a node that lacks it.
+  it('stores the default of a required choice', async () => {
+    const { root, sent } = await drawn({ use: 'tone' })
+
+    expect(control(root, 'Mode').value).toBe('')
+    await choose(control(root, 'Mode'), 'strict')
+
+    expect(sent).toEqual([{ use: 'tone', mode: 'strict' }])
   })
 
   // Fails without: a guard that says no fields drawn as rows, its required options first, with the sentence of the table.

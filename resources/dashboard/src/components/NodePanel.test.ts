@@ -629,3 +629,38 @@ describe("NodePanel: a stored sub-flow's input", () => {
     expect(root.querySelector('dd dl')).toBeNull()
   })
 })
+
+describe('NodePanel: what a failed step does', () => {
+  const GROUP = 'When this step fails'
+
+  async function panel(config: Record<string, unknown>, type = 'agent'): Promise<HTMLElement> {
+    const node = stepNode(type, config)
+    const { root } = mount({ render: () => h(NodePanel, { graph: { nodes: [node], edges: [] }, node, scrolls: false, form: fieldsOf(REGISTRY, type), registry: REGISTRY }) }, { before: (app) => app.component('RouterLink', NoLinkStub) })
+    await nextTick()
+
+    return root
+  }
+
+  const headings = (root: HTMLElement): string[] => [...root.querySelectorAll(':scope dl > div > dt')].map((dt) => words(dt))
+
+  // Fails without: the group drawn as a built group of settings, in the words of its choices.
+  it("shows what a stored step does when it fails, under the group's label", async () => {
+    const root = await panel({ try_again: 2, on_failure: 'error' })
+    const heading = [...root.querySelectorAll('dt')].find((dt) => words(dt) === GROUP)!
+
+    expect([...heading.nextElementSibling!.querySelectorAll('dl > div')].map((pair) => `${words(pair.querySelector('dt'))}: ${words(pair.querySelector('dd'))}`)).toEqual(['Try again: Twice', 'Then: Leave by the port error'])
+    expect(headings(root)).not.toContain('try_again')
+    expect(words(root)).not.toContain('No settings.')
+
+    unmount()
+    expect(words(await panel({}))).not.toContain(GROUP)
+  })
+
+  // Fails without: a key left out only where the group draws it for the type.
+  it('keeps a stored key as a plain setting on a type whose group does not draw it', async () => {
+    const root = await panel({ on_failure: 'error' }, 'output')
+
+    expect(headings(root)).toEqual(['on_failure'])
+    expect(words(root)).not.toContain(GROUP)
+  })
+})

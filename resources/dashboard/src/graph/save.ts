@@ -1,8 +1,8 @@
 import { onScopeDispose, ref, watch } from 'vue'
-import { endedWords, put, stateOf } from '../api'
+import { endedWords, failureOf, gotNoAnswer, put, stateOf } from '../api'
 import type { Positions } from './shape'
 
-export type LayoutState = 'idle' | 'saving' | 'saved' | 'refused' | 'ended' | 'failed'
+export type LayoutState = 'idle' | 'saving' | 'saved' | 'refused' | 'ended' | 'failed' | 'lost'
 
 /** What the page's status region says of each state; nothing before the first save. */
 export const layoutWords: Record<LayoutState, string> = {
@@ -12,7 +12,11 @@ export const layoutWords: Record<LayoutState, string> = {
   refused: 'You may not save a layout: it is shown as you arranged it, and not stored.',
   ended: endedWords('save a layout'),
   failed: 'The layout could not be saved.',
+  lost: 'No answer came: the layout may have been saved. Reload the page before saving it again.',
 }
+
+/** Whether the layout is not known to be stored: its sentence is in the failing tone. */
+export const layoutTroubled = (state: LayoutState): boolean => ['refused', 'ended', 'failed', 'lost'].includes(state)
 
 interface Flight {
   waiting: Positions | null
@@ -56,7 +60,7 @@ export function useLayoutSave(versionId: () => number | null) {
     try {
       await put(`versions/${id}/layout`, { positions })
     } catch (error) {
-      next = stateOf(error)
+      next = gotNoAnswer(failureOf(error).status) ? 'lost' : stateOf(error)
     }
 
     const shown = live && flight === mine

@@ -18,4 +18,16 @@ class AddressIdTest extends TestCase
             $this->assertFalse(AddressId::reads($id), $id);
         }
     }
+
+    // Fails without: the rule of an id that was given out, which starts with no zero and ends where the text ends.
+    public function test_the_strict_rule_refuses_a_leading_zero(): void
+    {
+        foreach (['1', '70', str_repeat('9', 18)] as $id) {
+            $this->assertTrue(AddressId::strict($id), $id);
+        }
+
+        foreach (['', '0', '007', "7\n", '-1', str_repeat('9', 19)] as $id) {
+            $this->assertFalse(AddressId::strict($id), $id);
+        }
+    }
 }

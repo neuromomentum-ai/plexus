@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Actor;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Evaluation\Overruling;
 use NeuroMomentum\Plexus\Exceptions\OverruleRefused;
@@ -72,7 +73,7 @@ class OverrulingController
             return $this->missing();
         }
         if (! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
 
         $evaluation = $play->evaluation;
@@ -104,7 +105,7 @@ class OverrulingController
             return $this->missing();
         }
         if ($request->getContent() !== '' && ! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
 
         $evaluation = $play->evaluation;
@@ -157,7 +158,7 @@ class OverrulingController
      */
     private function play(string $id, string $result): ?EvaluationResult
     {
-        if (! $this->isId($id) || ! $this->isId($result)) {
+        if (! AddressId::reads($id) || ! AddressId::reads($result)) {
             return null;
         }
 
@@ -167,19 +168,9 @@ class OverrulingController
         return $play?->setRelation('evaluation', $evaluation);
     }
 
-    private function isId(string $value): bool
-    {
-        return AddressId::reads($value);
-    }
-
     private function refused(string $message): JsonResponse
     {
         return response()->json(['message' => $message], 409);
-    }
-
-    private function notJson(): JsonResponse
-    {
-        return response()->json(['message' => 'The body must be JSON.'], 415);
     }
 
     private function missing(): JsonResponse

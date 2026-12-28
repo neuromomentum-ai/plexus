@@ -3,7 +3,7 @@ import { ariaDescribedBy } from './fields/ids'
 import { computed, nextTick, onBeforeUnmount, ref, toRef, useId, watch, type Ref } from 'vue'
 import { fieldWas, otherSettings, withoutAt, withSetting, type Graph } from '../graph/edit'
 import { count, pathWords } from '../format'
-import { fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, type OptionContext } from '../registry'
+import { failureFieldsOf, fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, type OptionContext } from '../registry'
 import { basePageOf } from '../knowledge/library'
 import { knowledgeOptionLines, READ_THE_BASE } from '../knowledge/words'
 import { READ_THE_SKILL, skillOptionLines } from '../skills/words'
@@ -26,6 +26,7 @@ import ConditionsField from './fields/ConditionsField.vue'
 import DataField from './fields/DataField.vue'
 import DurationField from './fields/DurationField.vue'
 import FieldsField from './fields/FieldsField.vue'
+import FailureSettings from './FailureSettings.vue'
 import GivenField from './fields/GivenField.vue'
 import GroupField from './fields/GroupField.vue'
 import JsonField from './fields/JsonField.vue'
@@ -62,6 +63,7 @@ import {
   drawsStored,
   drawsModelBlock,
   effortChoice,
+  FAILURE_LABEL,
   fieldRows,
   givenAtOnce,
   givenOffer,
@@ -158,6 +160,10 @@ const following = props.following ?? { followed: false }
 const { heldModels, withAdded, hold, withProvider } = useAddedModels(() => props.registry, following)
 
 const context = computed<OptionContext>(() => ({ registry: withAdded.value, knowledge: props.knowledge, skills: props.skills, heldSkills: props.heldSkills, heldKnowledge: props.heldKnowledge, graph: props.graph, config: props.node.config }))
+/** The fields of what a failed step of the type does, drawn as a group under the form. */
+const failureFields = computed(() => failureFieldsOf(props.registry, props.node.type))
+/** Every field that draws a key of the config: the form's and the group's. */
+const drawn = computed(() => [...props.form, ...failureFields.value])
 const rows = computed(() => fieldRows(props.form))
 /** The flow whose returns the form ticks among, and what they are, read again after a save where it is this one. */
 const flow = computed(() => chosenFlow(props.node, props.form))
@@ -278,7 +284,7 @@ function modelAdded(field: Field, model: string, provider: string): void {
 
 /** A guard node's guard as the registry describes it: its options stand under the node's fields, after the last row. */
 const guard = computed(() => (props.node.type === 'guard' ? (props.registry?.guard_details?.find((detail) => detail.name === config.value.use) ?? null) : null))
-const ownKeys = computed(() => props.form.map((field) => field.key))
+const ownKeys = computed(() => drawn.value.map((field) => field.key))
 const guardAfter = computed(() => (guard.value === null ? -1 : rows.value.length - 1))
 /** The key the guard's options are flagged by: it is no field's key. */
 const GUARD_OPTIONS_KEY = '\u0000guard'
@@ -287,7 +293,7 @@ const GUARD_OPTIONS_KEY = '\u0000guard'
 const heldModel = computed(() => heldModels.value.some((one) => one.model === config.value.model))
 /** What the node stores that no field draws, on a type of the package; null on an application's, which keeps its JSON field. */
 const also = computed(() => {
-  const listed = alsoStored(config.value, props.form, withAdded.value, props.node.type)
+  const listed = alsoStored(config.value, drawn.value, withAdded.value, props.node.type)
 
   return listed === null || !heldModel.value ? listed : { ...listed, temperature: listed.temperature.map((entry) => ({ path: entry.path, value: entry.value })) }
 })
@@ -314,7 +320,7 @@ const alsoRemoved = computed(() => {
   const stored = wasConfig.value
   const chosen = (key: string): boolean => ['use', 'model', 'provider'].includes(key)
   const read = stored === null ? null : Object.fromEntries([...Object.entries(stored).filter(([key]) => !chosen(key)), ...Object.entries(config.value).filter(([key]) => chosen(key))])
-  const was = read === null ? null : alsoStored(read, props.form, withAdded.value, props.node.type)
+  const was = read === null ? null : alsoStored(read, drawn.value, withAdded.value, props.node.type)
 
   return was === null
     ? []
@@ -339,7 +345,7 @@ function removeStored(path: string[]): void {
 // The same object for as long as the other settings say the same, so the JSON field is not given a value for nothing.
 let heldOthers: Record<string, unknown> | null = null
 const others = computed(() => {
-  heldOthers = keepIfSame(heldOthers, props.form.length > 0 ? otherSettings(config.value, props.form, held.value) : config.value)
+  heldOthers = keepIfSame(heldOthers, otherSettings(config.value, drawn.value, held.value))
 
   return heldOthers
 })
@@ -348,9 +354,17 @@ const othersSlot = computed(() => {
   const id = `${ids}-others`
   const was = props.was === null ? null : (props.stored.nodes.find((node) => node.id === props.was)?.config ?? {})
   const line =
-    was === null ? null : changedLine(othersField.value.label, props.versionNumber, { set: true, value: props.form.length > 0 ? otherSettings(was, props.form, held.value) : was }, others.value)
+    was === null ? null : changedLine(othersField.value.label, props.versionNumber, { set: true, value: otherSettings(was, drawn.value, held.value) }, others.value)
 
   return { id, line, changed: line === null ? null : `${id}-changed` }
+})
+
+/** The settings of a failed step the config holds, as one object, by which the group is told changed. */
+const failureSettingsOf = (config: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(failureFields.value.filter((field) => has(config, field.key)).map((field) => [field.key, config[field.key]]))
+const failureSlot = computed(() => {
+  const line = wasConfig.value === null ? null : changedLine(FAILURE_LABEL, props.versionNumber, { set: true, value: failureSettingsOf(wasConfig.value) }, failureSettingsOf(config.value))
+
+  return { id: `${ids}-failure`, line, changed: line === null ? null : `${ids}-failure-changed` }
 })
 
 // What the form itself changed is told from what changed under it (the copy was reset to the stored graph): a field
@@ -455,10 +469,10 @@ function setClasses(field: Field, value: unknown): void {
 }
 
 function setOthers(value: unknown): void {
-  send((now) => withOthers(now, props.form, value, held.value))
+  send((now) => withOthers(now, drawn.value, value, held.value))
 }
 
-const refuse = (value: unknown): string | null => refuseOthers(value, props.form, held.value)
+const refuse = (value: unknown): string | null => refuseOthers(value, props.form, held.value, failureFields.value)
 
 // The keys said invalid, taken back as the form goes: the page holds the boxes' texts apart from these.
 const unparsed = new Set<string>()
@@ -851,6 +865,11 @@ const note = 'm-0 text-[13px] leading-[18px]'
         @invalid="flag(OTHER_KEY, $event)"
       />
       <WarnLine v-if="othersSlot.line !== null" warn :id="othersSlot.changed!">{{ othersSlot.line }}</WarnLine>
+    </div>
+
+    <div v-if="failureFields.length > 0" class="flex min-w-0 flex-col gap-1">
+      <FailureSettings :id="failureSlot.id" :fields="failureFields" :config="config" :described-by="failureSlot.changed ?? ''" @set="(key, value) => send((now) => withSetting(now, key, value))" />
+      <WarnLine v-if="failureSlot.line !== null" warn :id="failureSlot.changed!">{{ failureSlot.line }}</WarnLine>
     </div>
 
     <KeptTexts v-if="unsent !== undefined" :id="`${ids}-kept`" :stem="`${ids}-`" :part="keptPart" :owner="guardChosen" :owns="isOfGuard" :again="() => called" />

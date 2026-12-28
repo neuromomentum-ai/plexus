@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { NO_ANSWERS } from '../testing'
 import type { FlowTrigger, ScheduleEntry } from '../types'
 import { checkOutcome, entriesOf, saveOutcome, savedWords, scheduleBody, TIME, withEntry, type Entry } from './write'
 
@@ -81,6 +82,11 @@ describe('the list of times', () => {
 })
 
 describe('saveOutcome', () => {
+  // Fails without: a stamp that is no string read as none, and an empty one kept as it came.
+  it('reads the stamp of a saved body only when it is a string', () => {
+    expect([{ stamp: '' }, { stamp: 3 }, {}, [], null].map((body) => saveOutcome(200, body, 0).stamp)).toEqual(['', null, null, null, null])
+  })
+
   it('is saved on a 200, with its stamp', () => {
     expect(saveOutcome(200, { saved: true, stamp: 'b'.repeat(64) }, 0)).toEqual({ saved: true, fields: NONE, inputs: {}, alert: null, stale: false, stamp: 'b'.repeat(64), application: [], warnings: [] })
   })
@@ -191,9 +197,17 @@ describe('saveOutcome', () => {
   it("says the server's sentence of a 413 and a 415, and its own of any other answer", () => {
     expect(saveOutcome(413, { message: 'The body is larger than 262144 bytes.' }, 0).alert).toBe('The body is larger than 262144 bytes.')
     expect(saveOutcome(415, { message: 'The body must be JSON.' }, 0).alert).toBe('The body must be JSON.')
-    expect(saveOutcome(500, { message: 'Server Error' }, 0).alert).toBe('The time could not be saved.')
-    expect(saveOutcome(0, null, 0).alert).toBe('The time could not be saved.')
-    expect(saveOutcome(0, null, 0).saved).toBe(false)
+    expect(saveOutcome(413, null, 0).alert).toBe('The time could not be saved.')
+    expect(saveOutcome(429, { message: 'Too Many Attempts.' }, 0).alert).toBe('The time could not be saved.')
+  })
+
+  // Fails without: a save that got no answer said as one that may have been made.
+  it('says of a save with no answer that it may have been made', () => {
+    for (const [status, body] of NO_ANSWERS) {
+      expect(saveOutcome(status, body, 0), `${status}`).toEqual({
+        saved: false, fields: NONE, inputs: {}, alert: "No answer came: the time may have been saved. Look at the flow's times before saving it again.", stale: false, stamp: null, application: [], warnings: [],
+      })
+    }
   })
 })
 

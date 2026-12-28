@@ -540,6 +540,7 @@ class ListenerEndpointTest extends TestCase
         return [
             'a word' => ['before=last'], 'nought' => ['before=0'], 'below nought' => ['before=-5'], 'a fraction' => ['before=1.5'],
             'a list' => ['before[]=5'], 'longer than an id' => ['before=12345678901234567890'],
+            'a leading zero' => ['before=007'],
         ];
     }
 

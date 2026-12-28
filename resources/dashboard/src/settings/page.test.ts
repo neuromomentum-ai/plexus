@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api'
+import { NO_ANSWERS } from '../testing'
 import type { CatalogEntry, PlexusSettingChange, SettingKey, SettingShown } from '../types'
 import {
   addBody,
@@ -67,6 +68,11 @@ const values = (given: Partial<Record<SettingKey, SettingShown>> = {}): Record<S
   'waits.to': value({ value: null, config: null }),
   'waits.shown_characters': value({ value: 20000, config: 20000 }),
   ...given,
+})
+
+// Fails without: the sentence of a saved model.
+it('says that a model is saved by its name', () => {
+  expect(SETTINGS.modelSaved('gemini-3-flash')).toBe('gemini-3-flash is saved.')
 })
 
 describe('valueSource', () => {
@@ -211,6 +217,14 @@ describe('problemsOf', () => {
 })
 
 describe('outcomeOf', () => {
+  // Fails without: the stamp left out where the body gives no string, which the page reads as the settings standing as they were.
+  it('holds a stamp only when the saved body gives a string', () => {
+    const saved = { saved: true, stale: false, alert: null, fields: {} }
+
+    expect(outcomeOf(200, { stamp: '' })).toStrictEqual({ ...saved, stamp: '' })
+    expect([{ stamp: 3 }, {}, [], null].map((body) => outcomeOf(200, body))).toStrictEqual([saved, saved, saved, saved])
+  })
+
   it('is saved on a 200', () => {
     expect(outcomeOf(200, { saved: true, stamp: 'a' })).toEqual({ saved: true, stale: false, alert: null, fields: {}, stamp: 'a' })
   })
@@ -235,11 +249,34 @@ describe('outcomeOf', () => {
   })
 
   it('says the tables are missing on a 503, and the other refusals in words', () => {
-    expect(outcomeOf(503, { message: 'x' }).alert).toBe("Run php artisan migrate: the settings' tables are missing.")
+    expect(outcomeOf(503, { message: "Run php artisan migrate: the settings' tables are missing." })).toEqual({
+      saved: false,
+      stale: false,
+      alert: "Run php artisan migrate: the settings' tables are missing.",
+      fields: {},
+    })
     expect(outcomeOf(403, null).alert).toBe('You may not change the settings.')
     expect(outcomeOf(419, null).alert).toBe('Your session has ended: reload the page to save the settings.')
     expect(outcomeOf(404, { message: 'There is no model x in the catalog.' }).alert).toBe('There is no model x in the catalog.')
-    expect(outcomeOf(0, null).alert).toBe('The settings could not be saved.')
+    expect(outcomeOf(401, null).alert).toBe('Your session has ended: reload the page to save the settings.')
+    expect(outcomeOf(404, null).alert).toBe('There is no such model in the catalog.')
+    expect(outcomeOf(422, null).alert).toBe('The settings have problems.')
+
+    for (const status of [413, 429]) {
+      expect(outcomeOf(status, { message: 'Not for the reader.' }), String(status)).toEqual({ saved: false, stale: false, alert: 'The settings could not be saved.', fields: {} })
+    }
+  })
+
+  // Fails without: a save that got no answer said as one that may have been made, a host's own 503 among them.
+  it('says of a save with no answer that it may have been made', () => {
+    for (const [status, body] of NO_ANSWERS) {
+      expect(outcomeOf(status, body), `${status}`).toEqual({
+        saved: false,
+        stale: false,
+        alert: 'No answer came: the settings may have been saved. Reload the page before saving them again.',
+        fields: {},
+      })
+    }
   })
 })
 
@@ -282,7 +319,7 @@ describe('toForm and valuesToSend', () => {
     expect(valuesToSend(shown, form, {})).toEqual({ max_steps: 7, 'evaluations.monthly_limit_usd': 12.5, 'digest.to': 'a@example.com, b@example.com' })
   })
 
-  // Fails without: an address setting sent through numberOf(), so digits typed reach the server as a number.
+  // Fails without: an address setting sent through typedNumber(), so digits typed reach the server as a number.
   it('sends the text of an address setting as typed, also when it is all digits', () => {
     const shown = values()
     expect(valuesToSend(shown, { ...toForm(shown), 'digest.to': '12', 'waits.to': '12' }, {})).toEqual({ 'digest.to': '12', 'waits.to': '12' })
@@ -291,6 +328,13 @@ describe('toForm and valuesToSend', () => {
   it('sends what is not a number as typed, so the server says what is wrong with it, and an emptied field as empty', () => {
     const shown = values()
     expect(valuesToSend(shown, { ...toForm(shown), max_steps: 'many', retention_days: '' }, {})).toEqual({ max_steps: 'many', retention_days: '' })
+  })
+
+  // Fails without: the check that a number can hold what was typed; Infinity goes as null, which is back to config.
+  it('sends a number too long to be held as typed', () => {
+    const shown = values()
+    const long = '9'.repeat(400)
+    expect(valuesToSend(shown, { ...toForm(shown), max_steps: long }, {})).toEqual({ max_steps: long })
   })
 
   it('sends null for a value going back to config', () => {

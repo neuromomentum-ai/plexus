@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, UnreadAnswer } from '../api'
 import type { ImportedFlow } from '../types'
-import { importedWords, importRefusal, isImportedFlow } from './importFlow'
+import { importedWords, importRefusal, isImportedFlow, mayBeImported } from './importFlow'
+import { NO_ANSWERS } from '../testing'
 
 const answer = (over: Partial<ImportedFlow> = {}): ImportedFlow => ({
   flow: { slug: 'decide', name: 'Decide', created: false },
@@ -70,8 +71,22 @@ describe('importRefusal', () => {
   })
 
   it('never stays silent: an answer it cannot read says the file could not be imported', () => {
-    expect(importRefusal(new ApiError(500, null, null)).message).toBe('The file could not be imported.')
-    expect(importRefusal(new ApiError(500, null, { message: '' })).message).toBe('The file could not be imported.')
+    expect(importRefusal(new ApiError(415, null, null)).message).toBe('The file could not be imported.')
+    expect(importRefusal(new ApiError(415, null, { message: '' })).message).toBe('The file could not be imported.')
+  })
+
+  // Fails without: a fault of the server or of a proxy read as a flow that may be there, for which the list is read again.
+  it.each(NO_ANSWERS.filter(([status]) => status !== 0))('says that the flow may have been imported where a %i with %j came', (status, body) => {
+    const error = new ApiError(status, null, body)
+
+    expect(importRefusal(error)).toEqual({ message: 'No answer came: the flow may have been imported. Look at the flows before importing it again.', problems: [] })
+    expect(mayBeImported(error)).toBe(true)
+  })
+
+  // Fails without: the list read again only after an answer that leaves the import open.
+  it('takes a refusal, and a file that was not sent, for no import', () => {
+    expect([new ApiError(422, null, null), new TypeError('Failed to fetch')].map(mayBeImported)).toEqual([false, false])
+    expect(mayBeImported(new UnreadAnswer(200))).toBe(true)
   })
 
   it('says an answer of success that could not be read as a flow that may have been imported, whatever its status', () => {

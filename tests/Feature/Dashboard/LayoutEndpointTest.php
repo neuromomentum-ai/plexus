@@ -102,6 +102,7 @@ class LayoutEndpointTest extends TestCase
 
         $this->save($version, '{"positions": {"start": {"x": 1000000.4, "y": -1000000}}}')->assertOk()
             ->assertExactJson(['positions' => ['start' => ['x' => 1000000, 'y' => -1000000]]]);
+        $this->save($version, str_repeat(' ', 262145).'{"positions": {"start": {"x": 7, "y": 0}}}')->assertOk();
         $this->save($version, '{"positions": {"start": {"x": 1000000.5, "y": 0}}}')->assertStatus(422)
             ->assertExactJson(['message' => 'A position must be within 1,000,000 of the origin.']);
         $this->save($version, '{"positions": {"start": {"x": 0, "y": -1000001}}}')->assertStatus(422);

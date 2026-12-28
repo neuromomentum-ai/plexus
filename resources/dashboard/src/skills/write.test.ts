@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DELETE_UNANSWERED, NO_ANSWERS } from '../testing'
 import {
   announceSkill,
   deleteOutcome,
@@ -264,13 +265,14 @@ describe('refusedTools', () => {
   })
 })
 
+const SAVE_UNANSWERED = 'No answer came: the skill may have been saved. Look at the skills before saving it again.'
+
 describe('saveOutcome', () => {
   const none = { name: [], description: [], instructions: [], tools: [] }
 
   it('a 201 or a 200 goes to the skill saved', () => {
     expect(saveOutcome(201, { skill: { name: 'draft-message' } })).toEqual({ go: 'draft-message', fields: none, alert: null })
     expect(saveOutcome(200, { skill: { name: 'draft-message' } })).toEqual({ go: 'draft-message', fields: none, alert: null })
-    expect(saveOutcome(201, {})).toEqual({ go: null, fields: none, alert: 'The skill could not be saved.' })
   })
 
   it('a 422 says each problem under its field', () => {
@@ -317,6 +319,15 @@ describe('saveOutcome', () => {
     expect(saveOutcome(422, null).alert).toBe('The skill could not be saved.')
   })
 
+  // Fails without: a problem of no field said beside a field's own, and no alert for a field's alone.
+  it('a 422 of a field and of no field says each in its place', () => {
+    const description = ['description must be a non-empty string']
+    const outcome = (problems: object) => saveOutcome(422, { message: 'The skill has problems.', problems })
+
+    expect(outcome({ description, saved_at: ['a', 'b'] })).toEqual({ go: null, fields: { ...none, description }, alert: 'a b' })
+    expect(outcome({ description }).alert).toBeNull()
+  })
+
   it('a 409 is said in the alert, as the server says it', () => {
     for (const message of [
       'A skill of that name is in the library already.',
@@ -339,17 +350,40 @@ describe('saveOutcome', () => {
     )
   })
 
-  it('a 404, a 403, an ended session and no answer', () => {
+  // Fails without: a save that got no answer, or a success that names no skill, said as one that may have been made.
+  it('says of a save with no answer, a new one or an edit, that it may have been made', () => {
+    for (const [status, body] of [...NO_ANSWERS, [200, {}], [201, null]] as const) {
+      for (const edit of [false, true]) {
+        expect(saveOutcome(status, body, edit), `${status}`).toEqual({ go: null, fields: none, alert: SAVE_UNANSWERED })
+      }
+    }
+  })
+
+  // Fails without: `sent`; a read that failed before "Save my text over it" would say that a save may have been made.
+  it('says of a failed read before the save, which sent nothing, that the skill could not be saved', () => {
+    for (const [status, body] of NO_ANSWERS) {
+      expect(saveOutcome(status, body, true, false), `${status}`).toEqual({ go: null, fields: none, alert: 'The skill could not be saved.' })
+    }
+  })
+
+  it('a 404, a 403, an ended session and another status', () => {
     expect(saveOutcome(404, { message: 'Not found.' }).alert).toBe('Not found.')
     expect(saveOutcome(403, { message: 'This action is unauthorized.' }).alert).toBe('You may not write a skill.')
     expect(saveOutcome(419, { message: 'CSRF token mismatch.' }).alert).toBe('Your session has ended: reload the page to save the skill.')
     expect(saveOutcome(401, null).alert).toBe('Your session has ended: reload the page to save the skill.')
-    expect(saveOutcome(0, null).alert).toBe('The skill could not be saved.')
-    expect(saveOutcome(500, null).alert).toBe('The skill could not be saved.')
-    // The server's own words only for a 404, a 409 or a 422: never a 500's or an unknown status's.
-    expect(saveOutcome(500, { message: 'Server Error' }).alert).toBe('The skill could not be saved.')
+    // The server's own words only for a 404, a 409 or a 422: never an unknown status's.
     expect(saveOutcome(418, { message: "I'm a teapot" }).alert).toBe('The skill could not be saved.')
-    expect(saveOutcome(503, { message: 'Service Unavailable' }).alert).toBe('The skill could not be saved.')
+  })
+
+  // Fails without: the steps of saveOutcome() for an answer whose status or message has no words of its own.
+  it('says that the skill could not be saved of a 404 and a 409 without a message, and of a 413 and a 429', () => {
+    const failed = { go: null, fields: none, alert: 'The skill could not be saved.' }
+
+    expect(saveOutcome(404, null)).toEqual(failed)
+    expect(saveOutcome(409, null)).toEqual(failed)
+    expect(saveOutcome(409, null, true)).toEqual(failed)
+    expect(saveOutcome(413, { message: 'Too large.' })).toEqual(failed)
+    expect(saveOutcome(429, { message: 'Too Many Attempts.' })).toEqual(failed)
   })
 })
 
@@ -370,11 +404,8 @@ describe('isStale', () => {
 describe('deleteOutcome', () => {
   it('deleted, or what the dialog says', () => {
     expect(deleteOutcome(200, { deleted: true })).toEqual({ deleted: true, alert: null })
-    expect(deleteOutcome(200, {})).toEqual({ deleted: false, alert: 'The skill could not be deleted.' })
-    expect(deleteOutcome(409, { message: 'This skill is read from files: it is edited in the code.' })).toEqual({
-      deleted: false,
-      alert: 'This skill is read from files: it is edited in the code.',
-    })
+    // The library's row is gone, and a file of its name is what the server reads now: what was asked is so.
+    expect(deleteOutcome(409, { message: 'This skill is read from files: it is edited in the code.' })).toEqual({ deleted: true, alert: null })
     // The stale refusal of a delete: the row was deleted and made again, so the edit's sentence does not fit.
     expect(deleteOutcome(409, { message: REFUSED.stale })).toEqual({
       deleted: false,
@@ -386,10 +417,19 @@ describe('deleteOutcome', () => {
     expect(deleteOutcome(403, null).alert).toBe('You may not write a skill.')
     expect(deleteOutcome(419, null).alert).toBe('Your session has ended: reload the page to delete the skill.')
     expect(deleteOutcome(401, null).alert).toBe('Your session has ended: reload the page to delete the skill.')
-    expect(deleteOutcome(0, null).alert).toBe('The skill could not be deleted.')
-    expect(deleteOutcome(500, { message: 'Server Error' }).alert).toBe('The skill could not be deleted.')
     expect(deleteOutcome(418, { message: "I'm a teapot" }).alert).toBe('The skill could not be deleted.')
     expect(deleteOutcome(422, { message: 'The body must be JSON.' }).alert).toBe('The body must be JSON.')
+    expect(deleteOutcome(422, null).alert).toBe('The skill could not be deleted.')
+    expect(deleteOutcome(409, null)).toEqual({ deleted: false, alert: 'The skill could not be deleted.' })
+    expect(deleteOutcome(413, { message: 'Too large.' }).alert).toBe('The skill could not be deleted.')
+    expect(deleteOutcome(429, { message: 'Too Many Attempts.' }).alert).toBe('The skill could not be deleted.')
+  })
+
+  // Fails without: a delete that got no answer, or a 200 that does not say deleted, said as one that may have been made.
+  it('says of a delete with no answer that it may have been made', () => {
+    for (const [status, body] of [...NO_ANSWERS, [200, {}]] as const) {
+      expect(deleteOutcome(status, body), `${status}`).toEqual({ deleted: false, alert: DELETE_UNANSWERED })
+    }
   })
 })
 

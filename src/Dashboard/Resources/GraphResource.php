@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\Pieces;
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Registry;
 
 /**
@@ -70,7 +71,7 @@ final class GraphResource
             try {
                 $nodeType = $registry->nodeType($type);
                 $known = [
-                    'ports' => array_values(array_map('strval', $nodeType->ports($config))),
+                    'ports' => array_values(array_map('strval', FailureSettings::ports($nodeType, $config))),
                     'trigger' => $nodeType->trigger(),
                     'calls_model' => $nodeType->callsModel(),
                 ];

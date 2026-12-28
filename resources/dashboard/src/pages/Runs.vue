@@ -7,6 +7,7 @@ import PageState from '../components/PageState.vue'
 import RowFacts from '../components/RowFacts.vue'
 import RunCost from '../components/RunCost.vue'
 import RunStatus from '../components/RunStatus.vue'
+import StepsFailed from '../components/StepsFailed.vue'
 import WaitLines from '../components/WaitLines.vue'
 import { count, date, duration, runCost, runsSentence } from '../format'
 import { focusHeading, pagesAround, pageTo } from '../navigation'
@@ -254,8 +255,9 @@ const noneAsked = 'No text was asked.'
               </td>
               <td :class="tableCellClass"><FlowVersion :flow="run.flow" :version="run.version" /></td>
               <td :class="tableCellClass" class="whitespace-nowrap text-muted">{{ date(run.started_at) }}</td>
-              <td :class="tableCellClass">
+              <td :class="[tableCellClass, run.status === RUN_STATUS.done && 'whitespace-nowrap']">
                 <RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" />
+                <StepsFailed :run="run" />
                 <WaitLines v-if="run.wait" :wait="run.wait" class="whitespace-nowrap" />
               </td>
               <td :class="[tableCellClass, monoClass]" class="break-words">{{ run.ended_at ?? '' }}</td>
@@ -276,7 +278,10 @@ const noneAsked = 'No text was asked.'
           <li v-for="run in data.runs" :key="run.id" class="flex flex-col gap-0.5 border-t border-line px-[18px] py-3" :class="wrapClass">
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 md:gap-x-3.5">
               <RouterLink :to="`/runs/${run.id}`" :class="runLink">Run {{ run.id }}</RouterLink>
-              <RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" class="ml-auto self-center md:order-last" />
+              <span class="ml-auto flex flex-wrap items-center justify-end self-center md:order-last">
+                <RunStatus :status="run.status" :failure="run.failure" :expired="run.expired" />
+                <StepsFailed :run="run" />
+              </span>
               <span class="min-w-0 max-md:basis-full"><FlowVersion :flow="run.flow" :version="run.version" /></span>
             </div>
             <WaitLines v-if="run.wait" :wait="run.wait" class="leading-[18px]" />

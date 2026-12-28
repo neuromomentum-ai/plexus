@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { ApiError, get } from '../api'
 import { shortDate } from '../format'
-import { endedWords } from '../listener'
+import { runEndedWords } from '../listener'
 import { STARTED_BY } from '../runs/names'
 import type { StartSource } from '../startFields'
 import type { FlowStart, StartsAnswer } from '../types'
@@ -34,7 +34,7 @@ const otherFlow = (start: FlowStart): string | null => (props.source?.kind === '
 
 /** What a firing caught: a run that ended, or `{event}, {source} {subject}`. */
 const caught = (start: FlowStart): (string | null)[] =>
-  start.by === 'flow' ? [endedWords(start.subject ?? '', start.event ?? '', otherFlow(start)).join('')] : [start.event, [start.source, start.subject].filter((part) => part !== null && part !== '').join(' ')]
+  start.by === 'flow' ? [runEndedWords(start.subject ?? '', start.event ?? '', otherFlow(start)).join('')] : [start.event, [start.source, start.subject].filter((part) => part !== null && part !== '').join(' ')]
 
 /** A firing by what it caught and its date and time, each part it lacks left out. */
 const firingWords = (start: FlowStart): string => [...caught(start), shortDate(start.at, false)].filter((part) => part !== null && part !== '').join(', ')

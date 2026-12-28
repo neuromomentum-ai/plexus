@@ -8,6 +8,8 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Cache\Repository;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
+use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 
 /**
@@ -17,6 +19,9 @@ use NeuroMomentum\Plexus\Runs\RunStatus;
  */
 class Breaker
 {
+    /** The failure of a run, or of a step, that the breaker counts. */
+    private const FAILURE = 'provider';
+
     public function __construct(private readonly Repository $cache) {}
 
     /**
@@ -50,21 +55,37 @@ class Breaker
     }
 
     /**
-     * Takes in a run that has finished. Only a failure of the provider counts; the count ends by the window passing
-     * or by a rest ending. Never throws: the run is finished and paid for, so a failing cache is reported and skipped.
+     * Takes in a run that has finished, once when the provider's failure ended it, was handled in it within the window
+     * or was to be tried again as a limit ended the run. The count ends by the window passing or by a rest ending. Never throws: a fault is reported and skipped.
      */
     public function report(Flow $flow, Run $run): void
     {
         $settings = $flow->setting('breaker');
-        if (! is_array($settings) || $run->status !== RunStatus::FAILED || $run->failure !== 'provider') {
+        if (! is_array($settings) || ! in_array($run->status, [RunStatus::DONE, RunStatus::FAILED], true)) {
             return;
         }
 
         try {
+            if (! $this->providerFailed($run, $settings['window_minutes'])) {
+                return;
+            }
+
             $this->count($flow, $settings);
         } catch (\Throwable $error) {
             report($error);
         }
+    }
+
+    /**
+     * Whether the run failed with the provider's failure, left a step by `error` for it within $window minutes, or was
+     * ended by a limit where the step would have been tried again.
+     */
+    private function providerFailed(Run $run, int $window): bool
+    {
+        return ($run->status === RunStatus::FAILED && $run->failure === self::FAILURE)
+            || $run->steps()->useWritePdo()->where('failure', self::FAILURE)->where('port', FailureSettings::PORT)
+                ->where('finished_at', '>', now()->subMinutes($window))->exists()
+            || ($run->failure === RunFailure::LIMIT && $run->steps()->useWritePdo()->reorder()->orderByDesc('sequence')->value('failure') === self::FAILURE);
     }
 
     private function count(Flow $flow, array $settings): void

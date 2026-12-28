@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest'
 import type { ScheduleEntry } from '../types'
 import { words } from '../testing'
 
@@ -28,6 +29,15 @@ export const submitting =
     formOf().dispatchEvent(new Event('submit', { cancelable: true }))
     await settled()
   }
+
+/** The addresses a page has read, in their order. */
+export const requestsOf =
+  (get: Mock) =>
+  (): string[] =>
+    get.mock.calls.map(([path]) => path)
+
+/** The line under a history of changes. */
+export const foot = (root: ParentNode) => root.querySelector('main > div > p:last-child')?.textContent
 
 /** The time as a page sends it, from the entry the page draws it with. */
 export const storedOf =

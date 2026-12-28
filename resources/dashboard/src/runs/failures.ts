@@ -1,5 +1,9 @@
+import { FAILURE_PORT } from '../graph/shape'
 import { has } from '../plain'
 import { RUN_STATUS } from './names'
+
+/** The failure code of a run a person stopped, and of the step it was stopped at. */
+export const STOPPED = 'stopped'
 
 /** What a run's or a step's stored failure code says in words: the codes of a failed run and the reasons of a refused one. */
 const WORDS: Readonly<Record<string, string>> = Object.freeze({
@@ -18,7 +22,8 @@ const WORDS: Readonly<Record<string, string>> = Object.freeze({
   chain: 'the chain of runs reached its depth',
   chain_budget: "the chain's budget was spent",
   input: 'its input did not fit',
-  stopped: 'stopped',
+  ended: 'a step of the flow ended it',
+  [STOPPED]: 'stopped',
 })
 
 /** A failure in words. A code the dashboard does not know is returned as stored, never hidden; null and empty say nothing. */
@@ -42,4 +47,37 @@ export function bracketedCode(code: string | null | undefined): string | null {
   }
 
   return failureWords(code) === code ? null : code
+}
+
+/** A stored error without the class name that the runner writes before it; empty of none. */
+export function failureReason(error: string | null): string {
+  return (error ?? '').replace(/^[A-Za-z_]\w*(\\[A-Za-z_]\w*)*: /, '')
+}
+
+/** A reason for a step's row: past 120 characters it is cut at a space, else at 120, and ends with `…`. */
+export function shortReason(reason: string): string {
+  if (reason.length <= 120) {
+    return reason
+  }
+
+  const head = reason.slice(0, 120)
+  const space = head.lastIndexOf(' ')
+  const cut = space > 0 ? head.slice(0, space).trimEnd() : head.replace(/[\uD800-\uDBFF]$/, '')
+
+  return `${cut}…`
+}
+
+type FailedStep = { node_id: string; port: string | null; failure: string | null }
+
+/** The ids of the steps whose failure the run went on from by the port `error`, each once, in the order of the run. */
+export function handledNodes(steps: readonly FailedStep[]): string[] {
+  return [...new Set(steps.filter((step) => step.failure !== null && step.port === FAILURE_PORT).map((step) => step.node_id))]
+}
+
+/** The ids a map marks as failed: those gone on from, and the one a failed run failed at, unless a person stopped it there. */
+export function failedNodes(status: string, steps: readonly FailedStep[]): Set<string> {
+  const last = steps.at(-1)
+  const at = status === RUN_STATUS.failed && last !== undefined && last.failure !== null && last.failure !== STOPPED ? [last.node_id] : []
+
+  return new Set([...handledNodes(steps), ...at])
 }

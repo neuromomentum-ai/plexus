@@ -11,6 +11,7 @@ use NeuroMomentum\Plexus\Exceptions\UnknownNodeType;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Thread;
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\Fields;
 use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Nodes\SubflowNode;
@@ -64,9 +65,14 @@ class Registry
 
     private ?Closure $unableToQueue = null;
 
-    /** @param  ?string  $version  the node type's version, which enters the hash of every version whose graph holds one */
+    /**
+     * @param  ?string  $version  the node type's version, which enters the hash of every version whose graph holds one
+     *
+     * @throws InvalidArgumentException when the type's form uses a reserved key
+     */
     public function node(NodeType $type, ?string $version = null): void
     {
+        $this->refuseReservedKeys($type);
         $this->nodes[$type->type()] = $type;
         $this->declare('node', $type->type(), $version);
     }
@@ -105,11 +111,14 @@ class Registry
      * @param  (Closure(array): list<string>)|null  $validator  names what is wrong with options that are all present, as a check's does; a guard registered without one is never checked beyond `requires`, and keys it does not know are never refused
      * @param  list<array<string, mixed>>  $fields  the options as the dashboard draws them, written as `Node::form()` writes fields
      *
-     * @throws InvalidArgumentException when the dashboard cannot draw $fields
+     * @throws InvalidArgumentException when the dashboard cannot draw $fields, or $requires names a key of the step itself
      */
     public function guard(string $name, Closure $guard, array $requires = [], ?string $version = null, ?Closure $validator = null, array $fields = []): void
     {
-        $this->refuseUndrawable($fields, "guard {$name}", ['use', 'text']);
+        $this->refuseUndrawable($fields, "guard {$name}", ['use', 'text', ...FailureSettings::KEYS]);
+        foreach (array_intersect($requires, FailureSettings::KEYS) as $key) {
+            throw new InvalidArgumentException(Fields::taken($key, "guard {$name}"));
+        }
         $this->guards[$name] = [$guard, $requires, $validator, $fields];
         $this->declare('guard', $name, $version);
     }
@@ -224,6 +233,17 @@ class Registry
     public function checkValidates(string $name): bool
     {
         return ($this->checks[$name] ?? throw new \OutOfBoundsException("No check {$name} is registered."))[2] !== null;
+    }
+
+    /** A form that throws is left to what draws it. */
+    private function refuseReservedKeys(NodeType $type): void
+    {
+        foreach (Fields::formOf($type) as $field) {
+            $key = is_array($field) ? ($field['key'] ?? null) : null;
+            if (in_array($key, FailureSettings::KEYS, true)) {
+                throw new InvalidArgumentException(Fields::taken($key, "node type {$type->type()}"));
+            }
+        }
     }
 
     /** @throws InvalidArgumentException with the first sentence of what keeps the dashboard from drawing $fields */

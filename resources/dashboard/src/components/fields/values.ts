@@ -1,9 +1,9 @@
 /** What a form's fields decide, apart from the components that draw them, so each decision is tested alone. */
 import { empty, sameConfig, withoutAt, withSetting } from '../../graph/edit'
-import { NOT_SET } from '../../graph/shape'
+import { FAILURE_PORT, NOT_SET } from '../../graph/shape'
 import { listed } from './classes'
 import { parsed } from './duration'
-import { fieldsOf, type Option } from '../../registry'
+import { fieldsOf, FIXED_WORDS_CONTEXT, optionsOf, type Option } from '../../registry'
 import { isBuiltInType } from '../../graph/builtIn'
 import type { Field, GraphNode, GuardDetail, ModelEffort, ModelSetting, Registry } from '../../types'
 import { MODEL_WORDS, notSentWords, settingsOf, TEMPERATURE, temperatureBox, unnamed } from './model'
@@ -412,7 +412,7 @@ export function keepIfSame<T>(before: T | null, next: T): T {
 }
 
 /** The sentence that refuses what was typed into the field of the keys no other field covers, or nothing when it is allowed. */
-export function refuseOthers(value: unknown, form: Field[], held: readonly string[] | null = null): string | null {
+export function refuseOthers(value: unknown, form: Field[], held: readonly string[] | null = null, below: readonly Field[] = []): string | null {
   if (value === undefined || (Array.isArray(value) && value.length === 0)) {
     return null
   }
@@ -422,13 +422,50 @@ export function refuseOthers(value: unknown, form: Field[], held: readonly strin
   }
 
   const covered = formKeys(form)
-  const key = Object.keys(value).find((name) => covered.has(name))
+  const under = formKeys(below)
+  const key = Object.keys(value).find((name) => covered.has(name) || under.has(name))
 
   if (key !== undefined) {
-    return `${key} has a field of its own above.`
+    return `${key} has a field of its own ${under.has(key) ? 'below' : 'above'}.`
   }
 
   return held !== null && valueAt(value, held) !== undefined ? `${pathWords(held)} has a field of its own above.` : null
+}
+
+export const TRY_AGAIN = 'try_again'
+export const ON_FAILURE = 'on_failure'
+export const FAILURE_LABEL = 'When this step fails'
+
+/** The words a failure's field offers, in order. A number of tries is stored as the place of its word among them. */
+const offeredWords = (field: Field): string[] => optionsOf(field, FIXED_WORDS_CONTEXT).map((option) => option.value)
+
+/** What is stored for the word chosen in a failure's field; undefined, the default, stays. */
+export const failureStored = (field: Field, word: unknown): unknown => (field.key === TRY_AGAIN && typeof word === 'string' ? offeredWords(field).indexOf(word) : word)
+
+/**
+ * A stored setting of a failed step as its choice is given it: a word of its options, or for a value never stored, its
+ * JSON.
+ */
+export function failureShown(field: Field, config: Config): string | undefined {
+  const stored = config[field.key]
+
+  if (stored === undefined) {
+    return undefined
+  }
+
+  if (field.key === TRY_AGAIN) {
+    return (typeof stored === 'number' && stored > 0 ? offeredWords(field)[stored] : undefined) ?? JSON.stringify(stored)
+  }
+
+  return stored === FAILURE_PORT ? FAILURE_PORT : JSON.stringify(stored)
+}
+
+/** A stored setting of a failed step in the words its choice says it in. */
+export function failureSaid(field: Field, config: Config): string {
+  const shown = failureShown(field, config)
+  const said = choiceOptions(shown, optionsOf(field, FIXED_WORDS_CONTEXT), field.options).find((option) => option.value === shown)
+
+  return said?.label ?? shown ?? ''
 }
 
 /** The keys the fields of the form hold. */
@@ -688,9 +725,14 @@ export function withField(config: Config, field: Field, value: unknown, was: { s
   return withSetting(config, field.key, field.kind === 'long_text' && typeof value === 'string' ? withStoredLineEndings(value, was) : value)
 }
 
-/** The fields a guard says for its options, but one keyed as a key of the node's own, which the node's field draws. */
+/** The fields a guard or a check says for its options. A required choice has no default to stand on: it must be stored. */
+export function optionFields(said: { fields: Field[]; requires: string[] }): Field[] {
+  return said.fields.map((field) => (field.kind === 'choice' && said.requires.includes(field.key) ? { ...field, default: undefined } : field))
+}
+
+/** A guard's fields, but one keyed as a key of the node's own, which the node's field draws. */
 export function guardFields(guard: GuardDetail, own: readonly string[]): Field[] {
-  return guard.fields.filter((field) => !own.includes(field.key))
+  return optionFields(guard).filter((field) => !own.includes(field.key))
 }
 
 /** The fields a node's settings are read by: its type's form, and on a guard node the fields of the guard it uses. */

@@ -2,26 +2,39 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use Closure;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
+use NeuroMomentum\Plexus\Dashboard\Resources\GraphResource;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Usage;
+use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Exceptions\AgentFailed;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Message;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\Answer;
 use NeuroMomentum\Plexus\Nodes\ConditionNode;
+use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
+use NeuroMomentum\Plexus\Nodes\WaitFor;
+use NeuroMomentum\Plexus\Nodes\Waits;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
+use NeuroMomentum\Plexus\Tests\Support\WaitingNode;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use PHPUnit\Framework\Attributes\TestWith;
 
 class InterpreterTest extends TestCase
 {
@@ -52,10 +65,10 @@ class InterpreterTest extends TestCase
         return Version::draft($flow, $graph);
     }
 
-    private function simple(string $middle = 'echo'): Version
+    private function simple(string $middle = 'echo', array $config = []): Version
     {
         return $this->version(
-            [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'mid', 'type' => $middle], ['id' => 'end', 'type' => 'output']],
+            [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'mid', 'type' => $middle, 'config' => $config], ['id' => 'end', 'type' => 'output']],
             [['from' => 'start', 'port' => 'out', 'to' => 'mid'], ['from' => 'mid', 'port' => 'out', 'to' => 'end']],
         );
     }
@@ -63,6 +76,110 @@ class InterpreterTest extends TestCase
     private function interpreter(): Interpreter
     {
         return $this->app->make(Interpreter::class);
+    }
+
+    // Fails without: FailureSettings::without() at each call that hands a node's config to its type
+    public function test_a_type_is_given_its_config_without_the_two_keys(): void
+    {
+        config(['plexus.queue.connection' => 'database']);
+        $type = new class extends Node implements Waits
+        {
+            /** @var array<string, list<array<string, mixed>>> the configs given, by the method that got them */
+            public array $seen = [];
+
+            public function type(): string
+            {
+                return 'seen';
+            }
+
+            public function ports(array $config): array
+            {
+                $this->seen['ports'][] = $config;
+
+                return ['yes'];
+            }
+
+            public function problems(array $config): array
+            {
+                $this->seen['problems'][] = $config;
+
+                return [];
+            }
+
+            public function uses(array $config): array
+            {
+                $this->seen['uses'][] = $config;
+
+                return [];
+            }
+
+            public function reads(array $config): array
+            {
+                $this->seen['reads'][] = $config;
+
+                return [];
+            }
+
+            public function gives(array $config): ?array
+            {
+                $this->seen['gives'][] = $config;
+
+                return null;
+            }
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                $this->seen['run'][] = $config;
+
+                return new Outcome('yes', [], null, WaitFor::person('Go on?', now()->addHour()));
+            }
+
+            public function resume(array $config, RunContext $context, Answer $answer): Outcome
+            {
+                $this->seen['resume'][] = $config;
+
+                return new Outcome('yes', []);
+            }
+        };
+        $this->registry->node($type);
+        $nodes = [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'mid', 'type' => 'seen', 'config' => ['own' => 1, 'try_again' => 2]], ['id' => 'end', 'type' => 'output']];
+        $edges = [['from' => 'start', 'port' => 'out', 'to' => 'mid'], ['from' => 'mid', 'port' => 'yes', 'to' => 'end']];
+
+        $version = $this->version($nodes, $edges);
+        $raw = ['schema' => 1, 'nodes' => $nodes, 'edges' => $edges];
+        Graph::unread($raw, $this->registry);
+        GraphResource::of($raw, $this->registry);
+
+        // A stored wait that is answered later, and an evaluation's, answered at once.
+        $run = $this->interpreter()->run($version, []);
+        $wait = Wait::query()->where('run_id', $run->getKey())->sole();
+        $wait->update(['answer' => 'yes', 'answered_at' => now(), 'resumed_at' => now()]);
+        $run->update(['status' => 'running', 'resumed_at' => now()]);
+        $this->interpreter()->resume($run, $wait);
+        $this->interpreter()->run($version, [], null, StartedBy::EVALUATION, answers: new CaseAnswers(['mid' => [['answer' => 'yes']]]));
+
+        $this->assertSame(['done', 'done'], Run::query()->orderBy('id')->pluck('status')->all());
+        $this->assertCount(2, $type->seen['resume']);
+        $this->assertEqualsCanonicalizing(['ports', 'problems', 'uses', 'reads', 'gives', 'run', 'resume'], array_keys($type->seen));
+        foreach ($type->seen as $method => $configs) {
+            $this->assertSame([['own' => 1]], array_values(array_unique($configs, SORT_REGULAR)), $method);
+        }
+        $this->assertSame(2, $version->fresh()->graph($this->registry)->node('mid')['config']['try_again']);
+    }
+
+    // Fails without: the ending of its own that a step of the type fail gives the run
+    public function test_a_step_of_the_type_fail_ends_the_run_as_failed_with_its_message(): void
+    {
+        $version = $this->version(
+            [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'give_up', 'type' => 'fail', 'config' => ['message' => 'No news about {{ input.text }}.']]],
+            [['from' => 'start', 'port' => 'out', 'to' => 'give_up']],
+        );
+
+        $run = $this->interpreter()->run($version, ['text' => 'hi']);
+
+        $this->assertSame(['failed', 'ended', 'No news about hi.', null], [$run->status, $run->failure, $run->error, $run->output]);
+        $step = $run->steps()->get()->last();
+        $this->assertSame([null, ['message' => 'No news about hi.'], ['message' => 'No news about hi.']], [$step->failure, $step->input, $step->output]);
     }
 
     public function test_a_run_played_inside_run_writes_its_own_ending_over_one_written_meanwhile()
@@ -623,5 +740,377 @@ class InterpreterTest extends TestCase
 
         $this->assertSame('done', $run->status);
         $this->assertSame([], $named);
+    }
+
+    /**
+     * Registers the type `flaky`, which can be tried again: its runs throw what $throws gives, one each in order, and
+     * then answer. $callsModel false stands for a tool.
+     *
+     * @param  list<\Throwable|Closure>  $throws  a closure is given the context and answers what to throw
+     */
+    private function flaky(array $throws, bool $callsModel = true): void
+    {
+        $run = function (array $config, RunContext $context) use (&$throws): Outcome {
+            $next = array_shift($throws);
+            if ($next !== null) {
+                throw $next instanceof Closure ? $next($context) : $next;
+            }
+
+            return new Outcome('out', ['text' => 'at last', 'noted' => $context->get('noted')], new Usage('anthropic', 'm1', 1000, 100));
+        };
+
+        $this->registry->node(new class('flaky', $run, $callsModel) extends ClosureNode
+        {
+            public function __construct(string $name, Closure $run, private readonly bool $calls)
+            {
+                parent::__construct($name, $run);
+            }
+
+            public function callsModel(): bool
+            {
+                return $this->calls;
+            }
+
+            public function canTryAgain(): bool
+            {
+                return true;
+            }
+        });
+    }
+
+    private static function down(string $kind = 'provider'): AgentFailed
+    {
+        return new AgentFailed('The provider answered 529.', new Usage('anthropic', 'm1', 1000, 100), $kind);
+    }
+
+    // Fails without: the loop that runs a failed step again
+    public function test_a_step_that_fails_is_tried_again_and_each_try_is_a_step()
+    {
+        $this->flaky([self::down(), self::down('structure')]);
+
+        $run = $this->interpreter()->run($this->simple('flaky', ['try_again' => 2]), ['text' => 'hi']);
+
+        $this->assertSame('done', $run->status);
+        $steps = $run->steps()->orderBy('sequence')->get();
+        $this->assertSame([[1, 'start'], [2, 'mid'], [3, 'mid'], [4, 'mid'], [5, 'end']], $steps->map(fn ($step) => [$step->sequence, $step->node_id])->all());
+        $tries = $steps->slice(1, 3)->values();
+        $this->assertSame(['provider', 'structure', null], $tries->pluck('failure')->all());
+        $this->assertSame([null, null, 'out'], $tries->pluck('port')->all());
+        $this->assertStringContainsString('529', $tries[0]->error);
+        $this->assertNotNull($tries[0]->finished_at);
+        $this->assertSame(['start', 'mid', 'end'], array_column($run->output['route'], 'node'));
+    }
+
+    // Fails without: spent() for a failed try
+    public function test_every_try_is_paid_for()
+    {
+        config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 1]]]);
+        $this->flaky([self::down(), self::down()]);
+
+        $run = $this->interpreter()->run($this->simple('flaky', ['try_again' => 2]), ['text' => 'hi']);
+
+        $this->assertEqualsWithDelta(3 * 0.0011, (float) $run->cost_usd, 1e-9);
+        $this->assertEqualsWithDelta((float) $run->steps()->get()->sum('cost_usd'), (float) $run->cost_usd, 1e-9);
+    }
+
+    // Fails without: the bound of the tries
+    public function test_the_last_try_ends_the_run_as_its_failure_did()
+    {
+        $this->flaky([self::down(), self::down(), self::down(), self::down()]);
+
+        $run = $this->interpreter()->run($this->simple('flaky', ['try_again' => 3]), ['text' => 'hi']);
+
+        $this->assertSame(['failed', 'provider'], [$run->status, $run->failure]);
+        $this->assertSame(4, $run->steps()->where('node_id', 'mid')->count());
+    }
+
+    // Fails without: rewind()
+    public function test_a_try_starts_from_the_context_as_it_was_before_the_step()
+    {
+        $this->flaky([function (RunContext $context) {
+            $context->set('noted', 'by the first try');
+
+            return self::down();
+        }]);
+
+        $run = $this->interpreter()->run($this->simple('flaky', ['try_again' => 1]), ['text' => 'hi']);
+
+        $this->assertSame('done', $run->status);
+        $this->assertNull($run->steps()->where('node_id', 'mid')->get()->last()->output['noted']);
+    }
+
+    // Fails without: the rule of which failures can pass, and tries() for a type that cannot be tried again
+    #[TestWith(['size'])]
+    #[TestWith(['fault'])]
+    #[TestWith(['cannot'])]
+    public function test_what_is_not_tried_again(string $case)
+    {
+        $this->flaky([$case === 'size' ? self::down('size') : new \RuntimeException('no')]);
+
+        $run = $this->interpreter()->run($this->simple($case === 'cannot' ? 'boom' : 'flaky', ['try_again' => 2]), ['text' => 'hi']);
+
+        $this->assertSame('failed', $run->status);
+        $this->assertSame(1, $run->steps()->where('node_id', 'mid')->count());
+    }
+
+    // Fails without: the arm for a type that calls no model
+    public function test_a_tool_is_tried_again_whatever_it_throws()
+    {
+        $this->flaky([new \RuntimeException('no'), self::down('size')], callsModel: false);
+
+        $run = $this->interpreter()->run($this->simple('flaky', ['try_again' => 2]), ['text' => 'hi']);
+
+        $this->assertSame('done', $run->status);
+        $this->assertSame(3, $run->steps()->where('node_id', 'mid')->count());
+    }
+
+    // Fails without: a try that goes through the top of the loop, where the run's limits are asked
+    public function test_tries_count_in_the_runs_limits()
+    {
+        $this->flaky([self::down(), self::down()]);
+        config(['plexus.max_steps' => 2]);
+
+        $run = $this->interpreter()->run($this->simple('flaky', ['try_again' => 3]), ['text' => 'hi']);
+
+        $this->assertSame(['failed', 'limit', 'The run did not end within 2 steps.'], [$run->status, $run->failure, $run->error]);
+        $this->assertSame(['start', 'mid'], $run->steps()->pluck('node_id')->all());
+
+        config(['plexus.max_steps' => 50]);
+        // The call outlasts the whole limit, which is wide enough for a slow database to reach the call.
+        $this->flaky([function () {
+            usleep(2_100_000);
+
+            return self::down();
+        }]);
+
+        $late = $this->interpreter()->run($this->simple('flaky', ['try_again' => 3]), ['text' => 'hi'], null, 'manual', microtime(true) + 2);
+
+        $this->assertSame(['failed', 'limit', 'The run did not end in time.'], [$late->status, $late->failure, $late->error]);
+        $this->assertSame(['start', 'mid'], $late->steps()->pluck('node_id')->all());
+    }
+
+    // Fails without: the check of the price before a try
+    public function test_an_unpriced_call_under_a_budget_is_not_tried_again()
+    {
+        $this->flaky([self::down()]);
+
+        $run = $this->interpreter()->run($this->simple('flaky', ['try_again' => 2]), ['text' => 'hi'], budgeted: true);
+
+        $this->assertSame(['failed', 'provider'], [$run->status, $run->failure]);
+        $this->assertStringContainsString('529', $run->error);
+        $this->assertSame(1, $run->steps()->where('node_id', 'mid')->count());
+    }
+
+    /** `mid` with its port `error` on: `out` leads to `end`, and `error` to `caught`, which says what failed. */
+    private function branching(string $middle, array $config = [], string $said = '{{ last.failure }}: {{ nodes.mid.error }}'): Version
+    {
+        return $this->version(
+            [
+                ['id' => 'start', 'type' => 'trigger.manual'],
+                ['id' => 'mid', 'type' => $middle, 'config' => ['on_failure' => 'error'] + $config],
+                ['id' => 'end', 'type' => 'output'],
+                ['id' => 'caught', 'type' => 'output', 'config' => ['text' => $said]],
+            ],
+            [['from' => 'start', 'port' => 'out', 'to' => 'mid'], ['from' => 'mid', 'port' => $middle === 'pause' ? 'yes' : 'out', 'to' => 'end'], ['from' => 'mid', 'port' => 'error', 'to' => 'caught']],
+        );
+    }
+
+    // Fails without: the branch at the type's own throw
+    public function test_a_failure_leaves_by_the_port_error_and_the_run_is_done()
+    {
+        $run = $this->interpreter()->run($this->branching('boom'), ['text' => 'hi']);
+
+        $this->assertSame('done', $run->status);
+        $this->assertSame([null, null, 'node: no'], [$run->error, $run->failure, $run->output['text']]);
+        $step = $run->steps()->where('node_id', 'mid')->sole();
+        $this->assertSame(['node', 'error', null, 'RuntimeException: no'], [$step->failure, $step->port, $step->output, $step->error]);
+        $this->assertContains(['node' => 'mid', 'port' => 'error'], $run->output['route']);
+
+        $this->registry->node(new ClosureNode('mute', fn () => throw new \RuntimeException));
+        $mute = $this->interpreter()->run($this->branching('mute'), ['text' => 'hi']);
+        $this->assertSame('node: RuntimeException', $mute->output['text']);
+    }
+
+    // Fails without: the tries asked before the branch, and the handled step keeping what its node was given and spent
+    public function test_the_branch_is_taken_after_the_last_try()
+    {
+        config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 1]]]);
+        $asked = function (RunContext $context) {
+            $context->given(['prompt' => 'asked']);
+
+            return self::down();
+        };
+        $this->flaky([$asked, $asked]);
+
+        $run = $this->interpreter()->run($this->branching('flaky', ['try_again' => 1]), ['text' => 'hi']);
+
+        $this->assertSame('done', $run->status);
+        $this->assertSame('provider: The provider answered 529.', $run->output['text']);
+        [$first, $second] = $run->steps()->where('node_id', 'mid')->get();
+        $this->assertSame([null, 'error'], [$first->port, $second->port]);
+        $this->assertSame(['prompt' => 'asked'], $second->input);
+        $this->assertSame([1000, 100], [$second->input_tokens, $second->output_tokens]);
+        $this->assertEqualsWithDelta(2 * 0.0011, (float) $run->cost_usd, 1e-9);
+        $this->assertEqualsWithDelta(0.0011, (float) $second->cost_usd, 1e-9);
+    }
+
+    // Fails without: the branch for a failure that is not tried again
+    public function test_a_text_too_large_takes_the_branch()
+    {
+        $this->flaky([self::down('size')]);
+
+        $run = $this->interpreter()->run($this->branching('flaky', ['try_again' => 2], '{{ last.failure }}'), ['text' => 'hi']);
+
+        $this->assertSame('done', $run->status);
+        $this->assertSame('size', $run->output['text']);
+        $this->assertSame(1, $run->steps()->where('node_id', 'mid')->count());
+    }
+
+    // Fails without: a branch at the type's own throw alone
+    #[TestWith(['steps', 'limit', 'The run did not end within 1 steps.'])]
+    #[TestWith(['time', 'limit', 'The run did not end in time.'])]
+    #[TestWith(['unpriced failed', 'provider', 'NeuroMomentum\Plexus\Exceptions\AgentFailed: The provider answered 529.'])]
+    #[TestWith(['unpriced passed', 'node', 'A model call could not be priced: m1.'])]
+    #[TestWith(['thread', 'node', Wait::ON_A_THREAD])]
+    #[TestWith(['no queue', 'queue', Wait::NO_QUEUE])]
+    #[TestWith(['cannot wait', 'node', 'A node of type sneaky cannot wait: it does not implement Waits.'])]
+    #[TestWith(['case cannot wait', 'node', 'A node of type sneaky cannot wait: it does not implement Waits.'])]
+    #[TestWith(['case waits for a run', 'node', 'A case cannot answer a wait for a run.'])]
+    #[TestWith(['case waits again', 'node', 'A node cannot wait again as it goes on.'])]
+    public function test_what_the_runner_refuses_ends_the_run_though_the_port_is_on(string $case, string $failure, string $error)
+    {
+        config(['plexus.queue.connection' => $case === 'no queue' ? 'sync' : 'database', 'plexus.max_steps' => $case === 'steps' ? 1 : 50]);
+        $this->registry->node(new WaitingNode);
+        $this->registry->node(new ClosureNode('sneaky', fn () => new Outcome('out', [], null, WaitFor::person('Go on?', now()->addHour()))));
+        // Longer than the limit of the case `time`, which is wide enough for a slow database to reach this node.
+        $this->registry->node(new ClosureNode('slow', function () {
+            usleep(2_100_000);
+
+            return new Outcome('out', ['text' => 'slow']);
+        }));
+        if ($case === 'case waits for a run' || $case === 'case waits again') {
+            $this->registry->node(new class($case) extends WaitingNode
+            {
+                public function __construct(private readonly string $case) {}
+
+                public function run(array $config, RunContext $context): Outcome
+                {
+                    return $this->case === 'case waits for a run' ? new Outcome('yes', [], null, WaitFor::run(1)) : parent::run($config, $context);
+                }
+
+                public function resume(array $config, RunContext $context, Answer $answer): Outcome
+                {
+                    return parent::run($config, $context);
+                }
+            });
+        }
+        $this->flaky([self::down()]);
+        $version = $this->branching(match ($case) {
+            'steps' => 'echo',
+            'time' => 'slow',
+            'unpriced failed' => 'flaky',
+            'unpriced passed' => 'spend',
+            'cannot wait', 'case cannot wait' => 'sneaky',
+            default => 'pause',
+        }, said: 'caught');
+        $thread = $case === 'thread' ? Thread::create(['flow_id' => $version->flow_id]) : null;
+        $evaluation = str_starts_with($case, 'case ');
+
+        $run = $this->interpreter()->run(
+            $version,
+            ['text' => 'hi'],
+            $thread,
+            $evaluation ? StartedBy::EVALUATION : StartedBy::MANUAL,
+            $case === 'time' ? microtime(true) + 2 : null,
+            budgeted: str_starts_with($case, 'unpriced'),
+            answers: $evaluation ? new CaseAnswers(['mid' => [['answer' => 'yes']]]) : null,
+        );
+
+        $this->assertSame(['failed', $failure, $error], [$run->status, $run->failure, $run->error]);
+        $this->assertSame([], $run->steps()->where('port', 'error')->pluck('node_id')->all());
+        $this->assertNotContains('caught', $run->steps()->pluck('node_id')->all());
+    }
+
+    // Fails without: rewind() before the failure is put
+    public function test_what_a_failed_step_wrote_is_gone_in_the_branch()
+    {
+        $this->flaky([function (RunContext $context) {
+            $context->set('noted', 'by the failed step');
+
+            return self::down();
+        }]);
+        $this->registry->node(new ClosureNode('look', fn ($config, $context) => new Outcome('out', ['noted' => $context->get('noted'), 'failed' => $context->get('nodes.mid.failure')])));
+        $version = $this->version(
+            [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'mid', 'type' => 'flaky', 'config' => ['on_failure' => 'error']], ['id' => 'after', 'type' => 'look']],
+            [['from' => 'start', 'port' => 'out', 'to' => 'mid'], ['from' => 'mid', 'port' => 'error', 'to' => 'after']],
+        );
+
+        $run = $this->interpreter()->run($version, ['text' => 'hi']);
+
+        $this->assertSame('done', $run->status);
+        $this->assertSame([null, 'provider'], [$run->output['noted'], $run->output['failed']]);
+    }
+
+    // Fails without: the count of the failures a run handled
+    public function test_a_run_counts_the_failures_it_handled()
+    {
+        $two = fn (array $second) => $this->version(
+            [
+                ['id' => 'start', 'type' => 'trigger.manual'],
+                ['id' => 'first', 'type' => 'boom', 'config' => ['on_failure' => 'error']],
+                ['id' => 'second', 'type' => 'boom', 'config' => $second],
+                ['id' => 'end', 'type' => 'output'],
+            ],
+            [['from' => 'start', 'port' => 'out', 'to' => 'first'], ['from' => 'first', 'port' => 'error', 'to' => 'second'], ['from' => 'second', 'port' => isset($second['on_failure']) ? 'error' : 'out', 'to' => 'end']],
+        );
+
+        $done = $this->interpreter()->run($two(['on_failure' => 'error']), []);
+        $this->assertSame(['done', 2, 2], [$done->status, $done->failedSteps(), $done->fresh()->failedSteps()]);
+
+        $failed = $this->interpreter()->run($two([]), []);
+        $this->assertSame(['failed', 1], [$failed->status, $failed->fresh()->failedSteps()]);
+
+        $this->flaky([self::down()]);
+        $passed = $this->interpreter()->run($this->branching('flaky', ['try_again' => 1], 'caught'), ['text' => 'hi']);
+        $this->assertSame(['done', 0], [$passed->status, $passed->fresh()->failedSteps()]);
+    }
+
+    // Fails without: the count held to a stored row that is still running, as its ending is
+    public function test_a_row_found_closed_is_not_counted_into()
+    {
+        $run = $this->taken($this->branching('boom', said: 'caught'));
+        Run::query()->whereKey($run->getKey())->update(['status' => 'failed']);
+
+        $this->assertFalse($this->interpreter()->play($run));
+        $this->assertSame([0, 0], [$run->failedSteps(), $run->fresh()->failedSteps()]);
+    }
+
+    // Fails without: a count of tries that starts anew when a step is left
+    public function test_a_step_the_run_comes_back_to_has_all_its_tries_again()
+    {
+        $this->flaky([self::down(), null, self::down(), null, self::down()]);
+        $version = $this->version(
+            [['id' => 'start', 'type' => 'trigger.manual'], ['id' => 'mid', 'type' => 'flaky', 'config' => ['try_again' => 1]], ['id' => 'loop', 'type' => 'again'], ['id' => 'end', 'type' => 'output']],
+            [['from' => 'start', 'port' => 'out', 'to' => 'mid'], ['from' => 'mid', 'port' => 'out', 'to' => 'loop'], ['from' => 'loop', 'port' => 'again', 'to' => 'mid'], ['from' => 'loop', 'port' => 'out', 'to' => 'end']],
+        );
+
+        $run = $this->interpreter()->run($version, ['text' => 'hi']);
+
+        $this->assertSame(['done', 6], [$run->status, $run->steps()->where('node_id', 'mid')->count()]);
+    }
+
+    // Fails without: a fault while a handled step's row is written let out to the run
+    public function test_a_fault_while_a_handled_step_is_written_fails_the_run_and_takes_no_branch()
+    {
+        Step::updating(function (Step $step) {
+            if ($step->port === 'error') {
+                throw new \RuntimeException('The database is away.');
+            }
+        });
+
+        $run = $this->interpreter()->run($this->branching('boom', said: 'caught'), ['text' => 'hi']);
+
+        $this->assertSame(['failed', 'node', 'RuntimeException: The database is away.', 0], [$run->status, $run->failure, $run->error, $run->fresh()->failedSteps()]);
+        $this->assertNotContains('caught', $run->steps()->pluck('node_id')->all());
     }
 }

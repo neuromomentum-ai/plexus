@@ -8,6 +8,24 @@ import Run from './Run.vue'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
+/** The `failed` ids the map was handed at each drawing of the page. */
+const marked = vi.hoisted(() => [] as string[][])
+
+vi.mock('../components/GraphMap.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+
+  return {
+    default: defineComponent({
+      props: { failed: { type: Set, default: undefined } },
+      setup: (props) => () => {
+        marked.push([...((props.failed ?? new Set()) as Set<string>)])
+
+        return h('div')
+      },
+    }),
+  }
+})
+
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get }))
 
 const { mount } = mountsApps()
@@ -17,7 +35,7 @@ const answerOf = (chain?: RunChain | null, over: Partial<RunAnswer['run']> = {})
   run: {
     id: 5122, status: 'done', failure: null, flow: { slug: 'paid-order-thanks', name: 'Paid order, thanks' }, version: { id: 9, number: 2, hash: '4be19c07' },
     triggered_by: 'flow', caller: 'flow:order-follow-up', started_at: '2026-12-13T10:42:02Z', finished_at: '2026-12-13T10:42:03Z', duration_ms: 1840, cost_usd: '0.002700',
-    asked: 'Order 17', answered: 'Thanks', ended_at: 'end', called_model: true, expired: false, input: { text: 'Order 17' }, output: { text: 'Thanks' }, error: null, fixed: null,
+    asked: 'Order 17', answered: 'Thanks', ended_at: 'end', called_model: true, expired: false, failed_steps: 0, input: { text: 'Order 17' }, output: { text: 'Thanks' }, error: null, fixed: null,
     tag: null, thread_id: null, thread: null, evaluation: null, steps: [], queued_at: '2026-12-13T10:42:02Z', expires_at: null, expired_error: null, awaited_by: null, ...over,
   },
   chain,
@@ -206,5 +224,85 @@ describe('a step that called a run, on its page', () => {
 
     expect(root.querySelector('a[href="/runs/5401"]')).toBeNull()
     expect(root.textContent).toContain('It called run 5401, which is no longer stored.')
+  })
+})
+
+describe('a run in which a step failed, on its page', () => {
+  const step = (sequence: number, node_id: string, over: Partial<RunStep> = {}): RunStep => ({
+    sequence, node_id, type: 'agent', port: 'out', duration_ms: 12, cost_usd: null, provider: null, model: null, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
+    input: null, output: null, error: null, failure: null, loaded_skills: [], called: null, said: false, tried_again: null, ...over,
+  })
+  const failure = { failure: 'provider', error: 'A\\B\\AgentFailed: The provider answered 529.' }
+  const tried = (number: number) => ({ ...failure, port: null, tried_again: { number, of: 3 } })
+  const handled = [step(1, 'summarize', tried(2)), step(2, 'summarize', tried(3)), step(3, 'summarize', { ...failure, port: 'error' }), step(4, 'summarize', { ...failure, port: 'error' })]
+  const asked = () => root.querySelector('section[aria-label="What was asked and what was answered"]')!
+
+  // Fails without: the sentence above what was asked, once for each step, and none for a run that ended failed.
+  it('says which step failed and that the run went on', async () => {
+    await opened(null, { failed_steps: 2, steps: handled })
+
+    expect(asked().previousElementSibling!.textContent).toBe('The step summarize failed and the run went on by its port error.')
+
+    id.value = '5300'
+    answer = answerOf(null, { id: 5300, status: 'failed', failure: 'node', steps: handled })
+    await settled()
+
+    expect(root.textContent).not.toContain('the run went on by its port')
+  })
+
+  // Fails without: the sentence read from the steps whatever the run's status, a failed one alone left out.
+  it('says of a waiting run too that it went on from the failed step', async () => {
+    await opened(null, { status: 'waiting', finished_at: null, steps: handled })
+
+    expect(root.textContent).toContain('The step summarize failed and the run went on by its port error.')
+  })
+
+  // Fails without: the full stop written after a reason that ends in none, before the try that followed.
+  it('ends a reason with a full stop before it says which try followed', async () => {
+    await opened(null, { steps: [step(1, 'summarize', { ...tried(2), error: 'RuntimeException: no' })] })
+
+    expect(root.querySelector('tbody tr:nth-child(2)')!.textContent!.trim()).toBe("Failed: the model's provider. no. Tried again, try 2 of 3.")
+  })
+
+  // Fails without: the stored error without its class in the failed row, and the try that followed after it.
+  it('says of each failed try what went wrong and which try followed', async () => {
+    await opened(null, { steps: handled.slice(0, 3) })
+
+    const rows = [...root.querySelectorAll('tbody tr:nth-child(2)')].map((row) => row.textContent!.trim())
+    const said = "Failed: the model's provider. The provider answered 529."
+    expect(rows).toEqual([`${said} Tried again, try 2 of 3.`, `${said} Tried again, try 3 of 3.`, said])
+  })
+
+  // Fails without: the reason cut in the row, with no full stop after the cut, and the panel left whole.
+  it('shortens a long reason in the row and keeps it whole in the panel', async () => {
+    const reason = `${'x'.repeat(100)} ${'y'.repeat(40)}`
+    await opened(null, { steps: [step(1, 'summarize', { ...tried(2), error: `RuntimeException: ${reason}` })] })
+
+    expect(root.querySelector('tbody tr:nth-child(2)')!.textContent!.trim()).toBe(`Failed: the model's provider. ${'x'.repeat(100)}… Tried again, try 2 of 3.`)
+    expect(root.querySelector('section[aria-labelledby="step-heading"]')!.textContent).toContain(reason)
+  })
+
+  // Fails without: the short row of a stopped step, and no triangle above it.
+  it('says stopped alone in the row of the step a person stopped, and marks only the step gone on from', async () => {
+    const review = step(4, 'review', { type: 'approval', port: null, failure: 'stopped', error: 'The run was stopped by ada@example.com.' })
+    await opened(null, { status: 'failed', failure: 'stopped', steps: [handled[2]!, review] })
+
+    expect([...root.querySelectorAll('tbody tr td[colspan]')].at(-1)!.textContent!.trim()).toBe('Failed: stopped')
+    expect(marked.at(-1)).toEqual(['summarize'])
+  })
+
+  // Fails without: the line in the band that names the step of the type `fail`.
+  it('names the step that ended the run, with its message', async () => {
+    await opened(null, { status: 'failed', failure: 'ended', error: 'Summary failed.', steps: [handled[2]!, step(5, 'give_up', { type: 'fail', port: '' })] })
+
+    const lines = [...asked().querySelector('.bg-fail-tint')!.children].map((line) => line.textContent!.trim())
+    expect(lines).toEqual(['Failed: a step of the flow ended it (ended)', 'Summary failed.', 'Ended by the step give_up.'])
+  })
+
+  // Fails without: the ids of failedNodes() handed to the map.
+  it('hands the map the steps that carry the triangle', async () => {
+    await opened(null, { steps: handled })
+
+    expect(marked.at(-1)).toEqual(['summarize'])
   })
 })

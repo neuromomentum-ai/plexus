@@ -275,20 +275,23 @@ test.describe('a new base', () => {
   test('an answer the page has no sentence for is never said in the server\'s words: a 500 and no answer', async ({ page }) => {
     await newForm(page)
     let fail: 'status' | 'abort' = 'status'
+    let posts = 0
     // Routed: the demo has no fault to answer 500, and none that answers nothing.
     await page.route('**/plexus/api/knowledge', (route) => {
       if (route.request().method() !== 'POST') {
         return route.fallback()
       }
+      posts++
 
       return fail === 'status' ? route.fulfill({ status: 500, json: { message: 'SQLSTATE[HY000]: secret.' } }) : route.abort()
     })
     await field(page, 'Name').fill('e2e-fails')
     await save(page).click()
-    await expect(page.getByRole('alert')).toHaveText('The knowledge base could not be saved.')
+    await expect(page.getByRole('alert')).toHaveText('No answer came: the knowledge base may have been saved. Look at the knowledge bases before saving it again.')
     fail = 'abort'
     await save(page).click()
-    await expect(page.getByRole('alert')).toHaveText('The knowledge base could not be saved.')
+    await expect.poll(() => posts).toBe(2)
+    await expect(page.getByRole('alert')).toHaveText('No answer came: the knowledge base may have been saved. Look at the knowledge bases before saving it again.')
     await expect(page.getByText('SQLSTATE')).toHaveCount(0)
   })
 
@@ -745,10 +748,12 @@ test.describe('a delete', () => {
     await made(request, 'e2e-refused')
     await page.goto('/plexus/knowledge/e2e-refused')
     let answer: 'tables' | 'error' | 'abort' = 'tables'
+    let deletes = 0
     await page.route('**/plexus/api/knowledge/e2e-refused', (route) => {
       if (route.request().method() !== 'DELETE') {
         return route.fallback()
       }
+      deletes++
 
       return answer === 'tables'
         ? route.fulfill({ status: 409, json: { message: NO_TABLES } })
@@ -765,10 +770,11 @@ test.describe('a delete', () => {
     await expect(dialog.getByRole('alert')).toBeFocused()
     answer = 'error'
     await press.click()
-    await expect(dialog.getByRole('alert')).toHaveText('It could not be deleted.')
+    await expect(dialog.getByRole('alert')).toHaveText('No answer came: it may have been deleted. Press again to make sure.')
     answer = 'abort'
     await press.click()
-    await expect(dialog.getByRole('alert')).toHaveText('It could not be deleted.')
+    await expect.poll(() => deletes).toBe(3)
+    await expect(dialog.getByRole('alert')).toHaveText('No answer came: it may have been deleted. Press again to make sure.')
     await expect(dialog).toBeVisible()
     await expect(page.getByText('SQLSTATE')).toHaveCount(0)
     await expect(page).toHaveURL(/\/plexus\/knowledge\/e2e-refused$/)
@@ -1132,7 +1138,7 @@ test.describe('a new document', () => {
     await expect.poll(() => release !== null).toBe(true)
     expect(posts).toBe(1)
     ;(release as unknown as () => void)()
-    await expect(page.getByRole('alert')).toHaveText('The document could not be saved.')
+    await expect(page.getByRole('alert')).toHaveText('No answer came: the document may have been saved. Look at the knowledge base before saving it again.')
     // Counted again once the answer is in: the forced second press could only have sent its request by now.
     expect(posts).toBe(1)
 
@@ -1142,7 +1148,7 @@ test.describe('a new document', () => {
       await saveDocument(page).click()
       await expect.poll(() => release !== null).toBe(true)
       ;(release as unknown as () => void)()
-      await expect(page.getByRole('alert')).toHaveText('The document could not be saved.')
+      await expect(page.getByRole('alert')).toHaveText('No answer came: the document may have been saved. Look at the knowledge base before saving it again.')
     }
     expect(posts).toBe(3)
     await expect(page.getByText('SQLSTATE')).toHaveCount(0)
@@ -2513,9 +2519,14 @@ test.describe('Upload files', () => {
   test('a 413 from the host (HTML), a 404 and a 500 are said inside in the page\'s words, with the focus on them, the dialog staying', async ({ page, request }) => {
     await baseWithContact(page, request, 'e2e-up-fail')
     let answer: 'large' | 'gone' | 'error' | 'abort' = 'large'
+    let posts = 0
     // Routed: a 413 is the host's web server's, and the demo has no fault to answer 500 or nothing. The 404 is the demo's own.
     await page.route('**/plexus/api/knowledge/e2e-up-fail/documents', (route) => {
-      if (route.request().method() !== 'POST' || answer === 'gone') {
+      if (route.request().method() !== 'POST') {
+        return route.fallback()
+      }
+      posts++
+      if (answer === 'gone') {
         return route.fallback()
       }
 
@@ -2539,10 +2550,11 @@ test.describe('Upload files', () => {
     await expect(dialog.getByRole('alert')).toHaveText('This knowledge base has been deleted since you opened it: nothing is added.')
     answer = 'error'
     await add.click()
-    await expect(dialog.getByRole('alert')).toHaveText('The documents could not be added.')
+    await expect(dialog.getByRole('alert')).toHaveText('No answer came: the documents may have been added. Look at the knowledge base before adding them again.')
     answer = 'abort'
     await add.click()
-    await expect(dialog.getByRole('alert')).toHaveText('The documents could not be added.')
+    await expect.poll(() => posts).toBe(4)
+    await expect(dialog.getByRole('alert')).toHaveText('No answer came: the documents may have been added. Look at the knowledge base before adding them again.')
     await expect(page.getByText('SQLSTATE')).toHaveCount(0)
     await expect(dialog).toBeVisible()
     await expect(listed(dialog)).toHaveCount(1)
@@ -2812,9 +2824,9 @@ test.describe('the order of the documents', () => {
       log.push({ path: `${request.method()} ${new URL(request.url()).pathname}`, sent: body === null ? undefined : (JSON.parse(body) as { stamp?: unknown }).stamp, status: response.status(), stamp: answer?.written?.stamp })
     })
     // A stamp is a stored second (the timestamp of the row's updated_at), and no wait is needed for each answer's stamp to
-    // differ from the one before: the server stores every write strictly after the last (`after()` in KnowledgeLibrary, through
-    // `stamped()`, for a move, an upload and a delete of a document alike), so a write made in the same second is stamped a
-    // second later. An old stamp would still differ from the new.
+    // differ from the one before: the server stores every write strictly after the last (`SaveTime::save()`, for a move, an
+    // upload and a delete of a document alike), so a write made in the same second is stamped a second later. An old stamp
+    // would still differ from the new.
     const move = async (name: string) => {
       const before = log.length
       await moveDown(page, name).click()
@@ -2935,23 +2947,27 @@ test.describe('the order of the documents', () => {
   test('a 409 without the tables, a 500 and no answer are said over the list in the page\'s words, and the list stays as it was', async ({ page, request }) => {
     await baseWithThree(page, request, 'e2e-order-fail')
     let answer: 'tables' | 'error' | 'abort' = 'tables'
-    await page.route('**/plexus/api/knowledge/e2e-order-fail/order', (route) =>
-      answer === 'tables'
+    let puts = 0
+    await page.route('**/plexus/api/knowledge/e2e-order-fail/order', (route) => {
+      puts++
+
+      return answer === 'tables'
         ? route.fulfill({ status: 409, json: { message: NO_TABLES } })
         : answer === 'error'
           ? route.fulfill({ status: 500, json: { message: 'SQLSTATE[HY000]: secret.' } })
-          : route.abort(),
-    )
+          : route.abort()
+    })
     const alert = page.getByRole('main').getByRole('alert')
 
     await moveDown(page, 'Opening hours.md').click()
     await expect(alert).toHaveText(NO_TABLES)
     answer = 'error'
     await moveDown(page, 'Opening hours.md').click()
-    await expect(alert).toHaveText('The order could not be saved.')
+    await expect(alert).toHaveText('No answer came: the order may have been saved. This page reads it again.')
     answer = 'abort'
     await moveDown(page, 'Opening hours.md').click()
-    await expect(alert).toHaveText('The order could not be saved.')
+    await expect.poll(() => puts).toBe(3)
+    await expect(alert).toHaveText('No answer came: the order may have been saved. This page reads it again.')
     await expect(page.getByText('SQLSTATE')).toHaveCount(0)
     expect(await documentNames(page)).toEqual(['Opening hours.md', 'Services.md', 'Contact.txt'])
     await expect(moveDown(page, 'Opening hours.md')).not.toHaveAttribute('aria-disabled', 'true')
@@ -3134,10 +3150,11 @@ test.describe('a document\'s delete', () => {
     await expect(dialog.getByRole('alert')).toBeFocused()
     answer = 'error'
     await press.click()
-    await expect(dialog.getByRole('alert')).toHaveText('It could not be deleted.')
+    await expect(dialog.getByRole('alert')).toHaveText('No answer came: it may have been deleted. Press again to make sure.')
     answer = 'abort'
     await press.click()
-    await expect(dialog.getByRole('alert')).toHaveText('It could not be deleted.')
+    await expect.poll(() => deletes).toBe(3)
+    await expect(dialog.getByRole('alert')).toHaveText('No answer came: it may have been deleted. Press again to make sure.')
     await expect(page.getByText('SQLSTATE')).toHaveCount(0)
 
     answer = 'hold'
@@ -3205,7 +3222,7 @@ test.describe('an answer that could not be read', () => {
   })
 
   test("a document's save says it, keeps the text and stays at the form's address", async ({ page, request }) => {
-    // Fails without: `saveFailure(error, what)` at the document form's catch.
+    // Fails without: `UNREAD.document` given by `sendSave()` of knowledge/write.ts, which `KnowledgeDocumentForm.vue` saves by.
     await made(request, 'e2e-unread-doc')
     await addedDocuments(request, 'e2e-unread-doc', [{ name: 'Contact.txt', text: 'Ring the bell.' }])
     const [document] = await documentsOf(request, 'e2e-unread-doc')
@@ -3220,7 +3237,7 @@ test.describe('an answer that could not be read', () => {
   })
 
   test("a new base's save says it, keeps what was typed and stays at the form's address", async ({ page }) => {
-    // Fails without: `saveFailure(error, what)` at the base form's catch.
+    // Fails without: `UNREAD.base` given by `sendSave()` of knowledge/write.ts, which `KnowledgeBaseForm.vue` saves by.
     await newForm(page)
     await unread(page, '**/plexus/api/knowledge', 'POST', 201)
 
@@ -3234,7 +3251,7 @@ test.describe('an answer that could not be read', () => {
   })
 
   test('an upload says it inside the dialog, which stays', async ({ page, request }) => {
-    // Fails without: `addFailure(error)` in `UploadFiles.vue`.
+    // Fails without: `ADD_UNREAD` of knowledge/write.ts, given to `outcomeOfSend()` in `UploadFiles.vue`.
     await baseWithContact(page, request, 'e2e-unread-add')
     await unread(page, '**/plexus/api/knowledge/e2e-unread-add/documents', 'POST', 201)
 
@@ -3246,7 +3263,7 @@ test.describe('an answer that could not be read', () => {
   })
 
   test("a document's delete says it inside the dialog, which offers \"Read it again\"", async ({ page, request }) => {
-    // Fails without: `deleteFailure(error)` in `DeleteKnowledge.vue`.
+    // Fails without: `DELETE_UNREAD` of knowledge/write.ts, given to `outcomeOfSend()` in `DeleteKnowledge.vue`.
     await baseWithThree(page, request, 'e2e-unread-del')
     await unread(page, '**/plexus/api/knowledge/e2e-unread-del/documents/*', 'DELETE', 200)
 
@@ -3283,7 +3300,7 @@ test.describe('an answer that could not be read', () => {
   })
 
   test('a move says it over the list, and the base is read again after the PUT', async ({ page, request }) => {
-    // Fails without: `orderFailure(error)` in `KnowledgeBase.vue`.
+    // Fails without: `ORDER_UNREAD` of knowledge/write.ts, given to `outcomeOfSend()` in `KnowledgeBase.vue`.
     await baseWithThree(page, request, 'e2e-unread-move')
     const requests = watched(page)
     await unread(page, '**/plexus/api/knowledge/e2e-unread-move/order', 'PUT', 200)
@@ -3307,7 +3324,7 @@ test.describe('half of a character', () => {
   })
 
   test("in a document's name or text, or a base's description, is refused under its field, and nothing is sent", async ({ page, request }) => {
-    // Fails without: the `brokenFields` check in the forms' `submit()`. Tried alone: the text half of the document form's check (`broken.text` taken out of its condition) is seen red at the text's description; the name half and the base form's check were not tried alone.
+    // Fails without: the `brokenFields` and `brokenNamed` checks in the forms' `submit()`. Tried alone: the text half of the document form's check (`broken.text` taken out of its condition) is seen red at the text's description; the name half and the base form's check were not tried alone.
     await made(request, 'e2e-half')
     await newDocument(page, 'e2e-half')
     const requests = watched(page)
@@ -3360,7 +3377,7 @@ test.describe('half of a character', () => {
   })
 
   test("after the stale refusal of a base's save, half of a character is refused under its field, and the stale sentence stands over its two ways", async ({ page, request }) => {
-    // Fails without: clearing `alert` after the `brokenFields` check, not before it, in the base form's `submit()`.
+    // Fails without: clearing `alert` after the `brokenNamed` check, not before it, in the base form's `submit()`.
     await made(request, 'e2e-half-stale-base')
     await editForm(page, 'e2e-half-stale-base')
     const requests = watched(page)

@@ -1,8 +1,9 @@
 import { sdkRule } from '../components/fields/model'
 import type { CatalogEntry, ModelPrices, PlexusSettingChange, ProviderStatus, SettingKey, SettingShown, Wiring } from '../types'
-import { isObject, sentencesByKey } from '../plain'
-import { endedWords, failureOf, messageOf } from '../api'
+import { isObject, sentencesByKey, typedNumber } from '../plain'
+import { endedWords, messageOf, outcomeOfSend, stampOf, writeRefusal } from '../api'
 import { leastSpent, MONTHS } from '../format'
+import { savedSentence } from '../writing'
 
 /** What the Settings page and its changes say. */
 export const SETTINGS = {
@@ -68,6 +69,7 @@ export const SETTINGS = {
   sessionEnded: endedWords('save the settings'),
   noSuchModel: 'There is no such model in the catalog.',
   failed: 'The settings could not be saved.',
+  unanswered: 'No answer came: the settings may have been saved. Reload the page before saving them again.',
   rereadFailed: 'The settings could not be read again: try once more, or reload the page.',
 
   addLead: "A model the provider offers that Plexus does not bring yet. Its id is the one the provider's documentation gives.",
@@ -87,7 +89,7 @@ export const SETTINGS = {
   editHeading: (model: string): string => `Edit ${model}`,
   editLead: 'Its provider, prices and highest temperature, whether it is the default for new nodes, and whether it is turned off.',
   saveTheModel: 'Save the model',
-  modelSaved: (model: string): string => `${model} is saved.`,
+  modelSaved: savedSentence,
   modelAdded: (model: string): string => `${model} is added.`,
   modelRemoved: (model: string): string => `${model} is removed.`,
   modelBack: (model: string): string => `Nothing of ${model} is set here now.`,
@@ -265,40 +267,37 @@ export interface Outcome {
 /** What a save of the values or of a model came to, by its status and its answer. */
 export function outcomeOf(status: number, body: unknown): Outcome {
   if (status === 200 || status === 201) {
-    return { saved: true, stale: false, alert: null, fields: {}, ...(isObject(body) && typeof body.stamp === 'string' ? { stamp: body.stamp } : {}) }
+    const stamp = stampOf(body)
+
+    return { saved: true, stale: false, alert: null, fields: {}, ...(stamp === null ? {} : { stamp }) }
   }
 
   const message = messageOf(body)
   const refused = (alert: string, extra: Partial<Outcome> = {}): Outcome => ({ saved: false, stale: false, alert, fields: {}, ...extra })
 
-  switch (status) {
-    case 409:
-      return refused(message ?? SETTINGS.stale, { stale: true })
-    case 422:
-      return refused(message ?? SETTINGS.problems, { fields: problemsOf(body) })
-    case 503:
-      return refused(SETTINGS.unmigrated)
-    case 403:
-      return refused(SETTINGS.notAllowed)
-    case 401:
-    case 419:
-      return refused(SETTINGS.sessionEnded)
-    case 404:
-      return refused(message ?? SETTINGS.noSuchModel)
-    default:
-      return refused(SETTINGS.failed)
+  if (status === 422) {
+    return refused(message ?? SETTINGS.problems, { fields: problemsOf(body) })
   }
+
+  // A 503 of a host or a proxy has a message too, so the route's own is known by its sentence.
+  if (status === 503 && message === SETTINGS.unmigrated) {
+    return refused(message)
+  }
+
+  const alert = writeRefusal(status, {
+    forbidden: SETTINGS.notAllowed,
+    ended: SETTINGS.sessionEnded,
+    gone: message ?? SETTINGS.noSuchModel,
+    stale: message ?? SETTINGS.stale,
+    failed: SETTINGS.failed,
+    lost: SETTINGS.unanswered,
+  })
+
+  return refused(alert, { stale: status === 409 })
 }
 
 /** What a save came to, from the call that made it: saved when it resolves, else the outcome of what it was refused with. */
-export async function outcomeOfCall(call: () => Promise<unknown>): Promise<Outcome> {
-  try {
-    return outcomeOf(200, await call())
-  } catch (error) {
-    const fault = failureOf(error)
-    return outcomeOf(fault.status, fault.body)
-  }
-}
+export const outcomeOfCall = (call: () => Promise<unknown>): Promise<Outcome> => outcomeOfSend(call, outcomeOf)
 
 const MODEL_LABELS: Record<string, string> = {
   model: SETTINGS.modelId,
@@ -322,13 +321,6 @@ export function toForm(values: Record<SettingKey, SettingShown>): ValuesForm {
   return Object.fromEntries(KEYS.map((key) => [key, valueText(key, values[key]?.value)])) as ValuesForm
 }
 
-/** A number as typed: a number when it is one, else the text as typed, for the server to say what is wrong with it. */
-function numberOf(text: string): number | string {
-  const trimmed = text.trim()
-
-  return /^-?\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : text
-}
-
 /**
  * What a save sends: each value changed from the one opened (a number as a number, text as typed, an emptied field as
  * empty, which the server refuses), and null for each going back to config. A field left as it was is left out.
@@ -341,7 +333,7 @@ export function valuesToSend(values: Record<SettingKey, SettingShown>, form: Val
     if (back[key] === true) {
       sent[key] = null
     } else if (form[key] !== opened[key]) {
-      sent[key] = ADDRESS_KEYS.includes(key) ? form[key] : numberOf(form[key])
+      sent[key] = ADDRESS_KEYS.includes(key) ? form[key] : typedNumber(form[key], false)
     }
   }
 
@@ -447,7 +439,7 @@ const temperatureOf = (text: string): number | string | null => {
 }
 
 /** A price as typed: empty is zero, a number a number, anything else as typed. */
-const priceOf = (text: string): number | string => (text.trim() === '' ? 0 : numberOf(text))
+const priceOf = (text: string): number | string => (text.trim() === '' ? 0 : typedNumber(text, false))
 
 /**
  * What adding a model sends: its id, provider, four prices and whether it is the default, and its highest temperature

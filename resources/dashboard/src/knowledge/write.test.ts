@@ -1,22 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref, type Ref, watch } from 'vue'
-import { ApiError, UnreadAnswer } from '../api'
+import { DELETE_UNANSWERED, NO_ANSWERS } from '../testing'
 import { FILE_REFUSALS } from './files'
 import {
   addedSentence,
-  addFailure,
   addOutcome,
   baseBody,
-  brokenFields,
   brokenFile,
-  brokenText,
   deleteBody,
-  deleteFailure,
   deleteOutcome,
   deletePath,
   RENAME,
   renameBody,
-  renameFailure,
   renameOutcome,
   deleteQuestion,
   deleteStamp,
@@ -31,12 +26,10 @@ import {
   named,
   NOT_HERE,
   orderBody,
-  orderFailure,
   orderOutcome,
   overName,
   refusalOfSentence,
   REFUSED,
-  saveFailure,
   saveOutcome,
   sentPreview,
   textCount,
@@ -56,6 +49,10 @@ const BASE_TAKEN = 'A knowledge base of that name is in the library already.'
 const NO_TABLES = "The library's tables are not there yet: run the migrations."
 const DOCUMENT_GONE = 'This document is no longer in the library: your text is kept here; copy it, and add it again as a new document.'
 const NONE = { name: [], description: [], text: [] }
+const BASE_UNANSWERED = 'No answer came: the knowledge base may have been saved. Look at the knowledge bases before saving it again.'
+const DOCUMENT_UNANSWERED = 'No answer came: the document may have been saved. Look at the knowledge base before saving it again.'
+const ADD_UNANSWERED = 'No answer came: the documents may have been added. Look at the knowledge base before adding them again.'
+const RENAME_UNANSWERED = 'No answer came: it may have been renamed. Look at the knowledge bases before renaming it again.'
 
 describe('the words of writing the library of knowledge', () => {
   it("are the plan's, exactly", () => {
@@ -231,6 +228,7 @@ describe('saveOutcome', () => {
 
   it("says the server's sentence of a 404 where the page has none of its own", () => {
     expect(saveOutcome(404, null, 'base').alert).toBe('The knowledge base could not be saved.')
+    expect(saveOutcome(404, { message: 'Not found.' }, 'base').alert).toBe('Not found.')
   })
 
   it('says a 403 and a session ended', () => {
@@ -241,12 +239,26 @@ describe('saveOutcome', () => {
     }
   })
 
-  it("says what could not be saved of a 500 and of no answer, never in the server's words", () => {
-    expect(saveOutcome(500, { message: 'Server Error' }, 'base').alert).toBe('The knowledge base could not be saved.')
-    expect(saveOutcome(0, null, 'description').alert).toBe('The knowledge base could not be saved.')
-    expect(saveOutcome(500, { message: 'Server Error' }, 'document').alert).toBe('The document could not be saved.')
-    expect(saveOutcome(0, null, 'new-document').alert).toBe('The document could not be saved.')
+  // Fails without: a save that got no answer said as one that may have been made; a failed read before "Save my text over it" sent nothing.
+  it.each([
+    ['base', 'The knowledge base could not be saved.', BASE_UNANSWERED],
+    ['description', 'The knowledge base could not be saved.', BASE_UNANSWERED],
+    ['document', 'The document could not be saved.', DOCUMENT_UNANSWERED],
+    ['new-document', 'The document could not be saved.', DOCUMENT_UNANSWERED],
+  ] as const)('says of a %s with no answer that it may have been saved, unless nothing was sent', (what, failed, unanswered) => {
+    for (const [status, body] of NO_ANSWERS) {
+      expect(saveOutcome(status, body, what), `${status}`).toEqual({ saved: false, fields: NONE, alert: unanswered, stale: false })
+      expect(saveOutcome(status, body, what, false), `${status}`).toEqual({ saved: false, fields: NONE, alert: failed, stale: false })
+    }
+  })
+
+  it("says what could not be saved of any other status, never in the server's words", () => {
     expect(saveOutcome(415, { message: 'The body must be JSON.' }, 'base').alert).toBe('The knowledge base could not be saved.')
+
+    for (const status of [413, 429]) {
+      expect(saveOutcome(status, { message: 'Not for the reader.' }, 'description').alert, String(status)).toBe('The knowledge base could not be saved.')
+      expect(saveOutcome(status, { message: 'Not for the reader.' }, 'new-document').alert, String(status)).toBe('The document could not be saved.')
+    }
   })
 })
 
@@ -308,9 +320,11 @@ describe('deleteOutcome', () => {
     expect(deleteOutcome(409, { message: RENAME.fixed })).toEqual({ deleted: false, alert: REFUSED.staleBaseDelete, stale: true })
   })
 
-  it('does not count a 200 that says nothing of a delete', () => {
-    expect(deleteOutcome(200, { deleted: false })).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
-    expect(deleteOutcome(200, null)).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
+  // Fails without: a delete that got no answer, or a 200 that says nothing of it, said as one that may have been made.
+  it('says of a delete with no answer that it may have been made', () => {
+    for (const [status, body] of [...NO_ANSWERS, [200, { deleted: false }], [200, null]] as const) {
+      expect(deleteOutcome(status, body), `${status}`).toEqual({ deleted: false, alert: DELETE_UNANSWERED, stale: false })
+    }
   })
 
   it('says a 403 and a session ended', () => {
@@ -334,10 +348,10 @@ describe('deleteOutcome', () => {
     expect(deleteOutcome(422, { message: STALE_BASE_DELETE }).stale).toBe(false)
   })
 
-  it("says a 500 and no answer in the page's own words, never in the server's", () => {
-    expect(deleteOutcome(500, { message: 'Server Error' })).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
-    expect(deleteOutcome(0, null)).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
+  it("says a refusal with no words for the reader in the page's own", () => {
     expect(deleteOutcome(409, null)).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
+    expect(deleteOutcome(422, null)).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
+    expect(deleteOutcome(429, { message: 'Too Many Attempts.' })).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
   })
 })
 
@@ -535,10 +549,14 @@ describe('the answers of a proxy that is not JSON', () => {
   it('are said in the page\'s own sentence for their status, never the proxy\'s words', () => {
     for (const what of ['base', 'description', 'document', 'new-document'] as const) {
       for (const body of [html, 'Bad gateway', null, undefined, 42, []]) {
+        const ofBase = what === 'base' || what === 'description'
+
         for (const status of [413, 502, 500, 0]) {
           const outcome = saveOutcome(status, body, what)
           expect(outcome.saved, `${what} ${status}`).toBe(false)
-          expect(outcome.alert, `${what} ${status}`).toBe(what === 'base' || what === 'description' ? 'The knowledge base could not be saved.' : 'The document could not be saved.')
+          expect(outcome.alert, `${what} ${status}`).toBe(
+            status === 413 ? (ofBase ? 'The knowledge base could not be saved.' : 'The document could not be saved.') : ofBase ? BASE_UNANSWERED : DOCUMENT_UNANSWERED,
+          )
           expect(outcome.stale).toBe(false)
         }
       }
@@ -555,11 +573,11 @@ describe('the answers of a proxy that is not JSON', () => {
 
   it('take a delete without throwing', () => {
     for (const body of [html, 'x', null, undefined, 7]) {
-      expect(deleteOutcome(502, body)).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
+      expect(deleteOutcome(502, body)).toEqual({ deleted: false, alert: DELETE_UNANSWERED, stale: false })
       expect(deleteOutcome(413, body)).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
       expect(deleteOutcome(409, body)).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
       expect(deleteOutcome(404, body)).toEqual({ deleted: true, alert: null, stale: false })
-      expect(deleteOutcome(200, body)).toEqual({ deleted: false, alert: 'It could not be deleted.', stale: false })
+      expect(deleteOutcome(200, body)).toEqual({ deleted: false, alert: DELETE_UNANSWERED, stale: false })
     }
   })
 })
@@ -700,6 +718,11 @@ describe('addOutcome', () => {
     expect(addOutcome(422, html).alert).toBe('The documents could not be added.')
   })
 
+  // Fails without: a problem of no place said beside a place's own.
+  it('says a problem of a place and one of none each where it belongs', () => {
+    expect(addOutcome(422, { message: 'x', problems: { 0: { name: [TAKEN] }, documents: ['a', 'b'] } })).toEqual({ places: { 0: FILE_REFUSALS.held }, alert: 'a b' })
+  })
+
   it('says the sentences of the 404, the 413, the 403 and a session ended', () => {
     expect(addOutcome(404, { message: 'Not found.' }).alert).toBe('This knowledge base has been deleted since you opened it: nothing is added.')
     expect(addOutcome(413, html).alert).toBe('The files are too large together for one request: nothing is added. Choose fewer at a time.')
@@ -710,8 +733,14 @@ describe('addOutcome', () => {
 
   it("says a 409 in the server's sentence, and anything else the page's own", () => {
     expect(addOutcome(409, { message: "The library's tables are not there yet: run the migrations." }).alert).toBe("The library's tables are not there yet: run the migrations.")
-    expect(addOutcome(500, { message: 'SQLSTATE[HY000]: secret.' }).alert).toBe('The documents could not be added.')
-    expect(addOutcome(0, null).alert).toBe('The documents could not be added.')
+    expect(addOutcome(429, { message: 'Too Many Attempts.' }).alert).toBe('The documents could not be added.')
+  })
+
+  // Fails without: an upload that got no answer said as one that may have been made.
+  it('says of an upload with no answer that the documents may have been added', () => {
+    for (const [status, body] of NO_ANSWERS) {
+      expect(addOutcome(status, body), `${status}`).toEqual({ places: {}, alert: ADD_UNANSWERED })
+    }
   })
 
   it('takes a body that is HTML, a string, null or nothing at every status without throwing', () => {
@@ -720,7 +749,7 @@ describe('addOutcome', () => {
         expect(() => addOutcome(status, body), `${status}`).not.toThrow()
       }
       expect(addOutcome(413, body).alert).toBe('The files are too large together for one request: nothing is added. Choose fewer at a time.')
-      expect(addOutcome(502, body).alert).toBe('The documents could not be added.')
+      expect(addOutcome(502, body).alert).toBe(ADD_UNANSWERED)
       expect(addOutcome(409, body).alert).toBe('The documents could not be added.')
       expect(addOutcome(422, body).alert).toBe('The documents could not be added.')
     }
@@ -798,8 +827,19 @@ describe('orderOutcome', () => {
   it('says a 403 and a session ended, and any other failure as it is said of a move', () => {
     expect(orderOutcome(403, null).alert).toBe('You may not write the library of knowledge.')
     expect(orderOutcome(401, null).alert).toBe('Your session has ended: reload the page to save.')
-    expect(orderOutcome(500, { message: 'SQLSTATE secret' })).toEqual({ moved: false, reread: false, alert: 'The order could not be saved.' })
-    expect(orderOutcome(0, null).alert).toBe('The order could not be saved.')
+    expect(orderOutcome(419, null).alert).toBe('Your session has ended: reload the page to save.')
+    expect(orderOutcome(429, { message: 'Too Many Attempts.' }).alert).toBe('The order could not be saved.')
+  })
+
+  // Fails without: a move that got no answer said as one that may have been made, and the base read again after it.
+  it('says of a move with no answer that it may have been made, and reads again', () => {
+    for (const [status, body] of NO_ANSWERS) {
+      expect(orderOutcome(status, body), `${status}`).toEqual({
+        moved: false,
+        reread: true,
+        alert: 'No answer came: the order may have been saved. This page reads it again.',
+      })
+    }
   })
 
   it('takes a body that is HTML, a string, null or nothing without throwing', () => {
@@ -926,30 +966,6 @@ describe('what is said of the documents added and moved', () => {
 const HALF = String.fromCharCode(0xd800)
 const LOW = String.fromCharCode(0xdc00)
 
-describe('brokenText', () => {
-  it.each([
-    [`Hours${HALF}`, true],
-    [`${LOW}Hours`, true],
-    [`${LOW}${HALF}`, true],
-    ['😀 a whole pair', false],
-    ['plain', false],
-    ['', false],
-  ])('says whether %j holds half of a character: %s', (text, broken) => {
-    // Fails without: the surrogate regex of brokenText() in write.ts.
-    expect(brokenText(text)).toBe(broken)
-  })
-})
-
-describe('brokenFields', () => {
-  it("says the server's own sentence under each field that holds half of a character, and nothing under the others", () => {
-    // Fails without: the `${field} must be valid UTF-8` sentences of brokenFields() in write.ts.
-    expect(brokenFields({ name: `a${HALF}.txt`, text: 'sound' })).toEqual({ name: ['name must be valid UTF-8'], description: [], text: [] })
-    expect(brokenFields({ description: LOW })).toEqual({ name: [], description: ['description must be valid UTF-8'], text: [] })
-    expect(brokenFields({ name: 'a.txt', text: `x${HALF}` })).toEqual({ name: [], description: [], text: ['text must be valid UTF-8'] })
-    expect(brokenFields({ name: 'a', description: 'b', text: 'c' })).toEqual(NONE)
-  })
-})
-
 describe('brokenFile', () => {
   it('names a file whose name or text holds half of a character as the server would, and passes a sound one', () => {
     // Fails without: brokenFile() in write.ts.
@@ -977,31 +993,6 @@ describe('the failures of a write whose answer could not be read', () => {
       delete: 'The answer could not be read: it may be deleted.',
       order: 'The answer could not be read: the order may be saved. It is read again as it is now.',
     })
-  })
-
-  it('say that a save may be made, of a document and of a base, and nothing under the fields', () => {
-    // Fails without: the UnreadAnswer branch of saveFailure() in write.ts.
-    expect(saveFailure(new UnreadAnswer(200), 'document')).toEqual({ saved: false, fields: NONE, alert: UNREAD.document, stale: false })
-    expect(saveFailure(new UnreadAnswer(201), 'new-document').alert).toBe(UNREAD.document)
-    expect(saveFailure(new UnreadAnswer(201), 'base').alert).toBe(UNREAD.base)
-    expect(saveFailure(new UnreadAnswer(200), 'description').alert).toBe(UNREAD.base)
-  })
-
-  it('leave a refusal and no answer as saveOutcome says them', () => {
-    // Fails without: the ApiError branch (the 409 half) and the final `return saveOutcome(0, null, what)` (the failed-fetch half) in saveFailure() of write.ts.
-    const refusal = new ApiError(409, null, { message: STALE_DOCUMENT })
-    expect(saveFailure(refusal, 'document')).toEqual(saveOutcome(409, { message: STALE_DOCUMENT }, 'document'))
-    expect(saveFailure(new TypeError('Failed to fetch'), 'base')).toEqual(saveOutcome(0, null, 'base'))
-  })
-
-  it('say that documents may be added, that it may be deleted with "Read it again", and that the order is read again', () => {
-    // Fails without: the UnreadAnswer branches of addFailure(), deleteFailure() and orderFailure() in write.ts.
-    expect(addFailure(new UnreadAnswer(201))).toMatchObject({ places: {}, alert: UNREAD.add })
-    expect(deleteFailure(new UnreadAnswer(200))).toEqual({ deleted: false, alert: UNREAD.delete, stale: true })
-    expect(orderFailure(new UnreadAnswer(200))).toMatchObject({ reread: true, alert: UNREAD.order })
-    expect(addFailure(new TypeError('x'))).toEqual(addOutcome(0, null))
-    expect(deleteFailure(new ApiError(404, null, null))).toEqual(deleteOutcome(404, null))
-    expect(orderFailure(new TypeError('x'))).toEqual(orderOutcome(0, null))
   })
 })
 
@@ -1098,7 +1089,7 @@ describe('renameOutcome', () => {
   })
 
   it('says a problem of the name under it, a name held in the alert, and offers to read again after a stale or fixed refusal or a 404', () => {
-    // Fails without: the 422, 409 and 404 branches of renameOutcome() and the UnreadAnswer branch of renameFailure() in write.ts.
+    // Fails without: the 422, 409 and 404 branches of renameOutcome() in write.ts.
     expect(renameOutcome(422, { message: 'The knowledge has problems.', problems: { name: ['name must be …'] } })).toMatchObject({ renamed: false, problems: ['name must be …'], alert: null, reread: false })
     expect(renameOutcome(422, { message: 'The knowledge has problems.', problems: { stamp: ['stamp must be an integer'] } })).toMatchObject({ problems: [], alert: 'stamp must be an integer' })
     expect(renameOutcome(422, { message: 'The knowledge has problems.' })).toMatchObject({ problems: [], alert: 'The knowledge has problems.' })
@@ -1107,10 +1098,25 @@ describe('renameOutcome', () => {
     expect(renameOutcome(409, { message: RENAME.fixed })).toMatchObject({ alert: RENAME.fixed, reread: true })
     expect(renameOutcome(404, { message: 'Not found.', gone: 'base' })).toMatchObject({ alert: RENAME.gone, reread: true })
     expect(renameOutcome(403, null).alert).toBe(WRITE.notAllowed)
-    expect(renameOutcome(500, { message: 'SQLSTATE secret' }).alert).toBe('It could not be renamed.')
-    expect(renameFailure(new UnreadAnswer(200))).toEqual({ renamed: false, name: null, problems: [], alert: 'The answer could not be read: it may be renamed.', reread: true })
-    expect(renameFailure(new ApiError(409, null, { message: RENAME.fixed }))).toMatchObject({ alert: RENAME.fixed, reread: true })
-    expect(renameFailure(new Error('offline')).alert).toBe('It could not be renamed.')
+    expect(renameOutcome(422, null).alert).toBe('It could not be renamed.')
+
+    for (const [status, body] of [[409, null], [413, { message: 'Too large.' }], [429, { message: 'Too Many Attempts.' }]] as const) {
+      expect(renameOutcome(status, body), String(status)).toEqual({ renamed: false, name: null, problems: [], alert: 'It could not be renamed.', reread: false })
+    }
+  })
+
+  // Fails without: a problem of no field said beside the name's own.
+  it('says a problem of the name and one of no field each in its place', () => {
+    const problems = { name: ['name must be one thing'], stamp: ['a', 'b'] }
+
+    expect(renameOutcome(422, { message: 'The knowledge has problems.', problems })).toEqual({ renamed: false, name: null, problems: ['name must be one thing'], alert: 'a b', reread: false })
+  })
+
+  // Fails without: a rename that got no answer said as one that may have been made.
+  it('says of a rename with no answer that it may have been made', () => {
+    for (const [status, body] of NO_ANSWERS) {
+      expect(renameOutcome(status, body), `${status}`).toEqual({ renamed: false, name: null, problems: [], alert: RENAME_UNANSWERED, reread: false })
+    }
   })
 
   it('says a base deleted since it was opened in its own words, whatever the server said, and offers to read again', () => {

@@ -9,6 +9,7 @@ import RowFacts from '../components/RowFacts.vue'
 import { resultWords } from '../evaluation'
 import { EVALUATION_STATUS } from '../evaluations/names'
 import { date, evaluationCost, figure } from '../format'
+import { evaluationsPlace } from '../navigation'
 import { useResource } from '../resource'
 import { given } from '../plain'
 import { flowChoices, keepsFocus, ROW } from '../rows'
@@ -40,7 +41,7 @@ watch(() => route.query, () => (flow.value = given(route.query, 'flow')), { imme
 const flowOptions = computed(() => flowChoices(flowsData.value?.flows ?? [], flow.value))
 
 function show(): void {
-  void router.push({ name: 'evaluations', query: flow.value === '' ? {} : { flow: flow.value } })
+  void router.push(evaluationsPlace(flow.value))
 }
 
 /** Under a row's result: why an evaluation ended in an error, when that was said. An abandoned one says so in its result. */

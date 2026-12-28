@@ -16,6 +16,7 @@ const { mount } = mountsApps()
 const number = (key: string): Field => ({ key, label: key, kind: 'number' })
 const model: Field = { key: 'model', label: 'Model', kind: 'choice', options: 'models' }
 const registry = {
+  nodes: [],
   models: ['m'],
   providers: [],
   model_details: [{ model: 'm', provider: null, temperature: 2, by_sdk: false, off: false }],

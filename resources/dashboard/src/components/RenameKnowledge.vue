@@ -2,10 +2,10 @@
 import { focusDrawn } from '../navigation'
 import { formLabelClass, helpClass, tallNameInputClass, wrapClass } from '../style'
 import { computed, nextTick, ref, useId } from 'vue'
-import { put } from '../api'
+import { outcomeOfSend, put } from '../api'
 import { borderOf } from './fields/style'
-import { brokenFields, RENAME, renameBody, renameFailure, renameOutcome, WRITE } from '../knowledge/write'
-import { nameRefusal } from '../writing'
+import { RENAME, RENAME_UNREAD, renameBody, renameOutcome, WRITE } from '../knowledge/write'
+import { brokenNamed, nameRefusal } from '../writing'
 import { useModal } from './modal'
 import DialogAlert from './DialogAlert.vue'
 import ModalDialog from './ModalDialog.vue'
@@ -57,7 +57,7 @@ async function submit(): Promise<void> {
   alert.value = null
   problems.value = []
 
-  const refused = nameRefusal(name.value) === null ? brokenFields({ name: name.value }).name : [RENAME.newName]
+  const refused = nameRefusal(name.value) === null ? brokenNamed({ name: name.value }).name : [RENAME.newName]
 
   if (refused.length > 0) {
     problems.value = refused
@@ -68,13 +68,7 @@ async function submit(): Promise<void> {
 
   busy.value = true
   reread.value = false
-  let outcome: ReturnType<typeof renameOutcome>
-
-  try {
-    outcome = renameOutcome(200, await put<unknown>(`knowledge-rows/${row.value.id}/name`, renameBody(name.value, row.value.stamp)))
-  } catch (error) {
-    outcome = renameFailure(error)
-  }
+  const outcome = await outcomeOfSend(() => put(`knowledge-rows/${row.value.id}/name`, renameBody(name.value, row.value.stamp)), renameOutcome, 200, RENAME_UNREAD)
 
   busy.value = false
 

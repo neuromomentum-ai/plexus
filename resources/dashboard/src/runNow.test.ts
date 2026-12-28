@@ -70,6 +70,9 @@ describe('runOutcome', () => {
     // A 4xx the route does not make says the run was not asked for, which is true of it.
     expect(runOutcome(429, { message: 'Too Many Attempts.' })).toEqual({ run: null, alert: RUN_NOW.failed, refused: false, again: false })
     expect(runOutcome(409, { message: 'Conflict' })).toEqual({ run: null, alert: RUN_NOW.failed, refused: false, again: false })
+    expect(runOutcome(409, null).alert).toBe(RUN_NOW.failed)
+    expect(runOutcome(413, { message: 'Too large.' }).alert).toBe(RUN_NOW.failed)
+    expect(runOutcome(422, null).alert).toBe(RUN_NOW.failed)
     expect(runOutcome(503, { message: 'Nothing now.', reason: 5 })).toEqual(lost)
   })
 
@@ -97,7 +100,6 @@ describe('runOutcome', () => {
     expect(runOutcome(401, null).alert).toBe(RUN_NOW.sessionEnded)
     expect(runOutcome(419, null).alert).toBe(RUN_NOW.sessionEnded)
     expect(runOutcome(404, null).alert).toBe('The flow is no longer here.')
-    expect(runOutcome(202, {})).toEqual({ run: null, alert: RUN_NOW.failed, refused: false, again: false })
   })
 
   it('says the route\'s own 500 as it is: the run was not asked for', () => {
@@ -115,6 +117,8 @@ describe('runOutcome', () => {
     expect(runOutcome(500, null)).toEqual(lost)
     expect(runOutcome(500, { message: 'Server Error' })).toEqual(lost)
     expect(runOutcome(503, null)).toEqual(lost)
+    expect(runOutcome(202, {})).toEqual(lost)
+    expect(runOutcome(200, null)).toEqual(lost)
   })
 })
 

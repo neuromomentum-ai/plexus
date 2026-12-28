@@ -190,6 +190,24 @@ class KnowledgeLibraryTest extends TestCase
         ], $saved);
     }
 
+    // Fails without: the catch in SaveTime::spelled(), so a time that cannot be read is passed over in saved_at
+    public function test_a_stored_time_that_cannot_be_read_is_passed_over_in_when_a_base_was_saved()
+    {
+        if (config('database.connections.testing.driver') !== 'sqlite') {
+            // MariaDB and MySQL refuse to store such a value in a timestamp column, so no row can hold it there.
+            $this->markTestSkipped('Only SQLite stores a timestamp that is no time.');
+        }
+        $base = $this->base('faq', [['a.txt', 'x']]);
+        DB::table('plexus_knowledge_bases')->where('id', $base->getKey())->update(['updated_at' => 'not a time']);
+        DB::table('plexus_knowledge_documents')->update(['updated_at' => '2026-01-02 11:00:00']);
+
+        $this->assertSame('2026-01-02T11:00:00+00:00', (new KnowledgeLibrary)->bases()[0]->savedAt);
+
+        DB::table('plexus_knowledge_documents')->update(['updated_at' => 'not a time']);
+
+        $this->assertNull((new KnowledgeLibrary)->bases()[0]->savedAt);
+    }
+
     public function test_a_base_is_authored_by_whoever_saved_it_last_a_documents_save_among_them()
     {
         Carbon::setTestNow('2026-12-03 10:00:00');
@@ -1288,7 +1306,7 @@ class KnowledgeLibraryTest extends TestCase
         ];
     }
 
-    // Fails without: $latest in $row->setUpdatedAt(self::after($row->freshTimestamp(), $latest)); in place of the row's own stamp (KnowledgeLibrary::stamped)
+    // Fails without: the base's latest stamp, not the written row's own, given to SaveTime::save() (KnowledgeLibrary)
     #[DataProvider('writesInTheSecondRead')]
     public function test_a_write_in_the_second_a_page_read_moves_the_latest_stamp_so_a_base_deleted_from_that_reading_is_stale(\Closure $write)
     {

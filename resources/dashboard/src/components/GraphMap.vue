@@ -18,6 +18,8 @@ const props = defineProps<{
   flowing?: string | null
   /** The nodes the run visited more than once, with how many times. */
   visits?: Map<string, number>
+  /** The nodes that failed, each with the triangle above it. */
+  failed?: Set<string>
   /** On a phone the box is as low as its drawing needs, in place of its one height. */
   low?: boolean
 }>()
@@ -78,6 +80,7 @@ watch(
         :running="running"
         :flowing="flowing"
         :visits="visits"
+        :failed="failed"
         :open-key="null"
         @select="(id) => emit('select', id)"
       />

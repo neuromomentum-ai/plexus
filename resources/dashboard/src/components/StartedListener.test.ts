@@ -302,6 +302,15 @@ describe('StartedListener', () => {
     expect(buttonsOf(root).map((button) => [trimmedWords(button), button.classList.contains('primary-action')])).toEqual([['Turn on', false], ['Turn off', false]])
   })
 
+  // Fails without: the classes of the plain buttons and of the filled one, in their order.
+  it('draws the plain buttons and the one that asks for more alike, and the filled one filled', () => {
+    const { root } = draw()
+    const plain = 'h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink'
+
+    expect(buttonsOf(root).map((button) => button.className)).toEqual(['h-8 primary-action px-3', plain])
+    expect(root.querySelector('ul + p button')!.className).toBe(plain)
+  })
+
   // Fails without: the sentence for one who may not, under the mode's part, and left out while the fields differ, for the command is refused there too.
   it('tells one who may not set it who may and with which command, and still shows what was recorded', async () => {
     const { root, props } = draw({ may: false })

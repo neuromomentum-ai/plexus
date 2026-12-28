@@ -10,9 +10,7 @@ use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Runs\WaitKind;
 use NeuroMomentum\Plexus\Support\Lengths;
-use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\RememberedTables;
-use Throwable;
 
 /**
  * One wait of a run at a node: what it waits for (`kind`, a WaitKind), until when (`due_at`), and once closed the
@@ -169,15 +167,7 @@ class Wait extends Model
      */
     public static function tableThere(): bool
     {
-        return RememberedTables::there('plexus:waits-table', function () {
-            try {
-                return PlexusConfig::schema()->hasTable((new self)->getTable());
-            } catch (Throwable $e) {
-                report($e);
-
-                return false;
-            }
-        });
+        return RememberedTables::tableThere('plexus:waits-table', self::class);
     }
 
     protected function casts(): array

@@ -1,4 +1,6 @@
 /** What can be chosen at a node: the run's input, each node that can have run before it and the step before, by the graph alone. */
+import { ON_FAILURE } from '../components/fields/values'
+import { FAILURE_PORT } from '../graph/shape'
 import type { Graph } from '../graph/edit'
 import { nodeIds, typeWords } from '../graph/shape'
 import type { Given, GraphNode, PieceState, TypedName } from '../types'
@@ -47,6 +49,20 @@ function triggerOf(graph: Graph): GraphNode | null {
 
 /** What a node gives; null where its type says nothing or the check has not answered yet. */
 export const givenOf = (node: GraphNode | undefined): Given[] | null => node?.gives ?? null
+
+/** What a step left by its failure gives the step after it. */
+const FAILURE: Given[] = [
+  { path: 'failure', type: 'string' },
+  { path: 'error', type: 'string' },
+]
+
+/** Whether a failed run of the node goes on by its port `error`: it is set so and has the port. */
+const leaves = (node: GraphNode | undefined): boolean => node !== undefined && node.config[ON_FAILURE] === FAILURE_PORT && node.ports.includes(FAILURE_PORT)
+
+/** What a node gives by every port but the failure's. */
+function ownOf(node: GraphNode | undefined): Given[] | null {
+  return givenOf(node)?.filter((row) => row.added !== true) ?? null
+}
 
 /** The ids each id can be reached from in one step, or reaches in one step, in the edges' order. */
 function neighbours(graph: Graph, back: boolean): Map<string, string[]> {
@@ -97,28 +113,36 @@ export function onEveryWay(graph: Graph, node: string, id: string): boolean {
   return !reached(neighbours(graph, false), trigger.id, node).has(id)
 }
 
-/** The nodes the step before stops at: walking back, a node that gives nothing is passed through, each node once. */
-export function stepBefore(graph: Graph, id: string): string[] {
-  const before = neighbours(graph, true)
+/** A node the step before stops at, and whether it is reached by its failure. */
+export interface Stop {
+  id: string
+  failed: boolean
+}
+
+/** The nodes the step before stops at: walking back, a node that gives nothing is passed through, each node once for each side. */
+export function stepBefore(graph: Graph, id: string): Stop[] {
+  const into = (at: string) => graph.edges.filter((edge) => edge.to === at)
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
   const passed = new Set<string>()
-  const stops: string[] = []
-  const walk = [...(before.get(id) ?? [])]
+  const stops: Stop[] = []
+  const walk = into(id)
 
   while (walk.length > 0) {
-    const at = walk.shift()!
+    const edge = walk.shift()!
+    const node = nodes.get(edge.from)
+    const failed = edge.port === FAILURE_PORT && leaves(node)
+    const side = `${edge.from} ${failed}`
 
-    if (passed.has(at)) {
+    if (passed.has(side)) {
       continue
     }
 
-    passed.add(at)
-    const given = givenOf(nodes.get(at))
+    passed.add(side)
 
-    if (given !== null && given.length === 0) {
-      walk.push(...(before.get(at) ?? []))
+    if (!failed && ownOf(node)?.length === 0) {
+      walk.push(...into(edge.from))
     } else {
-      stops.push(at)
+      stops.push({ id: edge.from, failed })
     }
   }
 
@@ -166,19 +190,20 @@ function lastOf(graph: Graph, id: string, trigger: GraphNode | null): Source | n
   const source = { key: 'last', heading: 'The step before', mayNotRun: false }
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
   const stops = stepBefore(graph, id)
-  const silent = stops.find((stop) => givenOf(nodes.get(stop)) === null)
+  const givenBy = (stop: Stop): Given[] | null => (stop.failed ? FAILURE : ownOf(nodes.get(stop.id)))
+  const silent = stops.find((stop) => givenBy(stop) === null)
 
   if (stops.length === 0) {
     return null
   }
 
   if (silent !== undefined) {
-    const sentence = silent === trigger?.id ? NAMES_NO_FIELD : SAYS_NOTHING
+    const sentence = silent.id === trigger?.id ? NAMES_NO_FIELD : SAYS_NOTHING
 
     return { ...source, rows: [], byHand: { sentence, prefix: 'last.' } }
   }
 
-  const [first, ...others] = stops.map((stop) => unlisted(givenOf(nodes.get(stop))!))
+  const [first, ...others] = stops.map((stop) => unlisted(givenBy(stop)!))
   const rows = first!.flatMap((row): Given[] => {
     const same = others.map((given) => given.find((other) => other.path === row.path))
 
@@ -209,6 +234,9 @@ export function sourcesFor(graph: Graph, id: string, kept: readonly TypedName[] 
       const node = nodes.get(at)!
       const given = givenOf(node)
 
+      // A type that says nothing still gives its failure; one that says it has the two rows from the check.
+      const rows = given ?? (leaves(node) ? FAILURE : [])
+
       if (given !== null && given.length === 0) {
         return []
       }
@@ -217,7 +245,7 @@ export function sourcesFor(graph: Graph, id: string, kept: readonly TypedName[] 
         {
           key: at,
           heading: `${at}, ${aType(node.type)}`,
-          rows: given === null ? [] : rowsOf(given, `nodes.${at}.`),
+          rows: rowsOf(rows, `nodes.${at}.`),
           byHand: given === null ? { sentence: SAYS_NOTHING, prefix: `nodes.${at}.` } : null,
           mayNotRun: at === id || !onEveryWay(graph, at, id),
         },

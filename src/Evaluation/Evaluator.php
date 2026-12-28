@@ -24,6 +24,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Shown;
+use NeuroMomentum\Plexus\Support\UtcSeconds;
 use NeuroMomentum\Plexus\Versions\Pins;
 
 /**
@@ -588,7 +589,7 @@ class Evaluator
     public static function comparisonWith(Evaluation $base, Evaluation $evaluation): array
     {
         // The base's case set is kept beside it: a comparison across two sets compares different questions.
-        return ['with' => $base->getKey(), 'cases_hash' => $base->cases_hash, 'drawn_at' => now()->utc()->toIso8601String()] + Compare::between(
+        return ['with' => $base->getKey(), 'cases_hash' => $base->cases_hash, 'drawn_at' => UtcSeconds::withOffset(now())] + Compare::between(
             Compare::rates($base->resultsForGate()),
             Compare::rates($evaluation->resultsForGate()),
         );
@@ -638,7 +639,7 @@ class Evaluator
             // Anything but done is an error: a run that did not finish proves nothing, so it never counts as a pass.
             // A run past its time limit is one of them: an error, not a miss, since its reply was never judged.
             if ($run->status !== RunStatus::DONE) {
-                return $this->store($evaluation, $case, $index, $run, PlayResult::ERROR, $run->error ?? "the run ended as {$run->status}", null, false);
+                return $this->store($evaluation, $case, $index, $run, PlayResult::ERROR, $run->errorSaid() ?? "the run ended as {$run->status}", null, false);
             }
             // A list of arrays, one per turn: a run that is done always has an output, but a check must never meet a null.
             $outputs[] = is_array($run->output) ? $run->output : [];

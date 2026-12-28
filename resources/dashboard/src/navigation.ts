@@ -326,6 +326,9 @@ export function useMedia(query: string): Ref<boolean> {
 /** The canvas of one version of a flow. */
 export const canvasPlace = (slug: string, number: number | string): { name: 'canvas'; params: { slug: string; number: string } } => ({ name: 'canvas', params: { slug, number: String(number) } })
 
+/** The list of evaluations, of one flow where a slug is given. */
+export const evaluationsPlace = (slug: string): { name: 'evaluations'; query: Record<string, string> } => ({ name: 'evaluations', query: slug === '' ? {} : { flow: slug } })
+
 export const evaluationPlace = (id: number): { name: 'evaluation'; params: { id: string } } => ({ name: 'evaluation', params: { id: String(id) } })
 
 /** A row removed from the list itself, which the page holds: `moved` tells the page, and the focus goes to the button that adds a row (a ref or its id), once it is drawn. */

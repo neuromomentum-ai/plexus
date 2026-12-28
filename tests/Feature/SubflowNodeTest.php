@@ -603,6 +603,22 @@ class SubflowNodeTest extends TestCase
         $this->assertHolds(['run' => $this->calledBy($run)->getKey(), 'failure' => 'node', 'error' => 'RuntimeException: No paper.'], $step->output);
     }
 
+    // Fails without: a run a step of the type `fail` ended read as one that failed, with its `ended` and its message
+    public function test_the_caller_goes_on_by_failed_when_the_called_flow_ends_by_fail(): void
+    {
+        $this->activated('customer-note', [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'stop', 'type' => 'fail', 'config' => ['message' => 'No paper.']],
+        ], [['from' => 'start', 'port' => 'out', 'to' => 'stop']]);
+        $this->thanks();
+
+        $run = $this->thank();
+
+        $step = $this->noteOf($run);
+        $this->assertSame(['failed', 'It failed.'], [$step->port, $run->output['text']]);
+        $this->assertHolds(['run' => $this->calledBy($run)->getKey(), 'failure' => 'ended', 'error' => 'No paper.'], $step->output);
+    }
+
     // Fails without: the port refused, with the fence that refused and what its flow says of it
     public function test_the_caller_goes_on_by_refused_when_the_called_flows_fences_refuse(): void
     {

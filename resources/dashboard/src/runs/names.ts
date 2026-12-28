@@ -14,8 +14,12 @@ export const STATUS_OPTIONS: readonly { value: string; words: string }[] = [
   { value: RUN_STATUS.refused, words: 'Refused' },
 ]
 
-/** What the runs' filter offers: the statuses, then two more readings of a run that the API filters by. */
-export const STATUS_FILTERS: readonly { value: string; words: string }[] = [...STATUS_OPTIONS, { value: 'expired', words: 'Expired' }, { value: 'unwell', words: 'Did not end well' }]
+/** What the runs' filter offers: the statuses, with three more readings of a run that the API filters by. */
+export const STATUS_FILTERS: readonly { value: string; words: string }[] = [
+  ...STATUS_OPTIONS.flatMap((one) => (one.value === RUN_STATUS.done ? [one, { value: 'done_failed_step', words: 'Done, a step failed' }] : [one])),
+  { value: 'expired', words: 'Expired' },
+  { value: 'unwell', words: 'Did not end well' },
+]
 
 /** Whether a run of this status has not ended: it waits on the queue, waits for an answer, a time or a called run, or is being played. */
 export function unended(status: string): boolean {

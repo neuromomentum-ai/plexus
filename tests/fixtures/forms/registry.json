@@ -105,6 +105,32 @@
                     "kind": "schema",
                     "help": "What the model must answer, as named fields. A condition and a text after this node can read each of them."
                 }
+            ],
+            "failure": [
+                {
+                    "key": "try_again",
+                    "label": "Try again",
+                    "kind": "choice",
+                    "help": "Only a failure that can pass is tried again: a provider's error or an answer that does not fit. Each try counts in the run's budget. A tool the agent already called may be called again.",
+                    "options": {
+                        "never": "Never",
+                        "once": "Once",
+                        "twice": "Twice",
+                        "three": "Three times"
+                    },
+                    "default": "never"
+                },
+                {
+                    "key": "on_failure",
+                    "label": "Then",
+                    "kind": "choice",
+                    "help": "The next step is given what failed: failure and error.",
+                    "options": {
+                        "end": "End the run as failed",
+                        "error": "Leave by the port error"
+                    },
+                    "default": "end"
+                }
             ]
         },
         {
@@ -150,6 +176,19 @@
                     ],
                     "none": "Nobody",
                     "help": "The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason."
+                }
+            ],
+            "failure": [
+                {
+                    "key": "on_failure",
+                    "label": "Then",
+                    "kind": "choice",
+                    "help": "The next step is given what failed: failure and error.",
+                    "options": {
+                        "end": "End the run as failed",
+                        "error": "Leave by the port error"
+                    },
+                    "default": "end"
                 }
             ]
         },
@@ -238,6 +277,32 @@
                         "cut": "the reply is cut short"
                     }
                 }
+            ],
+            "failure": [
+                {
+                    "key": "try_again",
+                    "label": "Try again",
+                    "kind": "choice",
+                    "help": "Only a failure that can pass is tried again: a provider's error or an answer that does not fit. Each try counts in the run's budget.",
+                    "options": {
+                        "never": "Never",
+                        "once": "Once",
+                        "twice": "Twice",
+                        "three": "Three times"
+                    },
+                    "default": "never"
+                },
+                {
+                    "key": "on_failure",
+                    "label": "Then",
+                    "kind": "choice",
+                    "help": "The next step is given what failed: failure and error.",
+                    "options": {
+                        "end": "End the run as failed",
+                        "error": "Leave by the port error"
+                    },
+                    "default": "end"
+                }
             ]
         },
         {
@@ -251,7 +316,8 @@
                     "kind": "cases",
                     "help": "Tried in order. The first that holds names the port the run leaves by. Required."
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "delay",
@@ -270,7 +336,23 @@
                     "required": true,
                     "help": "How long the run waits, from 1 minute to 30 days. Required."
                 }
-            ]
+            ],
+            "failure": []
+        },
+        {
+            "type": "fail",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "message",
+                    "label": "Message",
+                    "kind": "long_text",
+                    "help": "The run ends as failed with this text.",
+                    "template": true
+                }
+            ],
+            "failure": []
         },
         {
             "type": "guard",
@@ -291,6 +373,19 @@
                     "help": "The text to guard, a template that is {{ last.text }} when left empty.",
                     "template": true,
                     "default": "{{ last.text }}"
+                }
+            ],
+            "failure": [
+                {
+                    "key": "on_failure",
+                    "label": "Then",
+                    "kind": "choice",
+                    "help": "The next step is given what failed: failure and error.",
+                    "options": {
+                        "end": "End the run as failed",
+                        "error": "Leave by the port error"
+                    },
+                    "default": "end"
                 }
             ]
         },
@@ -362,6 +457,32 @@
                     "help": "Knowledge bases whose documents go after the rubric, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it.",
                     "options": "knowledge"
                 }
+            ],
+            "failure": [
+                {
+                    "key": "try_again",
+                    "label": "Try again",
+                    "kind": "choice",
+                    "help": "Only a failure that can pass is tried again: a provider's error or an answer that does not fit. Each try counts in the run's budget.",
+                    "options": {
+                        "never": "Never",
+                        "once": "Once",
+                        "twice": "Twice",
+                        "three": "Three times"
+                    },
+                    "default": "never"
+                },
+                {
+                    "key": "on_failure",
+                    "label": "Then",
+                    "kind": "choice",
+                    "help": "The next step is given what failed: failure and error.",
+                    "options": {
+                        "end": "End the run as failed",
+                        "error": "Leave by the port error"
+                    },
+                    "default": "end"
+                }
             ]
         },
         {
@@ -383,7 +504,8 @@
                     "kind": "values",
                     "help": "Extra named values of the answer. The names text, fixed, ended_at and route are the output's own and may not be used."
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "subflow",
@@ -402,7 +524,8 @@
                     "label": "Input",
                     "kind": "given"
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "tool",
@@ -422,6 +545,32 @@
                     "kind": "arguments",
                     "help": "The arguments the tool takes, as the tool names them. Each reaches the tool as a text."
                 }
+            ],
+            "failure": [
+                {
+                    "key": "try_again",
+                    "label": "Try again",
+                    "kind": "choice",
+                    "help": "Each try counts in the run's budget. A tool that already did part of its work does it again.",
+                    "options": {
+                        "never": "Never",
+                        "once": "Once",
+                        "twice": "Twice",
+                        "three": "Three times"
+                    },
+                    "default": "never"
+                },
+                {
+                    "key": "on_failure",
+                    "label": "Then",
+                    "kind": "choice",
+                    "help": "The next step is given what failed: failure and error.",
+                    "options": {
+                        "end": "End the run as failed",
+                        "error": "Leave by the port error"
+                    },
+                    "default": "end"
+                }
             ]
         },
         {
@@ -435,7 +584,8 @@
                     "kind": "fields",
                     "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "trigger.event",
@@ -461,7 +611,8 @@
                     "kind": "number",
                     "help": "Seconds, from 1 to 3600. Events with one subject within them make one run, with the fields of the latest. It gathers only when your application's code gives the event a subject. Left empty, each event makes a run."
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "trigger.flow",
@@ -499,7 +650,8 @@
                     "kind": "conditions",
                     "help": "At most ten, all of which must hold. With none, every ending counts."
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "trigger.mail",
@@ -519,7 +671,8 @@
                     "kind": "conditions",
                     "help": "At most ten, all of which must hold. With none, every mail counts."
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "trigger.manual",
@@ -532,7 +685,8 @@
                     "kind": "fields",
                     "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "trigger.record",
@@ -569,7 +723,8 @@
                     "kind": "number",
                     "help": "Seconds, from 1 to 3600. Events of one record within them make one run, with the fields of the latest. Left empty, each event makes a run."
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "trigger.schedule",
@@ -582,7 +737,8 @@
                     "kind": "fields",
                     "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
                 }
-            ]
+            ],
+            "failure": []
         },
         {
             "type": "trigger.webhook",
@@ -595,7 +751,8 @@
                     "kind": "fields",
                     "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
                 }
-            ]
+            ],
+            "failure": []
         }
     ],
     "tools": [

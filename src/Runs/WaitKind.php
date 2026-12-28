@@ -16,4 +16,7 @@ final class WaitKind
 
     /** The end of a run this one called. */
     public const string RUN = 'run';
+
+    /** Every kind a wait's row can hold, in the order the waits' filter names them. */
+    public const array ALL = [self::PERSON, self::TIME, self::RUN];
 }

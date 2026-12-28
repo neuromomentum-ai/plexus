@@ -1,7 +1,7 @@
 import { effectScope, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
-import { layoutWords, useLayoutSave } from './save'
+import { layoutTroubled, layoutWords, useLayoutSave } from './save'
 import { flush } from '../testing'
 
 const put = vi.hoisted(() => vi.fn())
@@ -97,8 +97,9 @@ describe('useLayoutSave', () => {
     [403, 'refused'],
     [419, 'ended'],
     [422, 'failed'],
-    [500, 'failed'],
-    [0, 'failed'],
+    [500, 'lost'],
+    [503, 'lost'],
+    [0, 'lost'],
   ] as const)('reads a %i as %s', async (status, state) => {
     const layout = saver()
     scope = layout.scope
@@ -119,7 +120,7 @@ describe('useLayoutSave', () => {
     expect(layout.state.value).toBe('saving')
     await requests[1]!.answer(500)
 
-    expect(layout.state.value).toBe('failed')
+    expect(layout.state.value).toBe('lost')
   })
 
   it('is saved when the last arrangement was stored, though an earlier one failed', async () => {
@@ -141,7 +142,7 @@ describe('useLayoutSave', () => {
 
     layout.save(at(1))
     await requests[0]!.answer(500)
-    expect(layout.state.value).toBe('failed')
+    expect(layout.state.value).toBe('lost')
 
     layout.save(at(2))
     expect(layout.state.value).toBe('saving')
@@ -236,6 +237,14 @@ describe('layoutWords', () => {
       refused: 'You may not save a layout: it is shown as you arranged it, and not stored.',
       ended: 'Your session has ended: reload the page to save a layout.',
       failed: 'The layout could not be saved.',
+      lost: 'No answer came: the layout may have been saved. Reload the page before saving it again.',
     })
+  })
+})
+
+describe('layoutTroubled', () => {
+  // Fails without: the lost answer among the states the canvas draws in the failing tone.
+  it('is true of each state in which the layout is not known to be stored', () => {
+    expect(Object.keys(layoutWords).filter((state) => layoutTroubled(state as keyof typeof layoutWords))).toEqual(['refused', 'ended', 'failed', 'lost'])
   })
 })

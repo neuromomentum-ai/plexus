@@ -10,6 +10,20 @@ final class Fields
     /** The kinds that hold fields of their own, which hold no group or rows in turn. */
     private const HOLDERS = ['group', 'rows'];
 
+    /** @return list<array<string, mixed>> the form of a type, none where it is no `Node` or its form throws */
+    public static function formOf(NodeType $type): array
+    {
+        if (! $type instanceof Node) {
+            return [];
+        }
+
+        try {
+            return $type->form();
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
     /**
      * Why the dashboard cannot draw these fields, one sentence each, in the fields' order. $whose names their owner,
      * as `guard withhold` or `check shop.rules`. $taken are the keys that owner keeps for itself, which no field at the
@@ -21,9 +35,32 @@ final class Fields
      */
     public static function problems(array $fields, string $whose, array $taken = []): array
     {
-        $owner = str_starts_with($whose, 'guard ') ? 'the guard node itself' : 'the check itself';
+        return array_map(fn (string $problem) => self::sentence($whose, $problem), self::problemsOf($fields, $taken, self::ownerOf($whose)));
+    }
 
-        return array_map(fn (string $problem) => "The fields of the {$whose}: {$problem}.", self::problemsOf($fields, $taken, $owner));
+    /** The sentence of a key that the owner of the fields keeps for itself. */
+    public static function taken(string $key, string $whose): string
+    {
+        return self::sentence($whose, self::keptBy($key, self::ownerOf($whose)));
+    }
+
+    private static function ownerOf(string $whose): string
+    {
+        return match (true) {
+            str_starts_with($whose, 'guard ') => 'the guard node itself',
+            str_starts_with($whose, 'node type ') => 'the step itself',
+            default => 'the check itself',
+        };
+    }
+
+    private static function keptBy(string $key, string $owner): string
+    {
+        return "{$key} is a key of {$owner}";
+    }
+
+    private static function sentence(string $whose, string $problem): string
+    {
+        return "The fields of the {$whose}: {$problem}.";
     }
 
     /**
@@ -65,7 +102,7 @@ final class Fields
                 $problems[] = "{$key} is named twice";
             }
             if (in_array($key, $taken, true)) {
-                $problems[] = "{$key} is a key of {$owner}";
+                $problems[] = self::keptBy($key, $owner);
             }
             $seen[] = $key;
             if ($kind === 'choice' && (! is_array($field['options'] ?? null) || $field['options'] === [])) {

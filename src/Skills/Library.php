@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Skills;
 use Illuminate\Database\QueryException;
 use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Support\SaveTime;
 use Symfony\Component\Yaml\Yaml;
 use Throwable;
 
@@ -190,19 +191,9 @@ class Library
             problem: $problems === [] ? null : implode('; ', $problems),
             hidden: $hidden,
             author: $row->author,
-            savedAt: self::savedAt($row),
+            savedAt: SaveTime::spelled($row),
             id: is_int($row->getKey()) ? $row->getKey() : null,
         );
-    }
-
-    /** When the row was saved last, ISO 8601 in UTC; null when the stored value cannot be read as a time, never thrown. */
-    private static function savedAt(Skill $row): ?string
-    {
-        try {
-            return $row->updated_at?->copy()->utc()->toIso8601String();
-        } catch (Throwable) {
-            return null;
-        }
     }
 
     /** @return list<LibrarySkill> the skills of every SKILL.md directory, path by path, each path's in name order */

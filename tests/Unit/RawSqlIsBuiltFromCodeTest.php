@@ -26,16 +26,14 @@ class RawSqlIsBuiltFromCodeTest extends TestCase
         'Dashboard/Resources/ThreadResource.php::bound' => 1,
         // lastTurnSql(), as in bound(); nothing else is put in it.
         'Dashboard/Resources/ThreadResource.php::counted' => 1,
-        // $bytes: the copies' name column the grammar wraps, cast to binary on MariaDB and MySQL; the names are bound by whereIn.
-        'Dashboard/Resources/KnowledgeResource.php::holders' => 2,
-        // $bytes, as in KnowledgeResource::holders().
-        'Dashboard/Resources/SkillResource.php::heldByName' => 2,
         // $column() and $order: the evaluations' column names the grammar wraps, with desc and asc the code writes.
         'Dashboard/Resources/VersionResource.php::firstOf' => 1,
         // Trigger::words(), the words the code writes for its kinds; MySQL reads each group's last entry alone only with them in the statement.
         'Dashboard/Resources/TriggersResource.php::last' => 1,
         // A cache store's lock (a LockProvider), not SQL.
         'Fences/Breaker.php::count' => 1,
+        // $bytes and $id: the copies' name column, cast to binary on MariaDB and MySQL, and their id, both wrapped by the grammar; the names are bound by whereIn.
+        'VersionCopies.php::counted' => 3,
     ];
 
     /** The query builder's and the connection's methods that send their first argument as SQL, unbound. */

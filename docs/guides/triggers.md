@@ -283,7 +283,7 @@ A flow trigger starts a flow when a run of the flow it names ends. This one list
 }}
 ```
 
-`flow` is the slug of the flow it listens to. `on` lists one to three endings: `done`, `failed` and `refused`. A run that was stopped, or that waited on the queue past its minutes, has ended `failed`. `fields` lists what may go of the ended run's output, at most 20 paths. [Node types](../reference/node-types.md#triggerflow) has every setting.
+`flow` is the slug of the flow it listens to. `on` lists one to three endings: `done`, `failed` and `refused`. A run that was stopped, or that waited on the queue past its minutes, has ended `failed`. A run in which a step failed and was left by its port `error` and that reached its end is `done`, so it starts a flow that listens for `done`, and the input says nothing of that step. A run that a step of the type `fail` ended is `failed`, with `ended` as its `failure`. `fields` lists what may go of the ended run's output, at most 20 paths. [Node types](../reference/node-types.md#triggerflow) has every setting.
 
 This is the input of the run it starts:
 

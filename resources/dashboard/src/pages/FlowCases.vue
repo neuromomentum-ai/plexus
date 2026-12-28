@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId, watch } from 'vue'
+import { computed, useId } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
 import CaseSetSummary from '../components/CaseSetSummary.vue'
@@ -10,7 +10,7 @@ import PageState from '../components/PageState.vue'
 import { CASES, mayChange, readableSet, recentParts, takeCasesSaid } from '../cases/page'
 import { casesIn, lead, NO_CASES, NO_READ } from '../cases/words'
 import { useModels } from '../cases/models'
-import { flowPageTitle } from '../navigation'
+import { useFlowTitle } from '../flowTitle'
 import { useResource } from '../resource'
 import type { CasesAnswer, FlowShown } from '../types'
 import { plural } from '../format'
@@ -32,12 +32,7 @@ const { data, state } = useResource<CasesAnswer>(() => `flows/${encodeURICompone
 const { data: flow } = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
 const name = computed(() => flow.value?.flow.name ?? props.slug)
 
-// The title names the flow as the heading does, once it is read; the router titled the page by its slug before that.
-watch([name, () => route.fullPath], () => {
-  if (route.name === 'cases') {
-    document.title = flowPageTitle('cases', name.value)
-  }
-})
+useFlowTitle('cases', name)
 
 // A save, a delete or the set's own save came back here: said once the cases are read.
 const said = takeCasesSaid(props.slug)

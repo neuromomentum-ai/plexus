@@ -304,6 +304,18 @@ describe('TriggersOfFlows: the menu of a row', () => {
     expect(list().isOpen).toBe(true)
   })
 
+  // Fails without: the button's element, its classes in their order, its attributes and its icon, closed and open.
+  it("draws the menu's button the same, closed and open", async () => {
+    const { rows } = draw()
+    const button = dots(rows[2]!)[0]!
+
+    const closed = '<button type="button" aria-label="Actions for the trigger of Paid order, thanks" aria-haspopup="menu" aria-expanded="false" class="cursor-pointer border border-solid border-line-strong bg-surface font-medium text-ink h-8 w-8 rounded-lg px-0 @min-[1100px]/triggers:hidden"><span aria-hidden="true" class="text-lg leading-none">⋯</span></button>'
+
+    expect(button.outerHTML).toBe(closed)
+    await open(rows[2]!)
+    expect(button.outerHTML).toBe(closed.replace('aria-expanded="false"', 'aria-expanded="true"'))
+  })
+
   // Fails without: the same `set` from the menu, closed and with the focus on its button.
   it('sends what the buttons send, closed and with the focus on its button', async () => {
     const { rows, sent, list } = draw()

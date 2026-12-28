@@ -299,10 +299,16 @@ describe('refusalOf', () => {
   it('says of a fault of the server that the answer may have been taken, and reads the run again', () => {
     expect(refusalOf(new ApiError(500), 'answer')).toEqual({ sentence: WAIT.noAnswer('answer'), readAgain: true, kept: false })
     expect(refusalOf(new ApiError(502), 'stop')).toEqual({ sentence: WAIT.noAnswer('stop'), readAgain: true, kept: false })
+    expect(refusalOf(new ApiError(503, null, { message: 'Service Unavailable' }), 'answer')).toEqual({ sentence: WAIT.noAnswer('answer'), readAgain: true, kept: false })
   })
 
   // Fails without: a press the server turned away would be said to have been taken, or read again for nothing.
   it('says that any other refusal was not sent, and does not read again', () => {
     expect(refusalOf(new ApiError(429), 'answer')).toEqual({ sentence: WAIT.notSent, readAgain: false, kept: false })
+    expect(refusalOf(new ApiError(413, null, { message: 'Too large.' }), 'stop')).toEqual({ sentence: WAIT.stopNotSent, readAgain: false, kept: false })
+    expect(refusalOf(new ApiError(422), 'answer')).toEqual({ sentence: WAIT.notSent, readAgain: false, kept: false })
+    expect(refusalOf(new ApiError(422, null, { message: 'No.' }), 'answer').sentence).toBe('No.')
+    // A 409 that says nothing still means that the run moved on.
+    expect(refusalOf(new ApiError(409), 'stop')).toEqual({ sentence: WAIT.stopNotSent, readAgain: true, kept: false })
   })
 })

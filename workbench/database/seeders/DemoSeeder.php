@@ -235,6 +235,10 @@ class DemoSeeder extends Seeder
         $this->rated($plexus);
         $this->mailed($plexus);
 
+        $this->priced(fn () => $this->branched($plexus));
+        // After `branched`, so that this run is still the first listed.
+        $this->fencedChat((new Flow)->getConnection());
+
         if (config('demo.subflow') === true) {
             $this->called($plexus, (new Flow)->getConnection());
         }
@@ -456,6 +460,46 @@ class DemoSeeder extends Seeder
                 .'invoice should name the same delivery address as before. Thank you for looking into it.',
             key: 'invoice-1042-is-wrong@example.com',
         ));
+    }
+
+    /**
+     * The flow `morning-news` (e2e/error-branch.spec.ts): an agent's summary is tried again twice and then left by the
+     * port `error`, in version 1 to a step that ends the run as failed, in version 2 to a tool that tells the editors.
+     * Each version has one run in which the provider fails all three tries. Neither version is active.
+     */
+    private function branched(Plexus $plexus): void
+    {
+        $version = fn (string $note, array $after, array $edges): Version => Version::findOrFail($plexus->import(['plexus' => 1, 'flow' => ['slug' => 'morning-news', 'name' => 'Morning news'], 'version' => [
+            'note' => $note,
+            'graph' => ['schema' => 1, 'nodes' => [
+                ['id' => 'start', 'type' => 'trigger.manual', 'position' => ['x' => 0, 'y' => 80]],
+                ['id' => 'summarize', 'type' => 'agent', 'position' => ['x' => 320, 'y' => 80], 'config' => [
+                    'model' => 'demo-model', 'instructions' => 'Write a summary of the article in three sentences.', 'try_again' => 2, 'on_failure' => 'error',
+                ]],
+                ['id' => 'publish', 'type' => 'tool', 'position' => ['x' => 640, 'y' => 0], 'config' => ['tool' => 'send_message', 'arguments' => ['text' => '{{ nodes.summarize.text }}']]],
+                ...$after,
+            ], 'edges' => [
+                ['from' => 'start', 'port' => 'out', 'to' => 'summarize'],
+                ['from' => 'summarize', 'port' => 'out', 'to' => 'publish'],
+                ...$edges,
+            ]],
+        ]])->getKey());
+
+        $ended = $version('Ends the run as failed when there is no summary.', [
+            ['id' => 'give_up', 'type' => 'fail', 'position' => ['x' => 640, 'y' => 160], 'config' => ['message' => 'Summary failed: {{ nodes.summarize.error }}']],
+        ], [['from' => 'summarize', 'port' => 'error', 'to' => 'give_up']]);
+        $told = $version('Tells the editors when there is no summary.', [
+            ['id' => 'notify', 'type' => 'tool', 'position' => ['x' => 640, 'y' => 160], 'config' => ['tool' => 'send_message', 'arguments' => ['text' => 'The summary failed: {{ nodes.summarize.error }}']]],
+            ['id' => 'answer', 'type' => 'output', 'position' => ['x' => 960, 'y' => 160], 'config' => ['text' => 'The news digest was not written today. The editors were told.']],
+        ], [['from' => 'summarize', 'port' => 'error', 'to' => 'notify'], ['from' => 'notify', 'port' => 'out', 'to' => 'answer']]);
+
+        $down = fn () => throw new AgentFailed('The provider answered 529.', new Usage('anthropic', 'demo-model', 0, 0));
+        // The run that went on is played last: of the two it is listed first.
+        foreach ([$ended, $told] as $played) {
+            $this->container->instance(Caller::class, new FakeCaller($down, $down, $down));
+            $plexus->run('morning-news', ['text' => "Send today's news digest."], version: $played);
+        }
+        $this->container->forgetInstance(Caller::class);
     }
 
     /** What $work answers with the clock at this time (UTC), put back at the end: a test that fixed it before seeding keeps it. */
@@ -902,10 +946,15 @@ class DemoSeeder extends Seeder
                 'before' => json_encode($before), 'after' => json_encode($after), 'created_at' => $at,
             ]);
         }
+    }
 
+    /** The one run of `fenced`, a chat that cost half a dollar, written by hand. */
+    private function fencedChat(Connection $db): void
+    {
+        $version = Flow::where('slug', 'fenced')->sole()->activeVersion;
         $started = now()->toDateTimeString();
         $run = $db->table('plexus_runs')->insertGetId([
-            'flow_id' => $flow, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done',
+            'flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done',
             'input' => json_encode(['text' => 'Hello?']),
             'output' => json_encode(['text' => 'Hello.', 'fixed' => true, 'ended_at' => 'reply', 'route' => [['node' => 'start', 'port' => 'out'], ['node' => 'reply', 'port' => '']]]),
             'cost_usd' => '0.500000', 'started_at' => $started, 'finished_at' => $started, 'duration_ms' => 0,

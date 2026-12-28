@@ -22,7 +22,7 @@ php artisan migrate
 
 `plexus:install` publishes `config/plexus.php` and copies the dashboard's built files to `public/vendor/plexus`; run it again after each update of the package (see [Where it lives](../guides/dashboard.md#where-it-lives)). To work on Plexus itself, install it from a checkout: see [Installing from a checkout](../../CONTRIBUTING.md#installing-from-a-checkout).
 
-The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty-four tables, all prefixed `plexus_`. They are eighteen, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
+The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty-four tables, all prefixed `plexus_`. They are nineteen, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
 
 - `2026_11_27_000001_create_plexus_tables` makes the eight tables `plexus_flows`, `plexus_versions`, `plexus_threads`, `plexus_runs`, `plexus_messages`, `plexus_steps`, `plexus_evaluations` and `plexus_evaluation_results`.
 - `2026_12_01_000001_add_limit_reason_and_turn_to_plexus_evaluations` adds the columns `limit_usd`, `ended_because` and `turn` to `plexus_evaluations`.
@@ -42,10 +42,56 @@ The service provider and the `Plexus` facade are discovered automatically. The m
 - `2026_12_12_000001_create_plexus_ticks` makes the table `plexus_ticks`, one row for each command that records when it last started, and alters nothing that exists. Only `plexus:schedule` writes one. Until it has run, the command records nothing and works as before, and the dashboard's Schedules page says that it cannot tell when the scheduler last ran.
 - `2026_12_14_000001_create_plexus_listeners_and_firings_and_add_chain_run_id_to_plexus_runs` makes the tables `plexus_listeners` and `plexus_firings`, for a flow that starts at a record, an event, the end of a flow's run or a mail and for what a trigger records while it watches (see [Triggers](../guides/triggers.md)), and adds one nullable column, `chain_run_id`, with an index, to `plexus_runs`. It changes no column and no row that exists. Until it has run, a version that starts at a record, an event, the end of a flow's run or a mail cannot be activated ("A version that starts at a record, an event, the end of a flow's run or a mail cannot be activated here yet: run the migrations."), no event is heard, a mail handed over starts nothing, and `plexus:prune` says in one line that it left out the kept firings. Runs play as they did, and a run that another run starts stores no starter and meets no bound on its chain (see [What a run records](run-records.md#what-a-run-records)). Inside an evaluation such a start is refused all the same. On a table of many runs the index takes time to build, so migrate at a quiet hour. MariaDB and MySQL add the column and build the index in two steps, and go on writing runs during the build, but each step waits for the transactions open on the table, and every read and write of the table waits behind it while it waits. PostgreSQL adds the column and builds the index in one transaction, which holds every read and write of the table until it commits. SQLite holds every write to the database. The foreign keys of the two tables lock `plexus_flows` and `plexus_versions`, as [The migration and its locks](#the-migration-and-its-locks) says of those of `plexus_waits`. After rolling this migration back, or restoring a database from before it, run `php artisan cache:forget plexus:listeners-table`. Until you do, the cache says that the table is there, and no version of any flow can be activated, a chat flow's among them: the activation throws the database's error and leaves the flow as it was. A run asked for inside another run is not stored, since the call throws that error too, and `plexus:prune` stops at the kept firings, after it has deleted the old runs. The page of a flow that starts at a record, an event, the end of a flow's run or a mail answers 500, and its trigger cannot be set to watch. On MySQL, MariaDB and PostgreSQL the page of every run answers 500 too, and so does the list of runs narrowed to one chain (`?chain=`). Each event of a record, or Laravel event, that your code has named reports a failed database statement and starts nothing, while your own save goes on. `Plexus::received()` throws the database's error to your code.
 - `2026_12_20_000001_add_temperature_to_plexus_catalog_models` adds one nullable column, `temperature`, to `plexus_catalog_models`, for the highest temperature a model takes as set on the Settings page. It changes no column and no row that exists. Until it has run, a model's highest temperature is what `config/plexus.php` and the SDK say of it. Models are still added and changed on the Settings page, and one given a highest temperature there is refused with "A model's temperature cannot be set here yet: run the migrations." Once seen, the column is remembered in the cache under `plexus:catalog-temperature`. After rolling the migration back, or restoring a database from before it, run `php artisan cache:forget plexus:catalog-temperature`: until you do, adding or changing a model on the Settings page fails as the database fails it.
+- `2026_12_28_000001_add_failed_steps_to_plexus_runs` adds one column, `failed_steps`, with a default of 0, to `plexus_runs`, for how many steps of a run failed and were left by their port `error`. It changes no column and no row that exists, and a run stored before it reads 0. Until it has run, a step still leaves by `error` and its run goes on, and nothing counts it. Once seen, the column is remembered in the cache under `plexus:runs-failed-steps`. After rolling the migration back, or restoring a database from before it, run `php artisan cache:forget plexus:runs-failed-steps`: until you do, a run whose step leaves by `error` fails as the database fails it.
 
 A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or that the model would see under the name `LoadSkill`, is refused wherever an agent's tools are made, before any model is asked, with "The tool "loader" is laravel/ai's skill loader: Plexus gives an agent its skills itself, so it cannot be registered as a tool." or "The tool "loader" is named LoadSkill, as the tool that loads a skill is: give it another name." (see [Running](../guides/skills.md#running)). The models, the facade and the console commands are the surface of the package, and the dashboard (see [The dashboard](../guides/dashboard.md)) is the one thing it routes by default: the address `plexus` and what lies beneath it. Where a host names a path for hooks it routes one address more, the webhook's (see [Webhooks](../guides/webhooks.md)). A second publish tag, `plexus-views`, copies the view of the digest mail into your application (see [Housekeeping](housekeeping.md#housekeeping)).
 
 Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that package describes. The dashboard's Settings page says of each provider named there whether it has a key, and never shows, stores or takes one (see [Settings](../guides/settings.md)). An agent node that names no provider and no model uses the SDK's defaults. A flow that holds no agent, judge or classify node needs no provider at all. The breaker and the digest use the application's cache store, and the digest its mailer: for the breaker to rest a flow for every process, the store must be one the processes share (the `array` store is not).
+
+## Updating to 0.6.0
+
+**A node type's `form()`.** The `form()` of a node type of your own that extends `Node` runs as the type is registered. Where a service provider registers it, that is on every request and every command of the application, and a `form()` that asks the database or the network does so there.
+
+**Names that are taken.** 0.6.0 takes some names that an application may use already. Read this if yours has one of these:
+
+- a node type of its own registered as `fail`, `transform` or `foreach`;
+- a node type of its own with a field or a config key `try_again` or `on_failure`;
+- a guard of its own whose fields or `requires` name one of the two keys;
+- a class that extends `Node` and has a method `canFail` or `canTryAgain`.
+
+**What happens without a change.**
+
+- Registering a type whose `form()` has a field of one of the two keys throws, and so does registering such a guard. Where a service provider registers it in `boot()`, the application does not start: every request and every command fails, `php artisan migrate` among them.
+- A method of your class that does not match `canFail(): bool` or `canTryAgain(): bool` is a fatal error when the class is loaded. One that matches is asked by Plexus whether the step can fail or be tried again.
+- A type registered as `fail` goes on running in place of Plexus's "End as failed", and the dashboard shows it with the words and the mark of that step. `transform` and `foreach` are kept for 0.6.3 and 0.6.4.
+- A type whose form does not name the two keys no longer gets them. A stored version that holds one with a value Plexus does not take, such as an `on_failure` other than `error`, or `error` with no edge from that port, cannot be run. Where the value is one Plexus takes, Plexus acts on it.
+
+**How to find what to change.** Look in your code for the names above. In the stored flows, search the files of [the versions that are still in use](#the-versions-that-are-still-in-use) for your type's or guard's name and for the two keys.
+
+### The versions that are still in use
+
+An active version is not the only one that can run. An older version is still used by a run that is queued or waits on it, and by a flow that calls it, since a caller stays pinned to the version it was drafted with. `php artisan plexus:export <flow> --out=<file>` writes the active version alone, and the file of a caller does not say which version it calls. So export the older versions too, with the number after the flow's name (`php artisan plexus:export <flow> <version> --out=<file>`). Where any version of a called flow holds what you are looking for, draft and activate each flow that calls it anew.
+
+**The way, while 0.5.9 is still installed.** Rename a method of your class first; no flow changes for that. For a type, a field, a key or a guard:
+
+1. Register the type or the guard under a new name beside the old one, with the key renamed where a key is the trouble. Deploy this and run `php artisan queue:restart`.
+2. In each flow that uses the old name, draft a version with the new one, evaluate it if it calls a model, and activate it. Begin with the flows that are called. Then draft and activate each flow that calls one of them, and go on up to the last caller.
+3. Let the queued and the waiting runs of the older versions end. A run that waits can also be stopped.
+4. Only then take the old name out of your code and update the package.
+
+After the update, do not activate one of the older versions again.
+
+## Going back to 0.5.9
+
+First take out of your application's code what 0.5.9 does not have. It has no `RunEnded::$failedSteps`, so a listener that reads it fails at every run that ends. It has no `$run->failedSteps()`, and its API gives no `failed_steps` or `tried_again` and refuses the status `done_failed_step`.
+
+0.5.9 has no node type `fail` and no port `error`, so a version with such a step or such an edge does not run there. It passes the keys `try_again` and `on_failure` to a type's own checks: a built-in type pays them no heed, and a type of your own may refuse them. Then, while 0.6.0 is still installed, look through [the versions that are still in use](#the-versions-that-are-still-in-use):
+
+1. In each flow whose active version holds a step of the type `fail`, an edge from `error`, or one of the two keys on a step of a type of your own, activate a version without them. A version that calls a model needs its evaluation first.
+2. Begin with the flows that are called. Then draft and activate anew each flow that calls a flow of which any version holds one of these, and go on up to the last caller.
+3. Let the queued and the waiting runs of every version that holds one of them end. A run that waits can also be stopped.
+
+After you go back, run `php artisan plexus:install` and `php artisan queue:restart`. The column `failed_steps` may stay.
 
 ## Going back to 0.5.8
 

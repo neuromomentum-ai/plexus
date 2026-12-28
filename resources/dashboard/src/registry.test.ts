@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, startingConfig } from './registry'
+import { failureFieldsOf, fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, startingConfig } from './registry'
 import type { Field, GraphNode, Registry } from './types'
 import { startSource } from './components/fields/registered'
 import { MAIL_FIELDS } from './components/fields/testing'
@@ -42,6 +42,17 @@ describe('the mailboxes', () => {
     const held = { ...registry, mailboxes: [{ name: 'support', fields: MAIL_FIELDS }] }
 
     expect(startSource(triggerNode('trigger.mail', { mailbox: 'support' }), [{ key: 'mailbox', label: 'Mailbox', kind: 'choice', options: 'mailboxes' }], held)).toEqual({ kind: 'mail', name: 'support', named: MAIL_FIELDS, on: [] })
+  })
+})
+
+describe('failureFieldsOf', () => {
+  // Fails without: the registry's `failure` of a type read, and none for a type it does not hold.
+  it('gives the settings of a failure a type shows, and none for a type the registry does not hold', () => {
+    const shown: Field[] = [{ key: 'on_failure', label: 'Then', kind: 'choice', options: { end: 'End the run as failed' }, default: 'end' }]
+    const held: Registry = { ...registry, nodes: [{ type: 'guard', trigger: false, calls_model: false, form: [], failure: shown }] }
+
+    expect(failureFieldsOf(held, 'guard')).toBe(shown)
+    expect(failureFieldsOf(held, 'host.thing')).toEqual([])
   })
 })
 

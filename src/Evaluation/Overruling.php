@@ -12,6 +12,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Support\UtcSeconds;
 use NeuroMomentum\Plexus\Versions\VersionState;
 
 /**
@@ -190,10 +191,10 @@ final class Overruling
             $history = $result->overrule_history ?? [];
             $history[] = [
                 'by' => $result->overruled_by,
-                'at' => $result->overruled_at->copy()->utc()->toIso8601String(),
+                'at' => UtcSeconds::withOffset($result->overruled_at),
                 'note' => $result->overrule_note,
                 'withdrawn_by' => $by,
-                'withdrawn_at' => now()->utc()->toIso8601String(),
+                'withdrawn_at' => UtcSeconds::withOffset(now()),
             ];
             $result->update(['overrule_history' => $history, 'overruled_at' => null, 'overruled_by' => null, 'overrule_note' => null]);
             $after = $evaluation->regate($set);

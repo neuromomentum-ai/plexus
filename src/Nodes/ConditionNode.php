@@ -13,6 +13,11 @@ class ConditionNode extends Node
         return 'condition';
     }
 
+    public function canFail(): bool
+    {
+        return false;
+    }
+
     public function ports(array $config): array
     {
         $ports = [];

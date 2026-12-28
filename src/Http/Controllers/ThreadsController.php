@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use NeuroMomentum\Plexus\Dashboard\Resources\ThreadResource;
+use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Thread;
@@ -61,7 +62,7 @@ class ThreadsController
         }
 
         $answer = null;
-        if ($before === null || $before === '' || (is_string($before) && preg_match('/^(run|entry):[1-9]\d{0,17}$/', $before) === 1)) {
+        if ($before === null || $before === '' || (is_string($before) && preg_match('/^(run|entry):'.AddressId::STRICT.'$/', $before) === 1)) {
             $answer = $resource->detail($thread, $flow, is_string($before) && $before !== '' ? $before : null);
         }
 
@@ -101,10 +102,7 @@ class ThreadsController
 
                 return true;
             default:
-                $number = ListParameters::page($value);
-                $number !== null && $page = $number;
-
-                return $number !== null;
+                return ListParameters::takePage($value, $page);
         }
     }
 

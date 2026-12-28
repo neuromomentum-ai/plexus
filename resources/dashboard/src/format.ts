@@ -1,6 +1,6 @@
 /** How the dashboard words what it reads: one place, so a number reads the same on every page. */
 
-import { sentence } from './plain'
+import { capital, sentence } from './plain'
 import { RUN_STATUS, unended } from './runs/names'
 
 export function money(usd: string | number | null): string {
@@ -206,7 +206,8 @@ export function usd(price: string | number | null): string {
   return money(price).replace(/ USD$/, '')
 }
 
-const capital = (word: string) => (word === '' ? 'Unknown' : word.charAt(0).toUpperCase() + word.slice(1))
+/** The word with its first letter as a capital; `Unknown` of an empty word or null. */
+export const capitalOrUnknown = (word: string | null): string => (word === null || word === '' ? 'Unknown' : capital(word))
 
 /**
  * A run's status in words: its stored word with a capital (`queued` reads Queued), so that one the dashboard does not
@@ -218,7 +219,7 @@ export function statusWord(status: string, expired = false): string {
     return 'Expired'
   }
 
-  return capital(status)
+  return capitalOrUnknown(status)
 }
 
 /** What a run that has not ended says of itself: that it runs or that it waits on the queue; null of any other. */
@@ -237,7 +238,7 @@ export function refusalWords(): string {
 
 /** A version's state in words; one the dashboard does not know is shown as it is stored, never hidden. */
 export function stateWord(state: string): string {
-  return capital(state)
+  return capitalOrUnknown(state)
 }
 
 /**

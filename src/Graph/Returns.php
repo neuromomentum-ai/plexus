@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Graph;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\FailNode;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Registry;
@@ -66,7 +67,7 @@ final class Returns
 
     /**
      * The nodes that have no port, or a port no edge leaves, by id in the ids' order. A node whose ports cannot be asked
-     * is one where no edge leaves it.
+     * is one where no edge leaves it. A step of the type `fail` gives nothing back, so it is none of them.
      *
      * @return array<int|string, array{type: mixed, config: array<string, mixed>, node: ?Node}>
      */
@@ -84,6 +85,9 @@ final class Returns
         uksort($held, fn (int|string $a, int|string $b) => strcmp((string) $a, (string) $b));
 
         return array_filter($held, function (array $node, int|string $id) use ($left) {
+            if ($node['node'] instanceof FailNode) {
+                return false;
+            }
             $ports = Graph::portsRead($this->registry, $node);
             if ($ports === null) {
                 return ! isset($left[$id]);

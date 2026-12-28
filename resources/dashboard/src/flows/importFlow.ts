@@ -1,13 +1,11 @@
-import { ApiError, endedWords, isSessionEnded, messageOf, UnreadAnswer } from '../api'
+import { ApiError, endedWords, gotNoAnswer, isSessionEnded, messageOf, UnreadAnswer } from '../api'
 import type { ImportedFlow } from '../types'
-import { isObject, sentences } from '../plain'
+import { isCount, isObject, sentences } from '../plain'
 
 const FAILED = 'The file could not be imported.'
 const UNSENT = 'The file could not be sent: choose it again and import.'
 const UNREAD = 'The answer could not be read: the flow may have been imported. Look at the flows before you import it again.'
-
-/** A number, or a string of digits as a driver that gives numbers as strings answers: the dialog only prints them and puts the number in an address. */
-const isCount = (value: unknown): boolean => typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))
+const UNANSWERED = 'No answer came: the flow may have been imported. Look at the flows before importing it again.'
 
 /**
  * Whether a body of success is the report of an imported flow: exactly what the dialog and `importedWords` read. Any
@@ -45,9 +43,12 @@ export function importedWords(answer: ImportedFlow): string[] {
   ]
 }
 
+/** Whether a send that failed may have stored the flow: a success that could not be read, or a fault of the server or of a proxy. */
+export const mayBeImported = (error: unknown): boolean => error instanceof UnreadAnswer || (error instanceof ApiError && gotNoAnswer(error.status))
+
 /**
  * A refusal as said: the API's message and problems. A 413 comes from the host's own server, whose body may not be JSON. An
- * unreadable success is no refusal: the import may have been stored. No answer at all is most often a file changed on disk
+ * unreadable success or a fault is no refusal: the import may have been stored. No answer at all is most often a file changed on disk
  * since it was chosen; choosing it again sends it.
  */
 export function importRefusal(error: unknown): { message: string; problems: string[] } {
@@ -57,6 +58,10 @@ export function importRefusal(error: unknown): { message: string; problems: stri
 
   if (!(error instanceof ApiError)) {
     return { message: UNSENT, problems: [] }
+  }
+
+  if (mayBeImported(error)) {
+    return { message: UNANSWERED, problems: [] }
   }
 
   if (error.status === 413) {

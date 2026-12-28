@@ -188,10 +188,11 @@ async function readAgain(): Promise<void> {
   placed?.focus()
 }
 
-/** What a write did, where the press was and in the page's status line; the focus goes to it, since the control is gone. */
-async function wasDone(answer: OverruleAnswer, what: string): Promise<void> {
-  const said = [what, ...answer.notes].join(' ')
+/** What a write did, with the notes of its answer; throws for an answer that has none, which is then said as one that never came. */
+const doneWords = (answer: OverruleAnswer, what: string): string => [what, ...answer.notes].join(' ')
 
+/** What a write did, where the press was and in the page's status line; the focus goes to it, since the control is gone. */
+async function wasDone(said: string): Promise<void> {
   if (!present) {
     props.behind?.(props.evaluation, props.play, said)
 
@@ -333,7 +334,7 @@ async function overrule(): Promise<void> {
     const answer = await post<OverruleAnswer>(`evaluations/${props.evaluation}/results/${props.play.id}/overrule`, { note: note.value })
 
     busy.value = false
-    await wasDone(answer, 'Overruled.')
+    await wasDone(doneWords(answer, 'Overruled.'))
   } catch (error) {
     busy.value = false
     const { status, body } = failureOf(error)
@@ -440,11 +441,12 @@ async function withdraw(): Promise<void> {
 
   try {
     const answer = await remove<OverruleAnswer>(`evaluations/${props.evaluation}/results/${props.play.id}/overrule`)
+    const said = doneWords(answer, 'The overrule is withdrawn.')
 
     withdrawing.value = false
     // The button that opened the dialog is gone once the page has read the play again: the focus goes to what was done.
     modal.leave()
-    await wasDone(answer, 'The overrule is withdrawn.')
+    await wasDone(said)
   } catch (error) {
     withdrawing.value = false
     const fault = failureOf(error)

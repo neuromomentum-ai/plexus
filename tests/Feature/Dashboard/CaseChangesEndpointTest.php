@@ -265,6 +265,18 @@ class CaseChangesEndpointTest extends TestCase
         $this->assertSame([['what' => 'The whole set', 'was' => '4 cases', 'became' => '15 cases']], $this->rows($this->added(11)));
     }
 
+    // Fails without: the null `at` of a change row that holds no time (CaseChanges::row).
+    public function test_a_change_with_no_stored_time_has_no_time(): void
+    {
+        $flow = $this->flow();
+        DB::table('plexus_case_changes')->insert(['flow_id' => $flow->getKey(), 'via' => 'code', 'created_at' => null]);
+
+        $row = $this->getJson('/plexus/api/flows/decide/case-changes')->assertOk()->json('data.0');
+
+        $this->assertArrayHasKey('at', $row);
+        $this->assertNull($row['at']);
+    }
+
     public function test_a_set_stored_badly_is_read_without_throwing(): void
     {
         $flow = $this->flow();
@@ -309,6 +321,8 @@ class CaseChangesEndpointTest extends TestCase
             $this->getJson('/plexus/api/flows/decide/case-changes?page='.$bad)->assertStatus(422)
                 ->assertExactJson(['message' => 'page must be a whole number of 1 or more.']);
         }
+        $this->getJson('/plexus/api/flows/decide/case-changes?page[]=1')->assertStatus(422)
+            ->assertExactJson(['message' => 'page must be a whole number of 1 or more.']);
         $this->getJson('/plexus/api/flows/nowhere/case-changes')->assertNotFound();
     }
 
@@ -349,8 +363,10 @@ class CaseChangesEndpointTest extends TestCase
         $this->store($this->fixture());
 
         $this->getJson('/plexus/api/flows/decide/case-changes?change=99999')->assertNotFound();
-        $this->getJson('/plexus/api/flows/decide/case-changes?change=abc')->assertStatus(422)
-            ->assertExactJson(['message' => 'change must be a whole number of 1 or more.']);
+        foreach (['abc', '0'] as $bad) {
+            $this->getJson('/plexus/api/flows/decide/case-changes?change='.$bad)->assertStatus(422)
+                ->assertExactJson(['message' => 'change must be a whole number of 1 or more.']);
+        }
     }
 
     public function test_the_flow_s_cases_answer_carries_its_last_changes_as_the_page_says_them(): void

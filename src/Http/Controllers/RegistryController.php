@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Engine\ModelSettings;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Knowledge\LibraryBase;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Registry;
@@ -45,6 +46,7 @@ class RegistryController
                     'trigger' => $node->trigger(),
                     'calls_model' => $node->callsModel(),
                     'form' => $node instanceof Node ? $node->form() : [],
+                    'failure' => FailureSettings::form($node),
                 ];
             }, $types),
             'tools' => $registry->tools(),

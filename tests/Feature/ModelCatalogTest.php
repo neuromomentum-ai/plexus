@@ -15,6 +15,7 @@ use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Engine\Prices;
 use NeuroMomentum\Plexus\Models\CatalogModel;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Support\RememberedTables;
 use NeuroMomentum\Plexus\Tests\Support\QueuedFlow;
 use NeuroMomentum\Plexus\Tests\Support\WithoutOptionsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -178,7 +179,7 @@ class ModelCatalogTest extends TestCase
         $this->assertNull($this->catalog()->default());
     }
 
-    // Fails without: 'at' => $row->updated_at?->copy()->utc()->format('Y-m-d\TH:i:s\Z'), (ModelCatalog::all)
+    // Fails without: UtcSeconds::of($row->updated_at) (ModelCatalog::all)
     public function test_all_says_each_models_provider_prices_and_where_they_come_from()
     {
         $this->travelTo('2026-12-07 09:30:00');
@@ -298,7 +299,7 @@ class ModelCatalogTest extends TestCase
         $this->assertSame(1, $reads);
     }
 
-    // Fails without: catch (Throwable $e) { report($e); return false; } (ModelCatalog::tableThere)
+    // Fails without: catch (Throwable $e) { report($e); return false; } (RememberedTables::inSchemaOf)
     public function test_a_check_of_the_table_that_throws_is_reported_and_the_config_and_the_catalog_price()
     {
         config(['plexus.prices' => ['m1' => ['input' => 1]]]);
@@ -317,7 +318,7 @@ class ModelCatalogTest extends TestCase
         Exceptions::assertReportedCount(1);
     }
 
-    // Fails without: RememberedTables::there('plexus:catalog-table', ...) (ModelCatalog::tableThere)
+    // Fails without: RememberedTables::tableThere('plexus:catalog-table', ...) (ModelCatalog::tableThere)
     public function test_plexus_catalog_models_seen_once_is_not_asked_for_again_until_the_cache_forgets_it()
     {
         CatalogModel::create(['model' => 'claude-y', 'prices' => ['input' => 4], 'via' => 'code']);
@@ -340,6 +341,32 @@ class ModelCatalogTest extends TestCase
 
         Cache::forget('plexus:catalog-table');
         $this->assertSame(['input' => 4], $price());
+        $this->assertSame(2, $checks);
+    }
+
+    // Fails without: RememberedTables::tableThere(), which reports a check that throws and answers no, and asks no more once it has seen the table
+    public function test_a_check_of_a_table_that_throws_is_reported_and_answers_no()
+    {
+        Exceptions::fake();
+        $checks = 0;
+        $broken = true;
+        DB::listen(function (QueryExecuted $query) use (&$checks, &$broken) {
+            if (str_contains($query->sql, "'plexus_catalog_models'") || in_array('plexus_catalog_models', $query->bindings, true)) {
+                $checks++;
+                if ($broken) {
+                    throw new \RuntimeException('The schema cannot be read.');
+                }
+            }
+        });
+
+        $this->assertFalse(RememberedTables::tableThere('plexus:a-table', CatalogModel::class));
+        $this->assertFalse(Cache::has('plexus:a-table'));
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'The schema cannot be read.');
+        Exceptions::assertReportedCount(1);
+
+        $broken = false;
+        $this->assertTrue(RememberedTables::tableThere('plexus:a-table', CatalogModel::class));
+        $this->assertTrue(RememberedTables::tableThere('plexus:a-table', CatalogModel::class));
         $this->assertSame(2, $checks);
     }
 

@@ -16,6 +16,9 @@ use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Answer;
+use NeuroMomentum\Plexus\Nodes\FailNode;
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
+use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Nodes\WaitFor;
 use NeuroMomentum\Plexus\Nodes\Waits;
@@ -40,9 +43,9 @@ class Interpreter
     public function __construct(private readonly Registry $registry) {}
 
     /**
-     * Runs a version from its trigger. A fault inside the run fails the run; only a failure to write the run's row or
-     * ending is thrown. $deadline is a microtime(true) value. $budgeted: a model call that cannot be priced fails the
-     * run, since uncounted spending would slip past the budget. $answers (evaluations only) answers each wait at once.
+     * Runs a version from its trigger. A fault inside fails the run, unless its step tries again or is left by `error`;
+     * only a failure to write the row or ending is thrown. $deadline is a microtime(true) value. $budgeted: a model
+     * call that cannot be priced fails the run. $answers (evaluations only) answers each wait at once.
      *
      * @throws \InvalidArgumentException for an evaluation's run on a thread no evaluation made, and for $answers given
      *                                   to a run that is not an evaluation's, before anything is stored
@@ -188,26 +191,11 @@ class Interpreter
                     CarbonImmutable::instance($wait->due_at),
                 );
 
-                try {
-                    $outcome = $type->resume($node['config'], $context, $answer);
-                } catch (\Throwable $error) {
-                    // A model call that failed may still have been billed; budgets must see what it spent.
-                    return $failed($error::class.': '.$error->getMessage(), $error instanceof AgentFailed ? $error->kind : RunFailure::NODE, $error instanceof AgentFailed ? $error->usage : null);
+                // The step holds its input from before the wait.
+                $outcome = $this->completed($run, $step, $type, $node['config'], $context, $answer, $budgeted, true, null, $stepStarted, $costs);
+                if (is_array($outcome)) {
+                    return $failed(...$outcome);
                 }
-
-                if ($budgeted && $outcome->usage !== null && Prices::cost($outcome->usage) === null) {
-                    return $failed("A model call could not be priced: {$outcome->usage->model}.", RunFailure::NODE, $outcome->usage);
-                }
-                if ($outcome->wait !== null) {
-                    return $failed('A node cannot wait again as it goes on.', RunFailure::NODE, $outcome->usage);
-                }
-
-                $step->update([
-                    'port' => $outcome->port,
-                    'output' => $outcome->output,
-                    'finished_at' => now(),
-                    'duration_ms' => self::since($stepStarted),
-                ] + $this->spentAgain($step, $outcome->usage, $costs));
 
                 $context->put($wait->node_id, $outcome->output);
                 $route = $snapshot['route'];
@@ -280,13 +268,15 @@ class Interpreter
     /**
      * The loop of a play: steps from $current until the run ends, fails or stops at a wait (see wait()). $max is the
      * steps the whole run may take. A fault while writing a step or the ending is let out to the caller, which fails
-     * the run with what $costs holds by then.
+     * the run with what $costs holds by then. A step that is tried again is a step of its own, under the same limits.
      *
      * @param  list<array{node: string, port: string}>  $route
      * @param  list<float>  $costs
      */
     private function walk(Run $run, Graph $graph, RunContext $context, ?string $current, int $sequence, array $route, array $output, ?string $endedAt, array &$costs, int $max, array $input, ?Thread $thread, ?float $deadline, bool $budgeted, int $started, bool $stored, ?CaseAnswers $answers = null): bool
     {
+        // How many times the node at $current has been tried again in this visit.
+        $tried = 0;
         while ($current !== null) {
             if ($sequence >= $max) {
                 return $this->fail($run, "The run did not end within {$max} steps.", $costs, $started, RunFailure::LIMIT, $stored);
@@ -296,6 +286,7 @@ class Interpreter
             }
 
             $node = $graph->node($current);
+            $type = $this->registry->nodeType($node['type']);
             $step = $run->steps()->create([
                 'sequence' => ++$sequence,
                 'node_id' => $current,
@@ -307,28 +298,41 @@ class Interpreter
             $context->taken();
             $stepStarted = hrtime(true);
 
-            try {
-                $outcome = $this->registry->nodeType($node['type'])->run($node['config'], $context);
-            } catch (\Throwable $error) {
-                $message = $error::class.': '.$error->getMessage();
-                // A model call that failed may still have been billed; budgets must see what it spent.
-                $usage = $error instanceof AgentFailed ? $error->usage : null;
-                $failure = $error instanceof AgentFailed ? $error->kind : RunFailure::NODE;
-                $step->update($this->stored($context->taken(), $message) + ['failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($usage, $costs));
+            $config = FailureSettings::without($node['config']);
+            $data = $context->all();
+            $thrown = null;
 
-                return $this->fail($run, $message, $costs, $started, $failure, $stored);
+            try {
+                $outcome = $type->run($config, $context);
+            } catch (\Throwable $error) {
+                $thrown = $error;
             }
 
-            if ($budgeted && $outcome->usage !== null && Prices::cost($outcome->usage) === null) {
-                $message = "A model call could not be priced: {$outcome->usage->model}.";
+            if ($thrown !== null) {
+                [$message, $failure, $usage] = self::thrown($thrown);
+                // Under a budget a call that cannot be priced ends the run: going on would spend what the budget cannot see.
+                $goesOn = ! ($budgeted && self::unpriced($usage));
+                $again = $goesOn && $tried < FailureSettings::tries($type, $node['config']) && self::mayPass($type, $thrown);
+
+                if ($again || ! $goesOn || ! FailureSettings::leaves($type, $node['config'])) {
+                    $step->update($this->stored($context->taken(), $message) + ['failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($usage, $costs));
+                    if (! $again) {
+                        return $this->fail($run, $message, $costs, $started, $failure, $stored);
+                    }
+                    $tried++;
+                    $context->rewind($data);
+
+                    continue;
+                }
+                $outcome = $this->handled($run, $stored, $step, $context, $data, $thrown, $message, $failure, $context->taken(), ['duration_ms' => self::since($stepStarted)] + $this->spent($usage, $costs));
+            } elseif ($budgeted && self::unpriced($outcome->usage)) {
+                $message = self::notPriced($outcome->usage);
                 $step->update($this->stored($context->taken(), $message) + ['failure' => RunFailure::NODE, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($outcome->usage, $costs));
 
                 return $this->fail($run, $message, $costs, $started, RunFailure::NODE, $stored);
-            }
-
-            if ($outcome->wait !== null) {
+            } elseif ($outcome->wait !== null) {
                 // Only an evaluation's wait goes on, answered at once from its case, its step completed by wait().
-                $outcome = $this->wait($run, $step, $node['type'], $node['config'], $context, $outcome, $route, $costs, $started, $stepStarted, $thread !== null, $stored, $answers);
+                $outcome = $this->wait($run, $step, $node, $context, $outcome, $route, $costs, $started, $stepStarted, $thread !== null, $stored, $answers);
                 if (! $outcome instanceof Outcome) {
                     return $outcome;
                 }
@@ -341,11 +345,16 @@ class Interpreter
                 ] + $this->spent($outcome->usage, $costs));
             }
 
+            if ($type instanceof FailNode) {
+                return $this->fail($run, $outcome->output['message'], $costs, $started, RunFailure::ENDED, $stored);
+            }
+
             $context->put($current, $outcome->output);
             $output = $outcome->output;
             $endedAt = $current;
             $route[] = ['node' => $current, 'port' => $outcome->port];
             $current = $graph->next($current, $outcome->port);
+            $tried = 0;
         }
 
         // Which node ended the run, and the way it came, are part of its output: an evaluation reads the route from it.
@@ -384,15 +393,17 @@ class Interpreter
      * still running, and false is returned, as it is for a row found closed. On a thread, or with no queue, no Waits
      * type or no waits' table, the run fails and fail()'s answer is returned; with $answers, answered()'s.
      *
+     * @param  array{type: string, config: array}  $node
      * @param  list<array{node: string, port: string}>  $route
      * @param  list<float>  $costs
      */
-    private function wait(Run $run, Step $step, string $type, array $config, RunContext $context, Outcome $outcome, array $route, array &$costs, int $started, int $stepStarted, bool $onAThread, bool $stored, ?CaseAnswers $answers): bool|Outcome
+    private function wait(Run $run, Step $step, array $node, RunContext $context, Outcome $outcome, array $route, array &$costs, int $started, int $stepStarted, bool $onAThread, bool $stored, ?CaseAnswers $answers): bool|Outcome
     {
         if ($answers !== null) {
-            return $this->answered($run, $step, $type, $config, $context, $outcome, $answers, $costs, $started, $stepStarted, $stored);
+            return $this->answered($run, $step, $node, $context, $outcome, $answers, $costs, $started, $stepStarted, $stored);
         }
 
+        $type = $node['type'];
         $refused = match (true) {
             $onAThread => [RunFailure::NODE, Wait::ON_A_THREAD],
             ! Worker::works(ResumeRun::class) => [RunFailure::QUEUE, Wait::NO_QUEUE],
@@ -506,12 +517,13 @@ class Interpreter
 
     /**
      * An evaluation's wait, answered at once and not stored: `passed` for a time, the case's next answer for a person; a
-     * wait for a run fails the run. Returns the outcome of resume(), or, when the run failed there, whether its ending
-     * was written.
+     * wait for a run fails the run. Returns the outcome of resume(), or that of its failure left by `error`, or, when
+     * the run failed there, whether its ending was written.
      *
+     * @param  array{type: string, config: array}  $node
      * @param  list<float>  $costs
      */
-    private function answered(Run $run, Step $step, string $type, array $config, RunContext $context, Outcome $outcome, CaseAnswers $answers, array &$costs, int $started, int $stepStarted, bool $stored): bool|Outcome
+    private function answered(Run $run, Step $step, array $node, RunContext $context, Outcome $outcome, CaseAnswers $answers, array &$costs, int $started, int $stepStarted, bool $stored): bool|Outcome
     {
         $given = $context->taken();
         // What the node spent before its wait, counted once and held on the step, so the going on adds to it.
@@ -522,9 +534,9 @@ class Interpreter
             return $this->fail($run, $message, $costs, $started, $failure, $stored);
         };
 
-        $node = $this->registry->nodeType($type);
-        if (! $node instanceof Waits) {
-            return $failed("A node of type {$type} cannot wait: it does not implement Waits.");
+        $type = $this->registry->nodeType($node['type']);
+        if (! $type instanceof Waits) {
+            return $failed("A node of type {$node['type']} cannot wait: it does not implement Waits.");
         }
 
         if ($outcome->wait->kind === WaitKind::RUN) {
@@ -539,25 +551,99 @@ class Interpreter
         $round = (int) $context->get("waits.{$step->node_id}", 0) + 1;
         $context->set("waits.{$step->node_id}", $round);
 
+        $answer = new Answer($answer['answer'], $answer['note'], null, CarbonImmutable::now(), $round, $outcome->wait->until);
+        // No evaluation is played under a budget.
+        $resumed = $this->completed($run, $step, $type, $node['config'], $context, $answer, false, $stored, $given, $stepStarted, $costs);
+
+        return is_array($resumed) ? $failed(...$resumed) : $resumed;
+    }
+
+    /**
+     * Asks a type's Waits::resume() and closes its step where the run goes on: as completed, or as left by `error`.
+     * An array refuses, with the step still open: the message, the failure and the usage. A null $given keeps the
+     * input the step holds; $whileRunning is handled()'s.
+     *
+     * @param  list<float>  $costs
+     * @return Outcome|array{string, string, ?Usage}
+     */
+    private function completed(Run $run, Step $step, Waits $type, array $config, RunContext $context, Answer $answer, bool $budgeted, bool $whileRunning, ?array $given, int $stepStarted, array &$costs): Outcome|array
+    {
+        $data = $context->all();
+
         try {
-            $resumed = $node->resume($config, $context, new Answer($answer['answer'], $answer['note'], null, CarbonImmutable::now(), $round, $outcome->wait->until));
+            $outcome = $type->resume(FailureSettings::without($config), $context, $answer);
         } catch (\Throwable $error) {
-            // A model call that failed may still have been billed; budgets must see what it spent.
-            return $failed($error::class.': '.$error->getMessage(), $error instanceof AgentFailed ? $error->kind : RunFailure::NODE, $error instanceof AgentFailed ? $error->usage : null);
+            [$message, $failure, $usage] = self::thrown($error);
+            if (! FailureSettings::leaves($type, $config) || ($budgeted && self::unpriced($usage))) {
+                return [$message, $failure, $usage];
+            }
+
+            return $this->handled($run, $whileRunning, $step, $context, $data, $error, $message, $failure, $given, ['duration_ms' => self::since($stepStarted)] + $this->spentAgain($step, $usage, $costs));
         }
 
-        if ($resumed->wait !== null) {
-            return $failed('A node cannot wait again as it goes on.', RunFailure::NODE, $resumed->usage);
+        if ($budgeted && self::unpriced($outcome->usage)) {
+            return [self::notPriced($outcome->usage), RunFailure::NODE, $outcome->usage];
+        }
+        if ($outcome->wait !== null) {
+            return ['A node cannot wait again as it goes on.', RunFailure::NODE, $outcome->usage];
         }
 
-        $step->update($this->stored($given) + [
-            'port' => $resumed->port,
-            'output' => $resumed->output,
+        $step->update(($given === null ? [] : $this->stored($given)) + [
+            'port' => $outcome->port,
+            'output' => $outcome->output,
             'finished_at' => now(),
             'duration_ms' => self::since($stepStarted),
-        ] + $this->spentAgain($step, $resumed->usage, $costs));
+        ] + $this->spentAgain($step, $outcome->usage, $costs));
 
-        return $resumed;
+        return $outcome;
+    }
+
+    /**
+     * Closes a failed step the run goes on from, left by `error`, over the context's $data from before the call. The
+     * outcome given back holds what failed. A null $given keeps the input the step holds. The run counts it; with
+     * $whileRunning, for a stored row, only while it runs, as its ending is written.
+     */
+    private function handled(Run $run, bool $whileRunning, Step $step, RunContext $context, array $data, \Throwable $error, string $message, string $failure, ?array $given, array $columns): Outcome
+    {
+        $context->rewind($data);
+        $stored = $this->stored($given ?? [], $message);
+        if ($given === null) {
+            unset($stored['input']);
+        }
+        $step->update($stored + ['failure' => $failure, 'port' => FailureSettings::PORT, 'output' => null, 'finished_at' => now()] + $columns);
+        $run->countFailedStep($whileRunning);
+
+        return new Outcome(FailureSettings::PORT, ['failure' => $failure, 'error' => $error->getMessage() === '' ? $error::class : $error->getMessage()]);
+    }
+
+    /**
+     * What a type's own throw says of its step. A model call that failed may still have been billed, and budgets must
+     * see what it spent.
+     *
+     * @return array{string, string, ?Usage} the message as stored, the failure, the usage
+     */
+    private static function thrown(\Throwable $error): array
+    {
+        $message = $error::class.': '.$error->getMessage();
+
+        return $error instanceof AgentFailed ? [$message, $error->kind, $error->usage] : [$message, RunFailure::NODE, null];
+    }
+
+    /** Whether a call was made that no price in the config covers. */
+    private static function unpriced(?Usage $usage): bool
+    {
+        return $usage !== null && Prices::cost($usage) === null;
+    }
+
+    private static function notPriced(Usage $usage): string
+    {
+        return "A model call could not be priced: {$usage->model}.";
+    }
+
+    /** Whether another try may pass: a model's provider or structure failure, or anything a type that calls no model threw. */
+    private static function mayPass(NodeType $type, \Throwable $error): bool
+    {
+        return ! $type->callsModel() || ($error instanceof AgentFailed && $error->kind !== 'size');
     }
 
     private function fail(Run $run, string $error, array $costs, int $started, string $failure, bool $stored): bool

@@ -1,5 +1,6 @@
 import { afterEach } from 'vitest'
-import { createApp, defineComponent, h, nextTick, type App, type Component } from 'vue'
+import { createApp, defineComponent, h, nextTick, resolveComponent, type App, type Component } from 'vue'
+import type { Router } from 'vue-router'
 import { config, resetConfig } from './config'
 import type { Gate } from './types'
 
@@ -131,10 +132,22 @@ export const flush = (): Promise<unknown> => new Promise((resolve) => setTimeout
 
 export const gate = (over: Partial<Gate> = {}): Gate => ({ passed: false, errors: 0, failed: 0, groups: [], ...over })
 
+/** The answers that say nothing of what came of a write: none, and each fault of the server or of a proxy, with and without a message. */
+export const NO_ANSWERS: readonly (readonly [number, unknown])[] = [
+  [0, null],
+  [500, null],
+  [500, { message: 'Server Error' }],
+  [502, '<html>Bad gateway</html>'],
+  [503, { message: 'Service Unavailable' }],
+  [504, null],
+]
+export const DELETE_UNANSWERED = 'No answer came: it may have been deleted. Press again to make sure.'
 export const TRIGGER_QUEUE = 'The trigger cannot start a run on this host: its queue would play the run inside the request that raised the event.'
 export const NO_TRIGGER_QUEUE = 'No trigger can start a run on this host: its queue would play the run inside the process that asked for it.'
 export const TIMES_QUEUE = 'The times cannot run on this host: its queue would play a run inside the scheduler.'
 export const STALE_TRIGGER = 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.'
+export const TRIGGER_UNANSWERED = 'No answer came: the trigger may have been set. This page reads it again.'
+export const TIMES_UNANSWERED = 'No answer came: the times may have been changed. This page reads them again.'
 export const TRIGGER_WAS_ON = "This version's trigger was turned on before: it starts runs as soon as the version is active."
 export const SCHEDULE_NEVER_RAN = 'Nothing asks for these runs: php artisan plexus:schedule has not run on this host yet.'
 export const MISFIT_WARNING = "Version 4, which runs now, does not take this: order is required. This time's runs are refused until version 5 is activated."
@@ -195,4 +208,28 @@ export function mountsApps(): { mount: (component: Component, options?: MountOpt
   }
 
   return { mount, unmount }
+}
+
+/** Opens an address of the dashboard's own router in a `main`, as the frame draws a page, and waits for what it reads. */
+export async function openPage(mount: ReturnType<typeof mountsApps>['mount'], router: Router, address: string): Promise<HTMLElement> {
+  await router.push(address)
+  const { root } = mount({ render: () => h(resolveComponent('RouterView')) }, { tag: 'main', before: (app) => app.use(router) })
+  await settleTimers()
+
+  return root
+}
+
+/** The HTML an element draws, without Vue's comments and with each tag that follows another on a line of its own. */
+export const drawnHtml = (element: Element): string => {
+  const copy = element.cloneNode(true) as Element
+  const comments = document.createTreeWalker(copy, NodeFilter.SHOW_COMMENT)
+  const found: Node[] = []
+
+  while (comments.nextNode()) {
+    found.push(comments.currentNode)
+  }
+
+  found.forEach((comment) => comment.parentNode!.removeChild(comment))
+
+  return copy.innerHTML.replaceAll('><', '>\n<')
 }

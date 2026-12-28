@@ -15,6 +15,11 @@ class DelayNode extends Node implements Waits
         return 'delay';
     }
 
+    public function canFail(): bool
+    {
+        return false;
+    }
+
     public function ports(array $config): array
     {
         return ['out'];

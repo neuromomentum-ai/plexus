@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import AskFirst, { type AskSend } from '../components/AskFirst.vue'
+import DoneAndRefused from '../components/DoneAndRefused.vue'
 import LineParts from '../components/LineParts.vue'
 import PageState from '../components/PageState.vue'
 import StaleLine from '../components/StaleLine.vue'
 import TriggersOfFlows from '../components/TriggersOfFlows.vue'
-import { useSay } from '../knowledge/write'
+import { focusList, useKeptFocus } from '../keptFocus'
 import { saveMode } from '../listener/change'
-import { focusFell, focusHeading } from '../navigation'
 import { usePoll } from '../poll'
+import { useRefusedOf } from '../refusedOf'
 import { useResource } from '../resource'
-import { useTimeChanges } from '../schedules/change'
+import { foundMade, useTimeChanges } from '../schedules/change'
 import { REREAD_MS } from '../schedules/page'
 import { askOf, countsWords, emptyWords, NOT_MIGRATED, NOTE, NOTHING, QUEUE_NEXT, readerWords, saidOf, toldApart } from '../triggers/page'
 import type { FlowListener, TriggersRead } from '../types'
@@ -30,48 +31,50 @@ const reader = readerWords()
 
 const list = ref<InstanceType<typeof TriggersOfFlows> | null>(null)
 const question = ref<InstanceType<typeof AskFirst> | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
 const asking = computed(() => question.value?.isOpen === true)
 const open = computed(() => asking.value || list.value?.isOpen === true)
 
-/** What was done last, said in a line of the page's own. */
-const said = ref<string | null>(null)
-const say = useSay(said)
-
-/** The button pressed for what is being done. */
-let pressed: Element | null = null
 /** The flow a press was made for last, and what it was called then. */
 let changing = { slug: '', name: '' }
-/** The flow of a write that has been answered, until land() has placed the focus. */
-let written: string | null = null
-/** Whether a read is to be made when the question or the menu closes. */
-let owed = false
-/** The read after the last write that asked for one. */
-let rereading: Promise<boolean> | null = null
 
-const { writing, busy, alert, writeAtOnce, writeAsked } = useTimeChanges({
-  timesOf: () => null,
-  reread: () => {
-    written = changing.slug
-    owed = false
-    rereading = reload(true)
+/** What nobody pressed for scrolls to nothing. */
+const STILL = { preventScroll: true }
 
-    return rereading
+/** The flow's name in its row, which sends nothing, or the list when the row is gone. */
+function focusFlow(slug: string | undefined): void {
+  if (slug === undefined || list.value?.focusFlow(slug, STILL) !== true) {
+    focusList(list.value, STILL)
+  }
+}
+
+// After a write the focus goes to the first button of the flow's row, or to the list when the row is gone. When it fell
+// otherwise it goes to the flow's name: a button there would send what nobody chose.
+const { said, say, alertBox, press, readWritten, refused, land } = useKeptFocus<string>({
+  list: () => list.value,
+  data: () => data.value,
+  reread: () => reload(true),
+  open: () => open.value,
+  // A menu gives the focus back itself.
+  asking: () => asking.value,
+  places: [(slug) => list.value?.focusTrigger(slug) === true, () => list.value?.focusList() === true],
+  nothingWritten: () => focusFlow(changing.slug),
+  // Asked before the row is drawn anew: what is taken out of it has no row.
+  vanished: (on) => {
+    const slug = on.closest<HTMLElement>('[data-trigger]')?.dataset.trigger
+
+    return () => focusFlow(slug)
   },
+  mayReread: () => !busy.value,
+  leaves: () => writing.value,
+})
+
+const { writing, busy, alert, writeAtOnce, saidIfMade, writeAsked, lastRead } = useTimeChanges({
+  timesOf: () => null,
+  reread: () => readWritten(changing.slug),
   say,
   ask: (words, send) => void question.value?.open(words, send),
 })
-/** The name of the flow the alert is of: a question asked after it is of another. */
-const refusedOf = ref('')
-watch(
-  alert,
-  (is) => {
-    if (is !== null) {
-      refusedOf.value = changing.name
-    }
-  },
-  { flush: 'sync' },
-)
+const refusedOf = useRefusedOf(alert, () => changing.name)
 
 // A hidden tab reads nothing, and one shown again reads at once. An open question or menu holds the reads, and one is
 // made when it closes; a write holds them too, and is followed by its own.
@@ -81,6 +84,8 @@ usePoll(
   REREAD_MS,
   () => true,
 )
+
+const isIn = (slug: string, mode: FlowListener['mode']): boolean => flows.value.find((one) => one.slug === slug)?.listener.mode === mode
 
 /**
  * What the question sends, answered once the list is read again: a write that got no answer may have been made. Where
@@ -93,14 +98,18 @@ async function turnOn(slug: string, sentence: string, send: AskSend): ReturnType
     return outcome
   }
 
-  await rereading
+  // The list is looked in also where that read failed: one before it may have come while the question stood.
+  const reread = async () => {
+    await lastRead()
 
-  if (flows.value.find((one) => one.slug === slug)?.listener.mode === 'on') {
+    return true
+  }
+
+  if (await foundMade(reread, () => isIn(slug, 'on'))) {
     return { done: true, alert: null, closed: () => say(sentence) }
   }
 
-  written = null
-  owed = true
+  refused()
 
   return outcome
 }
@@ -112,7 +121,7 @@ async function set(slug: string, mode: FlowListener['mode']): Promise<void> {
     return
   }
 
-  pressed = document.activeElement
+  press()
   changing = { slug, name: flow.name }
   // Taken at the press: a read that comes while the question stands does not move what is turned on.
   const send = () => saveMode(slug, mode, flow.listener.stamp)
@@ -126,115 +135,19 @@ async function set(slug: string, mode: FlowListener['mode']): Promise<void> {
   }
 
   const outcome = await writeAtOnce(send, sentence)
-  written = slug
-  await land()
+  await land(slug)
 
   // A refusal that is not stale may still have been made: where the list read again has the mode pressed, it is said.
-  const unknown = outcome !== null && !outcome.done && !outcome.stale && outcome.readAgain === true
-
-  if (unknown && (await rereading) && flows.value.find((one) => one.slug === slug)?.listener.mode === mode) {
-    alert.value = null
-    say(sentence)
-    written = slug
-    await land()
+  if (await saidIfMade(outcome, sentence, () => isIn(slug, mode))) {
+    await land(slug)
   }
 }
-
-/** The list has the focus since a width hid what was pressed, not since the reader pressed the list. */
-const handed = (): boolean => list.value?.holdsFocus() === true && pressed?.getClientRects().length === 0
-
-function focusList(how?: FocusOptions): void {
-  if (list.value?.focusList(how) !== true) {
-    void focusHeading()
-  }
-}
-
-/**
- * After what nobody pressed for, and so with no scroll: the flow's name in its row, which sends nothing, or the list
- * when the row is gone.
- */
-function focusFlow(slug: string | undefined): void {
-  const how = { preventScroll: true }
-
-  if (slug === undefined || list.value?.focusFlow(slug, how) !== true) {
-    focusList(how)
-  }
-}
-
-/**
- * After a write the focus goes to the refusal, or the flow's row, or the list when the row is gone, or the heading,
- * unless the reader has gone on. A question closed with nothing written only places a focus that fell.
- */
-async function land(): Promise<void> {
-  await nextTick()
-
-  const slug = written
-  written = null
-
-  if (!focusFell() && document.activeElement !== pressed && !handed()) {
-    return
-  }
-
-  if (slug === null) {
-    if (focusFell()) {
-      focusFlow(changing.slug)
-    }
-  } else if (alertBox.value !== null) {
-    alertBox.value.focus()
-  } else if (list.value?.focusTrigger(slug) !== true) {
-    focusList()
-  }
-}
-
-watch(open, (is) => {
-  if (is) {
-    owed = true
-  } else if (owed && !busy.value) {
-    void reload(true)
-  }
-})
-
-// A menu gives the focus back itself.
-watch(asking, (is) => {
-  if (!is) {
-    void land()
-  }
-})
-
-// A read again that moves what has the focus gives it back; one that takes it away gives the focus to the flow's name
-// in its row, for a button there would send what nobody chose, or to the list when the row is gone too, or to the
-// heading. While a write is on its way, and until its outcome is shown, the focus is left to land().
-watch(data, async () => {
-  const on = document.activeElement
-
-  if (writing.value || written !== null || !(on instanceof HTMLElement) || on === document.body) {
-    return
-  }
-
-  // Asked before the row is drawn anew: what is taken out of it has no row.
-  const slug = on.closest<HTMLElement>('[data-trigger]')?.dataset.trigger
-  await nextTick()
-
-  if (!focusFell()) {
-    return
-  }
-
-  if (on.isConnected) {
-    on.focus({ preventScroll: true })
-  } else {
-    focusFlow(slug)
-  }
-})
-
-// What is typed is shown sign by sign: the code face joins some pairs.
 </script>
 
 <template>
   <h1 class="m-0 text-2xl font-bold leading-8 max-sm:text-xl max-sm:leading-7">Triggers</h1>
 
-  <!-- A live region exists before its text does; while it is empty it leaves the flow and takes no gap of the page. -->
-  <p role="status" :class="said ? 'm-0 text-muted [overflow-wrap:anywhere]' : 'sr-only'">{{ said }}</p>
-  <p v-if="alert" ref="alertBox" role="alert" tabindex="-1" class="m-0 max-w-[80ch] text-[13px] text-fail-ink [overflow-wrap:anywhere]"><b class="font-semibold">{{ refusedOf }}:</b> {{ alert }}</p>
+  <DoneAndRefused v-model:box="alertBox" :said="said" :alert="alert" :of="refusedOf" />
 
   <PageState :state="state" :message="message">
     <StaleLine :state="state" :failed-at="quietFailedAt" :read-at="readAt" />

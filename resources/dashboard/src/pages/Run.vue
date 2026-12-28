@@ -18,9 +18,10 @@ import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
 import WaitBox from '../components/WaitBox.vue'
 import WaitMark from '../components/WaitMark.vue'
+import WarningNote from '../components/WarningNote.vue'
 import { count, duration, elapsed, figure, money, refusalWords, statusWord, unendedWords, usd } from '../format'
 import { calledWords, usdCell } from '../runs/called'
-import { bracketedCode, failureWords } from '../runs/failures'
+import { bracketedCode, failedNodes, failureReason, failureWords, handledNodes, shortReason, STOPPED } from '../runs/failures'
 import { RUN_STATUS, unended } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
 import { chipWords, closedWords, earlierRounds, latestWait, nothingYetWords, nowWaitingWords, stoppedLine, WAIT, waitedMs, waitOfStep, type Refusal } from '../runs/waits'
@@ -96,7 +97,7 @@ watch(run, (read) => {
 const waiting = computed(() => run.value?.status === RUN_STATUS.waiting)
 const wait = computed(() => (run.value === null ? null : latestWait(run.value)))
 const rounds = computed(() => earlierRounds(run.value?.waits ?? [], wait.value))
-const stopped = computed(() => (run.value?.failure === 'stopped' ? stoppedLine(run.value.waits ?? [], run.value.finished_at) : null))
+const stopped = computed(() => (run.value?.failure === STOPPED ? stoppedLine(run.value.waits ?? [], run.value.finished_at) : null))
 
 /**
  * A refused press on the box, or one whose note was not kept, said here until the next press or another run: the run
@@ -315,6 +316,26 @@ const nowWaiting = computed(() => {
 })
 const visitCounts = computed(() => (graph.value === null ? new Map<string, number>() : visits(steps.value, graph.value.nodes)))
 
+/** The steps the sentences above what was asked name; a run that ended failed has none. */
+const goneOnFrom = computed(() => (run.value?.status === RUN_STATUS.failed ? [] : handledNodes(steps.value)))
+/** The nodes that carry the triangle on the map. */
+const failed = computed(() => failedNodes(run.value?.status ?? '', steps.value))
+/** The step of the type `fail` that ended the run. */
+const endedBy = computed(() => (run.value?.failure === 'ended' ? (steps.value.filter((step) => step.type === 'fail').at(-1)?.node_id ?? null) : null))
+
+/** What the line under a failed step's row says: its failure, the reason, and the try that followed. */
+function failedRow(step: RunStep): string {
+  if (step.failure === STOPPED) {
+    return `Failed: ${failureWords(step.failure)}`
+  }
+
+  const reason = shortReason(failureReason(step.error))
+  const said = `Failed: ${failureWords(step.failure)}${reason === '' ? '' : `. ${reason}`}`
+  const next = step.tried_again
+
+  return next ? `${said}${/[.!?…]$/.test(said) ? '' : '.'} Tried again, try ${next.number} of ${next.of}.` : said
+}
+
 /** A node chosen on the map is its first step chosen in the table; a node no step visited does nothing. */
 function chooseNode(nodeId: string): void {
   const sequence = firstStepOf(steps.value, nodeId)
@@ -422,6 +443,12 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
 
       <ChainPlace v-if="chain" :chain="chain" :own="run.id" :awaited-by="run.awaited_by" />
 
+      <div v-if="goneOnFrom.length > 0" class="flex flex-col gap-1.5">
+        <WarningNote v-for="node in goneOnFrom" :key="node" max="80ch"
+          >The step <span class="font-mono text-[13px]">{{ node }}</span> failed and the run went on by its port <span class="font-mono text-[13px]">error</span>.</WarningNote
+        >
+      </div>
+
       <section
         :aria-label="waiting ? WAIT.sectionLabel : 'What was asked and what was answered'"
         class="flex flex-col rounded-xl border border-line bg-surface"
@@ -474,8 +501,8 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
               Failed<template v-if="run.failure">: {{ failureWords(run.failure) }}</template
               ><template v-if="bracketedCode(run.failure) !== null"> (<span class="font-mono font-medium text-muted">{{ bracketedCode(run.failure) }}</span>)</template>
             </h2>
-            <p v-if="run.error" class="m-0 max-w-[80ch] whitespace-pre-wrap break-words">{{ run.error }}</p>
-            <p v-else class="m-0">No error was recorded.</p>
+            <p class="m-0 max-w-[80ch] whitespace-pre-wrap break-words">{{ run.error }}</p>
+            <p v-if="endedBy !== null" class="m-0" :class="wrapClass">Ended by the step <span class="font-mono text-[13px]">{{ endedBy }}</span>.</p>
           </div>
           <div v-if="stopped !== null" class="flex min-w-0 flex-col gap-1">
             <p class="m-0 flex items-center gap-2 font-semibold">
@@ -535,6 +562,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           :running="running"
           :flowing="flowing"
           :visits="visitCounts"
+          :failed="failed"
           low
           @select="chooseNode"
           @read="(versionId, read) => (held = { versionId, graph: read })"
@@ -625,7 +653,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
                 <td :class="cell" class="whitespace-nowrap pr-[18px] text-right font-mono text-[13px] max-sm:hidden">{{ stepCost(step) }}</td>
               </tr>
               <tr v-if="step.failure" :class="step === selected ? 'bg-fail-tint' : ''">
-                <td colspan="6" :class="firstCell" class="pb-[7px] pr-[18px] pt-0 text-fail-ink max-sm:pr-3.5">Failed: {{ failureWords(step.failure) }}</td>
+                <td colspan="6" :class="[firstCell, wrapClass]" class="pb-[7px] pr-[18px] pt-0 text-fail-ink max-sm:pr-3.5">{{ failedRow(step) }}</td>
               </tr>
             </tbody>
           </table>

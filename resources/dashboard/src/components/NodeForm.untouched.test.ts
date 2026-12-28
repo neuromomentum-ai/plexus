@@ -252,6 +252,8 @@ const WRITTEN: Row[] = [
   { name: 'a judge with no subject stored', type: 'judge', config: { rubric: 'The reply is polite.' }, trip: typedIn('Subject') },
   // Fails without: a text that had nothing stored writing no key once it holds its default again.
   { name: 'an output with no text stored', type: 'output', config: {}, trip: typedIn('Text') },
+  // Fails without: a group that emits only at a person's choice, and gives back the number it was stored as.
+  { name: 'an agent with both settings of a failure stored', type: 'agent', config: { instructions: 'Answer.', try_again: 2, on_failure: 'error' }, trip: { label: 'Try again', away: 'once' } },
 ]
 
 beforeAll(() => {

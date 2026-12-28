@@ -46,6 +46,8 @@ export const boxedAreaClass = 'box-border block w-full min-w-0 resize-y rounded-
 export const formButtonClass = 'h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink'
 /** A secondary button, 32 px high. */
 export const secondaryButtonClass = 'h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-ink'
+/** A secondary button, 32 px high, its sides narrower. */
+export const secondaryButtonNarrowClass = 'h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink'
 /** A secondary button, 28 px high, its words a size smaller. */
 export const secondaryButton28Class = 'h-7 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 text-[13px] font-medium leading-[18px] text-ink'
 /** A secondary button, 30 px high. */
@@ -56,6 +58,10 @@ export const secondaryButton34Class = 'h-[34px] cursor-pointer rounded-lg border
 export const secondaryButton36Class = 'h-9 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink'
 /** A secondary button, 40 px high. */
 export const secondaryButton40Class = 'h-10 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-medium text-ink'
+/** The look of a button in a row of a list; its size and its corners come with each use. */
+export const listButtonClass = 'cursor-pointer border border-solid border-line-strong bg-surface font-medium text-ink'
+/** The red button of a delete, 32 px high. */
+export const dangerButtonClass = 'h-8 cursor-pointer rounded-lg border border-solid border-fail bg-fail px-3 font-semibold text-surface'
 /** The accent button, 32 px high. */
 export const accentButtonClass = 'h-8 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3 font-semibold text-surface'
 /** The accent button, 38 px high. */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, failureOf, post, put } from '../api'
+import { outcomeOfSend, post, put } from '../api'
 import { useKeptForm } from '../drafts/form'
 import { NEW_TIME } from '../drafts/offer'
 import { sameConfig } from '../graph/edit'
@@ -333,13 +333,7 @@ async function sendCheck(): Promise<void> {
     return
   }
 
-  let result: ScheduleCheck | null
-
-  try {
-    result = checkOutcome(200, await post<unknown>('schedules/check', { cron, timezone: where }))
-  } catch (error) {
-    result = error instanceof ApiError ? checkOutcome(error.status, error.body) : null
-  }
+  const result = await outcomeOfSend(() => post('schedules/check', { cron, timezone: where }), checkOutcome)
 
   // An older asking is dropped: a newer one was sent, or the dialog was closed.
   if (!isLatest() || !shown.value) {
@@ -570,15 +564,10 @@ async function submit(): Promise<void> {
   const place = list.indexOf(entry)
 
   busy.value = true
-  let outcome: ReturnType<typeof saveOutcome>
-
-  try {
-    const answer = await put<unknown>(`flows/${encodeURIComponent(to)}/schedules`, scheduleBody(list, props.stamp))
-    outcome = saveOutcome(200, answer, place)
-  } catch (error) {
-    const fault = failureOf(error)
-    outcome = saveOutcome(fault.status, fault.body, place)
-  }
+  const outcome = await outcomeOfSend(
+    () => put<unknown>(`flows/${encodeURIComponent(to)}/schedules`, scheduleBody(list, props.stamp)),
+    (status, body) => saveOutcome(status, body, place),
+  )
 
   busy.value = false
 

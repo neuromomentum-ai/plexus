@@ -2,12 +2,12 @@ import { effortOf, heldPath, valueAt } from '../components/fields/values'
 import { heldBackWords, notSentWords } from '../components/fields/model'
 import type { CaseChange, CaseData, CaseGroup, CasesBox, Registry } from '../types'
 import { plural, rate } from '../format'
-import { byWords, whenWho } from '../fences/page'
+import { whenWho } from '../fences/page'
 import { isObject, jsonOf, list, sentence } from '../plain'
 
 /** What the dashboard says of a flow's cases and of the changes of them, in words: the flow's box, the cases page and the history. */
 
-export { byWords, whenWho }
+export { whenWho }
 
 type Rest = Record<string, unknown>
 

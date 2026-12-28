@@ -8,8 +8,8 @@ use NeuroMomentum\Plexus\Dashboard\EvaluationComparison;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Http\AddressId;
+use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Evaluation;
-use NeuroMomentum\Plexus\Models\Flow;
 
 /** The evaluations, their plays and a play's judge, for the dashboard: a read, which writes nothing. */
 class EvaluationsController
@@ -19,14 +19,14 @@ class EvaluationsController
     public function index(Request $request, EvaluationResource $resource): JsonResponse
     {
         $query = Evaluation::query();
-        $flow = $request->query('flow');
 
-        // An empty value is no filter, as an absent one; any other that is not a string is not allowed.
-        if ($flow !== null && $flow !== '') {
-            if (! is_string($flow)) {
-                return response()->json(['message' => 'flow must be a slug.'], 422);
-            }
-            $query->whereIn('flow_id', Flow::query()->where('slug', $flow)->select('id'));
+        $refused = ListParameters::walk($request, ['flow'], function (string $name, string $value) use ($query) {
+            ListParameters::ofFlow($query, $value);
+
+            return true;
+        });
+        if ($refused !== null) {
+            return response()->json(['message' => ListParameters::NOT_A_SLUG], 422);
         }
 
         $evaluations = $query
@@ -78,7 +78,7 @@ class EvaluationsController
     public function result(string $id, string $result, EvaluationResource $resource): JsonResponse
     {
         $evaluation = $this->find($id, false);
-        $play = $evaluation === null || ! $this->isId($result)
+        $play = $evaluation === null || ! AddressId::reads($result)
             ? null
             : $evaluation->results()->find((int) $result);
 
@@ -92,18 +92,13 @@ class EvaluationsController
 
     private function find(string $id, bool $counted = true): ?Evaluation
     {
-        if (! $this->isId($id)) {
+        if (! AddressId::reads($id)) {
             return null;
         }
 
         $query = Evaluation::query()->with(['flow', 'version:id,number,hash']);
 
         return ($counted ? $query->withCount(EvaluationResource::counts()) : $query)->find((int) $id);
-    }
-
-    private function isId(string $value): bool
-    {
-        return AddressId::reads($value);
     }
 
     private function refused(string $message): JsonResponse

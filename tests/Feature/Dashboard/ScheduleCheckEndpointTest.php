@@ -110,6 +110,12 @@ class ScheduleCheckEndpointTest extends TestCase
             $this->assertSame([], $answer->json('next'), $name);
             $this->assertSame(\DateTimeZone::listIdentifiers(), $answer->json('timezones'), $name);
         }
+
+        $both = $this->check(['timezone' => 'Mars/Olympus', 'cron' => '0 8 * *'])->assertOk();
+        $this->assertSame('{"words":null,"next":[],"problems":{'
+            .'"cron":["cron must be five fields with one space between them, at most 100 characters"],'
+            .'"timezone":["timezone must be a timezone identifier, as Europe\/Vilnius or UTC"]},'
+            .'"timezones":'.json_encode(\DateTimeZone::listIdentifiers()).'}', $both->getContent());
     }
 
     public function test_it_writes_nothing_and_a_body_that_is_not_json_is_refused(): void

@@ -20,6 +20,7 @@ import {
   unreadableWords,
   wouldAnswerWords,
 } from './documents'
+import { NO_ANSWERS } from '../testing'
 
 describe('the library, as the documents say it', () => {
   it('says the documents of one base or several have changed in the library', () => {
@@ -228,8 +229,18 @@ describe('the press', () => {
       'This application cannot run version 3, so no draft can be made of it here.',
     )
     expect(draftRefusal(403, { message: 'This action is unauthorized.' }, DRAFT_BUTTON)).toBe('You may not draft a version.')
-    expect(draftRefusal(500, null, DRAFT_BUTTON)).toBe('No draft could be made.')
-    expect(draftRefusal(0, null, DRAFT_BUTTON)).toBe('No draft could be made.')
+    expect(draftRefusal(404, null, DRAFT_BUTTON)).toBe('No draft could be made.')
     expect(draftRefusal(409, { message: '' }, DRAFT_BUTTON)).toBe('No draft could be made.')
+  })
+
+  // Fails without: the server's sentence at every status that is a refusal, and a sentence of its own where there is none.
+  it.each([404, 409, 413, 422, 429])('says a %i in the server\'s sentence, else in its own', (status) => {
+    expect(draftRefusal(status, { message: 'As the server says it.' }, DRAFT_BUTTON)).toBe('As the server says it.')
+    expect(draftRefusal(status, null, DRAFT_BUTTON)).toBe('No draft could be made.')
+  })
+
+  // Fails without: a lost answer read as a draft that may be there.
+  it.each(NO_ANSWERS)('says that the draft may have been made where no answer came (%i, %j)', (status, body) => {
+    expect(draftRefusal(status, body, DRAFT_BUTTON)).toBe("No answer came: the draft may have been made. Look at the flow's versions before making it again.")
   })
 })

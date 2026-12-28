@@ -367,7 +367,7 @@ class SkillsEndpointTest extends TestCase
 
     public function test_the_list_reads_the_library_once_and_the_copies_once_whatever_the_number_of_versions_or_flows(): void
     {
-        // Fails without: the join in SkillResource::heldByName() (the list) and SkillResource::holdersOf() (one skill)
+        // Fails without: the join in VersionCopies::joined(), which counted() (the list) and holding() (one skill) read through
         $this->row('draft-message');
         $this->row('plain-words');
         foreach (range(1, 4) as $i) {
@@ -382,7 +382,7 @@ class SkillsEndpointTest extends TestCase
 
     public function test_the_joins_select_only_the_columns_the_answers_need(): void
     {
-        // A pin: the select lists of the two joins, SkillResource::heldByName() (the list) and SkillResource::holdersOf()
+        // A pin: the select lists of the two joins, VersionCopies::counted() (the list) and VersionCopies::holding()
         // (one skill); a column more, plexus_versions.* or a version's skills, knowledge or graph, would be read for
         // nothing (tried by hand: plexus_versions.graph added to each select, both seen red).
         $this->row('draft-message');

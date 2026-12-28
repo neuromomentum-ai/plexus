@@ -895,6 +895,11 @@ describe('alsoStored', () => {
     expect(alsoStored({ note: 1 }, [], models, 'acme.note')).toBeNull()
   })
 
+  // Fails without: the two keys of a failed step counted as drawn where no group draws them, as for a case set's judge.
+  it('lists a key of a failed step that no field of the form given holds', () => {
+    expect(paths(alsoStored({ on_failure: 'error' }, [], models, 'judge')!.node)).toEqual(['on_failure'])
+  })
+
   // Fails without: the keys no field covers listed in the config's order, and a field's key left to its field.
   it('lists the keys of the node no field describes, in their order', () => {
     const also = alsoStored({ zeta: 1, prompt: 'Hi', alpha: [2] }, MODEL_FORM, models, 'agent')!

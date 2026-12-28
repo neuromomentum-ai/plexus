@@ -16,6 +16,7 @@ use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\UtcSeconds;
 
 /**
  * An evaluation as the dashboard shows it: what is stored, read and never written. Stored values are read as
@@ -422,7 +423,7 @@ final class EvaluationResource
 
     public static function date(?CarbonInterface $date): ?string
     {
-        return $date?->copy()->utc()->toIso8601String();
+        return UtcSeconds::withOffset($date);
     }
 
     /**

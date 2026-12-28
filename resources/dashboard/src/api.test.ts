@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiUrl, failureOf, get, isSessionEnded, messageOf, patch, post, postKeyed, postRaw, put, remove, stateOf, told, under, UnreadAnswer } from './api'
+import { ApiError, apiUrl, failureOf, get, gotNoAnswer, isSessionEnded, messageOf, namesVersion, outcomeOfSend, patch, post, postKeyed, postRaw, put, remove, stampOf, stateOf, told, under, UnreadAnswer, writeRefusal } from './api'
 import { configuredAt } from './testing'
 
 /** A body whose connection is lost once `begun` has come. */
@@ -450,6 +450,42 @@ it('reads the message of a body only when it is a sentence', () => {
   expect(messageOf(null)).toBeNull()
 })
 
+// Fails without: outcomeOfSend(), or a refusal, a failed fetch or an answer the outcome cannot read thrown at the page.
+it('reads the answer of a call as a 200, or as the success it is told, and its failure by its status and body, with the one outcome', async () => {
+  const outcome = (status: number, body: unknown) => [status, body]
+
+  expect(await outcomeOfSend(async () => ({ saved: true }), outcome)).toEqual([200, { saved: true }])
+  expect(await outcomeOfSend(() => Promise.reject(new ApiError(409, 'No.', { message: 'No.' })), outcome)).toEqual([409, { message: 'No.' }])
+  expect(await outcomeOfSend(() => Promise.reject(new TypeError('Failed to fetch')), outcome)).toEqual([0, null])
+
+  expect(await outcomeOfSend(async () => ({ token: 'a' }), outcome, 201)).toEqual([201, { token: 'a' }])
+
+  const strict = (status: number) => {
+    if (status === 200) {
+      throw new TypeError('Unreadable.')
+    }
+
+    return status
+  }
+  expect(await outcomeOfSend(async () => null, strict)).toBe(0)
+})
+
+// Fails without: a success that could not be read said by the writer's own words where it has them, and as no answer where it has none.
+it('says a success that could not be read as the writer does, and any other failure by the outcome', async () => {
+  const outcome = (status: number): string => `status ${status}`
+  const unread = () => Promise.reject(new UnreadAnswer(201))
+
+  expect(await outcomeOfSend(unread, outcome, 201, 'may be made')).toBe('may be made')
+  expect(await outcomeOfSend(unread, outcome, 201)).toBe('status 0')
+  expect(await outcomeOfSend(() => Promise.reject(new ApiError(409, null, null)), outcome, 201, 'may be made')).toBe('status 409')
+  expect(await outcomeOfSend(() => Promise.reject(new TypeError('Failed to fetch')), outcome, 201, 'may be made')).toBe('status 0')
+})
+
+// Fails without: stampOf(), or it giving a stamp that is no string, or an empty one as none.
+it('reads the stamp of a body only when it is a string', () => {
+  expect([{ stamp: 'abc' }, { stamp: '' }, { stamp: 3 }, {}, [], null].map(stampOf)).toEqual(['abc', '', null, null, null, null])
+})
+
 // Fails without: told giving a message for a status whose body is the server's own words, which are not a sentence for the reader.
 it('tells the message only for a 404, 409 or 422', () => {
   expect(told(422, { message: 'No.' })).toBe('No.')
@@ -460,4 +496,42 @@ it('tells the message only for a 404, 409 or 422', () => {
 // Fails without: the problems of the input not read out of the server's answer, or read with their prefix still on.
 it('gives the entries under a prefix with the prefix taken off', () => {
   expect(under({ 'input.order': ['x'], input: ['y'], name: ['z'] }, 'input.')).toEqual({ order: ['x'] })
+})
+
+// Fails without: gotNoAnswer(), or a status counted as no answer that Plexus itself refuses with.
+it('takes a status 0 and every fault of the server for no answer, and nothing else', () => {
+  expect([0, 500, 502, 503, 504].map(gotNoAnswer)).toEqual([true, true, true, true, true])
+  expect([200, 201, 401, 403, 404, 409, 413, 422, 429, 499].some(gotNoAnswer)).toBe(false)
+})
+
+describe('writeRefusal', () => {
+  const words = { forbidden: 'forbidden', ended: 'ended', failed: 'failed', lost: 'lost' }
+
+  // Fails without: a step of writeRefusal(), whose status would then be said in the words of another.
+  it('gives each status the words of its step', () => {
+    const all = { ...words, gone: 'gone', stale: 'stale' }
+    const said = { 403: 'forbidden', 401: 'ended', 419: 'ended', 404: 'gone', 409: 'stale', 0: 'lost', 500: 'lost', 503: 'lost', 413: 'failed', 422: 'failed', 429: 'failed' }
+
+    for (const [status, sentence] of Object.entries(said)) {
+      expect(writeRefusal(Number(status), all), status).toBe(sentence)
+    }
+  })
+
+  // Fails without: the lost answer said of a success that a writer cannot read, which would be said as a refusal.
+  it('gives a success that a writer hands on the words of a lost answer', () => {
+    expect([200, 201, 202].map((status) => writeRefusal(status, words))).toEqual(['lost', 'lost', 'lost'])
+  })
+
+  // Fails without: the words that stand in for a gone or a stale the writer does not give.
+  it('says the failure where a writer has no words for a 404 or a 409', () => {
+    expect(writeRefusal(404, words)).toBe('failed')
+    expect(writeRefusal(409, words)).toBe('failed')
+  })
+})
+
+describe('namesVersion', () => {
+  // Fails without: isCount in namesVersion, so a version activated on a host whose driver gives strings is said as not answered.
+  it('knows a version by its number, also where the driver gives it as a string of digits', () => {
+    expect([{ number: 3 }, { number: '3' }, { number: 'three' }, {}, null].map((version) => namesVersion({ version }))).toEqual([true, true, false, false, false])
+  })
 })

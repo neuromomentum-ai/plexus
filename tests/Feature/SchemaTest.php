@@ -794,6 +794,45 @@ class SchemaTest extends TestCase
         $this->assertSame(1, substr_count($source, '->decimal('));
     }
 
+    // Fails without: the migration 2026_12_28_000001_add_failed_steps_to_plexus_runs
+    public function test_the_failed_steps_migration_adds_one_column_with_a_default_and_touches_nothing()
+    {
+        $path = __DIR__.'/../../database/migrations/2026_12_28_000001_add_failed_steps_to_plexus_runs.php';
+        $migration = require $path;
+        $source = file_get_contents($path);
+        $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_runs')->sort()->values()->all();
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        try {
+            $migration->down();
+            $this->assertFalse(Schema::hasColumn('plexus_runs', 'failed_steps'));
+            DB::table('plexus_runs')->insert(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => '2026-12-27 18:00:00']);
+            $held = [$shape(), (array) DB::table('plexus_runs')->first()];
+
+            $migration->up();
+            $row = (array) DB::table('plexus_runs')->first();
+            $this->assertSame(0, (int) $row['failed_steps'], 'A run stored before the migration reads 0.');
+            unset($row['failed_steps']);
+            $this->assertSame($held, [$shape(), $row], 'Running it touched another table or a stored value.');
+            // Run again over the column, as after a start killed before its record: nothing is added twice.
+            $migration->up();
+        } finally {
+            $migration->up();
+            DB::table('plexus_runs')->delete();
+            DB::table('plexus_flows')->update(['active_version_id' => null]);
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+
+        // The schema builder alone, and one column of one table.
+        foreach (['Schema::create', 'DB::', 'statement(', '->change(', 'unprepared('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        preg_match_all("/Schema::table\('([^']+)'/", $source, $tables);
+        $this->assertSame(['plexus_runs'], array_values(array_unique($tables[1])));
+        $this->assertSame(1, substr_count($source, '->unsignedInteger('));
+    }
+
     // Fails without: the migration 2026_12_09_000001_create_plexus_version_copies
     public function test_the_version_copies_table_has_these_columns_its_indexes_and_its_one_foreign_key()
     {
@@ -1333,7 +1372,7 @@ class SchemaTest extends TestCase
         $this->assertSame(0, (int) DB::table('plexus_firings')->first()->origin_depth);
     }
 
-    // Fails without: catch (Throwable $e) { report($e); return false; } (Listener::tableThere)
+    // Fails without: catch (Throwable $e) { report($e); return false; } (RememberedTables::inSchemaOf)
     public function test_a_check_of_the_listeners_table_that_throws_is_reported_and_reads_as_not_migrated()
     {
         Cache::forget('plexus:listeners-table');

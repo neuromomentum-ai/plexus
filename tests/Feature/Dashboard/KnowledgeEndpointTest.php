@@ -321,7 +321,7 @@ class KnowledgeEndpointTest extends TestCase
 
     public function test_thirty_versions_of_three_flows_are_read_in_one_join_and_the_texts_of_a_held_base_once(): void
     {
-        // Fails without: the join in KnowledgeResource::holders()
+        // Fails without: the join in VersionCopies::joined(), which counted() reads through
         $faq = $this->base('faq', [['a.txt', 'Secret one.']]);
         $this->base('unheld', [['a.txt', 'Never read.']]);
         foreach (range(1, 30) as $i) {
@@ -537,8 +537,8 @@ class KnowledgeEndpointTest extends TestCase
 
     public function test_the_joins_select_only_the_columns_the_answers_need(): void
     {
-        // Fails without: the select lists of the two joins, KnowledgeResource::holders() (the list) and
-        // KnowledgeResource::holdersOf() (one base): a column more, plexus_versions.* or a version's skills, knowledge
+        // Fails without: the select lists of the two joins, VersionCopies::counted() (the list) and
+        // VersionCopies::holding() (one base): a column more, plexus_versions.* or a version's skills, knowledge
         // or graph, is read for nothing.
         $this->base('faq', [['a.txt', 'one']]);
         $this->version(['faq' => $this->copy([['a.txt', 'one']])]);

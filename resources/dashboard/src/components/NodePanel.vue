@@ -13,6 +13,7 @@ import { READ_THE_BASE, storedKnowledgeLines } from '../knowledge/words'
 import { READ_THE_SKILL, storedSkillLines } from '../skills/words'
 import { skillPageOf } from '../skills/write'
 import { useReturns } from '../returns'
+import { failureFieldsOf } from '../registry'
 import { GIVEN, givenLines, useKeptOf } from '../startFields'
 import type { CanvasLine } from '../trigger'
 import type { Field, GraphEdge, GraphNode, HeldBase, HeldSkill, NodeCall, Registry } from '../types'
@@ -142,7 +143,7 @@ const read = computed(() => readings(props.node, nodeIds(props.graph.nodes)))
 
 /** The fields a trigger's stored input names, drawn as lines in the place of its JSON; null where it is shown as stored. */
 const taken = computed(() => takenOf(shown.value.type, shown.value.config))
-const settings = computed(() => settingRows(shown.value.config, props.form ?? [], props.registry ?? null, shown.value.type).filter((setting) => taken.value === null || setting.key !== 'input'))
+const settings = computed(() => settingRows(shown.value.config, props.form ?? [], props.registry ?? null, shown.value.type, failureFieldsOf(props.registry ?? null, shown.value.type)).filter((setting) => taken.value === null || setting.key !== 'input'))
 /** The model's keys as one card, drawn where the first of them stands; null with no model's block. */
 const card = computed(() => modelCard(settings.value, props.form ?? []))
 const cardAt = computed(() => (card.value === null ? -1 : settings.value.findIndex((setting) => inModelCard(setting.key))))
@@ -324,7 +325,7 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
               </dd>
             </div>
             <div v-else-if="card === null || !inModelCard(setting.key)" class="flex min-w-0 flex-col gap-1">
-              <dt :id="`${ids}-key-${i}`" class="break-all font-mono text-[13px] font-medium">{{ setting.key }}</dt>
+              <dt :id="`${ids}-key-${i}`" :class="setting.named ? groupHeadingClass : 'break-all font-mono text-[13px] font-medium'">{{ setting.key }}</dt>
               <dd v-if="setting.key === 'input' && givenInput !== null" class="m-0 min-w-0">
                 <GivenRead :key="shown.id" :fields="calledFields" :entries="givenInput" :node="shown" :refusal="refusal" />
               </dd>

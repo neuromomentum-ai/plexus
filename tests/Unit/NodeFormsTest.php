@@ -18,7 +18,7 @@ class NodeFormsTest extends TestCase
     public static function types(): array
     {
         $types = [];
-        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'trigger.mail', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'subflow', 'output'] as $type) {
+        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'trigger.mail', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'subflow', 'output', 'fail'] as $type) {
             $types[$type] = [$type];
         }
 
@@ -244,6 +244,7 @@ class NodeFormsTest extends TestCase
             'guard.text' => '{{ last.text }}',
             'approval.show' => null,
             'output.text' => '{{ last.text }}',
+            'fail.message' => null,
         ];
 
         $actual = [];

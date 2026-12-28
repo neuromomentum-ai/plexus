@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { h, nextTick } from 'vue'
+import { h, nextTick, ref } from 'vue'
 import RowMenu from './RowMenu.vue'
+import RowMenuButton from './RowMenuButton.vue'
 import { mountsApps } from '../testing'
 
 const { mount } = mountsApps()
@@ -26,5 +27,26 @@ describe('RowMenu', () => {
     expect(items.map((one) => one.textContent?.trim())).toEqual(['Pause', 'Delete'])
     items[1]!.click()
     expect(chosen).toEqual(['delete'])
+  })
+})
+
+describe('RowMenuButton', () => {
+  // Fails without: the name and the two states taken from the parent, the parent's class kept, and the button itself handed over at a press.
+  it('says its name and its states, and hands itself to the parent when pressed', async () => {
+    const pressed: HTMLElement[] = []
+    const [open, busy] = [ref(false), ref(false)]
+    const { root } = mount({
+      render: () => h(RowMenuButton, { name: 'Actions for the time 9:00', open: open.value, busy: busy.value, class: 'wide:hidden', onPress: (opener: HTMLElement) => pressed.push(opener) }),
+    })
+    const button = root.querySelector('button')!
+
+    expect(button.getAttribute('aria-label')).toBe('Actions for the time 9:00')
+    expect([button.getAttribute('aria-expanded'), button.hasAttribute('aria-disabled')]).toEqual(['false', false])
+    expect(button.classList).toContain('wide:hidden')
+    button.click()
+    expect(pressed).toEqual([button])
+    open.value = busy.value = true
+    await nextTick()
+    expect([button.getAttribute('aria-expanded'), button.getAttribute('aria-disabled')]).toEqual(['true', 'true'])
   })
 })

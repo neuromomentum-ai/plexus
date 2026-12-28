@@ -1,6 +1,9 @@
 /** An object with keys: not null, not a list. */
 export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** A number, or a string of digits as a driver that gives numbers as strings answers. */
+export const isCount = (value: unknown): boolean => typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))
+
 /** Whether the object holds the key itself. */
 export const has = (object: object, key: string): boolean => Object.hasOwn(object, key)
 
@@ -58,6 +61,12 @@ export function swapped<T>(list: readonly T[], index: number, by: -1 | 1): T[] {
 /** The place after (forward) or before a place in a list of the count, wrapping at both ends;
  * from -1, nothing yet, forward gives the first and back the last. */
 export const wrappedStep = (at: number, count: number, forward: boolean): number => (forward ? (at + 1) % count : (at <= 0 ? count : at) - 1)
+
+/** The word with its first letter as a capital; an empty word stays empty. */
+export const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1)
+
+/** The words with their first letter small, as a sentence goes on with them; an empty word stays empty. */
+export const uncapital = (word: string): string => word.charAt(0).toLowerCase() + word.slice(1)
 
 /** A number in plain digits, with no exponent whatever its size. */
 export function plainDigits(value: number): string {

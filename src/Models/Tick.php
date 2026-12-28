@@ -5,9 +5,7 @@ namespace NeuroMomentum\Plexus\Models;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
-use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\RememberedTables;
-use Throwable;
 
 /** When a command last started, one row for each command by its `name`. */
 class Tick extends Model
@@ -43,15 +41,7 @@ class Tick extends Model
      */
     public static function tableThere(): bool
     {
-        return RememberedTables::there('plexus:ticks-table', function () {
-            try {
-                return PlexusConfig::schema()->hasTable((new self)->getTable());
-            } catch (Throwable $e) {
-                report($e);
-
-                return false;
-            }
-        });
+        return RememberedTables::tableThere('plexus:ticks-table', self::class);
     }
 
     /** Sets when this command last started, in one upsert on its name, so two writes at once leave one row. */

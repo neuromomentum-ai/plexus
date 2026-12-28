@@ -267,11 +267,58 @@ describe('onEveryWay', () => {
   })
 })
 
+describe('a step that is left by its failure', () => {
+  const FAILED: Given[] = [{ path: 'failure', type: 'string', added: true }, { path: 'error', type: 'string', added: true }]
+  const leaving = (type: string, gives: Given[] | null): GraphNode => ({ ...givingNode('sort', type, gives), ports: ['out', 'error'], config: { on_failure: 'error' } })
+  const around = (sort: GraphNode): Graph => ({
+    nodes: [manual(), sort, givingNode('after', 'agent', AGENT), givingNode('caught', 'agent', AGENT)],
+    edges: [link('start', 'sort'), link('sort', 'after'), link('sort', 'caught', 'error')],
+  })
+  const paths = (graph: Graph, at: string, key: string): string[] => source(sourcesFor(graph, at), key).rows.map((row) => row.path)
+
+  // Fails without: the step before taking the port its edge leaves by.
+  it('gives the step after it the failure alone, and the step after out its own rows alone', () => {
+    // As the check sends the rows of a step whose port is on: its own, then the two.
+    const graph = around(leaving('agent', [...AGENT, ...FAILED]))
+
+    expect(paths(graph, 'caught', 'last')).toEqual(['last.failure', 'last.error'])
+    expect(paths(graph, 'after', 'last')).toEqual(['last.text', 'last.structured', 'last.structured.tags'])
+  })
+
+  // Fails without: only the rows that both ways hold being offered where a step is reached by each.
+  it('offers what holds on both ways where a step is reached by out and by error', () => {
+    const graph: Graph = {
+      nodes: [manual(), leaving('agent', [...AGENT, { path: 'error', type: 'string' }, { path: 'failure', type: 'string', added: true }]), givingNode('after', 'agent', AGENT)],
+      edges: [link('start', 'sort'), link('sort', 'after'), link('sort', 'after', 'error')],
+    }
+    const last = sourcesFor(graph, 'after').find((found) => found.key === 'last')
+
+    expect((last?.rows ?? []).map((row) => row.path)).toEqual(['last.error'])
+  })
+
+  // Fails without: a type's own row kept after `out` where it is named as a row of the failure is.
+  it('keeps a key the type gives itself under a name the failure uses', () => {
+    const graph = around(leaving('host', [{ path: 'error', type: 'group' }, { path: 'failure', type: 'string', added: true }]))
+
+    expect(paths(graph, 'after', 'last')).toEqual(['last.error'])
+  })
+
+  // Fails without: the two rows added for a type that says nothing of what it gives.
+  it('offers the failure of a type that does not say what it gives', () => {
+    const graph = around(leaving('host', null))
+    const node = source(sourcesFor(graph, 'after'), 'sort')
+
+    expect(node.rows.map((row) => [row.path, row.type])).toEqual([['nodes.sort.failure', 'string'], ['nodes.sort.error', 'string']])
+    expect(node.byHand).not.toBeNull()
+    expect(paths(graph, 'caught', 'last')).toEqual(['last.failure', 'last.error'])
+  })
+})
+
 describe('stepBefore', () => {
   // Fails without: the walk back stopping at the nearest nodes that give something.
   it('is the nearest nodes before that give something', () => {
-    expect(stepBefore(branch, 'end')).toEqual(['a', 'b'])
-    expect(stepBefore(branch, 'a')).toEqual(['sort'])
+    expect(stepBefore(branch, 'end')).toEqual([{ id: 'a', failed: false }, { id: 'b', failed: false }])
+    expect(stepBefore(branch, 'a')).toEqual([{ id: 'sort', failed: false }])
     expect(stepBefore(line, 'start')).toEqual([])
   })
 })

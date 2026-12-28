@@ -1,9 +1,9 @@
 import { duration, figure, plural, shortDate } from '../format'
-import { ApiError, endedWords } from '../api'
+import { endedWords, failureOf, gotNoAnswer, messageOf, writeRefusal } from '../api'
 import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
 import { RUN_STATUS } from './names'
 import type { CalledRun, RunListWait, RunWait, WaitListed } from '../types'
-import { isObject, sentence } from '../plain'
+import { isObject } from '../plain'
 
 /** What the server says to a no without a note (`Wait::NO_NOTE`). */
 export const NO_NOTE = 'A no needs a note that says what should change.'
@@ -296,10 +296,6 @@ export function noticeWords(waits: readonly [WaitListed, ...WaitListed[]]): { he
   }
 }
 
-const bodyKey = (body: unknown, key: string): string | null => {
-  return sentence(isObject(body) ? body[key] : undefined)
-}
-
 /**
  * What a refused answer or stop says. The press may have been taken when no answer came, when it could not be read, and
  * when the server failed (a 5xx), which can come after the write: the run is then read again. Only a refusal that never
@@ -307,29 +303,26 @@ const bodyKey = (body: unknown, key: string): string | null => {
  */
 export function refusalOf(error: unknown, does: Does): Refusal {
   const failed = does === 'answer' ? WAIT.notSent : WAIT.stopNotSent
+  const { status, body } = failureOf(error)
+  const message = messageOf(body)
 
-  if (!(error instanceof ApiError)) {
-    return { sentence: WAIT.noAnswer(does), readAgain: true, kept: false }
+  if (status === 422) {
+    return { sentence: message ?? failed, readAgain: false, kept: false }
   }
 
-  const message = bodyKey(error.body, 'message')
+  const answer = isObject(body) ? body.answer : null
+  const words = {
+    forbidden: WAIT.forbidden,
+    ended: WAIT.sessionEnded(does),
+    gone: WAIT.gone,
+    stale: message ?? failed,
+    failed,
+    lost: WAIT.noAnswer(does),
+  }
 
-  switch (error.status) {
-    case 401:
-    case 419:
-      return { sentence: WAIT.sessionEnded(does), readAgain: false, kept: false }
-    case 403:
-      return { sentence: WAIT.forbidden, readAgain: true, kept: false }
-    case 404:
-      return { sentence: WAIT.gone, readAgain: true, kept: false }
-    case 409: {
-      const answer = bodyKey(error.body, 'answer')
-
-      return { sentence: message ?? failed, readAgain: true, kept: answer === 'yes' || answer === 'no' }
-    }
-    case 422:
-      return { sentence: error.sentence ?? message ?? failed, readAgain: false, kept: false }
-    default:
-      return error.status >= 500 ? { sentence: WAIT.noAnswer(does), readAgain: true, kept: false } : { sentence: failed, readAgain: false, kept: false }
+  return {
+    sentence: writeRefusal(status, words),
+    readAgain: [403, 404, 409].includes(status) || gotNoAnswer(status),
+    kept: status === 409 && (answer === 'yes' || answer === 'no'),
   }
 }

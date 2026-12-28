@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Evaluating;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Models\Evaluation;
 
@@ -81,7 +82,7 @@ class EvaluatingController
     private function body(Request $request): \stdClass|JsonResponse
     {
         if (! $request->isJson()) {
-            return response()->json(['message' => 'The body must be JSON.'], 415);
+            return JsonBody::notJson();
         }
 
         $body = json_decode($request->getContent());

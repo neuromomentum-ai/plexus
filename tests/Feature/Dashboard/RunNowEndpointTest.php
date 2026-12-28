@@ -97,6 +97,7 @@ class RunNowEndpointTest extends TestCase
         $this->assertSame([404, 'Not found.'], $this->said($this->call('POST', '/plexus/api/flows/nope/runs', [], [], [], ['CONTENT_TYPE' => 'text/plain'], 'x')));
         $this->assertSame([415, 'The body must be JSON.'], $this->said($this->call('POST', '/plexus/api/flows/decide/runs', [], [], [], ['CONTENT_TYPE' => 'text/plain'], str_repeat('x', 70000))));
         $this->assertSame([413, 'The body is larger than 65536 bytes.'], $this->said($send('{"input":{"text":"'.str_repeat('x', 65536).'"}}')));
+        $this->assertSame([413, 'The body is larger than 65536 bytes.'], $this->said($send(str_repeat('x', 65537))), 'Too long, and no JSON.');
         $this->assertSame([422, 'The body must be a JSON object.'], $this->said($send('[]')));
         $this->assertSame([422, 'input must be a JSON object.'], $this->said($send('{"input":"Hello"}')));
         $body = '{"input":{"text":"Hello"}}';
@@ -207,7 +208,8 @@ class RunNowEndpointTest extends TestCase
         $this->assertSame([422, 'A number in the body is not finite.'], $this->said($this->send('{"input":{"n":1e999}}')));
 
         $this->assertSame(2, Run::query()->count());
-        foreach (['{"input":[1,2]}', '{"input":null}', '{"input":"Hello"}', '{"input":7}', '{}', '{"text":"Hello"}'] as $body) {
+        // The last is an object with an input, and a key that no property can have, which the reading to objects refuses.
+        foreach (['{"input":[1,2]}', '{"input":null}', '{"input":"Hello"}', '{"input":7}', '{}', '{"text":"Hello"}', '{"\u0000a":1,"input":{}}'] as $body) {
             $answer = $this->send($body);
             $this->assertSame(422, $answer->getStatusCode(), $body);
             $this->assertSame(
@@ -286,6 +288,41 @@ class RunNowEndpointTest extends TestCase
         $closed = $this->send('{"input":{"text":"Hi"}}');
         $this->assertSame([503, 'The flow refused the run.', 'closed'], [$closed->getStatusCode(), $closed->json('message'), $closed->json('reason')]);
         $this->assertSame($this->hookSays($token), [$closed->getStatusCode(), $closed->json('message'), $closed->json('reason')]);
+
+        $this->assertSame(0, Run::query()->count());
+        Queue::assertNothingPushed();
+    }
+
+    // Fails without: the answer of a fence that refused between the look and the asking: its status, its words, its two keys.
+    public function test_a_fence_that_refuses_at_the_asking_is_answered_as_at_the_look(): void
+    {
+        $this->scheduled([$this->entry()]);
+        // Lets the look pass and refuses the asking, which asks check() again.
+        $fences = new class($this->app->make(Registry::class), $this->app->make(Breaker::class)) extends Fences
+        {
+            public ?Refusal $refusal = null;
+
+            public int $asked = 0;
+
+            public function check(Flow $flow, Version $version, ?Thread $thread, ?string $caller, ?string $tag): ?Refusal
+            {
+                return ++$this->asked === 1 ? null : $this->refusal;
+            }
+        };
+        $this->app->instance(Fences::class, $fences);
+        $cases = [
+            [new Refusal('rate', ''), 429, 'Too many runs of this flow were asked for. Try again later.'],
+            [new Refusal('closed', ''), 503, 'The flow refused the run.'],
+            [new Refusal('budget', "The flow's own words."), 503, "The flow's own words."],
+        ];
+
+        foreach ($cases as [$refusal, $status, $message]) {
+            [$fences->refusal, $fences->asked] = [$refusal, 0];
+            $answer = $this->send('{"input":{"text":"Hi"}}');
+
+            $this->assertSame(2, $fences->asked, $refusal->reason);
+            $this->assertSame([$status, ['message' => $message, 'reason' => $refusal->reason]], [$answer->getStatusCode(), $answer->json()], $refusal->reason);
+        }
 
         $this->assertSame(0, Run::query()->count());
         Queue::assertNothingPushed();

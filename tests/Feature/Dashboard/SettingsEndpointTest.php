@@ -100,7 +100,7 @@ class SettingsEndpointTest extends TestCase
         $this->assertNull($values['waits.to']['config']);
     }
 
-    // Fails without: 'at' => $source['at']?->copy()->utc()->format('Y-m-d\TH:i:s\Z'), (SettingsResource::values)
+    // Fails without: UtcSeconds::of($source['at']) (SettingsResource::values)
     public function test_a_value_set_here_is_read_with_the_config_beside_it_and_when_and_by_whom()
     {
         Carbon::setTestNow('2026-12-07 10:00:00');
@@ -246,6 +246,24 @@ class SettingsEndpointTest extends TestCase
         $this->assertSame(50, $options->get('max_steps'), 'The values the instance read are kept for its request.');
     }
 
+    // Fails without: the null `at` of a value, a model and a change whose row holds no time (SettingsResource, ModelCatalog).
+    public function test_a_row_with_no_stored_time_has_no_time()
+    {
+        DB::table('plexus_options')->insert(['key' => 'max_steps', 'value' => '7', 'via' => 'code', 'updated_at' => null]);
+        DB::table('plexus_catalog_models')->insert(['model' => 'claude-b', 'via' => 'code', 'updated_at' => null]);
+        DB::table('plexus_option_changes')->insert(['subject' => 'The most steps a run may take', 'via' => 'code', 'created_at' => null]);
+
+        $answer = $this->settings();
+
+        $this->assertSame(['value' => 7, 'config' => 50, 'from' => 'here', 'at' => null, 'actor' => null], $answer['values']['max_steps']);
+        $model = array_column($answer['models'], null, 'model')['claude-b'];
+        $this->assertArrayHasKey('at', $model);
+        $this->assertNull($model['at']);
+        $change = $this->getJson('/plexus/api/settings/changes')->assertOk()->json('data.0');
+        $this->assertArrayHasKey('at', $change);
+        $this->assertNull($change['at']);
+    }
+
     // Fails without: ->orderByDesc('id')->offset(($page - 1) * self::PER_PAGE)->limit(self::PER_PAGE + 1) (SettingsResource::changes)
     public function test_the_changes_are_read_newest_first_fifty_a_page()
     {
@@ -266,12 +284,13 @@ class SettingsEndpointTest extends TestCase
         );
     }
 
-    // Fails without: return response()->json(['message' => 'page must be a whole number of 1 or more.'], 422); (SettingsController::changes)
+    // Fails without: ListParameters::pageOf() reading no such page, and the 422 with ListParameters::sentence('page') (SettingsController::changes)
     public function test_a_page_that_is_no_whole_number_of_one_or_more_is_refused()
     {
         foreach (['0', 'abc', '-1', '1.5'] as $page) {
             $this->getJson('/plexus/api/settings/changes?page='.$page)->assertStatus(422)->assertExactJson(['message' => 'page must be a whole number of 1 or more.']);
         }
+        $this->getJson('/plexus/api/settings/changes?page[]=1')->assertStatus(422)->assertExactJson(['message' => 'page must be a whole number of 1 or more.']);
         $this->getJson('/plexus/api/settings/changes?page=99999999999')->assertOk()->assertExactJson(['data' => [], 'next_page' => null]);
     }
 

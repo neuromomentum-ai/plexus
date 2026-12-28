@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use NeuroMomentum\Plexus\Dashboard\Difference;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\Resources\CallersResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\VersionResource;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
@@ -112,7 +113,7 @@ class VersionsController
 
         // The dashboard sends JSON; a body sent as anything else is not read as JSON whatever it holds.
         if (! $request->isJson()) {
-            return response()->json(['message' => 'The body must be JSON.'], 415);
+            return JsonBody::notJson();
         }
 
         $given = $this->given($request->getContent());
@@ -170,7 +171,7 @@ class VersionsController
     public function activate(Request $request, string $id, VersionResource $resource, CallersResource $callers): JsonResponse
     {
         if (! $request->isJson()) {
-            return response()->json(['message' => 'The body must be JSON.'], 415);
+            return JsonBody::notJson();
         }
 
         $version = $this->find($id, with: false);

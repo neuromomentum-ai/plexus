@@ -5,9 +5,11 @@ namespace NeuroMomentum\Plexus\Tests\Unit;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Nodes\AgentNode;
 use NeuroMomentum\Plexus\Nodes\DelayNode;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
+use NeuroMomentum\Plexus\Registry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
@@ -274,5 +276,85 @@ class GraphCheckTest extends TestCase
 
         $this->assertSame(['a flow with a chat trigger may hold no node that waits'], $found['nodes']['review']);
         $this->assertSame([], $found['graph']);
+    }
+
+    /** The built graph with an agent `a` between its trigger and its output, its failure's port wired where `$wired`. */
+    private function failing(array $config, bool $wired = true): array
+    {
+        $graph = $this->sound();
+        $graph['nodes'][] = GraphTest::node('a', 'agent', ['instructions' => 'Answer.'] + $config);
+        $graph['edges'] = [GraphTest::edge('start', 'out', 'a'), GraphTest::edge('a', 'out', 'end')];
+        if ($wired) {
+            $graph['edges'][] = GraphTest::edge('a', 'error', 'end');
+        }
+
+        return $graph;
+    }
+
+    private function withAgent(): Registry
+    {
+        $registry = GraphTest::registry();
+        $registry->node(new AgentNode($registry, fn () => throw new \LogicException('not called')));
+        $registry->history('thread', fn () => []);
+
+        return $registry;
+    }
+
+    // Fails without: FailureSettings::problems() naming a port that is on and unwired
+    public function test_a_port_that_is_on_and_leads_nowhere_is_a_problem(): void
+    {
+        $registry = $this->withAgent();
+        $unwired = $this->failing(['on_failure' => 'error'], false);
+
+        $this->assertSame(['a' => ['the port error is on and leads nowhere']], Graph::check($unwired, $registry)['nodes']);
+        $this->assertSame(['nodes' => [], 'graph' => []], Graph::check($this->failing(['on_failure' => 'error']), $registry));
+        $this->expectExceptionObject(new InvalidGraph(['a: the port error is on and leads nowhere']));
+        Graph::fromArray($unwired, $registry);
+    }
+
+    // Fails without: FailureSettings::problems() reading the values of the two keys
+    public function test_values_of_the_two_keys_that_do_not_fit_are_problems(): void
+    {
+        $registry = $this->withAgent();
+        $problems = fn (array $config) => Graph::check($this->failing($config, false), $registry)['nodes']['a'] ?? [];
+
+        foreach ([0, 4, '2', true] as $tries) {
+            $this->assertSame(['try_again must be 1, 2 or 3'], $problems(['try_again' => $tries]), var_export($tries, true));
+        }
+        foreach (['end', true] as $then) {
+            $this->assertSame(['on_failure must be error'], $problems(['on_failure' => $then]), var_export($then, true));
+        }
+        // A type that does not show a key ignores it.
+        $graph = $this->sound();
+        $graph['nodes'][1]['config'] = ['try_again' => 9, 'on_failure' => 'end'];
+        $this->assertSame(['nodes' => [], 'graph' => []], Graph::check($graph, $registry));
+    }
+
+    // Fails without: FailureSettings::problems() looking for a port error among the type's own
+    public function test_a_type_that_has_a_port_error_cannot_have_the_failures_port(): void
+    {
+        $registry = $this->withAgent();
+        $registry->node(new class extends Node
+        {
+            public function type(): string
+            {
+                return 'own';
+            }
+
+            public function ports(array $config): array
+            {
+                return ['out', 'error'];
+            }
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                return new Outcome('out');
+            }
+        });
+        $graph = $this->failing([]);
+        $graph['nodes'][2] = GraphTest::node('a', 'own', ['on_failure' => 'error']);
+
+        $this->assertSame(['a' => ['this step already has a port error of its own, so a failure cannot leave by it']], Graph::check($graph, $registry)['nodes']);
+        $this->assertSame(['out', 'error'], Graph::portsRead($registry, $graph['nodes'][2]));
     }
 }

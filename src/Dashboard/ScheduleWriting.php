@@ -198,22 +198,12 @@ final class ScheduleWriting
         }
 
         $grouped = [];
-        foreach (Settings::problems(['schedules' => $schedules]) as $sentence) {
-            if (preg_match('/\Asettings\.schedules\.(\d+)( must be an object\z|\.)/', $sentence, $found) !== 1) {
+        foreach (Settings::faults(['schedules' => $schedules]) as ['at' => $at, 'sentence' => $sentence]) {
+            if (count($at) === 1) {
                 $grouped['schedules'][] = $sentence;
-
-                continue;
+            } else {
+                $grouped[$at[1]][$at[2] ?? 'entry'][] = $sentence;
             }
-            $index = (int) $found[1];
-            if ($found[2] !== '.') {
-                $grouped[$index]['entry'][] = $sentence;
-
-                continue;
-            }
-            $rest = substr($sentence, strlen("settings.schedules.{$index}."));
-            $unknown = ' is not a known key';
-            $field = str_ends_with($rest, $unknown) ? substr($rest, 0, -strlen($unknown)) : strtok($rest, ' ');
-            $grouped[$index][(string) $field][] = $sentence;
         }
 
         return $grouped;

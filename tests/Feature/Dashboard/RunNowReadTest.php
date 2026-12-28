@@ -238,6 +238,30 @@ class RunNowReadTest extends TestCase
         $this->assertSame(['amount' => '0.60', 'currency' => 'USD', 'day' => '5.00', 'partial' => false], $this->read()['spent']);
     }
 
+    // Fails without: the guard of RunNow::spent, a rate and a day that are numbers above 0, and a currency
+    public function test_the_days_spend_is_in_dollars_under_an_odd_stored_budget(): void
+    {
+        $this->scheduled([]);
+        $this->spent('1.00');
+        $budget = ['day' => 5, 'month' => 50, 'usd_rate' => 0.9, 'currency' => 'EUR'];
+        $under = function (array $budget) {
+            // Past the model, which refuses such settings on save.
+            DB::table('plexus_flows')->where('id', $this->flow->getKey())->update(['settings' => json_encode(['budget' => $budget])]);
+
+            return $this->read()['spent'];
+        };
+
+        $dollars = ['amount' => '1.00', 'currency' => 'USD', 'day' => null, 'partial' => false];
+        $this->assertSame($dollars, $under(['usd_rate' => '0.9'] + $budget));
+        $this->assertSame($dollars, $under(['usd_rate' => 0] + $budget));
+        $this->assertSame($dollars, $under(['usd_rate' => -1] + $budget));
+        $this->assertSame($dollars, $under(['day' => '5'] + $budget));
+        $this->assertSame($dollars, $under(['day' => 0] + $budget));
+        $this->assertSame($dollars, $under(['day' => 5, 'month' => 50, 'usd_rate' => 0.9]));
+        $this->assertSame($dollars, $under(['usd_rate' => 0.9, 'month' => 50, 'currency' => 'EUR']));
+        $this->assertSame(['amount' => '0.90', 'currency' => 'EUR', 'day' => '5.00', 'partial' => false], $under(['day' => 5, 'usd_rate' => 0.9, 'currency' => 'EUR']));
+    }
+
     public function test_with_no_budget_the_spend_is_in_dollars_and_a_graph_with_no_model_calls_none(): void
     {
         $this->scheduled([], [], 'trigger.chat');

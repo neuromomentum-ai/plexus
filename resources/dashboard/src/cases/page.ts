@@ -2,7 +2,7 @@ import type { CaseChange, CaseData, CasesAnswer } from '../types'
 import { JUDGE_KEYS } from './form'
 import { CASE_WORDS, refusalList, type OptionLabel, type TryOutcome } from './outcome'
 import { NO_READ, recentLine, whenWho } from './words'
-import { oneShot } from '../plain'
+import { capital, oneShot } from '../plain'
 
 /** What the pages of a flow's cases say: the box, the cases, a case, the runs, groups and judge, and the history. */
 export const CASES = {
@@ -254,8 +254,6 @@ export function fieldFor(path: string, drawn: (at: number) => readonly string[] 
 /** A sentence as it ends: with its own stop, or a full stop. */
 const ended = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`)
 
-const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
-
 /** A fault in the list: the words of its link (none for a fault of no field), its sentence, and its field. */
 export interface PlacedFault {
   label: string | null
@@ -295,7 +293,8 @@ export function alertShown(alert: string | null, listed: number): string | null 
 
 /** What a refused save, delete or try says above a case or set form. */
 export interface Summary {
-  heading: string
+  /** None over a change that may have been made. */
+  heading: string | null
   intro: string | null
   alert: string | null
   stale: boolean

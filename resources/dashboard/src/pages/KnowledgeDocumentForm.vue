@@ -20,7 +20,6 @@ import { focusDrawn, focusFirstProblem } from '../navigation'
 import { boxed, FILE_REFUSALS, type FileRefusal, phpTrim, readFile } from '../knowledge/files'
 import { basePageRoute } from '../knowledge/library'
 import {
-  brokenFields,
   DOCUMENT,
   DOCUMENT_SHAPE,
   documentBody,
@@ -29,14 +28,14 @@ import {
   goneOf,
   NOT_HERE,
   overName,
-  saveFailure,
   saveOutcome,
+  sendSave,
   sentPreview,
   textCount,
   useSay,
   WRITE,
 } from '../knowledge/write'
-import { hasPage, savedSentence, whoseName } from '../writing'
+import { brokenFields, hasPage, savedSentence, whoseName } from '../writing'
 import { useResource } from '../resource'
 import { announceSkill } from '../skills/write'
 import type { BaseAnswer, BaseDocument, DocumentAnswer, KnowledgeAnswer, WriteAnswer } from '../types'
@@ -238,7 +237,7 @@ async function overwrite(): Promise<void> {
     found = (await get<DocumentAnswer>(`${addressOf.value}/documents/${props.id}`)).document
   } catch (error) {
     const fault = readRefused(error)
-    await said(saveOutcome(fault.status, fault.body, 'document'))
+    await said(saveOutcome(fault.status, fault.body, 'document', false))
 
     return
   }
@@ -269,7 +268,7 @@ async function submit(over = false, overSaid: string | null = null): Promise<voi
   const broken = brokenFields({ name: draft.value.name, text: draft.value.text })
 
   if (broken.name.length > 0 || broken.text.length > 0) {
-    problems.value = { name: broken.name, text: broken.text }
+    problems.value = broken
     await nextTick()
     focusFirst()
 
@@ -285,22 +284,14 @@ async function submit(over = false, overSaid: string | null = null): Promise<voi
   const body = documentBody(draft.value, editing.value ? { stamp: stamp.value } : null)
   const what = editing.value ? 'document' : 'new-document'
   const address = `knowledge/${encodeURIComponent(props.name)}/documents`
-  let outcome: ReturnType<typeof saveOutcome>
-  let saved: WriteAnswer | null = null
-
-  try {
-    saved = editing.value ? await put<WriteAnswer>(`${address}/${props.id}`, body) : await post<WriteAnswer>(address, body)
-    outcome = saveOutcome(editing.value ? 200 : 201, saved, what)
-  } catch (error) {
-    outcome = saveFailure(error, what)
-  }
+  const outcome = await sendSave(() => (editing.value ? put<WriteAnswer>(`${address}/${props.id}`, body) : post<WriteAnswer>(address, body)), what)
 
   // The link and the button stand after the stale refusal and only it: any other answer takes them away.
   settled(outcome.stale)
 
   if (outcome.saved) {
     // The name as the server stored it (trimmed), from the answer when it carries the document.
-    const stored = editing.value ? saved?.document?.name : saved?.documents?.[0]?.name
+    const stored = editing.value ? outcome.answer?.document?.name : outcome.answer?.documents?.[0]?.name
     const name = sentence(stored) ?? phpTrim(draft.value.name)
 
     kept.saved(sent)

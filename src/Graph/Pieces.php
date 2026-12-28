@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Graph;
 
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Registry;
@@ -20,6 +21,9 @@ final class Pieces
 
     /** The keys of a record trigger's firing; an event trigger's are `event` and `fields` alone. */
     private const FIRING = ['record', 'event', 'key', 'fields', 'changed'];
+
+    /** What a step left by its failure gives the step after it. */
+    private const FAILURE = [['path' => 'failure', 'type' => 'string'], ['path' => 'error', 'type' => 'string']];
 
     /** @var array<string, ?list<array{name: string, description: ?string}>> */
     private array $named = [];
@@ -42,7 +46,7 @@ final class Pieces
      * Never throws on a graph or on a host's type.
      *
      * @return array{
-     *     gives: array<int|string, ?list<array{path: string, type: string, list?: true}>>,
+     *     gives: array<int|string, ?list<array{path: string, type: string, list?: true, added?: true}>>,
      *     states: array<int|string, array<string, string>>,
      *     gone: array<int|string, list<string>>,
      * }
@@ -51,11 +55,19 @@ final class Pieces
     {
         $held = Graph::held($graph, $this->registry);
 
+        // A node's own rows, and those with the failure's after them where its port is on.
+        $own = [];
         $gives = [];
+        $leaving = [];
         $trigger = null;
         foreach ($held as $id => $node) {
             $given = self::given($node['node'], $node['config']);
-            $gives[$id] = $node['type'] === 'subflow' ? $this->opened($given, $node['config']) : $given;
+            $own[$id] = $node['type'] === 'subflow' ? $this->opened($given, $node['config']) : $given;
+            $gives[$id] = $own[$id];
+            if ($this->leaves($node)) {
+                $leaving[$id] = true;
+                $gives[$id] = $own[$id] === null ? null : self::withFailure($own[$id]);
+            }
             if ($trigger === null && $node['node'] !== null && self::starts($node['node'])) {
                 $trigger = $id;
             }
@@ -67,7 +79,7 @@ final class Pieces
         foreach ($held as $id => $node) {
             $states[$id] = [];
             foreach ($node['node'] === null ? [] : Graph::reads($node['node'], $node['config']) as $path) {
-                [$state, $sentence] = $this->judge((string) $id, $path, $held, $gives, $trigger, $before);
+                [$state, $sentence] = $this->judge((string) $id, $path, $held, $own, $gives, $leaving, $trigger, $before);
                 $states[$id][$path] = $state;
                 if ($sentence !== null && ! in_array($sentence, $gone[$id] ?? [], true)) {
                     $gone[$id][] = $sentence;
@@ -85,11 +97,13 @@ final class Pieces
      * The state of one path a node reads, and the sentence where it is gone.
      *
      * @param  array<int|string, array{type: mixed, config: array<string, mixed>, node: ?Node}>  $held
+     * @param  array<int|string, ?list<array{path: string, type: string, list?: true}>>  $own
      * @param  array<int|string, ?list<array{path: string, type: string, list?: true}>>  $gives
-     * @param  array<string, list<string>>  $before
+     * @param  array<int|string, true>  $leaving  the nodes whose failure's port is on
+     * @param  array<string, list<array{string, string}>>  $before
      * @return array{0: string, 1: ?string}
      */
-    private function judge(string $reader, string $path, array $held, array $gives, int|string|null $trigger, array $before): array
+    private function judge(string $reader, string $path, array $held, array $own, array $gives, array $leaving, int|string|null $trigger, array $before): array
     {
         $unsaid = [self::UNSAID, null];
         [$first, $key] = array_pad(explode('.', $path, 2), 2, null);
@@ -98,7 +112,7 @@ final class Pieces
             return $key === null ? [self::KNOWN, null] : ($trigger === null ? $unsaid : self::input($path, (string) $trigger, $key, $held[$trigger], $gives[$trigger]));
         }
         if ($first === 'last') {
-            return $key === null ? [self::KNOWN, null] : [self::last($reader, $key, $gives, $before), null];
+            return $key === null ? [self::KNOWN, null] : [self::last($reader, $key, $own, $leaving, $before), null];
         }
         if ($first !== 'nodes' || preg_match('/^nodes\.([^.]+)(?:\.(.*))?$/s', $path, $found) !== 1) {
             return $unsaid;
@@ -113,6 +127,11 @@ final class Pieces
         }
         if ($held[$id]['node'] !== null && self::starts($held[$id]['node'])) {
             return self::input($path, $id, $found[2], $held[$id], $gives[$id]);
+        }
+
+        // Known also of a type that says nothing of what it gives.
+        if (isset($leaving[$id]) && in_array($found[2], array_column(self::FAILURE, 'path'), true)) {
+            return [self::KNOWN, null];
         }
 
         return self::against($path, $id, $found[2], $gives[$id], null);
@@ -189,23 +208,25 @@ final class Pieces
 
     /**
      * `last.{key}`: known only where every node the step before stops at gives the key; never gone. A node that gives
-     * nothing is passed through to the nodes before it, each once.
+     * nothing is passed through to the nodes before it, each once. Over a failure's port a node gives the failure alone.
      *
-     * @param  array<int|string, ?list<array{path: string, type: string, list?: true}>>  $gives
-     * @param  array<string, list<string>>  $before
+     * @param  array<int|string, ?list<array{path: string, type: string, list?: true}>>  $own
+     * @param  array<int|string, true>  $leaving
+     * @param  array<string, list<array{string, string}>>  $before
      */
-    private static function last(string $reader, string $key, array $gives, array $before): string
+    private static function last(string $reader, string $key, array $own, array $leaving, array $before): string
     {
         $passed = [];
         $stops = [];
         $walk = $before[$reader] ?? [];
         while ($walk !== []) {
-            $id = array_shift($walk);
-            if (isset($passed[$id])) {
+            [$id, $port] = array_shift($walk);
+            $failed = $port === FailureSettings::PORT && isset($leaving[$id]);
+            if (isset($passed[$id][$failed])) {
                 continue;
             }
-            $passed[$id] = true;
-            $given = array_key_exists($id, $gives) ? $gives[$id] : null;
+            $passed[$id][$failed] = true;
+            $given = $failed ? self::FAILURE : ($own[$id] ?? null);
             if ($given === []) {
                 array_push($walk, ...($before[$id] ?? []));
             } else {
@@ -223,20 +244,53 @@ final class Pieces
     }
 
     /**
-     * The nodes each node's edges come from, by the node they lead to.
+     * The node and port each node's edges come from, by the node they lead to.
      *
-     * @return array<string, list<string>>
+     * @return array<string, list<array{string, string}>>
      */
     private static function before(mixed $edges): array
     {
         $before = [];
         foreach (is_array($edges) ? $edges : [] as $edge) {
             if (is_array($edge) && is_string($edge['from'] ?? null) && is_string($edge['to'] ?? null)) {
-                $before[$edge['to']][] = $edge['from'];
+                $before[$edge['to']][] = [$edge['from'], is_string($edge['port'] ?? null) ? $edge['port'] : ''];
             }
         }
 
         return $before;
+    }
+
+    /**
+     * Whether a step is left by its failure, as its type says; one that throws when asked is not.
+     *
+     * @param  array{type: mixed, config: array<string, mixed>, node: ?Node}  $node
+     */
+    private function leaves(array $node): bool
+    {
+        if (! is_string($node['type']) || ! $this->registry->has($node['type'])) {
+            return false;
+        }
+
+        try {
+            return FailureSettings::leaves($this->registry->nodeType($node['type']), $node['config']);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * A node's own rows, then those of its failure that it does not name itself, each marked as added.
+     *
+     * @param  list<array{path: string, type: string, list?: true}>  $own
+     * @return list<array{path: string, type: string, list?: true, added?: true}>
+     */
+    private static function withFailure(array $own): array
+    {
+        $named = array_column($own, 'path');
+
+        $added = array_filter(self::FAILURE, fn (array $row) => ! in_array($row['path'], $named, true));
+
+        return [...$own, ...array_values(array_map(fn (array $row) => $row + ['added' => true], $added))];
     }
 
     /**
@@ -249,7 +303,7 @@ final class Pieces
     public static function given(?Node $node, array $config): ?array
     {
         try {
-            $rows = $node?->gives($config);
+            $rows = $node?->gives(FailureSettings::without($config));
         } catch (\Throwable) {
             return null;
         }

@@ -2,13 +2,13 @@ import { VERSION_STATE } from '../evaluations/names'
 import { readsPlace, type ResourceState } from '../resource'
 import { toolDescription } from './words'
 import { oneShot, sentence } from '../plain'
-import { endedWords, isSessionEnded, messageOf, problemsIn, told } from '../api'
+import { DELETE_UNANSWERED, endedWords, messageOf, problemsIn, told, writeRefusal } from '../api'
 import { figure } from '../format'
-import { countLine, hasPage, placeProblems } from '../writing'
+import { countLine, hasPage, placeProblems, problemsAlert } from '../writing'
 
 /**
  * What the dashboard says while one who may edit writes the library: the skill's form, the question before a delete, and what
- * each route's answer gives the page. The server holds every rule; the page refuses only the name `new`.
+ * each route's answer gives the page. The server holds every rule; the page refuses only the name `new` and half of a character.
  */
 
 export const WRITE = {
@@ -65,6 +65,7 @@ export const DELETED_MEANWHILE = 'This skill has been deleted since you opened i
 
 const LIMIT = 1024
 const SAVE_FAILED = 'The skill could not be saved.'
+const SAVE_UNANSWERED = 'No answer came: the skill may have been saved. Look at the skills before saving it again.'
 const STALE_DELETE = 'This skill was deleted and made again since you opened it, so it was not deleted: open it again to delete the new one.'
 const DELETE_FAILED = 'The skill could not be deleted.'
 
@@ -237,15 +238,14 @@ export const noProblems = (): Record<SkillField, string[]> => ({ name: [], descr
 /**
  * What a save's answer means: status (0 is no answer) and parsed body. A 422's problems are said under their fields,
  * those of no field (`saved_at`) in the alert, and with `edit` the name's too, as the form has no name field then. A
- * 409 is said in the alert, and the form keeps what was typed.
+ * 409 is said in the alert, and the form keeps what was typed. `sent` is false for a read before the save that failed.
  */
-export function saveOutcome(status: number, body: unknown, edit = false): SaveOutcome {
+export function saveOutcome(status: number, body: unknown, edit = false, sent = true): SaveOutcome {
   const fields = noProblems()
+  const name = status === 200 || status === 201 ? sentence((body as { skill?: { name?: unknown } } | null)?.skill?.name) : null
 
-  if (status === 200 || status === 201) {
-    const name = sentence((body as { skill?: { name?: unknown } } | null)?.skill?.name)
-
-    return { go: name, fields, alert: name === null ? SAVE_FAILED : null }
+  if (name !== null) {
+    return { go: name, fields, alert: null }
   }
 
   if (status === 422) {
@@ -259,22 +259,19 @@ export function saveOutcome(status: number, body: unknown, edit = false): SaveOu
 
     const named = FIELDS.some((field) => fields[field].length > 0)
 
-    return { go: null, fields, alert: others.length > 0 ? others.join(' ') : named ? null : (messageOf(body) ?? SAVE_FAILED) }
+    return { go: null, fields, alert: problemsAlert(others, named, body, SAVE_FAILED) }
   }
 
-  if (status === 403) {
-    return { go: null, fields, alert: WRITE.notAllowed }
-  }
+  const failed = told(status, body) ?? SAVE_FAILED
+  const alert = writeRefusal(status, {
+    forbidden: WRITE.notAllowed,
+    ended: endedWords('save the skill'),
+    gone: edit ? DELETED_MEANWHILE : failed,
+    failed,
+    lost: sent ? SAVE_UNANSWERED : SAVE_FAILED,
+  })
 
-  if (isSessionEnded(status)) {
-    return { go: null, fields, alert: endedWords('save the skill') }
-  }
-
-  if (status === 404 && edit) {
-    return { go: null, fields, alert: DELETED_MEANWHILE }
-  }
-
-  return { go: null, fields, alert: told(status, body) ?? SAVE_FAILED }
+  return { go: null, fields, alert }
 }
 
 /**
@@ -286,11 +283,13 @@ export function isStale(status: number, body: unknown, edit: boolean): boolean {
 }
 
 /**
- * What an answer of `DELETE skills/{name}` means: deleted, or the sentence the dialog says. A 404 is a skill another
- * deleted meanwhile: what was asked is so, and it counts as deleted.
+ * What an answer of `DELETE skills/{name}` means: deleted, or the sentence the dialog says. A 404 is a skill deleted
+ * meanwhile, and so is the 409 of a skill read from files, since only a stored row is deleted: both count as deleted.
  */
 export function deleteOutcome(status: number, body: unknown): { deleted: boolean; alert: string | null } {
-  if ((status === 200 && (body as { deleted?: unknown } | null)?.deleted === true) || status === 404) {
+  const gone = status === 404 || (status === 409 && messageOf(body) === REFUSED.filesSkill)
+
+  if (gone || (status === 200 && (body as { deleted?: unknown } | null)?.deleted === true)) {
     return { deleted: true, alert: null }
   }
 
@@ -299,15 +298,14 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
     return { deleted: false, alert: STALE_DELETE }
   }
 
-  if (status === 403) {
-    return { deleted: false, alert: WRITE.notAllowed }
-  }
+  const alert = writeRefusal(status, {
+    forbidden: WRITE.notAllowed,
+    ended: endedWords('delete the skill'),
+    failed: told(status, body) ?? DELETE_FAILED,
+    lost: DELETE_UNANSWERED,
+  })
 
-  if (isSessionEnded(status)) {
-    return { deleted: false, alert: endedWords('delete the skill') }
-  }
-
-  return { deleted: false, alert: told(status, body) ?? DELETE_FAILED }
+  return { deleted: false, alert }
 }
 
 /**

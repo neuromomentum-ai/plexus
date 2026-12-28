@@ -12,5 +12,14 @@ use NeuroMomentum\Plexus\Models\Run;
  */
 final class RunEnded
 {
-    public function __construct(public readonly Run $run) {}
+    /**
+     * How many of the run's steps failed and were left by their port `error`, read from the run object the event was
+     * given; 0 where that object holds no count.
+     */
+    public readonly int $failedSteps;
+
+    public function __construct(public readonly Run $run)
+    {
+        $this->failedSteps = $run->failedSteps();
+    }
 }

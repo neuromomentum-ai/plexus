@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Graph;
 
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Registry;
@@ -92,7 +93,7 @@ final class Graph
             }
 
             try {
-                $paths = $nodeType->reads($config);
+                $paths = $nodeType->reads(FailureSettings::without($config));
             } catch (\Throwable) {
                 continue;
             }
@@ -139,6 +140,24 @@ final class Graph
     }
 
     /**
+     * The nodes of a raw graph, stored or typed, that have an id, each with its config as an array; what is not sound is
+     * passed over.
+     *
+     * @return list<array{id: string, type: mixed, config: array<string, mixed>}>
+     */
+    public static function stored(mixed $graph): array
+    {
+        $nodes = [];
+        foreach (is_array($graph) && is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [] as $node) {
+            if (is_array($node) && is_string($node['id'] ?? null)) {
+                $nodes[] = ['id' => $node['id'], 'type' => $node['type'] ?? null, 'config' => is_array($node['config'] ?? null) ? $node['config'] : []];
+            }
+        }
+
+        return $nodes;
+    }
+
+    /**
      * The dot paths a type reads with this config, each once in the order it says: none for a type that is no `Node` or
      * that throws, and none of what it answers that is no string of UTF-8, which could not be sent in an answer.
      *
@@ -152,7 +171,7 @@ final class Graph
         }
 
         try {
-            $paths = $type->reads($config);
+            $paths = $type->reads(FailureSettings::without($config));
         } catch (\Throwable) {
             return [];
         }
@@ -279,11 +298,12 @@ final class Graph
             }
 
             $nodeType = $registry->nodeType($type);
-            foreach ($strings($ask($id, fn () => $nodeType->problems($config), [])) as $problem) {
+            $own = FailureSettings::without($config);
+            foreach ($strings($ask($id, fn () => $nodeType->problems($own), [])) as $problem) {
                 $problems[] = [$id, $problem];
             }
             $uses["node:{$type}"] = true;
-            foreach ($strings($ask($id, fn () => $nodeType->uses($config), [])) as $component) {
+            foreach ($strings($ask($id, fn () => $nodeType->uses($own), [])) as $component) {
                 $uses[$component] = true;
             }
             if ($ask($id, fn () => $nodeType->trigger(), false)) {
@@ -341,6 +361,15 @@ final class Graph
                 $ports = $strings($ask((string) $edge['from'], fn () => self::ports($registry, $from), null));
                 if ($ports !== null && ! in_array($edge['port'], $ports, true)) {
                     $problems[] = [null, "{$label}: node {$edge['from']} has no port {$edge['port']}"];
+                }
+            }
+        }
+
+        foreach ($nodes as $id => $node) {
+            if (self::knows($registry, $node)) {
+                $wired = array_column(array_filter($edges, fn (array $edge) => $edge['from'] === (string) $id), 'port');
+                foreach ($strings($ask((string) $id, fn () => FailureSettings::problems($registry->nodeType($node['type']), $node['config'], $wired), [])) as $problem) {
+                    $problems[] = [(string) $id, $problem];
                 }
             }
         }
@@ -525,7 +554,7 @@ final class Graph
 
     private static function ports(Registry $registry, array $node): array
     {
-        return $registry->nodeType($node['type'])->ports($node['config']);
+        return FailureSettings::ports($registry->nodeType($node['type']), $node['config']);
     }
 
     /** @return array<string, true> */

@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\Resources\ListenerResource;
 use NeuroMomentum\Plexus\Dashboard\TriggerModeWriting;
+use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Models\Flow;
 
 /**
@@ -24,7 +25,7 @@ class ListenerController
         }
 
         $before = $request->query('before');
-        if ($before !== null && $before !== '' && (! is_string($before) || preg_match('/\A[1-9]\d{0,17}\z/', $before) !== 1)) {
+        if ($before !== null && $before !== '' && (! is_string($before) || ! AddressId::strict($before))) {
             return response()->json(['message' => 'before must be the id of a kept firing.'], 422);
         }
 

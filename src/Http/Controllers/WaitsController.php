@@ -15,7 +15,6 @@ use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Exceptions\WaitAnswered;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Http\ListParameters;
-use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
@@ -197,27 +196,24 @@ class WaitsController
     {
         switch ($name) {
             case 'flow':
-                $query->whereIn('flow_id', Flow::query()->where('slug', $value)->select('id'));
+                ListParameters::ofFlow($query, $value);
 
                 return true;
             case 'kind':
-                $allowed = in_array($value, [WaitKind::PERSON, WaitKind::TIME, WaitKind::RUN], true);
+                $allowed = in_array($value, WaitKind::ALL, true);
                 $allowed && $query->where('kind', $value);
 
                 return $allowed;
             default:
-                $number = ListParameters::page($value);
-                $number !== null && $page = $number;
-
-                return $number !== null;
+                return ListParameters::takePage($value, $page);
         }
     }
 
     private function sentence(string $name): string
     {
         return match ($name) {
-            'flow' => 'flow must be a slug.',
-            'kind' => 'kind must be person, time or run.',
+            'flow' => ListParameters::NOT_A_SLUG,
+            'kind' => ListParameters::oneOf('kind', WaitKind::ALL),
             default => (string) ListParameters::sentence('page'),
         };
     }

@@ -5,8 +5,10 @@ namespace NeuroMomentum\Plexus;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Ai\Events\StepCompleted;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\EnvironmentKeys;
+use NeuroMomentum\Plexus\Agents\FlowAgent;
 use NeuroMomentum\Plexus\Agents\LaravelAiCaller;
 use NeuroMomentum\Plexus\Agents\ProviderKeys;
 use NeuroMomentum\Plexus\Console\ActivateVersion;
@@ -45,6 +47,7 @@ use NeuroMomentum\Plexus\Nodes\ClassifyNode;
 use NeuroMomentum\Plexus\Nodes\ConditionNode;
 use NeuroMomentum\Plexus\Nodes\DelayNode;
 use NeuroMomentum\Plexus\Nodes\EventTrigger;
+use NeuroMomentum\Plexus\Nodes\FailNode;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\GuardNode;
 use NeuroMomentum\Plexus\Nodes\JudgeNode;
@@ -106,6 +109,7 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->scoped(Tick::MIGRATED, fn () => Tick::tableThere());
         $this->app->scoped(Listener::MIGRATED, fn () => Listener::tableThere());
         Event::listen(RunWaiting::class, [MailWaits::class, 'handle']);
+        Event::listen(StepCompleted::class, FlowAgent::turnEnded(...));
         $this->app->singleton(Assets::class, fn () => new Assets(__DIR__.'/../dist', public_path('vendor/plexus')));
 
         $this->app->singleton(Registry::class, function ($app) {
@@ -119,6 +123,7 @@ class PlexusServiceProvider extends ServiceProvider
             $registry->node(new FlowTrigger);
             $registry->node(new MailTrigger($registry));
             $registry->node(new OutputNode);
+            $registry->node(new FailNode);
             $registry->node(new ConditionNode);
             $registry->node(new GuardNode($registry));
             // The Caller is resolved at each call, so one bound later (or in a test) is used. A type's version is raised when

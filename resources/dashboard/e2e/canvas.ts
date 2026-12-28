@@ -229,3 +229,27 @@ export async function pullCard(page: Page, box: { x: number; y: number; width: n
   await page.mouse.move(from.x + by.x / 2, from.y + by.y / 2, { steps: 5 })
   await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 5 })
 }
+
+/** A node chosen by its row where the drawing is a list, else by its card, the drawing fitted first when the card is not whole in it. */
+export async function chooseByRowOrFitted(page: Page, id: string): Promise<void> {
+  // The list's row by its `data-row`: with several chosen, the panel's lines are buttons of the same name.
+  const line = page.locator(`button[data-row="${id}"]`)
+  const card = cardOf(page, id)
+  await expect(line.or(card)).toBeVisible()
+
+  if (await line.isVisible()) {
+    await line.click()
+  } else {
+    // A card the drawing does not show whole (a narrower drawing, beside the list of node types) is shown by fitting the view.
+    const drawing = (await page.locator('.vue-flow').boundingBox())!
+    const at = (await card.boundingBox())!
+
+    if (at.x < drawing.x || at.y < drawing.y || at.x + at.width > drawing.x + drawing.width || at.y + at.height > drawing.y + drawing.height) {
+      await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view' }).click()
+    }
+
+    await card.click()
+  }
+
+  await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
+}

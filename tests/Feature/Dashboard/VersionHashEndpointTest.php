@@ -176,6 +176,8 @@ class VersionHashEndpointTest extends TestCase
     {
         $connection = (new Run)->getConnection();
         $counts = [];
+        // Asked of the schema once and remembered: not a query of the list.
+        Run::countsFailedSteps();
 
         foreach ([1, 5] as $rows) {
             while (Run::count() < $rows + 2) {

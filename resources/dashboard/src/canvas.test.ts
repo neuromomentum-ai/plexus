@@ -154,6 +154,24 @@ describe('shownVersion', () => {
 })
 
 describe('settingRows', () => {
+  // Fails without: the keys the group of a failed step draws for the type gathered into one row, last, and no other key.
+  it('gathers the stored settings of a failed step that the type shows into one group, last', () => {
+    const then: Field = { key: 'on_failure', label: 'Then', kind: 'choice', options: { end: 'End the run as failed', error: 'Leave by the port error' }, default: 'end' }
+    const rows = settingRows({ on_failure: 'error', try_again: 2, text: 'Hello.' }, [], null, 'agent', [then])
+
+    expect(rows.map((row) => row.key)).toEqual(['try_again', 'text', 'When this step fails'])
+    expect(rows.at(-1)!.items![0]!.words!.map((word) => `${word.label}: ${word.text}`)).toEqual(['Then: Leave by the port error'])
+  })
+
+  // Fails without: the group saying beside a value that is none of the choices what the form's choice says of it.
+  it('says a stored setting of a failed step that is none of the choices as the form does', () => {
+    const again: Field = { key: 'try_again', label: 'Try again', kind: 'choice', options: { never: 'Never', once: 'Once', twice: 'Twice', three: 'Three times' }, default: 'never' }
+    const then: Field = { key: 'on_failure', label: 'Then', kind: 'choice', options: { end: 'End the run as failed', error: 'Leave by the port error' }, default: 'end' }
+    const rows = settingRows({ try_again: true, on_failure: 'end' }, [], null, 'agent', [again, then])
+
+    expect(rows[0]!.items![0]!.words!.map((word) => word.text)).toEqual(['true (not one of the choices)', '"end" (not one of the choices)'])
+  })
+
   it('shows a short string, a number and a bool as text, in the order stored', () => {
     expect(settingRows({ text: 'Hello.', max: 900, strict: false }, [])).toEqual([
       { key: 'text', as: 'text', text: 'Hello.', value: 'Hello.' },

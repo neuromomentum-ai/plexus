@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { failureOf, post, put, remove } from '../api'
+import { outcomeOfSend, post, put, remove } from '../api'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
 import CaseFields from '../components/CaseFields.vue'
 import CaseRead from '../components/CaseRead.vue'
@@ -21,6 +21,7 @@ import { sendTry, triedAbove } from '../cases/try'
 import { confirmDelete, savedWords } from '../cases/words'
 import { useKeptForm } from '../drafts/form'
 import { focusFirstInvalid, focusHeading } from '../navigation'
+import { useRefusedHeading } from '../refusedHeading'
 import { useResource } from '../resource'
 import { clone, sentence } from '../plain'
 import { formOfTakes, useKept as useKeptStart } from '../startFields'
@@ -74,6 +75,7 @@ const stamp = ref<string | null>(null)
 const originalId = ref<string | null>(null)
 const opened = ref<CaseForm>(newCase([]))
 const form = ref<CaseForm>(newCase([]))
+const heading = useRefusedHeading()
 const outcome = ref<{ kind: 'save' | 'delete'; said: SaveOutcome } | null>(null)
 const tried = ref<TryOutcome | null>(null)
 const busy = ref<'save' | 'try' | 'delete' | null>(null)
@@ -118,6 +120,7 @@ function begin(): void {
   form.value = clone(opened.value)
   outcome.value = null
   tried.value = null
+  heading.begun()
   kept.begun()
 }
 
@@ -165,7 +168,7 @@ const { summary, summaryBox, toSummary } = useRefusedSummary(
     }
 
     return {
-      heading: outcome.value.kind === 'delete' ? CASES.notDeleted : CASES.notSaved,
+      heading: heading.over(outcome.value.said, outcome.value.kind === 'delete' ? CASES.notDeleted : CASES.notSaved),
       intro: listed > 0 ? CASES.setThese : null,
       alert: alertShown(outcome.value.said.alert, listed),
       stale: outcome.value.said.stale,
@@ -182,13 +185,14 @@ function ownFaults(): Record<string, string[]> {
 
 const casePath = (id: string) => `flows/${encodeURIComponent(props.slug)}/cases/${encodeURIComponent(id)}`
 
-async function answer(send: () => Promise<unknown>): Promise<SaveOutcome> {
-  try {
-    return saveOutcome('case', 200, await send())
-  } catch (error) {
-    const fault = failureOf(error)
-    return saveOutcome('case', fault.status, fault.body)
+async function answer(send: () => Promise<unknown>, does: 'save' | 'delete'): Promise<SaveOutcome> {
+  const result = await outcomeOfSend(send, (status, body) => saveOutcome('case', status, body, does))
+
+  if (!result.saved) {
+    heading.refused(result)
   }
+
+  return result
 }
 
 const close = () => router.push({ name: 'cases', params: { slug: props.slug } })
@@ -223,7 +227,7 @@ async function save(): Promise<void> {
 
   if (Object.keys(own_).length > 0) {
     tried.value = null
-    outcome.value = { kind: 'save', said: { saved: false, stamp: null, stale: false, alert: CASE_WORDS.caseProblems, fields: own_ } }
+    outcome.value = { kind: 'save', said: { saved: false, stamp: null, stale: false, lost: false, alert: CASE_WORDS.caseProblems, fields: own_ } }
     await toSummary()
 
     return
@@ -232,7 +236,7 @@ async function save(): Promise<void> {
   busy.value = 'save'
   const sent = kept.sending()
   const body = caseBody(form.value, stamp.value)
-  const result = await answer(() => (originalId.value === null ? post(`flows/${encodeURIComponent(props.slug)}/cases`, body) : put(casePath(originalId.value), body)))
+  const result = await answer(() => (originalId.value === null ? post(`flows/${encodeURIComponent(props.slug)}/cases`, body) : put(casePath(originalId.value), body)), 'save')
   busy.value = null
 
   if (result.saved) {
@@ -271,7 +275,7 @@ async function deleteCase(): Promise<void> {
   }
 
   busy.value = 'delete'
-  const result = await answer(() => remove(casePath(id), { stamp: stamp.value }))
+  const result = await answer(() => remove(casePath(id), { stamp: stamp.value }), 'delete')
   busy.value = null
 
   if (result.saved) {

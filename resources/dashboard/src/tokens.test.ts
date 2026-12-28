@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { deleteOutcome, madeOutcome, TOKEN } from './tokens'
+import { DELETE_UNANSWERED, NO_ANSWERS } from './testing'
 
 const TOKEN_TEXT = `plx_${'a1B2'.repeat(10)}`
 const made = { id: 3, name: 'crm', last_four: 'a1B2', author: 'ada@example.com', created_at: '2026-12-05T10:00:00+00:00', last_used_at: null }
@@ -41,10 +42,10 @@ describe('madeOutcome', () => {
 
   it('refuses a 201 whose token is not of the shape', () => {
     for (const token of [null, 'plx_short', `${TOKEN_TEXT}x`, 7, `plx_${'!'.repeat(40)}`]) {
-      expect(madeOutcome(201, { made, token })).toEqual({ token: null, made: null, fields: { name: [] }, alert: 'The token could not be made.' })
+      expect(madeOutcome(201, { made, token })).toEqual({ token: null, made: null, fields: { name: [] }, alert: TOKEN.noAnswer })
     }
 
-    expect(madeOutcome(201, null).alert).toBe('The token could not be made.')
+    expect(madeOutcome(201, null)).toEqual({ token: null, made: null, fields: { name: [] }, alert: TOKEN.noAnswer })
   })
 
   it("says a 422's sentence under the name, else its message", () => {
@@ -60,6 +61,10 @@ describe('madeOutcome', () => {
     expect(madeOutcome(401, null).alert).toBe('Your session has ended: reload the page to make it.')
     expect(madeOutcome(419, null).alert).toBe('Your session has ended: reload the page to make it.')
     expect(madeOutcome(404, null).alert).toBe('The flow is no longer here.')
+
+    for (const status of [409, 413, 429]) {
+      expect(madeOutcome(status, { message: 'Not for the reader.' }), String(status)).toEqual({ token: null, made: null, fields: { name: [] }, alert: 'The token could not be made.' })
+    }
   })
 
   it('does not say a lost answer was a token not made: it may have been', () => {
@@ -70,6 +75,7 @@ describe('madeOutcome', () => {
     expect(madeOutcome(500, null)).toEqual(lost)
     expect(madeOutcome(502, '<html>Bad gateway</html>')).toEqual(lost)
     expect(madeOutcome(504, null)).toEqual(lost)
+    expect(madeOutcome(503, { message: 'Service Unavailable' })).toEqual(lost)
   })
 })
 
@@ -84,7 +90,19 @@ describe('deleteOutcome', () => {
     expect(deleteOutcome(403, null).alert).toBe("You may not make or delete this flow's tokens.")
     expect(deleteOutcome(401, null).alert).toBe('Your session has ended: reload the page to delete it.')
     expect(deleteOutcome(419, null).alert).toBe('Your session has ended: reload the page to delete it.')
-    expect(deleteOutcome(500, null)).toEqual({ deleted: false, alert: 'It could not be deleted.' })
-    expect(deleteOutcome(0, null).deleted).toBe(false)
+    expect(deleteOutcome(415, { message: 'The body must be JSON.' }).alert).toBe('The body must be JSON.')
+    expect(deleteOutcome(422, { message: 'No.' }).alert).toBe('No.')
+    expect(deleteOutcome(422, null).alert).toBe('It could not be deleted.')
+
+    for (const status of [409, 413, 429]) {
+      expect(deleteOutcome(status, { message: 'Not for the reader.' }).alert, String(status)).toBe('It could not be deleted.')
+    }
+  })
+
+  // Fails without: a delete that got no answer, or a 200 that does not say deleted, said as one that may have been made.
+  it('says of a delete with no answer that it may have been made', () => {
+    for (const [status, body] of [...NO_ANSWERS, [200, {}]] as const) {
+      expect(deleteOutcome(status, body), `${status}`).toEqual({ deleted: false, alert: DELETE_UNANSWERED })
+    }
   })
 })

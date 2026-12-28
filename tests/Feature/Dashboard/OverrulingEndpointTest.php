@@ -656,6 +656,8 @@ class OverrulingEndpointTest extends TestCase
         // The play is looked for before the body is.
         $this->overrule('99999', $result, 'note=x', 'text/plain')->assertNotFound();
         $this->overrule($evaluation, $result, 'note=x', 'text/plain')->assertStatus(415)->assertExactJson(['message' => 'The body must be JSON.']);
+        // A body has no bound: only the note, which is empty, is refused.
+        $this->overrule($evaluation, $result, str_repeat(' ', 262145).'{"note":""}')->assertStatus(422);
 
         $this->app['env'] = 'production';
         $this->overrule($evaluation, $result)->assertStatus(419);

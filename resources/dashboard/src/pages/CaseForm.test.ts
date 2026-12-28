@@ -3,11 +3,12 @@ import { h, shallowReactive } from 'vue'
 import CaseForm from './CaseForm.vue'
 import { ApiError } from '../api'
 import { CASE_SHAPE } from '../cases/kept'
+import { CASE_WORDS } from '../cases/outcome'
 import { CASES as WORDS } from '../cases/page'
 import { LEFT_BY, PORT_NUMBER } from '../cases/testing'
 import { drawn, keepsItsEdits, leaves, line, opensPage, pressed, push, save, typeIn } from '../drafts/testing'
 import { read, write } from '../drafts/store'
-import { boxes, button, buttons, choose, configuredAt, control, labelled, mountsApps, settleTimers, typeNoNumber, AnchorStub } from '../testing'
+import { boxes, button, buttons, choose, configuredAt, control, DELETE_UNANSWERED, labelled, mountsApps, settleTimers, typeNoNumber, words, AnchorStub } from '../testing'
 import { portedNode } from '../graph/testing'
 import { submitting } from './testing'
 
@@ -134,6 +135,7 @@ describe('a stored case keeps its edits', () => {
     box: idBox,
     sends: put,
     savedSince: () => (cases = answer({ stamp: 'b' }, { good: ['anew'] })),
+    boxed: { heading: 'The case was not saved', unanswered: "No answer came: the case may have been saved. Look at the flow's cases before saving it again." },
     denied: () => (cases = answer({ can_change: false })),
     question: WORDS.leaveCase,
     unformed: true,
@@ -188,6 +190,22 @@ describe('a stored case keeps its edits', () => {
 
     expect(read('case', 'f/one')).toBeNull()
     expect(read('case', 'f/two')).not.toBeNull()
+  })
+
+  // Fails without: a delete that got no answer said not to have been made, by its words or by the heading of the box.
+  it('says that a delete without an answer may have been made, and that the cases were changed since, with no heading', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const root = await open()
+    remove.mockRejectedValueOnce(new ApiError(403)).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new ApiError(409))
+
+    await pressed(root, WORDS.delete)
+    expect(root.querySelector('[role="alert"] h2')?.textContent).toBe(WORDS.notDeleted)
+
+    await pressed(root, WORDS.delete)
+    expect(words(root.querySelector('[role="alert"]'))).toBe(DELETE_UNANSWERED)
+
+    await pressed(root, WORDS.delete)
+    expect(words(root.querySelector('[role="alert"]'))).toBe(`${CASE_WORDS.stale}${WORDS.readAgain}`)
   })
 
   // Fails without: the page asks whether to leave edits of a case the person has just deleted.

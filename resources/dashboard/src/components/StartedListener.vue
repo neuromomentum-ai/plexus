@@ -6,7 +6,7 @@ import LineParts from './LineParts.vue'
 import ModePill from './ModePill.vue'
 import StartedFirings from './StartedFirings.vue'
 import WarningLine from './WarningLine.vue'
-import { codeClass, wrapClass } from '../style'
+import { codeClass, secondaryButtonNarrowClass, wrapClass } from '../style'
 import { ariaDescribedBy } from './fields/ids'
 
 /** A trigger at a record, an event, a flow's end or a mail in the box that says how a flow is started: what it listens to, its mode and what it recorded. */
@@ -55,8 +55,6 @@ watch(actions, async () => {
 })
 
 defineExpose({ focus })
-
-const buttonClass = 'cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink'
 </script>
 
 <template>
@@ -98,8 +96,7 @@ const buttonClass = 'cursor-pointer rounded-lg border border-solid border-line-s
               type="button"
               :aria-label="action.label"
               :aria-disabled="busy ? 'true' : undefined"
-              class="h-8"
-              :class="action.filled ? 'primary-action px-3' : buttonClass"
+              :class="action.filled ? 'h-8 primary-action px-3' : secondaryButtonNarrowClass"
               @click="set(action.mode)"
             >
               {{ action.word }}

@@ -31,6 +31,9 @@ const offered = computed(() => optionsOf(props.field, props.context))
 const current = computed(() => (props.value === undefined ? '' : typeof props.value === 'string' ? props.value : STORED_OPTION))
 const noneWords = computed(() => props.none ?? (models.value ? MODEL_WORDS.providersDefault : named.value ? MODEL_WORDS.sdksDefault : 'Not set'))
 const noNone = computed(() => models.value && props.requireModel === true)
+/** The default of a fixed list, which the field stands on while nothing is stored; null for any other choice. */
+const standing = computed(() => (typeof props.field.options !== 'string' && offered.value.some((option) => option.value === props.field.default) ? (props.field.default ?? null) : null))
+const chosen = computed(() => (current.value === '' ? (standing.value ?? '') : current.value))
 
 const listed = computed(() =>
   models.value
@@ -65,7 +68,7 @@ const described = computed(() => ariaDescribedBy(props.describedBy, note.value =
 /** Choosing the option that stands for the stored value changes nothing: it is already what is stored. */
 function chosenFrom(value: string): void {
   if (value !== STORED_OPTION) {
-    emit('update', textFrom(value))
+    emit('update', value === standing.value ? undefined : textFrom(value))
   }
 }
 </script>
@@ -73,9 +76,9 @@ function chosenFrom(value: string): void {
 <template>
   <FieldBox :id="id" :label="field.label">
     <select :id="id" :aria-describedby="described" :aria-invalid="refused === true ? 'true' : undefined" :class="[controlClass, borderOf(refused === true), 'cursor-pointer']" @change="chosenFrom(($event.target as HTMLSelectElement).value)">
-      <option v-if="!noNone" value="" :selected="current === ''">{{ noneWords }}</option>
-      <option v-else-if="current === ''" value="" disabled selected hidden></option>
-      <option v-for="option in listed.alone" :key="option.value" :value="option.value" :selected="option.value === current">{{ option.label }}</option>
+      <option v-if="!noNone && standing === null" value="" :selected="current === ''">{{ noneWords }}</option>
+      <option v-else-if="noNone && current === ''" value="" disabled selected hidden></option>
+      <option v-for="option in listed.alone" :key="option.value" :value="option.value" :selected="option.value === chosen">{{ option.label }}</option>
       <optgroup v-for="group in listed.groups" :key="group.provider" :label="group.provider">
         <option v-for="option in group.options" :key="option.value" :value="option.value" :selected="option.value === current">{{ option.label }}</option>
       </optgroup>

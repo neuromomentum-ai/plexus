@@ -75,6 +75,29 @@ class HashesHeldTest extends TestCase
         $this->assertTrue($version->is($this->app->make(Portable::class)->import($exported)));
     }
 
+    // Fails without: the two settings of a failure kept in what is hashed
+    public function test_a_setting_of_a_failure_changes_the_hash(): void
+    {
+        $data = json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true);
+        $registry = $this->app->make(Registry::class);
+        $graph = $data['version']['graph'];
+        $graph['nodes'][1]['config'] += ['try_again' => 2, 'on_failure' => 'error'];
+        $graph['edges'][] = ['from' => 'decide', 'port' => 'error', 'to' => 'declined'];
+        $held = Graph::fromArray($graph, $registry)->toArray();
+        $hash = fn (array $graph) => Portable::hash($graph, $data['version']['knowledge']);
+        // The same graph, its edges too, with one of the two keys taken from the step.
+        $without = function (string $key) use ($held) {
+            foreach ($held['nodes'] as $at => $node) {
+                unset($held['nodes'][$at]['config'][$key]);
+            }
+
+            return $held;
+        };
+
+        $this->assertNotSame($hash($held), $hash($without('try_again')));
+        $this->assertNotSame($hash($held), $hash($without('on_failure')));
+    }
+
     public function test_a_file_hash_over_cases_and_an_evaluation_keeps_its_value()
     {
         $data = json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true);

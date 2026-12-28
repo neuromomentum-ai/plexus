@@ -340,10 +340,10 @@ class ThreadsEndpointTest extends TestCase
     public function test_a_bad_cursor_answers_422_and_an_unknown_conversation_404(): void
     {
         $thread = $this->thread('user-42');
-        $this->ran($thread, '2026-12-02 10:00:00');
+        $run = $this->ran($thread, '2026-12-02 10:00:00')->getKey();
         $url = '/plexus/api/threads/'.$thread->getKey();
 
-        foreach (['nonsense', 'run:abc', 'run:999999999', 'entry:1', 'run:1:2', 'run:99999999999999999999'] as $before) {
+        foreach (['nonsense', 'run:abc', 'run:999999999', 'entry:1', 'run:1:2', 'run:99999999999999999999', 'run:00'.$run] as $before) {
             $this->getJson($url.'?before='.$before)->assertStatus(422)->assertJson(['message' => 'before must be the key of a turn of this conversation.']);
         }
         $this->getJson($url.'?before[]=run:1')->assertStatus(422);
@@ -358,6 +358,16 @@ class ThreadsEndpointTest extends TestCase
             DB::table('plexus_threads')->where('id', $thread->getKey())->update(['flow_id' => 987654]);
             $this->getJson($url)->assertNotFound();
         }
+    }
+
+    // Fails without: a newline after a turn's key is trimmed from the address before the key is read.
+    public function test_a_turn_key_with_a_newline_after_it_is_read_as_the_key(): void
+    {
+        $thread = $this->thread('user-42');
+        $this->ran($thread, '2026-12-02 10:00:00');
+        $second = $this->ran($thread, '2026-12-02 10:01:00')->getKey();
+
+        $this->getJson('/plexus/api/threads/'.$thread->getKey().'?before=run:'.$second.'%0A')->assertOk()->assertJsonCount(1, 'turns');
     }
 
     public function test_an_evaluations_thread_is_no_conversation_of_the_list_yet_opens_by_its_id(): void

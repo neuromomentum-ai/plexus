@@ -4,6 +4,7 @@ import type { NodeCall } from '../types'
 import { draftedWords, takeDrafted } from './documents'
 import { draftWithActiveVersions, draftWithCurrentDocuments, offeredDrafts, useDraft } from './draft'
 
+const UNANSWERED = "No answer came: the draft may have been made. Look at the flow's versions before making it again."
 const REFUSED = 'The source of "documents" cannot be read here, so no draft was made.'
 
 function answers(status: number, body: unknown): void {
@@ -71,7 +72,14 @@ describe('draftWithCurrentDocuments', () => {
   it('says a request that never got an answer in its own words, and the page reads again', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
 
-    expect(await draftWithCurrentDocuments(7)).toEqual({ made: false, sentence: 'No draft could be made.', number: null, failed: true, stale: true })
+    expect(await draftWithCurrentDocuments(7)).toEqual({ made: false, sentence: UNANSWERED, number: null, failed: true, stale: true })
+  })
+
+  // Fails without: a success that names no version taken for a lost answer, and the page read again after it.
+  it('says the same of a success that names no version', async () => {
+    answers(201, {})
+
+    expect(await draftWithCurrentDocuments(7)).toEqual({ made: false, sentence: UNANSWERED, number: null, failed: true, stale: true })
   })
 })
 

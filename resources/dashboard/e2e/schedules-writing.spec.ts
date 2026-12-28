@@ -724,6 +724,68 @@ test('a switch answered as stale says so in the box, reads the flow again and sa
   await expect(timeEntryOf(page, 'monday-morning').getByText('On', { exact: true })).toBeVisible()
 })
 
+/** Has every save of the times get no answer, and holds the reads of the flow until what it gives is called. */
+async function unanswered(page: Page): Promise<() => void> {
+  // The first read is over by then: it is neither held nor given what the test sets for the one after the save.
+  await expect(flipOf(page, 'monday-morning')).toBeVisible()
+  await page.route(SCHEDULES, (route) => (route.request().method() === 'PUT' ? route.abort() : route.fallback()))
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(DECIDE_READ, async (route) => {
+    await held
+
+    return route.fallback()
+  })
+
+  return () => release()
+}
+
+test('a switch that got no answer says that the times are read again until they are, and then that it is made', async ({ page }) => {
+  const now = await opened(page)
+  const release = await unanswered(page)
+  // By the time they are read the times have the switch.
+  now.list = [{ ...MONDAY, on: false }, MONTH_END, ODD]
+
+  await flipOf(page, 'monday-morning').click()
+  const line = page.getByRole('status').filter({ hasText: 'No answer came. Reading the times again…' })
+  await expect(line).toBeVisible()
+  await expect(line.locator('svg.plexus-wait')).toBeAttached()
+  await expect(scheduleBoxOf(page).getByRole('alert')).toHaveCount(0)
+  await expect(flipOf(page, 'monday-morning')).toBeFocused()
+
+  release()
+  await expect(page.getByText('monday-morning is off.', { exact: true })).toBeVisible()
+  await expect(line).toHaveCount(0)
+  await expect(scheduleBoxOf(page).getByRole('alert')).toHaveCount(0)
+})
+
+test('a delete that got no answer says in its question that the times are read again, and then that they do not show it', async ({ page }) => {
+  await opened(page)
+  const release = await unanswered(page)
+
+  await deleteTimeOf(page, 'month-end').click()
+  const question = questionOf(page, 'month-end')
+  const act = question.getByRole('button', { name: 'Delete the time', exact: true })
+  await act.click()
+  const line = question.getByRole('status')
+  await expect(line).toHaveText('No answer came. Reading the times again…')
+  await expect(line.locator('svg.plexus-wait')).toBeAttached()
+  await expect(question.getByRole('alert')).toHaveCount(0)
+  await expect(act).toBeFocused()
+  await expect(act).toHaveAttribute('aria-disabled', 'true')
+
+  // It stands between the question's text and its buttons.
+  const [text, says, button] = await Promise.all([question.getByText('It runs no more.'), line, act].map((one) => one.boundingBox()))
+  expect(says!.y).toBeGreaterThanOrEqual(text!.y + text!.height)
+  expect(button!.y).toBeGreaterThanOrEqual(says!.y + says!.height)
+
+  release()
+  const alert = question.getByRole('alert')
+  await expect(alert).toHaveText('No answer came, and the times read again do not show the change. Try it again.')
+  await expect(alert).toBeFocused()
+  await expect(line).toHaveText('')
+})
+
 test('while a write is in flight a second press of a switch, and the delete, send nothing', async ({ page }) => {
   const now = await opened(page)
   // The write is answered when the test lets it go, after the presses made while it is in flight.

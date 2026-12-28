@@ -5,9 +5,11 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Actor;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Exceptions\HookTokenRefused;
 use NeuroMomentum\Plexus\Hooks\Tokens;
+use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
 
@@ -18,8 +20,6 @@ use NeuroMomentum\Plexus\Models\HookToken;
  */
 class HookTokensController
 {
-    private const DEPTH = 33;
-
     /** Makes a token and answers its row and the token, once, with an answer no cache may keep. */
     public function store(Request $request, string $slug, Tokens $tokens): JsonResponse
     {
@@ -28,11 +28,11 @@ class HookTokensController
             return $this->missing();
         }
         if (! $request->isJson()) {
-            return response()->json(['message' => 'The body must be JSON.'], 415);
+            return JsonBody::notJson();
         }
 
         // A body that is no object is one of no fields: its name is then the empty one, which the rule refuses.
-        $body = json_decode($request->getContent(), true, self::DEPTH);
+        $body = json_decode($request->getContent(), true, JsonBody::DEPTH);
         $name = is_array($body) && is_string($body['name'] ?? null) ? $body['name'] : '';
 
         try {
@@ -58,9 +58,9 @@ class HookTokensController
     public function destroy(Request $request, string $slug, string $id, Tokens $tokens): JsonResponse
     {
         if ($request->getContent() !== '' && ! $request->isJson()) {
-            return response()->json(['message' => 'The body must be JSON.'], 415);
+            return JsonBody::notJson();
         }
-        if (preg_match('/\A[1-9]\d{0,17}\z/', $id) !== 1) {
+        if (! AddressId::strict($id)) {
             return $this->missing();
         }
         $flow = Flow::bySlug($slug);

@@ -7,6 +7,7 @@ use Illuminate\Cache\Lock;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Contracts\Cache\Store;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use NeuroMomentum\Plexus\Agents\AgentResult;
@@ -15,9 +16,14 @@ use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
+use NeuroMomentum\Plexus\Jobs\ResumeRun;
+use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\WaitingNode;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class BreakerTest extends TestCase
@@ -399,5 +405,156 @@ class BreakerTest extends TestCase
         $this->assertTrue($breaker->resting($flow));
         Exceptions::assertReported(fn (\RuntimeException $error) => $error->getMessage() === 'The lock is down.');
         Exceptions::assertNotReported(\LogicException::class);
+    }
+
+    /** The flow `handles`, resting after two: two agents, each of whose failure leaves by `error` and is gone on from. */
+    private function handling(array $config = []): Version
+    {
+        $agent = ['instructions' => 'Answer.', 'on_failure' => 'error', 'output' => ['type' => 'object', 'properties' => ['text' => ['type' => 'string']], 'required' => ['text']]] + $config;
+        $version = $this->app->make(Plexus::class)->import(['plexus' => 1, 'flow' => ['slug' => 'handles', 'name' => 'Handles'], 'version' => ['graph' => ['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'first', 'type' => 'agent', 'config' => $agent],
+            ['id' => 'second', 'type' => 'agent', 'config' => $agent],
+            ['id' => 'end', 'type' => 'output'],
+        ], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => 'first'],
+            ['from' => 'first', 'port' => 'out', 'to' => 'second'],
+            ['from' => 'first', 'port' => 'error', 'to' => 'second'],
+            ['from' => 'second', 'port' => 'out', 'to' => 'end'],
+            ['from' => 'second', 'port' => 'error', 'to' => 'end'],
+        ]]]]);
+        $version->flow->update(['settings' => ['breaker' => ['failures' => 2, 'window_minutes' => 5, 'rest_minutes' => 10]], 'active_version_id' => $version->getKey()]);
+
+        return $version->fresh('flow');
+    }
+
+    private function handled(): Run
+    {
+        return $this->app->make(Plexus::class)->run('handles', [], caller: 'a');
+    }
+
+    // Fails without: the question about the steps, for a run that did not itself fail with `provider`
+    public function test_a_run_that_handled_the_providers_failure_counts_once()
+    {
+        $this->handling();
+        $this->calls('error', 'error', 'error', 'error');
+
+        $this->assertSame('done', $this->handled()->status);
+        $this->assertSame('done', $this->handled()->status, 'Two handled steps of one run count once.');
+        $this->assertSame('resting', $this->handled()->failure);
+    }
+
+    // Fails without: the question about the steps for a run that ended failed another way
+    public function test_a_run_that_handled_the_providers_failure_and_was_ended_as_failed_counts()
+    {
+        $version = $this->app->make(Plexus::class)->import(['plexus' => 1, 'flow' => ['slug' => 'gives-up', 'name' => 'Gives up'], 'version' => ['graph' => ['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'draft', 'type' => 'agent', 'config' => ['instructions' => 'Answer.', 'on_failure' => 'error']],
+            ['id' => 'end', 'type' => 'output'],
+            ['id' => 'give_up', 'type' => 'fail'],
+        ], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => 'draft'],
+            ['from' => 'draft', 'port' => 'out', 'to' => 'end'],
+            ['from' => 'draft', 'port' => 'error', 'to' => 'give_up'],
+        ]]]]);
+        $version->flow->update(['settings' => ['breaker' => ['failures' => 1, 'window_minutes' => 5, 'rest_minutes' => 10]], 'active_version_id' => $version->getKey()]);
+        $this->calls('error');
+
+        $this->assertSame('ended', $this->app->make(Plexus::class)->run('gives-up', [], caller: 'a')->failure);
+        $this->assertTrue($this->app->make(Breaker::class)->resting($version->flow->fresh()));
+    }
+
+    // Fails without: the last step asked of a run that a limit ended before the next try
+    public function test_a_providers_failure_that_a_limit_kept_from_its_next_try_counts()
+    {
+        $this->handling(['try_again' => 3]);
+        config(['plexus.max_steps' => 2]);
+        $this->calls('error', 'error');
+
+        $this->assertSame('limit', $this->handled()->failure);
+        $this->assertSame('limit', $this->handled()->failure);
+        $this->assertSame('resting', $this->handled()->failure);
+    }
+
+    // Fails without: only the last step asked of a run that a limit ended
+    public function test_a_limit_reached_after_a_try_that_passed_does_not_count()
+    {
+        $this->handling(['try_again' => 1]);
+        config(['plexus.max_steps' => 3]);
+        $this->calls('error', 'ok', 'error', 'ok', 'error', 'ok');
+
+        foreach (range(1, 3) as $_) {
+            $this->assertSame('limit', $this->handled()->failure);
+        }
+    }
+
+    // Fails without: only a step left by `error` counted among those that failed
+    public function test_a_try_that_passed_in_the_end_does_not_count()
+    {
+        $this->handling(['try_again' => 1]);
+        $this->calls('error', 'ok', 'ok', 'error', 'ok', 'ok', 'ok', 'ok');
+
+        foreach (range(1, 3) as $_) {
+            $this->assertSame('done', $this->handled()->status);
+        }
+    }
+
+    /**
+     * A run of the flow `pauses`, resting after one: an agent whose provider fails and is gone on from, then a wait that a
+     * person answers $minutes later.
+     */
+    private function answeredAfter(int $minutes): Flow
+    {
+        config(['plexus.queue.connection' => 'database']);
+        $this->app->make(Registry::class)->node(new WaitingNode);
+        $plexus = $this->app->make(Plexus::class);
+        $agent = ['instructions' => 'Answer.', 'on_failure' => 'error', 'output' => ['type' => 'object', 'properties' => ['text' => ['type' => 'string']], 'required' => ['text']]];
+        $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'pauses', 'name' => 'Pauses'], 'version' => ['graph' => ['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'draft', 'type' => 'agent', 'config' => $agent],
+            ['id' => 'pause', 'type' => 'pause'],
+            ['id' => 'end', 'type' => 'output'],
+        ], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => 'draft'],
+            ['from' => 'draft', 'port' => 'out', 'to' => 'pause'],
+            ['from' => 'draft', 'port' => 'error', 'to' => 'pause'],
+            ['from' => 'pause', 'port' => 'yes', 'to' => 'end'],
+        ]]]]);
+        $version->flow->update(['settings' => ['breaker' => ['failures' => 1, 'window_minutes' => 5, 'rest_minutes' => 10]], 'active_version_id' => $version->getKey()]);
+        $this->calls('error');
+        Bus::fake([ResumeRun::class]);
+        $run = $plexus->run('pauses', [], caller: 'a');
+        $this->assertSame('waiting', $run->status);
+
+        $this->travel($minutes)->minutes();
+        $plexus->answer(Wait::query()->where('run_id', $run->getKey())->sole(), true, 'ada');
+        $this->app->forgetScopedInstances();
+        $this->app->call([Bus::dispatched(ResumeRun::class)->sole(), 'handle']);
+        $this->assertSame('done', $run->fresh()->status);
+
+        return $version->flow->fresh();
+    }
+
+    // Fails without: the handled step's `finished_at` asked against the window
+    public function test_a_failure_handled_longer_ago_than_the_window_does_not_count()
+    {
+        $this->assertFalse($this->app->make(Breaker::class)->resting($this->answeredAfter(6)));
+    }
+
+    // Fails without: a failure handled before a wait counted where the run ends inside the window
+    public function test_a_failure_handled_before_a_wait_inside_the_window_counts()
+    {
+        $this->assertTrue($this->app->make(Breaker::class)->resting($this->answeredAfter(4)));
+    }
+
+    // Fails without: only the provider's failure counted among those handled
+    public function test_a_handled_failure_of_another_kind_does_not_count()
+    {
+        $this->handling();
+        $this->calls(...array_fill(0, 6, 'nostructure'));
+
+        foreach (range(1, 3) as $_) {
+            $this->assertSame('done', $this->handled()->status);
+        }
     }
 }

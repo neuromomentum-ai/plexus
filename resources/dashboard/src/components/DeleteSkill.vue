@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { wrapClass } from '../style'
+import { dangerButtonClass, wrapClass } from '../style'
 import { ref, useId } from 'vue'
-import { failureOf, remove } from '../api'
+import { outcomeOfSend, remove } from '../api'
 import { deleteBody, deleteOutcome, deleteQuestion, WRITE } from '../skills/write'
 import { useModal } from './modal'
 import { useDialogRun } from './dialogRun'
@@ -38,14 +38,7 @@ async function open(name: string, versions: number | null, id: number | null = n
 async function submit(): Promise<void> {
   await run(
     async () => {
-      let outcome: ReturnType<typeof deleteOutcome>
-
-      try {
-        outcome = deleteOutcome(200, await remove(`skills/${encodeURIComponent(target.value.name)}`, deleteBody(target.value.id)))
-      } catch (error) {
-        const fault = failureOf(error)
-        outcome = deleteOutcome(fault.status, fault.body)
-      }
+      const outcome = await outcomeOfSend(() => remove(`skills/${encodeURIComponent(target.value.name)}`, deleteBody(target.value.id)), deleteOutcome)
 
       return { done: outcome.deleted, alert: outcome.alert }
     },
@@ -69,7 +62,7 @@ defineExpose({ open })
       <DialogAlert v-if="alert !== null" ref="alertBox">{{ alert }}</DialogAlert>
 
       <DialogFoot ref="foot" :cancel="WRITE.cancel" :disabled="busy" @cancel="dismiss">
-        <button type="submit" :aria-disabled="busy ? 'true' : undefined" class="h-8 cursor-pointer rounded-lg border border-solid border-fail bg-fail px-3 font-semibold text-surface">
+        <button type="submit" :aria-disabled="busy ? 'true' : undefined" :class="dangerButtonClass">
           {{ busy ? WRITE.deleting : WRITE.deleteSkill }}
         </button>
       </DialogFoot>

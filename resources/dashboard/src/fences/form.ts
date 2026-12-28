@@ -1,6 +1,6 @@
 import type { Fences } from '../types'
 import { isObject, list, plainDigits, typedNumber, without } from '../plain'
-import { endedWords, faultsOf, isSessionEnded, messageOf } from '../api'
+import { endedWords, faultsOf, FLOW_GONE, gotNoAnswer, messageOf, stampOf, writeRefusal } from '../api'
 
 /**
  * What the dashboard says while one who may change a flow's fences writes them: the form's model, the fences it reads and
@@ -47,8 +47,9 @@ export const FENCE_WORDS = {
   application: 'The application refused these fences.',
   notAllowed: 'You may not change the fences of a flow.',
   sessionEnded: endedWords('save the fences'),
-  gone: 'The flow is no longer here.',
+  gone: FLOW_GONE,
   failed: 'The fences could not be saved.',
+  lost: "No answer came: the fences may have been saved. Look at the flow's page before saving them again.",
   rereadFailed: 'The fences could not be read again: try once more, or reload the page.',
 }
 
@@ -171,6 +172,8 @@ export interface FencesOutcome {
   saved: boolean
   stamp: string | null
   stale: boolean
+  /** No answer came: the save may have been made. */
+  lost: boolean
   alert: string | null
   application: string[]
   /** The server's sentences, whole, by place: `limits.1.max`, `budget.day`, `chain_budget`, `breaker.failures`, `time_limit`, `refused.rate`, `fences`, `settings`. */
@@ -179,14 +182,10 @@ export interface FencesOutcome {
 
 /** What an answer of a save means: saved with its new stamp, stale, or the sentence the page says and the fields it says them under. */
 export function fencesOutcome(status: number, body: unknown): FencesOutcome {
-  const refused = (alert: string, extra: Partial<FencesOutcome> = {}): FencesOutcome => ({ saved: false, stamp: null, stale: false, alert, application: [], fields: {}, ...extra })
+  const refused = (alert: string, extra: Partial<FencesOutcome> = {}): FencesOutcome => ({ saved: false, stamp: null, stale: false, lost: false, alert, application: [], fields: {}, ...extra })
 
   if (status === 200) {
-    return { saved: true, stamp: isObject(body) && typeof body.stamp === 'string' ? body.stamp : null, stale: false, alert: null, application: [], fields: {} }
-  }
-
-  if (status === 409) {
-    return refused(FENCE_WORDS.stale, { stale: true })
+    return { saved: true, stamp: stampOf(body), stale: false, lost: false, alert: null, application: [], fields: {} }
   }
 
   if (status === 422) {
@@ -202,19 +201,9 @@ export function fencesOutcome(status: number, body: unknown): FencesOutcome {
     return refused(fields.settings !== undefined && message !== null ? message : FENCE_WORDS.problems, { fields })
   }
 
-  if (status === 403) {
-    return refused(FENCE_WORDS.notAllowed)
-  }
+  const { notAllowed, sessionEnded, gone, stale, failed, lost } = FENCE_WORDS
 
-  if (isSessionEnded(status)) {
-    return refused(FENCE_WORDS.sessionEnded)
-  }
-
-  if (status === 404) {
-    return refused(FENCE_WORDS.gone)
-  }
-
-  return refused(FENCE_WORDS.failed)
+  return refused(writeRefusal(status, { forbidden: notAllowed, ended: sessionEnded, gone, stale, failed, lost }), { stale: status === 409, lost: gotNoAnswer(status) })
 }
 
 /**

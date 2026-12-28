@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { ApiError } from '../api'
-import type { Entry } from '../schedules/write'
+import { type Entry, saveOutcome } from '../schedules/write'
 import type { InputTakes } from '../types'
 import ScheduleForm from './ScheduleForm.vue'
 import { MISFIT_WARNING, button, choose, configuredAt, control, controlNamed, duplicateIds, mountsApps, type } from '../testing'
@@ -106,6 +106,21 @@ describe('ScheduleForm: the flow of a new time', () => {
     await choose(control<HTMLSelectElement>(root, 'Flow'), 'stock-check')
     expect(root.textContent).not.toContain('name is taken')
     expect(control<HTMLInputElement>(root, 'Name').getAttribute('aria-invalid')).toBeNull()
+  })
+
+  // Fails without: a refusal, or no answer, of the save read as what it is; the form would close, or say nothing.
+  it.each([
+    [new ApiError(403, null, { message: 'Forbidden.' }), 403],
+    [new ApiError(500, null, null), 500],
+    [new TypeError('Failed to fetch'), 0],
+  ])('stays open and says why a save came to nothing: %s', async (error, status) => {
+    const { root, sent, form } = await opened({ slug: 'daily-news', entry: null, flows: FLOWS, note: NOTE })
+    put.mockRejectedValueOnce(error)
+    await type(control<HTMLInputElement>(root, 'Name'), 'evening')
+    await save(form())
+
+    expect(root.querySelector('form [role="alert"]')?.textContent).toContain(saveOutcome(status, null, 0).alert)
+    expect(sent).toEqual([])
   })
 
   // Fails without: the choice held while a save is in flight; its answer would be read as the other flow's.

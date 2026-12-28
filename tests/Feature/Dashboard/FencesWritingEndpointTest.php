@@ -156,6 +156,50 @@ class FencesWritingEndpointTest extends TestCase
             ->assertJsonPath('problems.fences', ['settings.limits must be a list', 'settings.budget must be an object']);
     }
 
+    // Fails without: each fault of a save under its own field, the fields in the order the check asks them
+    public function test_faults_in_every_place_at_once_are_answered_in_the_order_of_the_check(): void
+    {
+        $this->scheduled($this->times());
+
+        $answer = $this->save(['fences' => [
+            'trigger' => ['mode' => 'loud'],
+            'refused' => ['cold' => 'No.', 'rate' => 5],
+            'time_limit' => 0,
+            'breaker' => ['failures' => 0, 'window_minutes' => 1, 'rest_minutes' => 'x'],
+            'chain_budget' => 0,
+            'schedules' => [7],
+            'budget' => ['day' => 0, 'month' => 5, 'usd_rate' => 1, 'currency' => ''],
+            'limits' => [['name' => '', 'max' => 0, 'per_hours' => 1, 'by' => 'all', 'tag' => 3], 'text'],
+        ], 'stamp' => $this->stamp()])->assertStatus(422);
+
+        $this->assertSame('{"message":"The fences have problems.","problems":{'
+            .'"fences":["settings.trigger is not a fence of the flow","settings.schedules is not a fence of the flow"],'
+            .'"limits":{"0":{"name":["settings.limits.0.name must be a non-empty string"],"max":["settings.limits.0.max must be an integer of at least 1"],"by":["settings.limits.0.by must be caller or thread"],"tag":["settings.limits.0.tag must be a string"]},"1":{"entry":["settings.limits.1 must be an object"]}},'
+            .'"budget":{"day":["settings.budget.day must be a number above 0"],"currency":["settings.budget.currency must be a non-empty string"]},'
+            .'"chain_budget":["settings.chain_budget must be a number above 0"],'
+            .'"breaker":{"failures":["settings.breaker.failures must be an integer of at least 1"],"rest_minutes":["settings.breaker.rest_minutes must be an integer of at least 1"]},'
+            .'"time_limit":["settings.time_limit must be an integer from 1 to 600"],'
+            .'"refused":{"cold":["settings.refused.cold is not a known reason"],"rate":["settings.refused.rate must be a string"]}}}', $answer->getContent());
+    }
+
+    // Fails without: a refusal's reason taken whole, whatever it holds, as the key of its fault
+    public function test_a_reason_that_reads_like_a_sentence_keeps_its_fault_under_itself(): void
+    {
+        $this->scheduled($this->times());
+
+        $answer = $this->save(['fences' => ['refused' => ['a.b' => '', 'a b' => '', '' => '', '7' => '', 'x must be a string' => '', 'x is not a known reason' => '']], 'stamp' => $this->stamp()])->assertStatus(422);
+        $this->assertSame('{"message":"The fences have problems.","problems":{"refused":{'
+            .'"a.b":["settings.refused.a.b is not a known reason"],'
+            .'"a b":["settings.refused.a b is not a known reason"],'
+            .'"":["settings.refused. is not a known reason"],'
+            .'"7":["settings.refused.7 is not a known reason"],'
+            .'"x must be a string":["settings.refused.x must be a string is not a known reason"],'
+            .'"x is not a known reason":["settings.refused.x is not a known reason is not a known reason"]}}}', $answer->getContent());
+
+        $listed = $this->save(['fences' => ['refused' => ['a']], 'stamp' => $this->stamp()])->assertStatus(422);
+        $this->assertSame('{"message":"The fences have problems.","problems":{"refused":[["settings.refused.0 is not a known reason"]]}}', $listed->getContent());
+    }
+
     public function test_the_faults_of_limits_are_an_object_by_index_even_from_the_first(): void
     {
         $this->scheduled($this->times());

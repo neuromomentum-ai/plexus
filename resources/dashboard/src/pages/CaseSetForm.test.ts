@@ -51,6 +51,7 @@ describe('the case set keeps its edits', () => {
     box: (root) => labelled<HTMLTextAreaElement>(root, CASES.instructions)[0],
     sends: put,
     savedSince: () => (cases = answer('b', 'Judge anew.')),
+    boxed: { heading: 'The set was not saved', unanswered: "No answer came: the set may have been saved. Look at the flow's cases before saving it again." },
     denied: () => (cases = answer('a', 'Judge.', { can_change: false })),
     question: CASES.leaveSet,
     since: "This flow's cases have",

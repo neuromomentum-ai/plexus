@@ -5,11 +5,13 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
@@ -59,6 +61,23 @@ class AdmissionOutsideATransactionTest extends TestCase
         }
 
         $this->assertSame('rate', $refusal->reason);
+    }
+
+    // Fails without: useWritePdo() on the breaker's question about a run's handled steps
+    public function test_the_breaker_asks_the_write_connection_for_a_handled_step(): void
+    {
+        $this->decide(['breaker' => ['failures' => 1, 'window_minutes' => 5, 'rest_minutes' => 10]]);
+        $run = Run::create([
+            'flow_id' => $this->flow->getKey(), 'version_id' => $this->version->getKey(), 'triggered_by' => 'api',
+            'status' => 'done', 'input' => [], 'started_at' => now(),
+        ]);
+        Step::create(['run_id' => $run->getKey(), 'sequence' => 1, 'node_id' => 'decide', 'type' => 'agent', 'port' => 'error', 'failure' => 'provider', 'started_at' => now(), 'finished_at' => now()]);
+        DB::connection()->setReadPdo(new \PDO('sqlite::memory:'));
+        $breaker = $this->app->make(Breaker::class);
+
+        $breaker->report($this->flow, $run);
+
+        $this->assertTrue($breaker->resting($this->flow));
     }
 
     // Fails without: useWritePdo() on the question for the run that holds the key, asked after a refusal

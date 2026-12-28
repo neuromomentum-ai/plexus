@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Hooks\Config as Hooks;
 use NeuroMomentum\Plexus\Models\OptionChange;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Support\UtcSeconds;
 
 /**
  * The Settings page's reading: the save stamp, whether the tables are there, what the reader may do, each settable
@@ -66,7 +67,7 @@ final class SettingsResource
 
         return [
             'data' => $rows->take(self::PER_PAGE)->map(fn (OptionChange $change) => [
-                'at' => $change->created_at?->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
+                'at' => UtcSeconds::of($change->created_at),
                 'actor' => $change->actor,
                 'via' => $change->via,
                 'subject' => $change->subject,
@@ -87,7 +88,7 @@ final class SettingsResource
                 'value' => $this->options->get($key),
                 'config' => PlexusConfig::configured($key),
                 'from' => $source['from'],
-                'at' => $source['at']?->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
+                'at' => UtcSeconds::of($source['at']),
                 'actor' => $source['actor'],
             ];
         }

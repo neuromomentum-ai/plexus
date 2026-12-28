@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { token } from './api'
 import { MARKUP, NAME, VIEWER } from './demo'
 import { FAIL_INK, watched, writes } from './library'
@@ -647,16 +647,18 @@ test.describe('after the review of the form and the dialog', () => {
 
   test('an answer the page has no sentence for is never said in the server\'s words: a 500 and no answer, on the form', async ({ page }) => {
     await newForm(page)
+    const requests = watched(page)
     await field(page, 'Name').fill('e2e-unanswered')
     // Routed: the demo has no fault to answer 500, and none that answers nothing.
     await answerWrite(page, 'skills', 'POST', { status: 500, json: { message: 'Server Error' } })
     await save(page).click()
-    await expect(page.getByRole('alert')).toHaveText('The skill could not be saved.')
+    await expect(page.getByRole('alert')).toHaveText('No answer came: the skill may have been saved. Look at the skills before saving it again.')
 
     await page.unrouteAll()
     await answerWrite(page, 'skills', 'POST', 'none')
     await save(page).click()
-    await expect(page.getByRole('alert')).toHaveText('The skill could not be saved.')
+    await expect.poll(() => writes(requests)).toEqual(['POST /plexus/api/skills', 'POST /plexus/api/skills'])
+    await expect(page.getByRole('alert')).toHaveText('No answer came: the skill may have been saved. Look at the skills before saving it again.')
     await expect(field(page, 'Name')).toHaveValue('e2e-unanswered')
   })
 
@@ -673,17 +675,19 @@ test.describe('after the review of the form and the dialog', () => {
   test('the dialog says neither a 500 nor no answer in the server\'s words, and stays', async ({ page, request }) => {
     await made(request, 'e2e-kept')
     await page.goto('/plexus/skills/e2e-kept')
+    const requests = watched(page)
     // Routed: the demo has no fault to answer the delete 500, and none that answers nothing.
     await answerWrite(page, 'skills/e2e-kept', 'DELETE', { status: 500, json: { message: 'Server Error' } })
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Delete e2e-kept?' })
     await dialog.getByRole('button', { name: 'Delete the skill' }).click()
-    await expect(dialog.getByRole('alert')).toHaveText('The skill could not be deleted.')
+    await expect(dialog.getByRole('alert')).toHaveText('No answer came: it may have been deleted. Press again to make sure.')
 
     await page.unrouteAll()
     await answerWrite(page, 'skills/e2e-kept', 'DELETE', 'none')
     await dialog.getByRole('button', { name: 'Delete the skill' }).click()
-    await expect(dialog.getByRole('alert')).toHaveText('The skill could not be deleted.')
+    await expect.poll(() => writes(requests)).toEqual(['DELETE /plexus/api/skills/e2e-kept', 'DELETE /plexus/api/skills/e2e-kept'])
+    await expect(dialog.getByRole('alert')).toHaveText('No answer came: it may have been deleted. Press again to make sure.')
     await expect(dialog).toBeVisible()
   })
 
@@ -1039,5 +1043,67 @@ test.describe('after the review of the whole slice', () => {
     await page.goto('/plexus/skills/e2e-broken/edit')
     await expect(page.getByText('Its name breaks the rule for names: this skill can only be deleted.', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save the skill' })).toHaveCount(0)
+  })
+})
+
+/** Gives a field `before` and half of a character, made in the page: a lone surrogate is not carried through the protocol. */
+const halved = (box: Locator, before: string) =>
+  box.evaluate((element, value) => {
+    ;(element as HTMLInputElement | HTMLTextAreaElement).value = value + String.fromCharCode(0xd800)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  }, before)
+
+test.describe('half of a character', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setExtraHTTPHeaders(NAME)
+  })
+
+  // Fails without: the `brokenNamed` check in submit() of SkillForm.vue.
+  test("in a skill's name, description or instructions is refused under its field, and nothing is sent", async ({ page }) => {
+    await newForm(page)
+    const requests = watched(page)
+    const line = field(page, 'What it is for, and when to load it')
+
+    await halved(field(page, 'Name'), 'e2e-half')
+    await line.fill('A line.')
+    await field(page, 'Instructions').fill('Text.')
+    await save(page).click()
+    await expect(field(page, 'Name')).toHaveAccessibleDescription(new RegExp(NAME_RULE))
+    await expect(field(page, 'Name')).toBeFocused()
+
+    await field(page, 'Name').fill('e2e-half')
+    await halved(line, 'A line.')
+    await halved(field(page, 'Instructions'), 'Text.')
+    await save(page).click()
+    await expect(line).toHaveAccessibleDescription(/description must be valid UTF-8/)
+    await expect(line).toBeFocused()
+    await expect(field(page, 'Instructions')).toHaveAccessibleDescription(/instructions must be valid UTF-8/)
+
+    expect(writes(requests)).toEqual([])
+  })
+
+  // Fails without: clearing `alert` after the `brokenNamed` check, not before it, in submit() of SkillForm.vue.
+  test("after the stale refusal of a skill's save is refused under its field, and the stale sentence stands over its two ways", async ({ page, request }) => {
+    const stale = 'This skill has been saved since you opened it: your text is kept here; read the skill again before you save.'
+    const first = await made(request, 'e2e-half-stale')
+    await editForm(page, 'e2e-half-stale')
+    const requests = watched(page)
+    const other = await request.put('/plexus/api/skills/e2e-half-stale', {
+      data: { description: 'Saved by another.', instructions: 'Theirs.', tools: [], saved_at: first.saved_at },
+      headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(request) },
+    })
+    expect(other.status()).toBe(200)
+    await field(page, 'Instructions').fill('Mine.')
+    await save(page).click()
+    await expect(page.getByRole('alert')).toHaveText(stale)
+
+    await halved(field(page, 'Instructions'), 'Half')
+    await save(page).click()
+    await expect(field(page, 'Instructions')).toHaveAccessibleDescription(/instructions must be valid UTF-8/)
+    await expect(field(page, 'Instructions')).toBeFocused()
+    expect(writes(requests)).toEqual(['PUT /plexus/api/skills/e2e-half-stale'])
+    await expect(page.getByRole('alert')).toHaveText(stale)
+    await expect(page.getByRole('link', { name: /^Read it as it is now/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save my text over it', exact: true })).toBeVisible()
   })
 })

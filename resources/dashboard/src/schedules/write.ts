@@ -2,7 +2,8 @@ import type { FlowTrigger } from '../types'
 import { put, type FormState } from '../runInputForm'
 import { isObject, sentences } from '../plain'
 import type { Picked } from './cron'
-import { isSessionEnded, messageOf, problemsIn, SESSION_ENDED } from '../api'
+import { problemsAlert, savedSentence } from '../writing'
+import { FLOW_GONE, messageOf, problemsIn, SESSION_ENDED, stampOf, writeRefusal } from '../api'
 
 /**
  * What the dashboard says while one who may set a flow's times writes them: the words of the form of a time, the list the
@@ -39,7 +40,7 @@ export const TIME = {
   stale:
     'The times of this flow have been changed since the page read them. They have been read again: save again to put this time among them as they are now.',
   leaveQuestion: 'Leave without saving? Your edits to this time are not stored.',
-  saved: (name: string): string => `${name} is saved.`,
+  saved: savedSentence,
   unknownZone: (zone: string): string => `${zone} (not known on this host)`,
   fieldsOf: (version: number): string => `The fields are those version ${version} names, the newest version of the flow.`,
   runsNow: (version: number): string => `Version ${version}, the active one, runs this time now.`,
@@ -106,6 +107,7 @@ export interface SaveOutcome {
 }
 
 const FAILED = 'The time could not be saved.'
+const UNANSWERED = "No answer came: the time may have been saved. Look at the flow's times before saving it again."
 /** What a refusal by the host's own check says before its sentences, when the server's answer names no message. */
 export const APPLICATION = 'The application refused these times.'
 
@@ -120,7 +122,7 @@ export function saveOutcome(status: number, body: unknown, place: number): SaveO
   const refused = (alert: string, stale = false): SaveOutcome => ({ saved: false, fields, inputs, alert, stale, stamp: null, application: [], warnings: [] })
 
   if (status === 200) {
-    const stamp = isObject(body) && typeof body.stamp === 'string' ? body.stamp : null
+    const stamp = stampOf(body)
 
     const warnings = isObject(body) && isObject(body.warnings) ? sentences(body.warnings[String(place)]) : []
 
@@ -161,26 +163,16 @@ export function saveOutcome(status: number, body: unknown, place: number): SaveO
 
     const named = FIELDS.some((field) => fields[field].length > 0) || Object.keys(inputs).length > 0
 
-    return { saved: false, fields, inputs, alert: others.length > 0 ? others.join(' ') : named ? null : (messageOf(body) ?? FAILED), stale: false, stamp: null, application: [], warnings: [] }
+    return { saved: false, fields, inputs, alert: problemsAlert(others, named, body, FAILED), stale: false, stamp: null, application: [], warnings: [] }
   }
 
-  if (status === 409) {
-    return refused(TIME.stale, true)
+  if (status === 413 || status === 415) {
+    return refused(messageOf(body) ?? FAILED)
   }
 
-  if (status === 403) {
-    return refused(TIME.notAllowed)
-  }
+  const words = { forbidden: TIME.notAllowed, ended: SESSION_ENDED, gone: FLOW_GONE, stale: TIME.stale, failed: FAILED, lost: UNANSWERED }
 
-  if (isSessionEnded(status)) {
-    return refused(SESSION_ENDED)
-  }
-
-  if (status === 404) {
-    return refused('The flow is no longer here.')
-  }
-
-  return refused([413, 415].includes(status) ? (messageOf(body) ?? FAILED) : FAILED)
+  return refused(writeRefusal(status, words), status === 409)
 }
 
 /** What the check of a typed time answers: its words (null when the server has none), its next times, what is wrong with it and PHP's timezones. */

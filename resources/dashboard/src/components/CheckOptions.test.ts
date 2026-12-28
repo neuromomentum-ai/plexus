@@ -14,6 +14,7 @@ const patterns: CheckSaid = { name: 'matches_none', requires: ['patterns'], vali
 const equals: CheckSaid = { name: 'equals', requires: ['text'], validates: true, fields: [{ key: 'text', label: 'Text', kind: 'long_text' }] }
 const endsAt: CheckSaid = { name: 'ends_at', requires: ['node'], validates: true, fields: [{ key: 'node', label: 'Node', kind: 'node' }] }
 const isFixed: CheckSaid = { name: 'is_fixed', requires: [], validates: false, fields: [] }
+const tone: CheckSaid = { name: 'tone', requires: ['mode'], validates: false, fields: [{ key: 'mode', label: 'Mode', kind: 'choice', options: ['strict', 'lax'], default: 'strict' }] }
 const host: CheckSaid = { name: 'host', requires: ['limit'], validates: true, fields: [] }
 const hostStrict: CheckSaid = { name: 'host_strict', requires: ['limit'], validates: false, fields: [] }
 
@@ -64,6 +65,15 @@ describe('CheckOptions: the package checks', () => {
     expect(button(root, 'Add a phrase')).toBeDefined()
     expect(root.textContent).not.toContain('Add an option')
     expect(written()).toEqual([])
+  })
+
+  // Fails without: a required option's default stored when it is chosen, since a case is refused without it.
+  it('stores the default of a required choice', async () => {
+    const { root, written } = await drawn({ use: 'tone' }, tone)
+
+    await choose(control(root, 'Mode'), 'strict')
+
+    expect(written()).toEqual([{ use: 'tone', mode: 'strict' }])
   })
 
   // Fails without: patterns drawn without their own button, or written as a text.

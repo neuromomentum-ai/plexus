@@ -2,8 +2,8 @@
 
 namespace NeuroMomentum\Plexus\Graph;
 
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\Fields;
-use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Registry;
 
 /** What a draft's save and the live check ask of a node's fields beyond the type's own problems. */
@@ -25,8 +25,9 @@ final class FieldChecks
             if (! is_string($id) || ! is_string($type) || ! $registry->has($type) || ! is_array($config)) {
                 continue;
             }
+            $config = FailureSettings::without($config);
 
-            $said = self::uncompiled(self::form($registry, $type), $config);
+            $said = self::uncompiled(Fields::formOf($registry->nodeType($type)), $config);
             if ($type === 'guard') {
                 $said = [...$said, ...self::guardProblems($registry, $config)];
             }
@@ -65,23 +66,6 @@ final class FieldChecks
         }
 
         return array_values(array_filter($said, 'is_string'));
-    }
-
-    /** @return list<array<string, mixed>> the form of a registered type, none where it is no `Node` or its form throws */
-    private static function form(Registry $registry, string $type): array
-    {
-        $nodeType = $registry->nodeType($type);
-        if (! $nodeType instanceof Node) {
-            return [];
-        }
-
-        try {
-            $form = $nodeType->form();
-        } catch (\Throwable) {
-            return [];
-        }
-
-        return is_array($form) ? $form : [];
     }
 
     /**

@@ -17,7 +17,8 @@ trait WaitingFlow
 
     /**
      * The flow `waits` with its one version active and these settings: `start` (trigger.manual) → `draft` → `pause`
-     * (a WaitingNode with the config $pause); `pause.yes` → `publish`, `pause.no` → `draft`. The queue is one that
+     * (a WaitingNode with the config $pause); `pause.yes` → `publish`, `pause.no` → `draft`, and `pause.error` → `publish`
+     * where $pause turns that port on. The queue is one that
      * plays later (Testbench's own is `sync`, where a run cannot wait): a test fakes it or works it.
      */
     private function waits(array $settings = [], array $pause = []): Version
@@ -38,6 +39,7 @@ trait WaitingFlow
             ['from' => 'draft', 'port' => 'out', 'to' => 'pause'],
             ['from' => 'pause', 'port' => 'yes', 'to' => 'publish'],
             ['from' => 'pause', 'port' => 'no', 'to' => 'draft'],
+            ...(isset($pause['on_failure']) ? [['from' => 'pause', 'port' => 'error', 'to' => 'publish']] : []),
         ]], $registry);
 
         $this->version = Version::draft(Flow::create(['slug' => 'waits', 'name' => 'Waits']), $graph);

@@ -13,7 +13,6 @@ use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Http\ListParameters;
-use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Wait;
@@ -31,9 +30,11 @@ class RunsController
     {
         $query = Run::query();
         $page = 1;
+        // Asked once: the filter and the select both need it, and a column that is not there is asked for each time.
+        $counted = Run::countsFailedSteps();
 
-        $refused = ListParameters::walk($request, ['flow', 'version', 'status', 'triggered_by', 'thread', 'evaluation', 'chain', 'from', 'to', 'page'], function (string $name, string $value) use ($query, &$page) {
-            return $this->apply($query, $name, $value, $page);
+        $refused = ListParameters::walk($request, ['flow', 'version', 'status', 'triggered_by', 'thread', 'evaluation', 'chain', 'from', 'to', 'page'], function (string $name, string $value) use ($query, &$page, $counted) {
+            return $this->apply($query, $name, $value, $page, $counted);
         });
         if ($refused !== null) {
             return response()->json(['message' => $this->sentence($refused)], 422);
@@ -41,7 +42,8 @@ class RunsController
 
         $total = (clone $query)->count();
         $runs = $query
-            ->select(['id', 'flow_id', 'version_id', 'status', 'failure', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'input', 'output'])
+            ->select(['id', 'flow_id', 'version_id', 'status', 'failure', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'input', 'output',
+                ...($counted ? ['failed_steps'] : [])])
             ->with(['flow:id,slug,name', 'version:id,number,hash'])
             ->withCalledModel()
             ->orderByDesc('id')
@@ -113,19 +115,20 @@ class RunsController
      *
      * @param  Builder<Run>  $query
      */
-    private function apply(Builder $query, string $name, string $value, int &$page): bool
+    private function apply(Builder $query, string $name, string $value, int &$page, bool $counted): bool
     {
         switch ($name) {
             case 'flow':
-                $query->whereIn('flow_id', Flow::query()->where('slug', $value)->select('id'));
+                ListParameters::ofFlow($query, $value);
 
                 return true;
             case 'version':
-                if (! ctype_digit($value)) {
+                $id = ListParameters::id($value, true);
+                if ($id === null) {
                     return false;
                 }
-                // A number longer than any id is no run's version: it matches nothing, and is not sent to the database.
-                strlen(ltrim($value, '0')) > 18 ? $query->whereRaw('1 = 0') : $query->where('version_id', (int) $value);
+                // No run has the version 0, so it matches nothing.
+                $query->where('version_id', $id);
 
                 return true;
             case 'thread':
@@ -134,35 +137,39 @@ class RunsController
 
                 return true;
             case 'evaluation':
-                if (! ctype_digit($value)) {
+                $id = ListParameters::id($value, true);
+                if ($id === null) {
                     return false;
                 }
                 // The id is an integer in the stored JSON, but a host's own writer may have stored it as text.
-                $id = ltrim($value, '0');
-                strlen($id) > 18 || $id === '' ? $query->whereRaw('1 = 0') : $query->whereHas('thread', fn (Builder $thread) => $thread->where(fn (Builder $meta) => $meta
-                    ->where('meta->evaluation', (int) $id)
-                    ->orWhere('meta->evaluation', $id)));
+                $id === 0 ? $query->whereRaw('1 = 0') : $query->whereHas('thread', fn (Builder $thread) => $thread->where(fn (Builder $meta) => $meta
+                    ->where('meta->evaluation', $id)
+                    ->orWhere('meta->evaluation', (string) $id)));
 
                 return true;
             case 'chain':
-                $id = ltrim($value, '0');
-                if (! ctype_digit($value) || $id === '') {
+                $id = ListParameters::id($value, false);
+                if ($id === null) {
                     return false;
                 }
                 // The run that began it and those that hold its id; before the migration no run holds one.
                 match (true) {
-                    strlen($id) > 18 => $query->whereRaw('1 = 0'),
-                    Listener::migrated() => $query->ofChain((int) $id),
-                    default => $query->whereKey((int) $id),
+                    $id === 0 => $query->whereRaw('1 = 0'),
+                    Listener::migrated() => $query->ofChain($id),
+                    default => $query->whereKey($id),
                 };
 
                 return true;
             case 'status':
-                $allowed = in_array($value, [...RunStatus::ALL, 'expired', 'unwell'], true);
+                $allowed = in_array($value, $this->statuses(), true);
                 if ($allowed) {
                     // A row closed as expired is `failed` too; `expired` finds it with the waiting ones past their minutes.
                     match ($value) {
                         RunStatus::QUEUED => $query->inQueue(),
+                        // Without the column no run is known to have had a step fail.
+                        'done_failed_step' => $counted
+                            ? $query->where('status', RunStatus::DONE)->where('failed_steps', '>', 0)
+                            : $query->whereRaw('1 = 0'),
                         'expired' => $query->where(fn (Builder $expired) => $expired
                             ->where(fn (Builder $closed) => $closed->where('status', RunStatus::FAILED)->where('failure', RunFailure::EXPIRED))
                             ->orWhere(fn (Builder $waited) => $waited->expired())),
@@ -173,7 +180,7 @@ class RunsController
 
                 return $allowed;
             case 'triggered_by':
-                $allowed = in_array($value, [...StartedBy::ALL, 'unattended'], true);
+                $allowed = in_array($value, $this->triggers(), true);
                 $allowed && ($value === 'unattended' ? $query->unattended() : $query->where('triggered_by', $value));
 
                 return $allowed;
@@ -188,22 +195,38 @@ class RunsController
 
                 return true;
             default:
-                $number = ListParameters::page($value);
-                $number !== null && $page = $number;
-
-                return $number !== null;
+                return ListParameters::takePage($value, $page);
         }
+    }
+
+    /**
+     * What the status filter takes, in the order its refusal names them.
+     *
+     * @return non-empty-list<string>
+     */
+    private function statuses(): array
+    {
+        $statuses = RunStatus::ALL;
+        array_splice($statuses, array_search(RunStatus::DONE, $statuses, true) + 1, 0, ['done_failed_step']);
+
+        return [...$statuses, 'expired', 'unwell'];
+    }
+
+    /** @return non-empty-list<string> */
+    private function triggers(): array
+    {
+        return [...StartedBy::ALL, 'unattended'];
     }
 
     private function sentence(string $name): string
     {
         return match ($name) {
-            'flow' => 'flow must be a slug.',
+            'flow' => ListParameters::NOT_A_SLUG,
             'evaluation' => 'evaluation must be a whole number.',
             'chain' => 'chain must be a whole number.',
             'thread' => 'thread must be a thread id.',
-            'status' => 'status must be queued, running, waiting, done, failed, refused, expired or unwell.',
-            'triggered_by' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.',
+            'status' => ListParameters::oneOf('status', $this->statuses()),
+            'triggered_by' => ListParameters::oneOf('triggered_by', $this->triggers()),
             'from', 'to', 'page' => ListParameters::sentence($name),
             default => 'version must be a whole number.',
         };

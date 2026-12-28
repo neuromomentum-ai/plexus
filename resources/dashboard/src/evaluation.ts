@@ -2,6 +2,7 @@ import { EVALUATION_STATUS, VERSION_STATE } from './evaluations/names'
 import { centsText, count, figure, leastSpent, millionths, spoken } from './format'
 import { gateSentence } from './gate'
 import { progress } from './output'
+import { uncapital } from './plain'
 import type { EvaluationDetail, EvaluationSummary, FlowSummary, ListedVersion, VersionSummary } from './types'
 
 export interface Verdict {
@@ -175,7 +176,7 @@ export function lastEvaluated(flow: {
   const heading = base(last.evaluation).heading
 
   return {
-    sentence: `The last version with an evaluation is version ${last.version.number}: ${heading.charAt(0).toLowerCase()}${heading.slice(1)}.`,
+    sentence: `The last version with an evaluation is version ${last.version.number}: ${uncapital(heading)}.`,
     link: last.evaluation.id,
   }
 }

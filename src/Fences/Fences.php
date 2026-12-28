@@ -118,8 +118,8 @@ class Fences
         }
 
         $now = now('UTC');
-        foreach (['day' => $now->copy()->startOfDay(), 'month' => $now->copy()->startOfMonth()] as $period => $from) {
-            if (Spend::of($flow, $from) * $budget['usd_rate'] >= $budget[$period]) {
+        foreach (['day', 'month'] as $period) {
+            if (Spend::inCurrency($flow, Spend::startOf($period, $now), $budget['usd_rate']) >= $budget[$period]) {
                 $refusal = $this->refuse($flow, 'budget');
 
                 return new Refusal($refusal->reason, $refusal->text, $period);

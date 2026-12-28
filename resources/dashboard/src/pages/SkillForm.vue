@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, failureOf, get, post, put } from '../api'
+import { get, outcomeOfSend, post, put } from '../api'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import AlertLine from '../components/AlertLine.vue'
 import KeptFields from '../components/KeptFields.vue'
@@ -39,7 +39,7 @@ import {
   type SkillField,
 } from '../skills/write'
 import { sentence, withoutSaid } from '../plain'
-import { keptName, nameRefusal, savedSentence, whoseName } from '../writing'
+import { brokenNamed, keptName, nameRefusal, savedSentence, whoseName } from '../writing'
 import type { Registry, SkillAnswer, SkillsAnswer } from '../types'
 import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
 import { formLabelClass, helpClass, wrapClass } from '../style'
@@ -201,7 +201,7 @@ async function overwrite(): Promise<void> {
     read = await get<SkillAnswer>(`skills/${encodeURIComponent(props.name)}`)
   } catch (error) {
     const fault = readRefused(error)
-    await said(saveOutcome(fault.status, fault.body, true))
+    await said(saveOutcome(fault.status, fault.body, true, false))
 
     return
   }
@@ -227,11 +227,11 @@ async function submit(over = false): Promise<void> {
   }
 
   problems.value = noProblems()
-  alert.value = null
 
   const refused = editing.value ? null : nameRefusal(draft.value.name)
 
   if (refused !== null) {
+    alert.value = null
     problems.value = { ...noProblems(), name: [refused] }
     await nextTick()
     focusFirst()
@@ -239,21 +239,39 @@ async function submit(over = false): Promise<void> {
     return
   }
 
+  // Half of a character is refused here, in the server's own sentence under its field, which for a name is the rule of names:
+  // nothing is sent, and what an earlier answer said (the stale refusal, with its two ways) is still true, so it stands. An
+  // edit sends no name.
+  const { name, description, instructions } = draft.value
+  const broken = brokenNamed({ name: editing.value ? '' : name, description, instructions })
+
+  if (Object.values(broken).some((lines) => lines.length > 0)) {
+    problems.value = { ...noProblems(), ...broken }
+    await nextTick()
+    focusFirst()
+
+    return
+  }
+
+  alert.value = null
+
   busy.value = true
   overwriting.value = over
   const sent = kept.sending()
   const body = saveBody(draft.value, editing.value ? { savedAt: savedAt.value, id: rowId.value } : null)
-  let outcome: ReturnType<typeof saveOutcome>
+  const success = editing.value ? 200 : 201
+  const outcome = await outcomeOfSend(
+    () => (editing.value ? put<SkillAnswer>(`skills/${encodeURIComponent(props.name ?? '')}`, body) : post<SkillAnswer>('skills', body)),
+    (status, answer) => {
+      // The link and the button stand after the stale refusal and only it: any other refusal takes them away.
+      if (status !== success) {
+        stale.value = isStale(status, answer, editing.value)
+      }
 
-  try {
-    const saved = editing.value ? await put<SkillAnswer>(`skills/${encodeURIComponent(props.name ?? '')}`, body) : await post<SkillAnswer>('skills', body)
-    outcome = saveOutcome(editing.value ? 200 : 201, saved, editing.value)
-  } catch (error) {
-    const fault = failureOf(error)
-    outcome = saveOutcome(fault.status, fault.body, editing.value)
-    // The link and the button stand after the stale refusal and only it: any other answer takes them away.
-    stale.value = error instanceof ApiError && isStale(error.status, error.body, editing.value)
-  }
+      return saveOutcome(status, answer, editing.value)
+    },
+    success,
+  )
 
   busy.value = false
   overwriting.value = false

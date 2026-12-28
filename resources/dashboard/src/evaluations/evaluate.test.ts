@@ -17,6 +17,7 @@ import {
   startRefusal,
 } from './evaluate'
 import type { EvaluationEstimate } from '../types'
+import { NO_ANSWERS } from '../testing'
 
 const month = (over: Partial<EvaluationEstimate['month']> = {}): EvaluationEstimate['month'] => ({
   usd: '3.90',
@@ -320,10 +321,25 @@ describe('startRefusal', () => {
   })
 
   it('is never silent', () => {
-    expect(startRefusal(500, null)).toEqual({ kind: 'said', message: 'The evaluation could not be started.', open: null })
-    expect(startRefusal(0, null)).toEqual({ kind: 'said', message: 'The evaluation could not be started.', open: null })
+    expect(startRefusal(404, null)).toEqual({ kind: 'said', message: 'The evaluation could not be started.', open: null })
     expect(startRefusal(422, { message: '' })).toEqual({ kind: 'field', message: 'The evaluation could not be started.' })
-    expect(startRefusal(503, { message: 5, evaluation: { id: 'x' } })).toEqual({ kind: 'said', message: 'The evaluation could not be started.', open: null })
+  })
+
+  // Fails without: the server's sentence at every status that is a refusal, and a sentence of its own where there is none.
+  it.each([404, 409, 413, 429])('says a %i in the server\'s sentence, else in its own', (status) => {
+    expect(startRefusal(status, { message: 'As the server says it.' })).toEqual({ kind: 'said', message: 'As the server says it.', open: null })
+    expect(startRefusal(status, null)).toEqual({ kind: 'said', message: 'The evaluation could not be started.', open: null })
+  })
+
+  // Fails without: a 409 with the estimate and a 503 with the evaluation told by what they carry, also with no sentence.
+  it('says an estimate and a named evaluation that come with no sentence in its own', () => {
+    expect(startRefusal(409, shape())).toEqual({ kind: 'estimate', message: 'The evaluation could not be started.', estimate: shape() })
+    expect(startRefusal(503, { evaluation: { id: 13 } })).toEqual({ kind: 'said', message: 'The evaluation could not be started.', open: 13 })
+  })
+
+  // Fails without: a lost answer read as an evaluation that may be playing, a 503 that names none among them.
+  it.each([...NO_ANSWERS, [503, { message: 5, evaluation: { id: 'x' } }] as const])('says that the evaluation may have been started where no answer came (%i, %j)', (status, body) => {
+    expect(startRefusal(status, body)).toEqual({ kind: 'said', message: 'No answer came: the evaluation may have been started. Look at the evaluations before starting it again.', open: null })
   })
 })
 

@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
-import { keepsItsEdits, line, opensPage, typeIn } from '../drafts/testing'
+import { keepsItsEdits, line, opensPage, save, typeIn } from '../drafts/testing'
 import { UNKNOWN_BASE } from '../knowledge/library'
 import { BASE_SHAPE, REFUSED, WRITE } from '../knowledge/write'
-import { labelled } from '../testing'
+import { describedLines, labelled } from '../testing'
 import KnowledgeBaseForm from './KnowledgeBaseForm.vue'
 
 const { get, put, post } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
@@ -54,6 +54,7 @@ describe('the form of a knowledge base keeps its edits', () => {
     stamps: [1, 2],
     answer: { written: { name: 'harbour' } },
     stale: REFUSED.staleBase,
+    over: { reads: get, failed: 'The knowledge base could not be saved.', button: WRITE.saveOver },
     gone: { now: () => (base = null), says: UNKNOWN_BASE },
     fresh: { id: 'new', open: openNew, boxes: (root) => [labelled(root, WRITE.nameLabel)[0]!], values: ['quay'], sends: post, unnamed: description },
   })
@@ -64,5 +65,48 @@ describe('the form of a knowledge base keeps its edits', () => {
     await vi.advanceTimersByTimeAsync(2000)
 
     expect(line(await opensPage(KnowledgeBaseForm, { name: 'new' })())).toBeNull()
+  })
+})
+
+describe('the form of a knowledge base refuses half of a character', () => {
+  const HALF = String.fromCharCode(0xd800)
+  const NAME_SAYS = 'name must be lower-case letters and digits in words joined by single hyphens, at most 64 characters'
+  const nameOf = (root: ParentNode) => labelled(root, WRITE.nameLabel)[0]!
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  // Fails without: the rule of names under the name of a new base, as the server says it, in place of a sentence of UTF-8.
+  it('in the name of a new one, by the rule of names, and sends nothing', async () => {
+    const root = await openNew()
+    await typeIn(nameOf(root), `half${HALF}`)
+    await save(root)
+
+    expect(describedLines(root, nameOf(root)).at(-1)!.trim()).toBe(NAME_SAYS)
+    expect(document.activeElement).toBe(nameOf(root))
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  // Fails without: an edit held to its description alone, since it sends no name.
+  it('in the description of an edit, whose broken name is no fault', async () => {
+    base = { ...answer(1, 'Times.'), base: { ...answer(1, 'Times.').base, name: `half${HALF}` } }
+    const root = await open()
+    await typeIn(description(root), `A line.${HALF}`)
+    await save(root)
+
+    expect(describedLines(root, description(root)).at(-1)!.trim()).toBe('description must be valid UTF-8')
+    expect(root.textContent).not.toContain(NAME_SAYS)
+    expect(put).not.toHaveBeenCalled()
+
+    await typeIn(description(root), 'A line.')
+    await save(root)
+    expect(put).toHaveBeenCalledOnce()
   })
 })

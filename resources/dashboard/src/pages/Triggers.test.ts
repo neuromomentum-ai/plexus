@@ -4,8 +4,8 @@ import { ApiError } from '../api'
 import { schedulerOf, statesOf, triggersReadOf } from '../triggers/fixture'
 import type { TriggersFlow, TriggersRead } from '../types'
 import Triggers from './Triggers.vue'
-import { NO_TRIGGER_QUEUE, STALE_TRIGGER, mountsApps, words, LinkStub } from '../testing'
-import { buttonNamed, pressing, submitting } from './testing'
+import { NO_TRIGGER_QUEUE, STALE_TRIGGER, TRIGGER_READ_AGAIN, TRIGGER_UNANSWERED, TRIGGER_UNREAD, TRIGGER_UNSHOWN, mountsApps, words, LinkStub } from '../testing'
+import { buttonNamed, pressing, questionOf, submitting } from './testing'
 
 const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 
@@ -184,6 +184,26 @@ describe('Triggers', () => {
   })
 })
 
+describe('Triggers: the lines of what was done and refused', () => {
+  // Fails without: the two paragraphs under the heading, their classes and attributes, empty, with what was done and with what was refused.
+  it('stand between the heading and the list', async () => {
+    const drawn = () => [...root.children].slice(0, 3).map((one) => (one.tagName === 'P' ? one.outerHTML : one.tagName))
+    await opened()
+    expect(drawn()).toEqual(['H1', '<p role="status" class="sr-only"></p>', expect.any(String)])
+    expect(alertOf()).toBeNull()
+
+    await press(TURN_OFF)
+    expect(drawn()[1]).toBe('<p role="status" class="m-0 text-muted [overflow-wrap:anywhere]">The trigger of Order follow-up is off.</p>')
+    expect(alertOf()).toBeNull()
+
+    put.mockRejectedValueOnce(new ApiError(403))
+    await press(TURN_OFF)
+    expect(drawn()[2]).toBe(
+      '<p role="alert" tabindex="-1" class="m-0 max-w-[80ch] text-[13px] text-fail-ink [overflow-wrap:anywhere]"><b class="font-semibold">Order follow-up:</b> You may not set this trigger.</p>',
+    )
+  })
+})
+
 describe('Triggers: Turn off and Watch only', () => {
   // Fails without: the focus after a write left to the write; the list would take it first, and a screen reader would
   // say the list.
@@ -279,8 +299,8 @@ describe('Triggers: Turn off and Watch only', () => {
   it.each([
     ['422', new ApiError(422, null, { message: FIELDS }), FIELDS, 1],
     ['403', new ApiError(403), 'You may not set this trigger.', 1],
-    ['500', new ApiError(500), 'The trigger could not be set.', 1],
-    ['no answer', new TypeError('Failed to fetch'), 'The trigger could not be set.', 1],
+    ['500', new ApiError(500), TRIGGER_UNANSWERED, 1],
+    ['no answer', new TypeError('Failed to fetch'), TRIGGER_UNANSWERED, 1],
     ['401', new ApiError(401), 'Your session has ended: reload the page to save.', 0],
   ])('refused with %s says why at once, reads again, and goes on reading by the minute', async (_, error, why, reads) => {
     await opened()
@@ -357,6 +377,21 @@ describe('Triggers: Turn off and Watch only', () => {
 
     await wrote(answer)
     expect(focused()).toBe(to)
+  })
+
+  // Fails without: the look at whether the read after the write came; the mode of a read sent before it would be taken for the answer.
+  it('keeps the alert of a write with no answer when the read after it fails, though a read before it has the mode pressed', async () => {
+    await opened()
+    const late = held(get)
+    await minute()
+    const wrote = held(put)
+    await press(TURN_OFF)
+    await late(moved(ON, { mode: 'off', given: 'off' }))
+    get.mockRejectedValue(new ApiError(500))
+    await wrote(new TypeError('Failed to fetch'))
+
+    expect([words(row(ON)).includes('Off'), rereads()]).toEqual([true, 2])
+    expect([words(alertOf()), statuses()]).toEqual([`Order follow-up: ${TRIGGER_UNANSWERED}`, []])
   })
 
   // Fails without: the list, and then the heading, given the focus of a row that is gone.
@@ -468,7 +503,7 @@ describe('Triggers: Turn on', () => {
   // before the press when it is closed. On a trigger that is off the first button of the row is not the one pressed.
   it.each([
     ['422', new ApiError(422, null, { message: FIELDS }), FIELDS],
-    ['no answer', new TypeError('Failed to fetch'), 'The trigger could not be set.'],
+    ['no answer', new TypeError('Failed to fetch'), TRIGGER_UNSHOWN],
   ])('refused with %s stays in the question once the list is read again, and Cancel goes back to its button', async (_, error, why) => {
     const name = 'Turn on the trigger of Invoice sent'
     await opened()
@@ -502,6 +537,64 @@ describe('Triggers: Turn on', () => {
     expect([dialog(), alertOf(), rereads()]).toEqual([null, null, 1])
     expect(statuses()).toEqual(['The trigger of Paid thanks is on.'])
     expect(focused()).toBe('Have the trigger of Paid thanks watch only')
+  })
+
+  // Fails without: the reading told to the question, and the ending said by what the reading found.
+  it.each([
+    ['is on', moved(WATCHES, { mode: 'on', given: 'on' }), null],
+    ['is as it was', triggersReadOf(), TRIGGER_UNSHOWN],
+    ['is not known, for its flow is gone from the list', without(WATCHES), TRIGGER_UNREAD],
+    ['is not known, for that read fails', new ApiError(500), TRIGGER_UNREAD],
+  ])('with no answer says in the question that the trigger is read again, and then that it %s', async (_, now, alert) => {
+    await opened()
+    await press(TURN_ON)
+    put.mockRejectedValueOnce(new ApiError(502))
+    const came = held(get)
+    await answerYes()
+    expect(questionOf(root)).toEqual({ reading: TRIGGER_READ_AGAIN, mark: true, alert: null, waits: ['true', 'true'], focus: 'Cancel' })
+    expect(statuses()).toEqual([TRIGGER_READ_AGAIN])
+
+    await came(now)
+    expect(questionOf(root)).toEqual(alert === null ? null : { reading: '', mark: false, alert, waits: [null, null], focus: alert })
+    expect(statuses()).toEqual(alert === null ? ['The trigger of Paid thanks is on.'] : [])
+  })
+
+  // Fails without: the sentence of a lost answer kept from a refusal and from a save that is done, whose readings follow too.
+  it.each([
+    ['a refusal, which is said once that reading is over', new ApiError(422, null, { message: FIELDS }), FIELDS],
+    ['a save that is done', null, null],
+  ])('says nothing of the reading after %s', async (_, error, alert) => {
+    await opened()
+    await press(TURN_ON)
+
+    if (error !== null) {
+      put.mockRejectedValueOnce(error)
+    }
+
+    const came = held(get)
+    await answerYes()
+    expect(questionOf(root)).toMatchObject({ reading: '', alert: null, waits: ['true', 'true'] })
+
+    await came(triggersReadOf())
+    expect(questionOf(root)?.alert ?? null).toBe(alert)
+  })
+
+  // Fails without: the question's own look at the list when the read after the write fails; what it holds by then decides.
+  it.each([
+    ['ends the question as done', 'on', [false, null, ['The trigger of Paid thanks is on.']]],
+    ['stays in the question with the refusal', 'trial', [true, TRIGGER_UNREAD, []]],
+  ] as const)('with no answer and no read after it %s where the list has the trigger as %s', async (_, mode, shown) => {
+    await opened()
+    const late = held(get)
+    await minute()
+    await press(TURN_ON)
+    await late(moved(WATCHES, { mode, given: mode }))
+    put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    get.mockRejectedValue(new ApiError(500))
+    await answerYes()
+
+    expect(rereads()).toBe(2)
+    expect([dialog() !== null, alertOf() && words(alertOf()), statuses()]).toEqual(shown)
   })
 
   // Fails without: the row of the flow asked first; the list would take the focus though the row is there.
@@ -678,5 +771,144 @@ describe("Triggers: the minute's read", () => {
 
     expect(row(ON)).toBeNull()
     expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('Triggers: the focus through a new reading', () => {
+  const NAME = 'Order follow-up'
+
+  // Fails without: the focus left where it is by a read that keeps its place or fails, and minded by one that takes it away.
+  it.each([
+    ["a row's menu button", () => buttonOf(MENU)],
+    ["a row's link", () => row(ON).querySelector('a')!],
+  ])('on %s it stays while its row does or the read fails', async (_, place) => {
+    await opened()
+    const on = place()
+    on.focus()
+    get.mockResolvedValue(moved(WATCHES, { mode: 'off', given: 'off' }))
+    await minute()
+    expect(document.activeElement).toBe(on)
+
+    get.mockRejectedValue(new ApiError(500))
+    await minute()
+    expect(document.activeElement).toBe(on)
+
+    get.mockResolvedValue(without(ON))
+    await minute()
+    expect([rereads(), focused()]).toEqual([3, 'The triggers'])
+  })
+
+  // Fails without: the menu that gives the focus back itself, when a read sent before it was opened takes its row or changes it.
+  it.each([
+    ['stays on it while the row does', () => triggersReadOf(), 'Watch only'],
+    ['goes to its button when the row can do other things', () => moved(ON, { mode: 'trial', given: 'trial' }), MENU],
+    ['goes to the list when the row is gone', () => without(ON), 'The triggers'],
+  ])("on an item of a row's open menu it %s", async (_, answer, to) => {
+    await opened()
+    const late = held(get)
+    await minute()
+    await press(MENU)
+    expect(menu()?.contains(document.activeElement)).toBe(true)
+    await late(answer())
+
+    expect(focused()).toBe(to)
+  })
+
+  // Fails without: the focus placed after a write whose read fails, as after one that came.
+  it.each([
+    ['done goes to the row', {}, WATCH],
+    ['that got no answer stays on the alert', new TypeError('Failed to fetch'), `${NAME}: ${TRIGGER_UNANSWERED}`],
+  ])('a write %s when the read after it fails', async (_, answer, to) => {
+    await opened()
+    put.mockImplementationOnce(() => (answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)))
+    get.mockRejectedValue(new ApiError(500))
+    await press(TURN_OFF)
+
+    expect([rereads(), focused()]).toEqual([1, to])
+  })
+
+  // Fails without: the look at where the focus is before it is placed a second time, once the list says that the write was made.
+  it('stays with a reader who goes on from a refusal that the list then says was made', async () => {
+    await opened()
+    put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const came = held(get)
+    await press(TURN_OFF)
+    const link = row(WATCHES).querySelector('a')!
+    link.focus()
+    await came(moved(ON, { mode: 'off', given: 'off' }))
+
+    expect(statuses()).toEqual([`The trigger of ${NAME} is off.`])
+    expect(document.activeElement).toBe(link)
+  })
+
+  // Fails without: the flow's name focused with no scroll after a question closed with nothing written.
+  it('scrolls to nothing when a question is cancelled whose button a read has taken away', async () => {
+    await opened()
+    const late = held(get)
+    await minute()
+    await press(TURN_ON)
+    get.mockResolvedValue(moved(WATCHES, { mode: 'on', given: 'on' }))
+    await late(moved(WATCHES, { mode: 'on', given: 'on' }))
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    // Pressed without the focus of a press: what is counted is what the page gives.
+    buttonOf('Cancel').click()
+    await settled()
+
+    expect(focused()).toBe('Paid thanks')
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+    focus.mockRestore()
+  })
+
+  // Fails without: the menu's button taken for what was pressed by a choice from its menu; the focus would stay on it, or fall with it.
+  it.each([
+    ['the row', () => moved(ON, { mode: 'off', given: 'off' }), WATCH],
+    ['the list when the row is gone', () => without(ON), 'The triggers'],
+  ])("goes after a write chosen from a row's menu to %s", async (_, answer, to) => {
+    await opened()
+    await press(MENU)
+    get.mockResolvedValue(answer())
+    document.querySelectorAll<HTMLElement>('[role="menuitem"]')[1]!.click()
+    await settled()
+
+    expect([put.mock.calls.length, menu(), focused()]).toEqual([1, null, to])
+  })
+
+  // Fails without: the focus placed as a question closes and not as a menu does; a press outside that takes no focus would be answered with one.
+  it("places nothing when a press outside closes a row's menu", async () => {
+    await opened()
+    await press(MENU)
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await settled()
+
+    expect([menu(), rereads(), document.activeElement]).toEqual([null, 1, document.body])
+  })
+
+  // Fails without: the read that a closing menu owes left to a save on its way, whose own read follows.
+  it('reads nothing as a menu closes while a save is on its way, and once after the save', async () => {
+    await opened()
+    await press(MENU)
+    const wrote = held(put)
+    buttonOf(TURN_OFF).click()
+    await settled()
+    await press(MENU)
+    expect([menu(), rereads()]).toEqual([null, 0])
+
+    await wrote({})
+    expect([rereads(), focused()]).toEqual([1, MENU])
+  })
+
+  // Fails without: the question held until the read after its refusal has come; closed before it, it would owe a read beside that one.
+  it('owes a read after a refusal only once the list is read again for it', async () => {
+    await opened()
+    await press(TURN_ON)
+    put.mockRejectedValueOnce(new ApiError(500))
+    const came = held(get)
+    await answerYes()
+    await press('Cancel')
+    expect([dialog() !== null, rereads()]).toEqual([true, 1])
+
+    await came(triggersReadOf())
+    await press('Cancel')
+    expect([dialog(), rereads(), focused()]).toEqual([null, 2, TURN_ON])
   })
 })

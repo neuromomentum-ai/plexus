@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Versions;
 
 use Illuminate\Database\Eloquent\Collection;
 use NeuroMomentum\Plexus\Dashboard\NewFlow;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\Returns;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -57,12 +58,10 @@ final class Pins
      */
     public static function calls(mixed $graph): array
     {
-        $nodes = is_array($graph) ? ($graph['nodes'] ?? null) : null;
         $calls = [];
-        foreach (is_array($nodes) ? $nodes : [] as $node) {
-            if (is_array($node) && is_string($node['id'] ?? null) && ($node['type'] ?? null) === 'subflow') {
-                $config = is_array($node['config'] ?? null) ? $node['config'] : [];
-                $calls[] = ['node' => $node['id'], 'flow' => is_string($config['flow'] ?? null) ? $config['flow'] : null, 'input' => $config['input'] ?? []];
+        foreach (Graph::stored($graph) as ['id' => $id, 'type' => $type, 'config' => $config]) {
+            if ($type === 'subflow') {
+                $calls[] = ['node' => $id, 'flow' => is_string($config['flow'] ?? null) ? $config['flow'] : null, 'input' => $config['input'] ?? []];
             }
         }
 

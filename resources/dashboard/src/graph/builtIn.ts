@@ -25,6 +25,7 @@ export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'trigger.flow', words: 'Flow trigger', group: 'Start and end', line: "The end of a flow's run starts a run" },
   { type: 'trigger.mail', words: 'Mail trigger', group: 'Start and end', line: 'A mail your app hands over starts a run' },
   { type: 'output', words: 'Output', group: 'Start and end', line: 'Ends with a reply' },
+  { type: 'fail', words: 'End as failed', group: 'Start and end', line: 'Ends the run as failed' },
   { type: 'approval', words: 'Approval', group: 'People and time', line: "Waits for a person's yes or no", waits: true },
   { type: 'delay', words: 'Delay', group: 'People and time', line: 'Waits a set time', waits: true },
 ]

@@ -69,6 +69,45 @@ describe('AskFirst', () => {
     }
   })
 
+  // Fails without: the sentence its send tells of, drawn in a live region where the alert comes afterwards.
+  it('says between its text and its buttons that its send reads again, with the focus left alone, and then the alert there', async () => {
+    let tell: (sentence: string | null) => void = () => {}
+    let answer: (outcome: Awaited<ReturnType<AskSend>>) => void = () => {}
+    const dialog = await asked(plain, (says) => new Promise((resolve) => ([tell, answer] = [says!, resolve])))
+    const parts = () => [...dialog.querySelector('form')!.children].map((part) => `${part.getAttribute('role') ?? part.tagName}: ${part.textContent?.trim()}`)
+    const buttons = parts().at(-1)!
+    const line = dialog.querySelector('[role="status"]')!
+    const focused = document.activeElement
+    expect(line.className).toBe('sr-only')
+
+    dialog.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    tell('Reading it again…')
+    await nextTick()
+    expect(parts()).toEqual(['H2: Delete it?', 'P: It runs no more.', 'status: Reading it again…', buttons])
+    expect(line.className).toContain('text-muted')
+    expect(line.querySelector('svg.plexus-wait')).not.toBeNull()
+    expect(document.activeElement).toBe(focused)
+
+    tell(null)
+    answer({ done: false, alert: 'It is still there.' })
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(parts()).toEqual(['H2: Delete it?', 'P: It runs no more.', 'status: ', 'alert: It is still there.', buttons])
+  })
+
+  // Fails without: the sentence dropped with the question that is left, and by one opened since.
+  it('says nothing of the reading of a question that was left', async () => {
+    let tell: (sentence: string | null) => void = () => {}
+    const dialog = await asked(plain, (says) => new Promise(() => (tell = says!)))
+    dialog.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    tell('Reading it again…')
+    ask.value!.leave()
+    await ask.value!.open(plain, async () => ({ done: true, alert: null }))
+    tell('Reading it again…')
+    await nextTick()
+
+    expect(dialog.querySelector('[role="status"]')!.textContent).toBe('')
+  })
+
   // Fails without: `leave()`, which closes it also over its send, and the answer that comes after it held from the page and from a question opened since.
   it('is closed by the page that leaves it, also while it sends, and what its answer left to say is dropped', async () => {
     const closed = vi.fn()

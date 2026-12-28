@@ -9,10 +9,11 @@ import { focusHeading } from '../navigation'
 import type { ActivatedVersion, Callers, DocumentsAgainst, GraphNode, PassedBy, VersionDetail } from '../types'
 import { afterActivation } from './calls'
 import { behindLibraryWords, behindWords, wouldAnswerWords } from './documents'
-import { endedWords, isSessionEnded, messageOf } from '../api'
+import { endedWords, gotNoAnswer, isSessionEnded, messageOf, namesVersion } from '../api'
 import { isObject, sentences } from '../plain'
 
 const FAILED = 'The version could not be activated.'
+const UNANSWERED = "No answer came: the version may have been activated. Look at the flow's versions before activating it again."
 
 /** What the Versions page's card and the canvas's bar say when the versions could not be read again before the dialog: nothing opens, and Activate stays. */
 export const VERSIONS_UNREAD = 'The versions could not be read again: try once more, or reload the page.'
@@ -168,17 +169,24 @@ export function activateGone(version: { state: string } | null, may: boolean): b
 
 /**
  * The lines a refusal is said in: the server's message, then each of its notes, then each of its problems (the graph's,
- * in the page's words). An ended session is said in the page's own words; a refusal with no message is never silent.
+ * in the page's words). An ended session and a lost answer are said in the page's own; a refusal is never silent.
  */
 export function refusalLines(status: number, body: unknown): string[] {
   if (isSessionEnded(status)) {
     return [endedWords('activate')]
   }
 
+  if (gotNoAnswer(status)) {
+    return [UNANSWERED]
+  }
+
   const found = isObject(body) ? body : {}
 
   return [messageOf(body) ?? FAILED, ...sentences(found.notes), ...pageWordsOf(sentences(found.problems))]
 }
+
+/** Whether a success holds what the page says of an activation. Any other answer leaves open whether the version is active. */
+export const isActivation = (value: unknown): value is ActivatedVersion => namesVersion(value) && Array.isArray((value as Partial<ActivatedVersion>).notes)
 
 /** What the page read again says of the version pressed; null when the page has nothing to show (its list is gone). */
 export interface ActivateRead {

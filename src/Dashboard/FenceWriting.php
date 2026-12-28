@@ -152,39 +152,17 @@ final class FenceWriting
             unset($known['chain_budget']);
         }
 
-        foreach (Settings::problems($known) as $sentence) {
-            if (preg_match('/\Asettings\.(limits|budget|chain_budget|breaker|time_limit|refused)(\.|\z| )/', $sentence, $found) !== 1) {
-                $grouped['fences'][] = $sentence;
-
-                continue;
-            }
-            $key = $found[1];
-            $rest = substr($sentence, strlen("settings.{$key}"));
-
+        foreach (Settings::faults($known) as ['at' => $at, 'sentence' => $sentence]) {
+            $key = $at[0];
             if ($key === 'time_limit' || $key === 'chain_budget') {
                 $grouped[$key][] = $sentence;
-            } elseif ($key === 'limits' && preg_match('/\A\.(\d+)( must be an object\z|\.)/', $rest, $at) === 1) {
-                $index = (int) $at[1];
-                if ($at[2] !== '.') {
-                    $grouped['limits'][$index]['entry'][] = $sentence;
-                } else {
-                    $field = strtok(substr($rest, strlen(".{$index}.")), ' ');
-                    $grouped['limits'][$index][(string) $field][] = $sentence;
-                }
-            } elseif ($key === 'refused' && str_starts_with($rest, '.')) {
-                $reason = substr($rest, 1);
-                foreach ([' is not a known reason', ' must be a string'] as $tail) {
-                    if (str_ends_with($reason, $tail)) {
-                        $reason = substr($reason, 0, -strlen($tail));
-                        break;
-                    }
-                }
-                $grouped['refused'][$reason][] = $sentence;
-            } elseif (($key === 'budget' || $key === 'breaker') && str_starts_with($rest, '.')) {
-                $grouped[$key][(string) strtok(substr($rest, 1), ' ')][] = $sentence;
-            } else {
+            } elseif (count($at) === 1) {
                 // The whole key's own: "settings.limits must be a list", "settings.budget must be an object".
                 $grouped['fences'][] = $sentence;
+            } elseif ($key === 'limits') {
+                $grouped['limits'][$at[1]][$at[2] ?? 'entry'][] = $sentence;
+            } else {
+                $grouped[$key][$at[1]][] = $sentence;
             }
         }
 

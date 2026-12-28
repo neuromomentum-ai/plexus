@@ -82,6 +82,14 @@ class WaitsEndpointTest extends TestCase
         $this->assertSame([$later->getKey(), $last->getKey()], array_column($this->getJson('/plexus/api/waits')->assertOk()->json('waits'), 'run_id'));
     }
 
+    // Fails without: the waits list refusing a flow or a page that is none with its sentence, and taking the page asked for.
+    public function test_the_list_refuses_a_flow_or_a_page_that_is_none(): void
+    {
+        $this->getJson('/plexus/api/waits?flow[]=news')->assertStatus(422)->assertExactJson(['message' => 'flow must be a slug.']);
+        $this->getJson('/plexus/api/waits?page=0')->assertStatus(422)->assertExactJson(['message' => 'page must be a whole number of 1 or more.']);
+        $this->getJson('/plexus/api/waits?flow=&page=2')->assertOk()->assertJsonPath('page', 2);
+    }
+
     // Fails without: `run` among the kinds the list is narrowed to.
     public function test_the_waits_list_takes_the_kind_run(): void
     {

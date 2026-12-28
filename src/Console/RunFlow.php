@@ -79,7 +79,7 @@ class RunFlow extends Command
                 $text = (string) ($run->output['text'] ?? '');
                 $this->error($run->status === RunStatus::REFUSED
                     ? "The run was refused ({$run->failure})".($text === '' ? '.' : ": {$text}")
-                    : (string) $run->error);
+                    : (string) $run->errorSaid());
             }
 
             return self::FAILURE;

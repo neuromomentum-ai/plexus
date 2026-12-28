@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
 import { h, shallowReactive, type Component } from 'vue'
 import { ApiError } from '../api'
 import { submitting } from '../pages/testing'
-import { AnchorStub, button, configuredAt, mountsApps, typeNoNumber, words } from '../testing'
+import { AnchorStub, button, configuredAt, mountsApps, NO_ANSWERS, typeNoNumber, words } from '../testing'
 import { KEPT } from './offer'
 import { read, write, type Entry, type Place } from './store'
 
@@ -27,6 +27,10 @@ export interface FormUnderTest {
   answer?: object
   /** The refusal of a save after another's, as the server words it, for a form with no "Read them again"; left out where it has one. */
   stale?: string
+  /** For such a form: the mock its reads go through, and what it says of a read before a save over it that failed, the button that reads. */
+  over?: { reads: Mock; failed: string; button: string }
+  /** For a form whose refusal stands in a box: the box's heading, and what a save that got no answer says there. */
+  boxed?: { heading: string; unanswered: string }
   /** From now on the person may not change the thing. */
   denied: () => void
   /** What leaving asks where the edits are not kept. */
@@ -397,6 +401,60 @@ export function keepsItsEdits(form: FormUnderTest): void {
       await save(again)
       expect(form.sends.mock.calls.at(-1)!.at(-1)).toMatchObject(sentStamp)
       expect(draft()).toBeNull()
+    })
+  }
+
+  if (form.over !== undefined) {
+    const { reads, failed, button: over } = form.over
+
+    // Fails without: a read that failed before the save, which sent nothing, said as a save that may have been made.
+    it.each(NO_ANSWERS)('says that nothing was saved where the read before a save over another\'s fails with %s, %s', async (status, body) => {
+      const root = await form.open()
+      await edit(root)
+      form.sends.mockRejectedValueOnce(new ApiError(409, null, { message: form.stale }))
+      await save(root)
+      reads.mockRejectedValueOnce(status === 0 ? new TypeError('Failed to fetch') : new ApiError(status, null, body))
+
+      await pressed(root, over)
+
+      expect(words(root.querySelector('[role="alert"]'))).toBe(failed)
+      expect(form.sends).toHaveBeenCalledTimes(1)
+      expect(shown(root)).toBe(EDITED)
+    })
+  }
+
+  if (form.boxed !== undefined) {
+    const { heading, unanswered } = form.boxed
+    const boxOf = (root: HTMLElement): HTMLElement => root.querySelector<HTMLElement>('[role="alert"]')!
+    const headingOf = (root: HTMLElement): string | null => boxOf(root).querySelector('h2')?.textContent ?? null
+    const refusedWith = async (root: HTMLElement, status: number, body: unknown = null): Promise<void> => {
+      form.sends.mockRejectedValueOnce(status === 0 ? new TypeError('Failed to fetch') : new ApiError(status, null, body))
+      await save(root)
+    }
+
+    // Fails without: a heading that says the thing was not saved, over a save that may have been made or over the change it made itself.
+    it('says under no heading that a save got no answer, nor that the thing was changed since, until the form is begun again', async () => {
+      const root = await form.open()
+      await edit(root)
+      await refusedWith(root, 409)
+      expect(headingOf(root)).toBe(heading)
+
+      for (const [status, body] of NO_ANSWERS) {
+        await refusedWith(root, status, body)
+        expect(words(boxOf(root)), String(status)).toBe(unanswered)
+        expect(document.activeElement, String(status)).toBe(boxOf(root))
+      }
+
+      await refusedWith(root, 422, { problems: {} })
+      expect(headingOf(root)).toBe(heading)
+      await refusedWith(root, 409)
+      expect(headingOf(root)).toBeNull()
+
+      form.savedSince()
+      await pressed(root, 'Read them again')
+      await pressed(root, 'Continue')
+      await refusedWith(root, 409)
+      expect(headingOf(root)).toBe(heading)
     })
   }
 

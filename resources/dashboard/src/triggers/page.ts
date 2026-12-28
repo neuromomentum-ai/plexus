@@ -2,6 +2,7 @@ import type { AskWords } from '../components/AskFirst.vue'
 import { count, date, figure } from '../format'
 import { joinedParts, namesInCode, type LinePart } from '../lineParts'
 import { askWords, atMost, buttons, pendingWords, windowWords } from '../listener'
+import { capital } from '../plain'
 import { labelsOf } from '../schedules/page'
 import type { FlowListener, TriggersFlow, TriggersRead } from '../types'
 
@@ -21,8 +22,6 @@ export const TRIGGERS = {
   none: 'None',
   open: 'Open the flow',
 } as const
-
-const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1)
 
 /** The flows as this page calls them: one that shares its name with another has its slug beside it. */
 export function toldApart(flows: TriggersFlow[]): TriggersFlow[] {

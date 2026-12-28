@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
@@ -10,8 +11,13 @@ use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Events\RunWaiting;
+use NeuroMomentum\Plexus\Exceptions\AgentFailed;
 use NeuroMomentum\Plexus\Fences\Spend;
+use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Jobs\ResumeRun;
+use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Answer;
 use NeuroMomentum\Plexus\Nodes\Outcome;
@@ -282,5 +288,245 @@ class RunGoesOnTest extends TestCase
         $this->assertSame(['failed', 'RuntimeException: The snapshot cannot be cleared: 1'], [$stored->status, $stored->error]);
         $this->assertNotNull($run->steps()->where('node_id', 'pause')->sole()->finished_at);
         Exceptions::assertReported(fn (\RuntimeException $error) => $error->getMessage() === 'The snapshot cannot be cleared: 2');
+    }
+
+    /**
+     * A `pause` whose step fails after its wait: resume() throws a provider's failure, having spent. $does says
+     * otherwise: it waits again, or it goes on, having spent the same.
+     */
+    private function failsAfterItsWait(string $model = 'm1', ?string $does = null): void
+    {
+        $this->app->make(Registry::class)->node(new class($model, $does) extends WaitingNode
+        {
+            public function __construct(private readonly string $model, private readonly ?string $does) {}
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                $context->given(['prompt' => 'asked']);
+
+                return new Outcome('yes', [], new Usage('anthropic', 'm1', 1000, 100), parent::run($config, $context)->wait);
+            }
+
+            public function resume(array $config, RunContext $context, Answer $answer): Outcome
+            {
+                $context->given(['prompt' => 'asked again']);
+                $usage = new Usage('anthropic', $this->model, 2000, 200);
+
+                return match ($this->does) {
+                    'waits' => new Outcome('yes', [], $usage, parent::run($config, $context)->wait),
+                    'passes' => new Outcome('yes', [], $usage),
+                    default => throw new AgentFailed('The provider answered 529.', $usage),
+                };
+            }
+        });
+    }
+
+    // Fails without: the branch in resume()
+    public function test_a_failure_after_a_wait_leaves_by_the_port_error()
+    {
+        $this->freezeSecond();
+        config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 1]]]);
+        $this->waits(pause: ['on_failure' => 'error']);
+        $this->failsAfterItsWait();
+        [$run, $wait] = $this->waiting();
+        $this->answeredByHand($wait);
+
+        $this->assertTrue($this->interpreter()->resume($this->claimedByHand($wait), $wait));
+
+        $stored = $run->fresh();
+        $this->assertSame('done', $stored->status);
+        $this->assertSame([null, 'Published.'], [$stored->failure, $stored->output['text']]);
+        $this->assertContains(['node' => 'pause', 'port' => 'error'], $stored->output['route']);
+        $pause = $run->steps()->where('node_id', 'pause')->sole();
+        $this->assertSame(['provider', 'error', null], [$pause->failure, $pause->port, $pause->output]);
+        $this->assertStringContainsString('529', $pause->error);
+        $this->assertSame(['prompt' => 'asked'], $pause->input);
+        $this->assertNotNull($pause->finished_at);
+        $this->assertSame([3000, 300], [$pause->input_tokens, $pause->output_tokens]);
+        $this->assertEqualsWithDelta(0.0033, (float) $pause->cost_usd, 1e-9);
+        $this->assertEqualsWithDelta(0.0033, (float) $stored->cost_usd, 1e-9);
+    }
+
+    // Fails without: the step's input left as it was before the wait, and its clock set back by the wait's step_ms
+    #[TestWith(['passes', [], 'yes'])]
+    #[TestWith([null, ['on_failure' => 'error'], 'error'])]
+    #[TestWith([null, [], null])]
+    public function test_a_step_ended_after_its_wait_keeps_its_input_and_counts_its_time_before_the_wait(?string $does, array $pause, ?string $port)
+    {
+        $this->waits(pause: $pause);
+        $this->failsAfterItsWait(does: $does);
+        [$run, $wait] = $this->waiting();
+        $wait->update(['context' => ['step_ms' => 60_000] + $wait->context]);
+        $this->answeredByHand($wait);
+
+        $this->assertTrue($this->interpreter()->resume($this->claimedByHand($wait), $wait));
+
+        $step = $run->steps()->where('node_id', 'pause')->sole();
+        $this->assertSame([$port, ['prompt' => 'asked']], [$step->port, $step->input]);
+        $this->assertGreaterThanOrEqual(60_000, $step->duration_ms);
+    }
+
+    // Fails without: a step left by `error` after its wait counted, and only while its run's row is running
+    #[TestWith([false, 1])]
+    #[TestWith([true, 0])]
+    public function test_a_step_left_by_error_after_its_wait_is_counted_while_the_run_is_running(bool $closed, int $counted)
+    {
+        $this->waits(pause: ['on_failure' => 'error']);
+        $this->app->make(Registry::class)->node(new class($closed) extends WaitingNode
+        {
+            public function __construct(private readonly bool $closed) {}
+
+            public function resume(array $config, RunContext $context, Answer $answer): Outcome
+            {
+                if ($this->closed) {
+                    Run::query()->update(['status' => 'failed']);
+                }
+
+                throw new \RuntimeException('no');
+            }
+        });
+        [$run, $wait] = $this->waiting();
+        $this->answeredByHand($wait);
+
+        $this->assertSame(! $closed, $this->interpreter()->resume($this->claimedByHand($wait), $wait));
+
+        $this->assertSame('error', $run->steps()->where('node_id', 'pause')->sole()->port);
+        $this->assertSame($counted, $run->fresh()->failedSteps());
+    }
+
+    // Fails without: a branch at resume()'s own throw alone, and only where its call can be priced under a budget
+    #[TestWith(['waits again', 'A node cannot wait again as it goes on.'])]
+    #[TestWith(['unpriced failed', 'NeuroMomentum\Plexus\Exceptions\AgentFailed: The provider answered 529.'])]
+    #[TestWith(['unpriced passed', 'A model call could not be priced: unpriced.'])]
+    #[TestWith(['unpriced waits again', 'A model call could not be priced: unpriced.'])]
+    #[TestWith(['no snapshot', 'The wait {wait} holds no snapshot to go on from.'])]
+    #[TestWith(['no due time', 'The wait {wait} holds no time it was due.'])]
+    #[TestWith(['no longer waits', 'The node pause is no longer of a type that waits.'])]
+    #[TestWith(['cannot be written', 'RuntimeException: The disk is full.'])]
+    public function test_what_the_runner_refuses_after_a_wait_ends_the_run_though_the_port_is_on(string $case, string $error)
+    {
+        $this->freezeSecond();
+        config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 1]]]);
+        $this->waits(pause: ['on_failure' => 'error']);
+        $this->failsAfterItsWait(
+            str_starts_with($case, 'unpriced') ? 'unpriced' : 'm1',
+            match ($case) {
+                'waits again', 'unpriced waits again' => 'waits',
+                'unpriced passed', 'cannot be written' => 'passes',
+                default => null,
+            },
+        );
+        [$run, $wait] = $this->waiting();
+        $this->answeredByHand($wait);
+        $claimed = $this->claimedByHand($wait);
+        if ($case === 'no snapshot') {
+            $wait->update(['context' => null]);
+        }
+        if ($case === 'no due time') {
+            $wait->update(['due_at' => null]);
+        }
+        if ($case === 'no longer waits') {
+            $this->app->make(Registry::class)->node(new ClosureNode('pause', fn () => new Outcome('yes'), ['yes', 'no', 'none', 'passed'], ['no']));
+        }
+        if ($case === 'cannot be written') {
+            $thrown = false;
+            Step::updating(function (Step $step) use (&$thrown) {
+                if (! $thrown && $step->port !== null) {
+                    $thrown = true;
+                    throw new \RuntimeException('The disk is full.');
+                }
+            });
+        }
+
+        $this->assertTrue($this->interpreter()->resume($claimed, $wait, null, str_starts_with($case, 'unpriced')));
+
+        $stored = $run->fresh();
+        $this->assertSame('failed', $stored->status);
+        $this->assertSame(str_replace('{wait}', (string) $wait->getKey(), $error), $stored->error);
+        $this->assertNull($run->steps()->where('node_id', 'pause')->sole()->port);
+        $this->assertSame(0, $run->steps()->where('node_id', 'publish')->count());
+    }
+
+    /** The flow `waits`, taken by a second shape: `before` fails into `note`, then `pause`, then `after` fails into `end`. */
+    private function failingAroundAWait(): Version
+    {
+        $this->waits();
+        $registry = $this->app->make(Registry::class);
+        $registry->node(new ClosureNode('boom', fn () => throw new \RuntimeException('no')));
+        $registry->node(new ClosureNode('note', fn ($config, $context) => new Outcome('out', ['text' => $context->get('last.failure').': '.$context->get('nodes.before.error')])));
+        $handled = ['on_failure' => 'error'];
+        $graph = Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'before', 'type' => 'boom', 'config' => $handled],
+            ['id' => 'note', 'type' => 'note'],
+            ['id' => 'pause', 'type' => 'pause'],
+            ['id' => 'after', 'type' => 'boom', 'config' => $handled],
+            ['id' => 'end', 'type' => 'output', 'config' => ['text' => '{{ nodes.note.text }}, {{ nodes.before.failure }}']],
+        ], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => 'before'],
+            ['from' => 'before', 'port' => 'error', 'to' => 'note'],
+            ['from' => 'note', 'port' => 'out', 'to' => 'pause'],
+            ['from' => 'pause', 'port' => 'yes', 'to' => 'after'],
+            ['from' => 'after', 'port' => 'error', 'to' => 'end'],
+        ]], $registry);
+        $version = Version::draft($this->flow, $graph);
+        $this->flow->update(['active_version_id' => $version->getKey()]);
+
+        return $version;
+    }
+
+    // Fails without: a count kept on the run's row across the wait
+    public function test_a_run_counts_the_failures_handled_on_both_sides_of_its_wait()
+    {
+        $this->failingAroundAWait();
+        [$run, $wait] = $this->waiting();
+        $this->assertSame(1, $run->fresh()->failedSteps());
+        $this->answeredByHand($wait);
+
+        $this->assertTrue($this->interpreter()->resume($this->claimedByHand($wait), $wait));
+
+        $this->assertSame(['done', 2], [$run->fresh()->status, $run->fresh()->failedSteps()]);
+    }
+
+    // Fails without: the wait's snapshot holding what the branch of a failed step read
+    public function test_what_the_branch_read_is_there_after_a_wait_answered_through_the_queue()
+    {
+        Bus::fake([ResumeRun::class]);
+        $this->failingAroundAWait();
+        [$run, $wait] = $this->waiting();
+
+        $this->plexus()->answer($wait, true, 'ada');
+        $job = Bus::dispatched(ResumeRun::class)->sole();
+        $this->app->forgetScopedInstances();
+        $this->app->call([$job, 'handle']);
+
+        $stored = $run->fresh();
+        $this->assertSame(['done', 'node: no, node'], [$stored->status, $stored->output['text']]);
+    }
+
+    // Fails without: a fault while a handled step's row is written let out to the run, also as the run goes on
+    public function test_a_fault_while_a_step_handled_after_its_wait_is_written_fails_the_run_and_takes_no_branch()
+    {
+        $this->waits(pause: ['on_failure' => 'error']);
+        $this->app->make(Registry::class)->node(new class extends WaitingNode
+        {
+            public function resume(array $config, RunContext $context, Answer $answer): Outcome
+            {
+                throw new \RuntimeException('no');
+            }
+        });
+        [$run, $wait] = $this->waiting();
+        $this->answeredByHand($wait);
+        Step::updating(function (Step $step) {
+            if ($step->port === 'error') {
+                throw new \RuntimeException('The database is away.');
+            }
+        });
+
+        $this->assertTrue($this->interpreter()->resume($this->claimedByHand($wait), $wait));
+
+        $stored = $run->fresh();
+        $this->assertSame(['failed', 'RuntimeException: The database is away.'], [$stored->status, $stored->error]);
+        $this->assertNotContains('publish', $run->steps()->pluck('node_id')->all());
     }
 }

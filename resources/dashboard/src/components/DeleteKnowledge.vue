@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { wrapClass } from '../style'
+import { dangerButtonClass, wrapClass } from '../style'
 import { ref, useId } from 'vue'
-import { remove } from '../api'
-import { deleteBody, deleteFailure, deleteOutcome, deletePath, deleteQuestion, WRITE, type DeleteTarget } from '../knowledge/write'
+import { outcomeOfSend, remove } from '../api'
+import { DELETE_UNREAD, deleteBody, deleteOutcome, deletePath, deleteQuestion, WRITE, type DeleteTarget } from '../knowledge/write'
 import { useModal } from './modal'
 import { useDialogRun } from './dialogRun'
 import DialogAlert from './DialogAlert.vue'
@@ -45,15 +45,7 @@ async function submit(): Promise<void> {
   await run(
     async () => {
       stale.value = false
-      let outcome: ReturnType<typeof deleteOutcome>
-
-      try {
-        const at = target.value
-
-        outcome = deleteOutcome(200, await remove<unknown>(deletePath(at), deleteBody(at)))
-      } catch (error) {
-        outcome = deleteFailure(error)
-      }
+      const outcome = await outcomeOfSend(() => remove(deletePath(target.value), deleteBody(target.value)), deleteOutcome, 200, DELETE_UNREAD)
 
       stale.value = outcome.stale
 
@@ -80,7 +72,7 @@ defineExpose({ open })
 
       <DialogFoot ref="foot" :cancel="WRITE.cancel" :disabled="busy" @cancel="dismiss">
         <button v-if="stale" type="button" class="primary-action h-8 px-3 font-semibold" @click="readAgain">{{ WRITE.readAgain }}</button>
-        <button v-else type="submit" :aria-disabled="busy ? 'true' : undefined" class="h-8 cursor-pointer rounded-lg border border-solid border-fail bg-fail px-3 font-semibold text-surface">
+        <button v-else type="submit" :aria-disabled="busy ? 'true' : undefined" :class="dangerButtonClass">
           {{ busy ? WRITE.deleting : words.button }}
         </button>
       </DialogFoot>

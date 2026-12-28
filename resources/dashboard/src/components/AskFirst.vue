@@ -9,11 +9,12 @@ import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
 import { useDialogFoot } from './dialogFoot'
 import DialogForm from './DialogForm.vue'
+import SaidLine from './SaidLine.vue'
 
 /**
  * The question before an act that is asked about first. `open()` takes the words and what it sends, which answers whether it is
  * done or the sentence to say. The focus starts on the keep button. While the send is in flight both buttons are
- * `aria-disabled` and Escape does nothing. An alert is said inside; done closes it and emits `done`.
+ * `aria-disabled` and Escape does nothing. An alert, and what the send tells of meanwhile, is said inside; done closes it and emits `done`.
  */
 export interface AskWords {
   heading: string
@@ -25,8 +26,11 @@ export interface AskWords {
   tone?: 'primary'
 }
 
-/** `closed` runs once the question has closed as done: the page behind an open one is inert, and what is said there may not be heard. */
-export type AskSend = () => Promise<{ done: boolean; alert: string | null; closed?: () => void }>
+/**
+ * `says` puts a sentence of the wait in the alert's place, null takes it back. `closed` runs once the question has closed as
+ * done: the page behind an open one is inert, and what is said there may not be heard.
+ */
+export type AskSend = (says?: (sentence: string | null) => void) => Promise<{ done: boolean; alert: string | null; closed?: () => void }>
 
 /** `gone`: it was closed with no answer, and the button that opened it has left the page meanwhile. */
 const emit = defineEmits<{ done: []; gone: [] }>()
@@ -38,6 +42,8 @@ const { shown, busy } = modal
 const { foot, cancelButton } = useDialogFoot()
 const alertBox = ref<InstanceType<typeof DialogAlert> | null>(null)
 const alert = ref<string | null>(null)
+/** What the send in flight waits for, where it tells. */
+const reading = ref<string | null>(null)
 const words = ref<AskWords>({ heading: '', text: '', button: '', keep: '' })
 let send: AskSend | null = null
 
@@ -45,6 +51,7 @@ async function open(asked: AskWords, sending: AskSend): Promise<void> {
   words.value = asked
   send = sending
   alert.value = null
+  reading.value = null
   await modal.show(cancelButton)
 }
 
@@ -69,7 +76,11 @@ async function submit(): Promise<void> {
   let outcome: Awaited<ReturnType<AskSend>>
 
   try {
-    outcome = await sending()
+    outcome = await sending((sentence) => {
+      if (send === sending) {
+        reading.value = sentence
+      }
+    })
   } catch {
     outcome = { done: false, alert: null }
   }
@@ -109,6 +120,7 @@ defineExpose({ open, leave, isOpen: computed(() => shown.value) })
         <LineParts :parts="parts" :code="monoClass" />
       </p>
 
+      <SaidLine :said="null" :reading="reading" />
       <DialogAlert v-if="alert !== null" ref="alertBox">{{ alert }}</DialogAlert>
 
       <DialogFoot ref="foot" :cancel="words.keep" :disabled="busy" @cancel="keep">

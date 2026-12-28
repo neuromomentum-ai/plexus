@@ -108,11 +108,13 @@ class FencesReadEndpointTest extends TestCase
         $this->spent(1.0, now('UTC'));
         $this->spent(3.0, now('UTC')->startOfMonth()->addDay());
         $this->spent(100.0, now('UTC')->startOfMonth()->subMinute());
+        // Half of this is no whole number of cents: each sum is given in cents.
+        $this->spent(0.01234, now('UTC'));
 
         $spend = $this->fences()['spend'];
 
-        $this->assertEqualsWithDelta(0.5, $spend['day'], 1e-9);
-        $this->assertEqualsWithDelta(2.0, $spend['month'], 1e-9);
+        $this->assertSame(0.51, $spend['day']);
+        $this->assertSame(2.01, $spend['month']);
     }
 
     // Fails without: the steps' started_at in Spend, which the fences' spend reads, as the day a step's cost counts to
@@ -144,6 +146,27 @@ class FencesReadEndpointTest extends TestCase
         $run->steps()->create(['sequence' => 1, 'node_id' => 'decide', 'type' => 'agent', 'model' => 'unpriced-model', 'cost_usd' => null, 'started_at' => now('UTC')->subDays(2)]);
 
         $this->assertSame(['day' => 0.5, 'month' => 0.5, 'partial' => ['day' => false, 'month' => true]], $this->fences()['spend']);
+    }
+
+    // Fails without: `is_numeric($budget['usd_rate'] ?? null)` as the whole guard of FenceResource::spend
+    public function test_spend_under_an_odd_stored_budget_asks_only_for_a_numeric_rate(): void
+    {
+        $this->scheduled([$this->entry()]);
+        $this->travelTo(now('UTC')->startOfDay()->addHours(12));
+        $this->spent(1.0, now('UTC'));
+        $under = function (array $budget) {
+            // Past the model, which refuses such settings on save.
+            DB::table('plexus_flows')->where('id', $this->flow->getKey())->update(['settings' => json_encode(['budget' => $budget])]);
+            $spend = $this->fences()['spend'];
+
+            return $spend === null ? null : [$spend['day'], $spend['month']];
+        };
+
+        $this->assertSame([0.9, 0.9], $under(['day' => 5, 'month' => 50, 'usd_rate' => '0.9']));
+        $this->assertSame([0, 0], $under(['usd_rate' => 0]));
+        $this->assertSame([-0.9, -0.9], $under(['usd_rate' => -0.9]));
+        $this->assertNull($under(['day' => 5, 'month' => 50]));
+        $this->assertNull($under(['day' => 5, 'month' => 50, 'usd_rate' => 'abc']));
     }
 
     public function test_spend_is_null_without_a_budget(): void
@@ -214,6 +237,19 @@ class FencesReadEndpointTest extends TestCase
         $this->assertMatchesRegularExpression('/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/', $changes[0]['at']);
     }
 
+    // Fails without: the null `at` of a change row that holds no time (FenceResource::change).
+    public function test_a_change_with_no_stored_time_has_no_time(): void
+    {
+        $flow = $this->scheduled([$this->entry()]);
+        SettingsChange::query()->delete();
+        DB::table('plexus_settings_changes')->insert(['flow_id' => $flow->getKey(), 'via' => 'code', 'created_at' => null]);
+
+        $row = $this->fences()['changes'][0];
+
+        $this->assertArrayHasKey('at', $row);
+        $this->assertNull($row['at']);
+    }
+
     public function test_the_history_is_fifty_to_a_page_newest_first_with_a_next_page(): void
     {
         $flow = $this->scheduled([$this->entry()]);
@@ -239,7 +275,8 @@ class FencesReadEndpointTest extends TestCase
         $this->assertCount(20, $third['data']);
         $this->assertNull($third['next_page']);
 
-        $this->getJson('/plexus/api/flows/decide/settings-changes?page=0')->assertStatus(422);
+        $this->getJson('/plexus/api/flows/decide/settings-changes?page=0')->assertStatus(422)->assertExactJson(['message' => 'page must be a whole number of 1 or more.']);
+        $this->getJson('/plexus/api/flows/decide/settings-changes?page[]=1')->assertStatus(422)->assertExactJson(['message' => 'page must be a whole number of 1 or more.']);
         $this->getJson('/plexus/api/flows/nowhere/settings-changes')->assertStatus(404);
     }
 

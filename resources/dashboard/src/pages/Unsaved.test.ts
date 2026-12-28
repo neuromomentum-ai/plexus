@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { h, nextTick } from 'vue'
-import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { nextTick } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import Unsaved from './Unsaved.vue'
 import { read, write, type Entry, type Place } from '../drafts/store'
 import { draftEntry, writtenWhileAsked } from '../drafts/testing'
 import { pageTitle } from '../navigation'
 import { secondaryButton28Class } from '../style'
-import { configuredAt, mountsApps, settleTimers, words } from '../testing'
+import { configuredAt, mountsApps, openPage, settleTimers, words } from '../testing'
 
 const entry = (place: Place, id: string, over: Partial<Entry> = {}) => draftEntry(place, id, { written: '2026-12-23T09:10:00', ...over })
 
@@ -33,11 +33,8 @@ async function opened(): Promise<{ root: HTMLElement; at: () => string }> {
       { path: '/:rest(.*)*', component: { render: () => null } },
     ],
   })
-  await router.push('/unsaved')
-  const { root } = mount({ render: () => h(RouterView) }, { tag: 'main', before: (app) => app.use(router) })
-  await settleTimers()
 
-  return { root, at: () => router.currentRoute.value.fullPath }
+  return { root: await openPage(mount, router, '/unsaved'), at: () => router.currentRoute.value.fullPath }
 }
 
 /** A row's words: its name, its kind, when it was written and until when it is kept. */

@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { useRoute } from 'vue-router'
-import ChangePager from '../components/ChangePager.vue'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import PageState from '../components/PageState.vue'
-import { byWords } from '../fences/page'
-import { date } from '../format'
+import SavesList from '../components/SavesList.vue'
 import { queryPage } from '../plain'
 import { useResource } from '../resource'
 import { changeSubject, changeWords, historyFooter, savesOf, SETTINGS } from '../settings/page'
 import type { PlexusSettingChanges } from '../types'
-import { cellClass, monoClass, wrapClass } from '../style'
+import { cellClass, monoClass } from '../style'
 
 /**
  * The changes of the application's settings, at `/settings/changes`: every save, newest first, fifty changes to a
@@ -24,7 +22,7 @@ const page = computed(() => queryPage(route.query))
 const { data, state } = useResource<PlexusSettingChanges>(() => `settings/changes${page.value > 1 ? `?page=${page.value}` : ''}`)
 
 const saves = computed(() =>
-  savesOf(data.value?.data ?? []).map((changes) => ({ first: changes[0]!, rows: changes.map((change) => ({ ...changeSubject(change.subject), ...changeWords(change) })) })),
+  savesOf(data.value?.data ?? []).map((changes, id) => ({ id, change: changes[0]!, rows: changes.map((change) => ({ ...changeSubject(change.subject), ...changeWords(change) })) })),
 )
 const footer = computed(() => historyFooter(data.value !== null && data.value.next_page !== null))
 
@@ -45,37 +43,27 @@ const footer = computed(() => historyFooter(data.value !== null && data.value.ne
     </div>
 
     <PageState :state="state">
-      <p v-if="saves.length === 0" class="m-0 text-muted">{{ page > 1 ? SETTINGS.noChangeHere : SETTINGS.noChange }}</p>
-      <ol v-else role="list" class="m-0 flex list-none flex-col gap-3 p-0">
-        <li v-for="(save, at) in saves" :key="at" class="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface px-5 py-4 max-sm:px-4">
-          <!-- The line of when and by whom names the save's table. -->
-          <p :id="`${ids}-save-${at}`" class="m-0 flex flex-wrap gap-x-2">
-            <b class="font-semibold">{{ date(save.first.at) }}</b>
-            <span class="text-muted" :class="wrapClass">{{ byWords(save.first) }}</span>
-          </p>
-          <table :aria-labelledby="`${ids}-save-${at}`" class="w-full border-collapse text-left">
-            <thead>
-              <tr class="text-muted">
-                <th scope="col" :class="[cellClass, 'w-[34%] font-medium']">{{ SETTINGS.setting }}</th>
-                <th scope="col" :class="[cellClass, 'w-[33%] font-medium']">{{ SETTINGS.was }}</th>
-                <th scope="col" :class="[cellClass, 'w-[33%] font-medium']">{{ SETTINGS.became }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(row, line) in save.rows" :key="line" class="border-t border-line">
-                <td :class="cellClass">
-                  {{ row.lead }}<template v-if="row.id !== null">{{ ' ' }}<span :class="monoClass">{{ row.id }}</span></template>
-                </td>
-                <td :class="[cellClass, 'text-muted']">{{ row.was }}</td>
-                <td :class="[cellClass, 'font-semibold']">{{ row.became }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </li>
-      </ol>
-
-      <ChangePager v-if="data" route="settings-history" :page="page" :next="data.next_page" :newer="SETTINGS.newer" :older="SETTINGS.older" />
-      <p class="m-0 text-muted">{{ footer }}</p>
+      <SavesList
+        :saves="saves"
+        :ids="`${ids}-save-`"
+        padding="px-5 py-4 max-sm:px-4"
+        :widths="['w-[34%]', 'w-[33%]', 'w-[33%]']"
+        :first="SETTINGS.setting"
+        :words="SETTINGS"
+        :none="page > 1 ? SETTINGS.noChangeHere : SETTINGS.noChange"
+        :footer="footer"
+        route="settings-history"
+        :page="page"
+        :next="data?.next_page"
+      >
+        <template #row="{ row }">
+          <td :class="cellClass">
+            {{ row.lead }}<template v-if="row.id !== null">{{ ' ' }}<span :class="monoClass">{{ row.id }}</span></template>
+          </td>
+          <td :class="[cellClass, 'text-muted']">{{ row.was }}</td>
+          <td :class="[cellClass, 'font-semibold']">{{ row.became }}</td>
+        </template>
+      </SavesList>
     </PageState>
   </div>
 </template>

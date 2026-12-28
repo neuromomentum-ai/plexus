@@ -1,6 +1,6 @@
 import type { DocumentsAgainst } from '../types'
-import { oneShot } from '../plain'
-import { endedWords, isSessionEnded, messageOf } from '../api'
+import { oneShot, uncapital } from '../plain'
+import { endedWords, messageOf, writeRefusal } from '../api'
 
 /**
  * What the dashboard says of a version's documents against what their source gives now, and of the press that drafts
@@ -111,11 +111,8 @@ export function wouldAnswerWords(number: number): string {
 
 export const DRAFT_BUTTON = 'Draft with the current documents'
 
-/** A button that drafts, by its words, as a sentence goes on with them. */
-const goingOn = (button: string): string => `${button.charAt(0).toLowerCase()}${button.slice(1)}`
-
 /** Why a button that drafts is inert on a canvas whose edits are not saved: what would be drafted is the stored version. */
-export const draftEditsReason = (button: string): string => `Save or discard your edits to ${goingOn(button)}.`
+export const draftEditsReason = (button: string): string => `Save or discard your edits to ${uncapital(button)}.`
 
 /** Who gives the documents a press puts in, as the server's note says it: how many sources, and whether the library. */
 export function asNowWords(sources: number, library: boolean): string {
@@ -133,19 +130,14 @@ export function draftedWords(number: number, from: number, sources: number, libr
   return `Version ${number} is version ${from} with the documents ${asNowWords(sources, library)}.`
 }
 
-/** What a refused press of a button that drafts says where it was pressed: an ended session in the page's own words, else the server's sentence. */
+/** What a refused press of a button that drafts says where it was pressed: an ended session and a lost answer in the page's own words, else the server's sentence. */
 export function draftRefusal(status: number, body: unknown, button: string): string {
-  if (isSessionEnded(status)) {
-    return endedWords(goingOn(button))
-  }
-
-  if (status === 403) {
-    return 'You may not draft a version.'
-  }
-
-  const message = messageOf(body)
-
-  return message !== null && status !== 0 && status < 500 ? message : 'No draft could be made.'
+  return writeRefusal(status, {
+    forbidden: 'You may not draft a version.',
+    ended: endedWords(uncapital(button)),
+    failed: messageOf(body) ?? 'No draft could be made.',
+    lost: "No answer came: the draft may have been made. Look at the flow's versions before making it again.",
+  })
 }
 
 /**

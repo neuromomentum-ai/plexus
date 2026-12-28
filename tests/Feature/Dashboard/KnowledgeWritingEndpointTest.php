@@ -927,6 +927,23 @@ class KnowledgeWritingEndpointTest extends TestCase
             ->assertStatus(422)->assertExactJson(['message' => 'The knowledge has problems.', 'problems' => ['documents' => ['documents must be a list of at least one document']]]);
     }
 
+    public static function longBodies(): array
+    {
+        return [
+            'a knowledge base' => ['/plexus/api/knowledge', '{"name":"long"}'],
+            'documents added to one' => ['/plexus/api/knowledge/faq/documents', '{"documents":[{"name":"a.txt","text":"one"}]}'],
+        ];
+    }
+
+    // Fails without: a body read whole whatever its length, on each POST that makes something (KnowledgeController)
+    #[DataProvider('longBodies')]
+    public function test_a_body_has_no_bound(string $uri, string $body): void
+    {
+        $this->base('faq');
+
+        $this->send('POST', $uri, str_repeat(' ', 262145).$body)->assertCreated();
+    }
+
     public function test_one_who_may_not_edit_is_refused_with_the_403_before_half_of_a_character_in_the_body_is_said(): void
     {
         // A pin: the gate refuses before the body is read; tried by taking the gate off the PUT route (the 422 is heard).
@@ -1223,6 +1240,21 @@ class KnowledgeWritingEndpointTest extends TestCase
         $said = $id === '999999' ? self::DOCUMENT_GONE : self::NOT_FOUND;
         $this->save('faq', $id, ['name' => 'a.txt', 'text' => 'x', 'stamp' => 1])->assertNotFound()->assertExactJson($said);
         $this->take('faq', $id)->assertNotFound()->assertExactJson($said);
+
+        $this->assertSame($before, $this->rows());
+    }
+
+    // Fails without: a row's id with a leading zero is no id, on the two routes of a base's row and the two of a document.
+    public function test_an_existing_rows_id_with_a_leading_zero_is_a_404_and_no_row_changes(): void
+    {
+        $document = '00'.$this->base('faq', [['a.txt', 'one']])->documents()->sole()->getKey();
+        $base = '00'.$this->base('Not_A_Name')->getKey();
+        $before = $this->rows();
+
+        $this->save('faq', $document, ['name' => 'a.txt', 'text' => 'x', 'stamp' => 1])->assertNotFound()->assertExactJson(self::NOT_FOUND);
+        $this->take('faq', $document)->assertNotFound()->assertExactJson(self::NOT_FOUND);
+        $this->rename($base, ['name' => 'sound', 'stamp' => 1])->assertNotFound()->assertExactJson(self::NOT_FOUND);
+        $this->removeById($base)->assertNotFound()->assertExactJson(self::NOT_FOUND);
 
         $this->assertSame($before, $this->rows());
     }

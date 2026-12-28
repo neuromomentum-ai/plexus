@@ -156,6 +156,74 @@ class RegistryTest extends TestCase
         (new Registry)->guard('house', fn (string $text) => $text, [], null, null, [['key' => 'text', 'label' => 'Text', 'kind' => 'text']]);
     }
 
+    /** @return array<string, array{string}> */
+    public static function reservedKeys(): array
+    {
+        return ['try_again' => ['try_again'], 'on_failure' => ['on_failure']];
+    }
+
+    // Fails without: Registry::node() refusing a form that uses a reserved key
+    #[DataProvider('reservedKeys')]
+    public function test_a_type_whose_form_uses_a_reserved_key_is_refused(string $key): void
+    {
+        $type = new class($key) extends Node
+        {
+            public function __construct(private readonly string $key) {}
+
+            public function type(): string
+            {
+                return 'host.taken';
+            }
+
+            public function ports(array $config): array
+            {
+                return ['out'];
+            }
+
+            public function form(): array
+            {
+                return [['key' => $this->key, 'label' => 'Mine', 'kind' => 'text']];
+            }
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                throw new \LogicException('not run in this test');
+            }
+        };
+        $registry = new Registry;
+
+        try {
+            $registry->node($type);
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('host.taken', $e->getMessage());
+            $this->assertStringContainsString($key, $e->getMessage());
+            $this->assertFalse($registry->has('host.taken'));
+
+            return;
+        }
+        $this->fail('The type was taken.');
+    }
+
+    // Fails without: the reserved keys among what Registry::guard() hands Fields::problems()
+    #[DataProvider('reservedKeys')]
+    public function test_a_guard_whose_options_use_a_reserved_key_is_refused(string $key): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("The fields of the guard max_length: {$key} is a key of the guard node itself.");
+
+        (new Registry)->guard('max_length', fn (string $text) => $text, [], null, null, [['key' => $key, 'label' => 'Mine', 'kind' => 'text']]);
+    }
+
+    // Fails without: Registry::guard() looking for a reserved key among what the guard requires
+    #[DataProvider('reservedKeys')]
+    public function test_a_guard_that_requires_a_reserved_key_is_refused(string $key): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("The fields of the guard max_length: {$key} is a key of the guard node itself.");
+
+        (new Registry)->guard('max_length', fn (string $text) => $text, [$key]);
+    }
+
     // Fails without: Registry::check() handing Fields::problems() the key of the check and no more
     public function test_a_checks_field_keyed_text_is_registered(): void
     {

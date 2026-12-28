@@ -1,7 +1,7 @@
 import { leastSpent } from './format'
 import { RUN_STATUS } from './runs/names'
 import type { RunNowRead } from './types'
-import { endedWords, isSessionEnded, messageOf, under } from './api'
+import { endedWords, FLOW_GONE, messageOf, under, writeRefusal } from './api'
 import { sentencesByKey } from './plain'
 
 /** The words of "Run now": pure functions of what the flow's answer and the route's answers hold. */
@@ -89,10 +89,10 @@ export function runOutcome(status: number, body: unknown): RunOutcome {
   const failed = { run: null, alert: RUN_NOW.failed, refused: false, again: false }
   const message = messageOf(body)
 
-  if (status === 200 || status === 202) {
-    const run = (body as { run?: unknown } | null)?.run
+  const run = (body as { run?: unknown } | null)?.run
 
-    return typeof run === 'number' ? { run, alert: null, refused: false, again: status === 200 } : failed
+  if ((status === 200 || status === 202) && typeof run === 'number') {
+    return { run, alert: null, refused: false, again: status === 200 }
   }
 
   // The route's own refusals all carry a reason; a message without one is a proxy's or the framework's, not the route's.
@@ -115,23 +115,13 @@ export function runOutcome(status: number, body: unknown): RunOutcome {
     return sentence !== undefined || message !== null ? { run: null, alert: sentence ?? message, refused: false, again: false } : failed
   }
 
-  if (status === 403) {
-    return { run: null, alert: RUN_NOW.notAllowed, refused: false, again: false }
-  }
-
-  if (isSessionEnded(status)) {
-    return { run: null, alert: RUN_NOW.sessionEnded, refused: false, again: false }
-  }
-
-  if (status === 404) {
-    return { run: null, alert: 'The flow is no longer here.', refused: false, again: false }
-  }
-
   // The route's own 500 is true: the run was closed failed before the answer. Any other fault of the server, and no answer at
   // all, leave it unknown whether a run was queued, so it is not said that none was.
-  if (status === 0 || status >= 500) {
-    return status === 500 && message === RUN_NOW.failed ? failed : { run: null, alert: RUN_NOW.noAnswer, refused: false, again: false }
+  if (status === 500 && message === RUN_NOW.failed) {
+    return failed
   }
 
-  return failed
+  const words = { forbidden: RUN_NOW.notAllowed, ended: RUN_NOW.sessionEnded, gone: FLOW_GONE, failed: RUN_NOW.failed, lost: RUN_NOW.noAnswer }
+
+  return { run: null, alert: writeRefusal(status, words), refused: false, again: false }
 }

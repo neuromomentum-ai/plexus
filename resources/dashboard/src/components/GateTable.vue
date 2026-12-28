@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import { count, needs, rate } from '../format'
+import { capitalOrUnknown, count, needs, rate } from '../format'
 import { keepsFocus, ROW } from '../rows'
 import type { Gate } from '../types'
 import GateBar from './GateBar.vue'
@@ -9,13 +9,11 @@ import { captionClass, monoNameClass, wrapClass } from '../style'
 
 const props = defineProps<{ gate: Gate }>()
 
-const kind = (value: string | null) => (value === null || value === '' ? 'Unknown' : value.charAt(0).toUpperCase() + value.slice(1))
-
 /** Each group with its facts in the words that the table and the rows say. */
 const groups = computed(() =>
   props.gate.groups.map((group) => ({
     group,
-    kind: kind(group.kind),
+    kind: capitalOrUnknown(group.kind),
     passed: `${group.passed} of ${group.total}`,
     rate: rate(group.rate),
     needs: `needs ${needs(group.threshold)}`,

@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { CASE_WORDS, afterReadAgain, exampleLegend, forgetSaid, refusalList, saveOutcome, tryOutcome, untried, type TryOutcome } from './outcome'
 import { THREW } from './testing'
+import { DELETE_UNANSWERED, NO_ANSWERS } from '../testing'
 
 describe('saveOutcome', () => {
+  // Fails without: a stamp that is no string read as none, and an empty one kept as it came.
+  it('reads the stamp of a saved body only when it is a string', () => {
+    expect([{ stamp: '' }, { stamp: 3 }, {}, [], null].map((body) => saveOutcome('case', 200, body).stamp)).toEqual(['', null, null, null, null])
+  })
+
   it('says a saved case, with the stamp the page reads from now on', () => {
-    expect(saveOutcome('case', 200, { saved: true, stamp: 'abc' })).toEqual({ saved: true, stamp: 'abc', stale: false, alert: null, fields: {} })
+    expect(saveOutcome('case', 200, { saved: true, stamp: 'abc' })).toEqual({ saved: true, stamp: 'abc', stale: false, lost: false, alert: null, fields: {} })
     expect(saveOutcome('case', 200, { saved: true }).stamp).toBeNull()
   })
 
@@ -30,8 +36,23 @@ describe('saveOutcome', () => {
     expect(saveOutcome('case', 422, { message: 'The check x could not be asked: it failed on the application\'s side.' }).alert).toBe("The check x could not be asked: it failed on the application's side.")
     expect(saveOutcome('case', 422, {}).alert).toBe('The case has problems.')
     expect(saveOutcome('set', 422, {}).alert).toBe('The set has problems.')
-    expect(saveOutcome('case', 500, {}).alert).toBe('The case could not be saved.')
-    expect(saveOutcome('set', 500, {}).alert).toBe('The set could not be saved.')
+    expect(saveOutcome('set', 404, null).alert).toBe('The set is no longer here.')
+
+    for (const status of [413, 429]) {
+      const refused = { saved: false, stamp: null, stale: false, lost: false, fields: {} }
+      expect(saveOutcome('case', status, { message: 'Not for the reader.' }), String(status)).toEqual({ ...refused, alert: 'The case could not be saved.' })
+      expect(saveOutcome('case', status, null, 'delete'), String(status)).toEqual({ ...refused, alert: 'The case could not be saved.' })
+      expect(saveOutcome('set', status, { message: 'Not for the reader.' }), String(status)).toEqual({ ...refused, alert: 'The set could not be saved.' })
+    }
+  })
+
+  // Fails without: a save or a delete that got no answer said not to have been made.
+  it.each(NO_ANSWERS)('says that a change answered with %s, %s may have been made', (status, body) => {
+    const lost = { saved: false, stamp: null, stale: false, lost: true, fields: {} }
+
+    expect(saveOutcome('case', status, body)).toEqual({ ...lost, alert: "No answer came: the case may have been saved. Look at the flow's cases before saving it again." })
+    expect(saveOutcome('set', status, body)).toEqual({ ...lost, alert: "No answer came: the set may have been saved. Look at the flow's cases before saving it again." })
+    expect(saveOutcome('case', status, body, 'delete')).toEqual({ ...lost, alert: DELETE_UNANSWERED })
   })
 
   it('says the stored set that no longer reads, with its faults under set', () => {

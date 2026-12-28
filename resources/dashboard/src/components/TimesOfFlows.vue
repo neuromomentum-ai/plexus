@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import RowMenu from './RowMenu.vue'
+import RowMenuButton from './RowMenuButton.vue'
 import LastRun from './LastRun.vue'
-import { focusOne, useRowMenu } from '../rowMenu'
+import { focusOne, focusRow, useRowMenu } from '../rowMenu'
 import { keepsFocus } from '../rows'
 import { rowMissedWords, rowNextWords, type Row } from '../schedules/page'
 import { TIME } from '../schedules/write'
 import { switchWords } from '../triggerWrite'
-import { codeClass, lineIconLowClass, listCellClass, captionClass, wrapClass } from '../style'
-import TriangleMark from './TriangleMark.vue'
+import { codeClass, listButtonClass, listCellClass, captionClass, wrapClass } from '../style'
+import WarningLine from './WarningLine.vue'
 
 // `labels`: what each flow is called, by its slug. `plays`: whether the queue lets the times run, as rowsOf takes it.
 // `said`: whether the sign above says that it does not. `notes`: what the last save said of a time, by `{slug}/{name}`.
@@ -71,11 +72,7 @@ const found = (selector: string): HTMLElement[] => [...(box.value?.querySelector
 const { menu, menuRow, toggleMenu, closeMenu, choose } = useRowMenu(box, items, () => props.busy === true)
 
 /** Gives the focus to the first button of a time's row, or to its link when it has none; false when there is no row. */
-function focusTime(slug: string, name: string): boolean {
-  const rows = found('[data-time]').filter((row) => row.dataset.time === `${slug}/${name}`)
-
-  return focusOne(rows.flatMap((row) => [...row.querySelectorAll<HTMLElement>(row.querySelector('button') === null ? 'a' : 'button')]))
-}
+const focusTime = (slug: string, name: string): boolean => focusRow(found('[data-time]').filter((row) => row.dataset.time === `${slug}/${name}`))
 
 /** `holdsFocus`: whether the focus is on the list itself, on nothing in it. */
 defineExpose({ focusTime, focusList: () => focusOne([box.value]), holdsFocus: () => document.activeElement === box.value })
@@ -84,7 +81,6 @@ const head = 'px-2 py-[7px] font-semibold'
 const pillClass = 'rounded-full border px-2 text-[13px] font-medium'
 // What is typed is shown sign by sign: the code face joins some pairs.
 const nameClass = `${codeClass} font-medium`
-const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-surface font-medium text-ink'
 </script>
 
 <template>
@@ -118,10 +114,7 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
             <td :class="listCellClass" class="min-w-52 @min-[1100px]/times:min-w-[252px]">
               <span class="font-semibold [overflow-wrap:anywhere]" :class="entry.words === null ? codeClass : ''">{{ entry.words ?? entry.cron }}</span>
               <span class="block text-muted [overflow-wrap:anywhere]">{{ entry.timezone }}<template v-if="entry.words !== null"><span class="whitespace-nowrap">{{ ' ' }}<span class="mx-1">·</span></span> <span :class="codeClass" class="inline-block max-w-full">{{ entry.cron }}</span></template></span>
-              <span v-for="warning in warnings" :key="warning" class="mt-1 flex max-w-[60ch] items-start gap-[5px] text-[13px] text-warn-ink">
-                <TriangleMark :size="14" :drawing="16" :class="lineIconLowClass" />
-                <span :class="wrapClass">{{ warning }}</span>
-              </span>
+              <WarningLine v-for="warning in warnings" :key="warning" :parts="[{ text: warning, strong: false }]" small class="mt-1" />
               <span v-if="flow.asleep !== null" class="mt-1 block max-w-[60ch] text-[13px] text-muted">{{ flow.asleep }}</span>
             </td>
             <td :class="listCellClass" class="min-w-[156px]"><span :class="[next.ink, next.whole ? 'whitespace-nowrap' : '']">{{ next.words }}</span></td>
@@ -133,21 +126,9 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
             </td>
             <td class="py-2 pl-2 pr-[18px] text-right">
               <span v-if="actions.length > 0" class="hidden justify-end gap-1.5 whitespace-nowrap @min-[1100px]/times:flex">
-                <button v-for="action in actions" :key="action.action" type="button" :aria-label="action.label" :aria-disabled="busy ? 'true' : undefined" :class="buttonClass" class="h-8 rounded-lg px-2.5" @click="action.act">{{ action.word }}</button>
+                <button v-for="action in actions" :key="action.action" type="button" :aria-label="action.label" :aria-disabled="busy ? 'true' : undefined" :class="listButtonClass" class="h-8 rounded-lg px-2.5" @click="action.act">{{ action.word }}</button>
               </span>
-              <button
-                v-if="actions.length > 0"
-                type="button"
-                :aria-label="menuName"
-                aria-haspopup="menu"
-                :aria-expanded="menuRow?.key === key ? 'true' : 'false'"
-                :aria-disabled="busy ? 'true' : undefined"
-                :class="buttonClass"
-                class="h-8 w-8 rounded-lg px-0 @min-[1100px]/times:hidden"
-                @click="toggleMenu(key, $event.currentTarget as HTMLElement)"
-              >
-                <span aria-hidden="true" class="text-lg leading-none">⋯</span>
-              </button>
+              <RowMenuButton v-if="actions.length > 0" :name="menuName" :open="menuRow?.key === key" :busy="busy" class="@min-[1100px]/times:hidden" @press="toggleMenu(key, $event)" />
               <RouterLink v-if="flow.asleep !== null" :to="page" :aria-label="`${OPEN} ${called}`" class="inline-block whitespace-nowrap py-0.5 font-medium text-ink underline">{{ OPEN }}</RouterLink>
             </td>
           </tr>
@@ -163,10 +144,7 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
           <span :class="[pillClass, state.pill]">{{ state.word }}</span>
         </div>
         <div class="[overflow-wrap:anywhere]"><span class="font-semibold" :class="entry.words === null ? [codeClass, 'mr-1'] : ''">{{ entry.words ?? entry.cron }}</span>{{ ' ' }}<span class="text-muted">{{ entry.timezone }}<template v-if="entry.words !== null"><span class="whitespace-nowrap">{{ ' ' }}<span class="mx-1">·</span></span> <span :class="codeClass" class="inline-block max-w-full">{{ entry.cron }}</span></template></span></div>
-        <span v-for="warning in warnings" :key="warning" class="flex items-start gap-[5px] text-[13px] text-warn-ink">
-          <TriangleMark :size="14" :drawing="16" :class="lineIconLowClass" />
-          <span :class="wrapClass">{{ warning }}</span>
-        </span>
+        <WarningLine v-for="warning in warnings" :key="warning" :parts="[{ text: warning, strong: false }]" small />
         <span v-if="flow.asleep !== null" class="text-[13px] text-muted">{{ flow.asleep }}</span>
         <div><span class="text-muted">Next:</span>{{ ' ' }}<span :class="next.ink">{{ next.words }}</span></div>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -175,7 +153,7 @@ const buttonClass = 'cursor-pointer border border-solid border-line-strong bg-su
           <span v-else class="text-muted">{{ NO_RUN }}</span>
         </div>
         <div v-if="actions.length > 0" class="mt-auto flex gap-1.5 pt-1">
-          <button v-for="action in actions" :key="action.action" type="button" :aria-label="action.label" :aria-disabled="busy ? 'true' : undefined" :class="buttonClass" class="h-11 flex-1 rounded-[10px] px-2.5 @min-[640px]/times:h-8 @min-[640px]/times:flex-none @min-[640px]/times:rounded-lg" @click="action.act">{{ action.word }}</button>
+          <button v-for="action in actions" :key="action.action" type="button" :aria-label="action.label" :aria-disabled="busy ? 'true' : undefined" :class="listButtonClass" class="h-11 flex-1 rounded-[10px] px-2.5 @min-[640px]/times:h-8 @min-[640px]/times:flex-none @min-[640px]/times:rounded-lg" @click="action.act">{{ action.word }}</button>
         </div>
         <!-- 44 px to press, 12 of them in the card's own room at the bottom, so the words stand as far from its edge as
              in any card. -->

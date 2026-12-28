@@ -99,6 +99,8 @@ use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\FailNode;
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\Fields;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\MailTrigger;
@@ -2810,7 +2812,7 @@ class DocumentationTest extends TestCase
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
         $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen'];
         $this->assertCount(24, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
@@ -2836,7 +2838,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(18, $migrations);
+        $this->assertCount(19, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -3725,7 +3727,11 @@ class DocumentationTest extends TestCase
         foreach ([
             'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.' => 'reads the box again and says in it `%s`',
             'You may not set this trigger.' => '- 403 when the gate says no (the page says `%s`)',
-            'The trigger could not be set.' => 'a 404, a 413, a 415, a fault of the server and no answer at all the page says `%s`',
+            'The trigger could not be set.' => 'For a 404, a 413 and a 415 the page says `%s`',
+            'No answer came: the trigger may have been set. This page reads it again.' => 'For a fault of the server or a proxy, and for no answer at all, it says after "Turn off" and "Watch only" `%s`',
+            'No answer came. Reading the trigger again…' => 'The question of "Turn on" says `%s` while the page reads.',
+            'No answer came, and the trigger read again does not show the change. Try it again.' => 'the question says `%s`',
+            'No answer came: the trigger may have been set. Reload the page to see it.' => 'where the box could not be read or has no such trigger any more, `%s`',
         ] as $sentence => $said) {
             $this->assertStringContainsString("'{$sentence}'", $words);
             $this->assertStringContainsString(sprintf($said, $sentence), $part);
@@ -4098,10 +4104,10 @@ class DocumentationTest extends TestCase
     {
         Gate::define('viewPlexus', fn ($user = null) => true);
         $refusal = $this->getJson('/plexus/api/runs?status=nothing')->assertStatus(422)->json('message');
-        $this->assertSame('status must be queued, running, waiting, done, failed, refused, expired or unwell.', $refusal);
+        $this->assertSame('status must be queued, running, waiting, done, done_failed_step, failed, refused, expired or unwell.', $refusal);
 
         $dashboard = $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('(`queued`, `running`, `waiting`, `done`, `failed`, `refused`, `expired` or `unwell`)', $dashboard);
+        $this->assertStringContainsString('(`queued`, `running`, `waiting`, `done`, `done_failed_step`, `failed`, `refused`, `expired` or `unwell`)', $dashboard);
         $this->assertStringContainsString('`'.$refusal.'`', $dashboard);
         $this->assertStringNotContainsString('offers `running`, `done` and `failed` only', $this->documentation());
         $this->getJson('/plexus/api/runs?status=expired')->assertOk();
@@ -5631,6 +5637,7 @@ class DocumentationTest extends TestCase
 
         foreach ([
             'It could not be renamed.',
+            'No answer came: it may have been renamed. Look at the knowledge bases before renaming it again.',
             'The answer could not be read: it may be renamed.',
             '"new" is the address of the form for a new knowledge base: choose another name.',
             'This knowledge base has been deleted since you opened it: nothing is renamed.',
@@ -5640,6 +5647,48 @@ class DocumentationTest extends TestCase
         }
         $this->assertStringContainsString($this->endedSentence('rename'), $failures);
         $this->assertStringContainsString("endedWords('rename')", $write);
+    }
+
+    // Fails without: these sentences in the guides, or in the writer that says them.
+    public function test_the_guides_say_what_the_dashboard_says_of_a_save_that_got_no_answer()
+    {
+        foreach ([
+            'docs/guides/dashboard.md' => [
+                'skills/write.ts' => ['No answer came: the skill may have been saved. Look at the skills before saving it again.'],
+                'schedules/write.ts' => ["No answer came: the time may have been saved. Look at the flow's times before saving it again."],
+                'triggerWrite.ts' => [
+                    'No answer came. Reading the times again…',
+                    'No answer came, and the times read again do not show the change. Try it again.',
+                    'No answer came: the times may have been changed. Reload the page to see them.',
+                ],
+                'flows/importFlow.ts' => ['No answer came: the flow may have been imported. Look at the flows before importing it again.'],
+                'api.ts' => ['No answer came: it may have been deleted. Press again to make sure.'],
+            ],
+            'docs/guides/knowledge.md' => [
+                'knowledge/write.ts' => [
+                    'No answer came: the knowledge base may have been saved. Look at the knowledge bases before saving it again.',
+                    'No answer came: the document may have been saved. Look at the knowledge base before saving it again.',
+                    'No answer came: the documents may have been added. Look at the knowledge base before adding them again.',
+                    'No answer came: the order may have been saved. This page reads it again.',
+                ],
+                'api.ts' => ['No answer came: it may have been deleted. Press again to make sure.'],
+            ],
+        ] as $guide => $writers) {
+            foreach ($writers as $writer => $sentences) {
+                foreach ($sentences as $sentence) {
+                    $this->assertStringContainsString($sentence, $this->page($guide));
+                    $this->assertStringContainsString($sentence, file_get_contents(__DIR__.'/../../resources/dashboard/src/'.$writer));
+                }
+            }
+        }
+
+        // The writer has both in one sentence, which chooses the name of what was recorded: each is read as it is said.
+        foreach (['overrule' => '$1', 'withdrawal' => '$2'] as $recorded => $chosen) {
+            $sentence = "No answer came: the {$recorded} may have been recorded. This page reads it again.";
+            $writer = preg_replace("/\\$\{does === 'overrule' \? '(\w+)' : '(\w+)'\}/", $chosen, file_get_contents(__DIR__.'/../../resources/dashboard/src/evaluations/overrule.ts'));
+            $this->assertStringContainsString($sentence, $this->page('docs/guides/evaluating.md'));
+            $this->assertStringContainsString($sentence, $writer);
+        }
     }
 
     public function test_the_knowledge_page_says_what_an_unread_answer_says()
@@ -5663,7 +5712,8 @@ class DocumentationTest extends TestCase
         // Fails without: the sentence of half a character in "*Leaving, and failures.*" of docs/guides/knowledge.md.
         $failures = $this->between('- *Leaving, and failures.*', "\n", 'docs/guides/knowledge.md');
 
-        $this->assertStringContainsString('"name must be valid UTF-8", "description must be valid UTF-8" or "text must be valid UTF-8", and nothing is sent', $failures);
+        $this->assertStringContainsString('"description must be valid UTF-8", "text must be valid UTF-8" or, for a document\'s name, "name must be valid UTF-8", and nothing is sent', $failures);
+        $this->assertStringContainsString('for the name of a base, new or renamed, that sentence is the rule of names, "name must be lower-case letters and digits in words joined by single hyphens, at most 64 characters"', $failures);
     }
 
     public function test_the_knowledge_page_says_what_a_404_says_is_gone_and_the_read_of_one_document()
@@ -6428,10 +6478,14 @@ class DocumentationTest extends TestCase
 
         $part = $this->between('### What waits', "\n### ", 'docs/guides/dashboard.md');
         $controller = file_get_contents(__DIR__.'/../../src/Http/Controllers/WaitsController.php');
-        foreach (['kind must be person, time or run.', 'answer must be yes or no.', 'note must be text.'] as $sentence) {
+        foreach (['answer must be yes or no.', 'note must be text.'] as $sentence) {
             $this->assertStringContainsString("'{$sentence}'", $controller);
             $this->assertStringContainsString("`{$sentence}`", $part);
         }
+        Gate::define('viewPlexus', fn ($user = null) => true);
+        $kind = $this->getJson('/plexus/api/waits?kind=other')->assertStatus(422)->json('message');
+        $this->assertSame('kind must be person, time or run.', $kind);
+        $this->assertStringContainsString("`{$kind}`", $part);
         foreach ([
             '`GET api/waits`', '`POST api/waits/{id}/answer`', '`POST api/runs/{id}/stop`', '`can.approve`', '`newest`',
             WaitsController::NO_NAME, WaitsController::NO_NAME_TO_STOP, Wait::NO_NOTE, Wait::NOT_A_PERSONS, Wait::NOT_WAITING, Overruling::NOTE_TOO_LONG, "wait must be a wait's id.",
@@ -7689,6 +7743,68 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('What it may spend is bounded where a chain budget is set', $this->page('docs/reference/run-records.md'));
     }
 
+    // Fails without: the `ended` row of the table of failures naming the type that ends a run so
+    public function test_the_failure_table_has_the_code_of_a_run_a_step_ended(): void
+    {
+        $this->assertStringContainsString('`fail`', $this->failureRow(RunFailure::ENDED));
+    }
+
+    // Fails without: the part "When a step fails" of the node types page, with its two keys and the types that show each
+    public function test_the_pages_name_the_two_settings_and_the_types_that_show_them(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $part = $this->between('## When a step fails', "\n## ", 'docs/reference/node-types.md');
+        $values = [FailureSettings::TRY_AGAIN => ['1', '2', '3'], FailureSettings::ON_FAILURE => [FailureSettings::PORT]];
+
+        foreach (FailureSettings::KEYS as $key) {
+            $this->assertSame(1, preg_match("/^\| `{$key}` \| (.+?) \| (.+?) \|/m", $part, $row), "{$key} has no row.");
+            preg_match_all('/`([a-z0-9]+)`/', $row[1], $named);
+            $this->assertSame($values[$key], $named[1], "The values of {$key}.");
+
+            $shown = array_values(array_filter($registry->types(), fn (string $type) => in_array($key, array_column(FailureSettings::form($registry->nodeType($type)), 'key'), true)));
+            preg_match_all('/`([a-z.]+)`/', $row[2], $listed);
+            sort($shown);
+            sort($listed[1]);
+            $this->assertSame($shown, $listed[1], "The types that show {$key}.");
+        }
+    }
+
+    // Fails without: the parts of run-records.md on tried and handled steps and of background-runs.md on `RunEnded`
+    public function test_the_run_records_page_says_a_done_run_can_hold_failed_steps(): void
+    {
+        $steps = $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md');
+        foreach (['failed_steps', 'tried again', 'port `'.FailureSettings::PORT.'`'] as $said) {
+            $this->assertStringContainsString($said, $steps);
+        }
+
+        $this->assertStringContainsString('failedSteps', $this->between('**The event.**', "\n### ", 'docs/guides/background-runs.md'));
+    }
+
+    // Fails without: the paragraph of extending.md on a host's own type and the two keys
+    public function test_the_extending_page_says_the_two_keys_are_taken(): void
+    {
+        $part = $this->between('**The keys of a failed step.**', "\n\n", 'docs/reference/extending.md');
+        foreach ([...FailureSettings::KEYS, 'canFail()', 'canTryAgain()'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+    }
+
+    // Fails without: the part "Going back to 0.5.9" of the installation page, with what 0.5.9 does not know
+    public function test_the_installation_page_says_what_to_take_away_before_going_back_to_0_5_9(): void
+    {
+        $part = $this->between('## Going back to 0.5.9', "\n## ", 'docs/reference/installation.md');
+        foreach ([FailNode::TYPE, ...FailureSettings::KEYS, FailureSettings::PORT] as $taken) {
+            $this->assertStringContainsString("`{$taken}`", $part);
+        }
+
+        // The application's code is named first, then the three steps in their order.
+        $at = array_map(fn (string $said) => strpos($part, $said), ['RunEnded::$failedSteps', "\n1. ", "\n2. ", "\n3. "]);
+        $this->assertNotContains(false, $at);
+        $sorted = $at;
+        sort($sorted);
+        $this->assertSame($sorted, $at);
+    }
+
     // Fails without: the pages on failures, tools, fences and background runs naming the chain's refusal
     public function test_the_documentation_names_the_chain_refusal_and_its_setting()
     {
@@ -7855,7 +7971,7 @@ class DocumentationTest extends TestCase
         // The evaluation's refusal asks nothing of the migration.
         $this->assertStringContainsString('Inside an evaluation such a start is refused all the same', $line);
 
-        $this->assertSame(1, preg_match("/RememberedTables::there\('([^']+)'/", file_get_contents(__DIR__.'/../../src/Models/Listener.php'), $key));
+        $this->assertSame(1, preg_match("/RememberedTables::tableThere\('([^']+)'/", file_get_contents(__DIR__.'/../../src/Models/Listener.php'), $key));
         $this->assertStringContainsString("`php artisan cache:forget {$key[1]}`", $line);
         $this->assertStringContainsString("`{$key[1]}`", $this->between('**The table of waits.**', "\n", 'docs/guides/settings.md'));
     }

@@ -196,11 +196,13 @@ a 529 gives `AI provider [anthropic] is overloaded.` (`Exceptions/ProviderOverlo
 a 429 `Application rate limited by AI provider [anthropic].` (`Exceptions/RateLimitedException.php:9-16`);
 the provider's body stays on the exception's `getPrevious()`, which Plexus does not read.
 `LaravelAiCaller` clamps the uncached input at zero, so a provider reporting more cache than input
-cannot lower a cost. **Tokens of steps that completed before a later step threw are not recoverable
-through public API**: the SDK keeps them on `AgentPrompt::runContext()->recordedResponse()`
-(`Gateway/RunContext.php:59-69`), but that accessor is marked `@internal` (`Prompts/AgentPrompt.php:198-206`).
-Plexus reports zero usage for a call that threw. With `maxSteps` 1 nothing is lost, since the only
-step is the one that failed.
+cannot lower a cost. **The exception carries no usage of the steps that completed before a later step
+threw.** The SDK dispatches the event `StepCompleted` with each step's response
+(`Gateway/RunContext.php`), in 1.4.0 too, the oldest version Plexus allows. `FlowAgent::turnEnded()`
+listens to it and adds the step's usage to its agent, and `LaravelAiCaller` gives that sum with the
+finish `error`. A step whose request failed is counted without tokens. An application that swaps the
+event dispatcher for a fake (`Event::fake()`) loses the count. Proved by
+`test_a_call_that_throws_in_a_later_turn_keeps_what_the_turns_before_it_cost`.
 
 ## Reasoning (thinking)
 

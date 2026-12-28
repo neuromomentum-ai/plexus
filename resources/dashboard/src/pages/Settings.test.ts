@@ -341,7 +341,7 @@ describe('the settings', () => {
 
       await save(root)
 
-      expect(root.querySelector('[role="alert"]')?.textContent).toContain(WORDS.failed)
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain(WORDS.unanswered)
       expect(root.querySelector('button[type="submit"]')!.getAttribute('aria-disabled')).toBeNull()
     })
 

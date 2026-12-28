@@ -422,6 +422,8 @@ export interface RunSummary {
   called_model: boolean
   /** True of a run closed as expired and of one still queued past its minutes (the server's clock decides): it reads Expired. */
   expired: boolean
+  /** How many of the run's steps failed and were left by their port `error`. */
+  failed_steps: number
   /** What a run that waits waits for; null of any other. Absent from an older application's reply. */
   wait?: RunListWait | null
 }
@@ -462,6 +464,8 @@ export interface RunStep {
   called: CalledRun | null
   /** Whether an evaluation's case answered in place of the called flow. */
   said: boolean
+  /** The try that followed a failed one; null of any other step, absent from an older application's reply. */
+  tried_again?: { number: number; of: number } | null
 }
 
 export interface StepTurns {
@@ -644,6 +648,8 @@ export interface Given {
   path: string
   type: 'string' | 'number' | 'integer' | 'boolean' | 'group' | 'any'
   list?: true
+  /** A row of the step's failure, which the type does not give itself. */
+  added?: true
 }
 
 /** Whether a path a node reads is known, not said or gone. */
@@ -766,7 +772,7 @@ export interface Field {
   also?: string[] | Record<string, string>
   /** Only on a `long_text` whose text is a template, which takes values. */
   template?: true
-  /** Only beside `template`: the template the node reads when the setting is left empty. */
+  /** Beside `template`, the template the node reads when the setting is left empty; on a `choice`, the value it stands on then. */
   default?: string
   /** On a `list`, `pattern` when each row is a pattern; on a `port`, the key of the `node` field whose node's ports it offers; on `returns`, the key of the flow whose fields are ticked. */
   of?: string
@@ -789,6 +795,8 @@ export interface RegistryNode {
   trigger: boolean
   calls_model: boolean
   form: Field[]
+  /** The fields of what a failed step does, those the type shows; absent from an older server. */
+  failure?: Field[]
 }
 
 /** A model whose effort the catalog names: the provider, the key it is stored at under `options`, and the values it takes. */

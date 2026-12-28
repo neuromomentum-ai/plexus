@@ -207,7 +207,7 @@ class DemoListenersTest extends TestCase
     {
         $first = Run::query()->with('flow')->orderByDesc('id')->limit(6)->get()->map(fn (Run $run) => $run->flow->slug)->all();
 
-        $this->assertSame(['fenced', 'assistant', 'assistant', 'assistant', 'assistant', 'assistant'], $first);
+        $this->assertSame(['fenced', 'morning-news', 'morning-news', 'assistant', 'assistant', 'assistant'], $first);
     }
 
     // Fails without: the demo's records and event registered by its provider under the names its flows listen to.

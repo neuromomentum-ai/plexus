@@ -2,8 +2,8 @@
 import { focusDrawn } from '../navigation'
 import { accentButtonClass, monoClass, wrapClass } from '../style'
 import { computed, ref, useId } from 'vue'
-import { failureOf, post } from '../api'
-import { activateQuestion, documentsParagraph, misfitParts, overruleLines, refusalLines, timesMisfitLines, triggerOnParagraph } from '../versions/activate'
+import { failureOf, post, UnreadAnswer } from '../api'
+import { activateQuestion, documentsParagraph, isActivation, misfitParts, overruleLines, refusalLines, timesMisfitLines, triggerOnParagraph } from '../versions/activate'
 import { callersLines } from '../versions/calls'
 import type { ActivatedVersion, Callers, DocumentsAgainst, PassedBy } from '../types'
 import { useModal } from './modal'
@@ -73,6 +73,11 @@ async function submit(): Promise<void> {
 
   try {
     const answer = await post<ActivatedVersion>(`versions/${target.value.id}/activate`, {})
+
+    // Asked before the dialog closes, so that it is said in it.
+    if (!isActivation(answer)) {
+      throw new UnreadAnswer(200)
+    }
 
     busy.value = false
     // The page moves focus to its heading once it has read again; the dialog gives none back.

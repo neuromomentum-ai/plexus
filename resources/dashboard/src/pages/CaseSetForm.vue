@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { failureOf, put } from '../api'
+import { outcomeOfSend, put } from '../api'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
 import AskedChoice from '../components/AskedChoice.vue'
 import CaseFields from '../components/CaseFields.vue'
@@ -31,6 +31,7 @@ import { sendTry, triedAbove } from '../cases/try'
 import { savedWords, setLegend } from '../cases/words'
 import { useKeptForm } from '../drafts/form'
 import { flowPageTitle, focusDrawnId, focusFirstInvalid, readAgainAfterStale, removeRowInPlace } from '../navigation'
+import { useRefusedHeading } from '../refusedHeading'
 import { useResource } from '../resource'
 import { formOfTakes, useKept as useKeptStart } from '../startFields'
 import type { CasesAnswer, FlowShown, Registry } from '../types'
@@ -90,6 +91,7 @@ const made = (): CaseForm => {
 
   return newCase([''], nodes.value ?? NO_NODES, fields, source)
 }
+const heading = useRefusedHeading()
 const outcome = ref<SaveOutcome | null>(null)
 const tried = ref<TryOutcome | null>(null)
 const busy = ref<'save' | 'try' | null>(null)
@@ -136,6 +138,7 @@ watch(
     form.value = clone(opened.value)
     outcome.value = null
     tried.value = null
+    heading.begun()
     kept.begun()
   },
   { immediate: true },
@@ -230,7 +233,7 @@ async function removeGroup(at: number): Promise<void> {
 const { summary, summaryBox, toSummary } = useRefusedSummary(
   tried,
   () => said.value.items.length,
-  (listed) => (outcome.value === null ? null : { heading: CASES.setNotSaved, intro: listed > 0 ? CASES.setThese : null, alert: alertShown(outcome.value.alert, listed), stale: outcome.value.stale }),
+  (listed) => (outcome.value === null ? null : { heading: heading.over(outcome.value, CASES.setNotSaved), intro: listed > 0 ? CASES.setThese : null, alert: alertShown(outcome.value.alert, listed), stale: outcome.value.stale }),
 )
 
 const blocked = computed(() => (waiting.value && form.value.first !== null) || (form.value.set.judge.on && (judgeUnsendable.value.model || judgeUnsendable.value.rules || judgeWaits(form.value.set.judge).length > 0)))
@@ -256,7 +259,7 @@ async function save(): Promise<void> {
 
   if (Object.keys(own_).length > 0) {
     tried.value = null
-    outcome.value = { saved: false, stamp: null, stale: false, alert: CASE_WORDS.setProblems, fields: own_ }
+    outcome.value = { saved: false, stamp: null, stale: false, lost: false, alert: CASE_WORDS.setProblems, fields: own_ }
     await toSummary()
 
     return
@@ -264,14 +267,10 @@ async function save(): Promise<void> {
 
   busy.value = 'save'
   const sent = kept.sending()
-  let result: SaveOutcome
-
-  try {
-    result = saveOutcome('set', 200, await put(`flows/${encodeURIComponent(props.slug)}/cases-set`, setBody(form.value.set, stamp.value, first ?? undefined)))
-  } catch (error) {
-    const fault = failureOf(error)
-    result = saveOutcome('set', fault.status, fault.body)
-  }
+  const result = await outcomeOfSend(
+    () => put(`flows/${encodeURIComponent(props.slug)}/cases-set`, setBody(form.value.set, stamp.value, first ?? undefined)),
+    (status, body) => saveOutcome('set', status, body),
+  )
 
   busy.value = null
 
@@ -283,6 +282,7 @@ async function save(): Promise<void> {
     return
   }
 
+  heading.refused(result)
   tried.value = null
   outcome.value = result
   await toSummary()

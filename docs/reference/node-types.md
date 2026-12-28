@@ -26,6 +26,7 @@ Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most ty
 | `tool` | `out` | no | Runs a registered tool itself, outside any model call. |
 | `subflow` | `out`, `failed`, `refused` | no | Calls another flow and goes on when its run has ended. |
 | `output` | none | no | Ends the run with text. |
+| `fail` | none | no | Ends the run as failed with its author's message. |
 
 ### `trigger.manual`
 
@@ -175,7 +176,7 @@ A template reads a field as `{{ nodes.start.fields.subject }}`, where `start` is
 
 ### `agent`
 
-Output: `text`, `structured` (the structured answer, or null), `tool_calls` and `finish`; and `turns`, how many model turns the call took of the node's `max_steps`, when the caller counted them. The caller that asks a real model counts them; a `FakeCaller` answers only what it was given, so its step has the key only when its `AgentResult` was given the count as its sixth argument, and a step stored before the count was recorded has none. The run fails if the model call ended in an error, or if `output` is set and the model neither answered in that structure nor called a tool other than the one that loads a skill: a load is not an answer (see [Skills](../guides/skills.md)). A call larger than `max_prompt_bytes` is not made, and fails the run with `size`.
+Output: `text`, `structured` (the structured answer, or null), `tool_calls` and `finish`; and `turns`, how many model turns the call took of the node's `max_steps`, when the caller counted them. The caller that asks a real model counts them; a `FakeCaller` answers only what it was given, so its step has the key only when its `AgentResult` was given the count as its sixth argument, and a step stored before the count was recorded has none. The step fails if the model call ended in an error, or if `output` is set and the model neither answered in that structure nor called a tool other than the one that loads a skill: a load is not an answer (see [Skills](../guides/skills.md)). A call larger than `max_prompt_bytes` is not made, and fails the step with `size`. [When a step fails](#when-a-step-fails) says what becomes of the run.
 
 With `stops` the node gains a port for each stop it lists, so a flow can answer these replies itself instead of failing. A reply the provider marks as a refusal (finish `content_filter`) leaves by `refused`. A reply that ended at the token limit (finish `length`) and gave neither the structure asked for nor a call of a tool other than the skill loader, or, with no `output`, gave only blank text and no such call, leaves by `cut`; one that still gave a whole structure leaves by `out`. Either leaves with the output `text` (empty) and `finish`, and `turns` when the caller counted them, and the step records its tokens and cost. A node that does not list a stop behaves as it would without `stops`. Neither port bounds a cycle.
 
@@ -214,7 +215,7 @@ The tools the model is given are the node's own `tools`, followed by those its s
 
 ### `judge`
 
-A judge asks a model whether a reply passes a rubric. It sees the text of the run's input ("The input's text:") and the reply to check. Output: `verdict` (`pass` or `fail`), `reason` and `attempt`. A model that gives no verdict fails the run, since an opinion not given is never a pass.
+A judge asks a model whether a reply passes a rubric. It sees the text of the run's input ("The input's text:") and the reply to check. Output: `verdict` (`pass` or `fail`), `reason` and `attempt`. A model that gives no verdict fails the step, since an opinion not given is never a pass (see [When a step fails](#when-a-step-fails)).
 
 A `fail` takes the `fail` port until the judge has failed `retries` times in the run; the next fail takes `exhausted`. If `feedback_for` names an agent node, that agent's next call carries its own refused turn as two messages, the prompt it was asked and the reply it gave, and is then asked a line saying the reply was not accepted and why: `That reply was not accepted: {reason} Write the reply again.` The roles alternate, as a provider requires, and the feedback is used once. The reply given back is what `subject` showed the judge, so where `subject` holds more than the reply, such as the sources it was written from, the agent gets all of that back as its reply. The judge is what lets a graph loop back to an agent.
 
@@ -231,9 +232,9 @@ A `fail` takes the `fail` port until the judge has failed `retries` times in the
 
 A classify node asks a model, in a step of its own, what a message is. Each **class** of its config is one question (a language, an intent) with a list of **labels**, each label a name and a one-sentence meaning. In one call the model first gives a one-sentence `reason`, saying what the message is, and then chooses exactly one label for every class: it is asked for the reason before the labels, since a label written before the thought is a guess that the reason then excuses. It is asked to write the reason in the language of the message itself: a reason written in English about a Lithuanian message pulled a class that reads the message's surface, its language, towards English. The wording of that sentence is the node's own, and a line of yours in `instructions` does not do the same work: it stands before the generated text, and a message that speaks of languages itself then confuses the two. The run leaves by the port named after the label chosen for the class that `route` names, so the node has one port for each label of that class and no other. Output: one key for each class holding the label chosen, and `reason`; a later node reads `{{ nodes.<id>.<class> }}`.
 
-An answer that is not one of the labels offered, written exactly, fails the run, failure `structure`, and so does an answer with no `reason`: a classification not given is an error, never a default, and there is no fallback port. A model call that ended in an error fails it with `provider`, and one larger than `max_prompt_bytes`, which is not made, with `size`.
+An answer that is not one of the labels offered, written exactly, fails the step, failure `structure`, and so does an answer with no `reason`: a classification not given is an error, never a default, and there is no fallback port. A model call that ended in an error fails it with `provider`, and one larger than `max_prompt_bytes`, which is not made, with `size`. [When a step fails](#when-a-step-fails) says what becomes of the run.
 
-`stops` works as for `agent`, and its ports come after the labels. A refusal (finish `content_filter`) leaves by `refused`. A reply that ended at the token limit (finish `length`) without a whole classification leaves by `cut`; one whose classification is whole leaves by its label. Either leaves with the output `text` (empty) and `finish`, and its tokens and cost are recorded. A label outside the ones offered, in a reply that was not cut short, still fails the run: a stop is not a fallback. A label of the routing class may not share a stop's name.
+`stops` works as for `agent`, and its ports come after the labels. A refusal (finish `content_filter`) leaves by `refused`. A reply that ended at the token limit (finish `length`) without a whole classification leaves by `cut`; one whose classification is whole leaves by its label. Either leaves with the output `text` (empty) and `finish`, and its tokens and cost are recorded. A label outside the ones offered, in a reply that was not cut short, still fails the step: a stop is not a fallback. A label of the routing class may not share a stop's name.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -449,6 +450,42 @@ Ends the run. A run's output is the output of the last node that ran, so an outp
 
 The output also holds `fixed`, true when neither `text` nor any value of `data` has a `{{`, and the run adds `ended_at`, the id of the node it ended at, and `route`; see [`fixed` and `ended_at`](../guides/evaluating.md#fixed-and-ended_at). A `data` entry named `text`, `fixed`, `ended_at` or `route` is a problem of the graph, and the file is refused: the output writes those itself.
 
+### `fail`
+
+Ends the run as failed. The run's `failure` is `ended`, its `error` is the message, and it has no output. The step itself did its work, so it carries no `failure`. A flow gives nothing back by this node (see [A flow that calls a flow](../guides/building-a-flow.md#a-flow-that-calls-a-flow)).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `message` | template | empty | What the run says went wrong. |
+
+A `message` that is no text is a problem of the graph: `message must be a template string`.
+
+## When a step fails
+
+A step whose own work can fail has two settings beside its type's, in its `config`. The dashboard draws them as the group "When this step fails", last in the step's form, with the fields "Try again" and "Then". An absent key is the default, and choosing the default in the form takes the key away.
+
+| Key | Values | Types that show it | Meaning |
+| --- | --- | --- | --- |
+| `try_again` | `1`, `2` or `3` | `agent`, `judge`, `classify`, `tool` | How many more times a failed step is tried. Absent: it is not tried again. |
+| `on_failure` | `error` | `agent`, `judge`, `classify`, `guard`, `approval`, `tool` | The failed step is left by the port `error` and the run goes on. Absent: the run ends as failed. |
+
+A trigger, a `condition`, a `delay`, an `output` and a `fail` cannot fail, and a `subflow` node already leaves by `failed` when the run it called fails, so none of them shows either setting. A key on a type that does not show it does nothing. For a node type of your application, see [Extending](extending.md#extending).
+
+**What is tried again.** A failure thrown while the step runs. In a step that calls a model, that is a provider's error (`provider`) or an answer not in the shape asked for (`structure`). A text too large to send (`size`) and any other error are not tried again. A tool's failure is tried again whatever it is, so a tool that already did part of its work does it again. An agent is asked again from its first turn, so a tool it had already called may be called again. Nothing is tried again once a wait is over. A try follows at once and starts from what the run held before the step. It is a step of its own: it counts towards `max_steps` and the run's deadline, and what it spends counts in the run's cost and budget. When the provider breaks a call off, the turns that had ended are counted with their tokens, and the turn that broke off is counted without any.
+
+**What leaves by `error`.** A failure the step's type throws while it runs, after its last try, or as it goes on after a wait: `provider`, `structure`, `size` or `node`. The next node reads `{{ nodes.<id>.failure }}`, the code, and `{{ nodes.<id>.error }}`, the message without the name of the exception's class (the class name when the message is empty), and `last` holds the same two. An approval that no one answers in time still leaves by `none`, whatever `on_failure` says.
+
+**What ends the run whatever the step's settings say.** A limit of steps or time, a model call that cannot be priced under a budget (a failed one is not tried again either), a wait that is refused or asked for a second time, a step that cannot be taken on after its wait, a wait in an evaluation that the case does not answer, a fault while Plexus writes the run, a stop, and a run that the queue gave up or that was abandoned.
+
+**The port.** `error` comes after the type's own ports and must lead somewhere. A way back through `error` alone does not end a cycle: a cycle has to pass a port that bounds it, as above. A graph that breaks a rule of the two settings is refused, with the node's id before the sentence:
+
+- `the port error is on and leads nowhere`
+- `try_again must be 1, 2 or 3`
+- `on_failure must be error`
+- `this step already has a port error of its own, so a failure cannot leave by it`
+
+A run that went on by `error` and reached its end is `done`, and `failed_steps` counts the failures it handled (see [What a run records](run-records.md#what-a-run-records)).
+
 ## What a node gives
 
 Each type says what its node puts out, by its settings, through `Node::gives()`. The dashboard's save and its live check read it to judge each path a setting reads. A run never asks: it reads a path as it always has, and a key that is not there renders as nothing.
@@ -475,6 +512,7 @@ A path below is read as `nodes.<id>.<path>`. A trigger's paths are also the run'
 | `tool` | `result` (string) | nothing more |
 | `subflow` | `run` (integer), `output` (any), `failure` (string), `error` (string) | `output` as a `group` with `output.<path>` for each thing the called version returns, where it says so |
 | `output` | `text` (string), `fixed` (boolean) | a `string` for each name of its `data` |
+| `fail` | `message` (string) | nothing more |
 
 A node may give less in one run than its row says: an agent that stopped gives `text` and `finish`, and `turns` where they were counted. The row is what a setting may read.
 

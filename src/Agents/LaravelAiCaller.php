@@ -6,6 +6,8 @@ use Illuminate\Contracts\Container\Container;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Responses\AgentResponse;
 use Laravel\Ai\Responses\Data\FinishReason;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\Data\ToolResult;
 use Laravel\Ai\Responses\StructuredAgentResponse;
 use Laravel\Ai\Tools\LoadSkill;
@@ -24,11 +26,13 @@ final class LaravelAiCaller implements Caller
         // Outside the try: a tool registered wrongly is the host's mistake, not the model's, and says so by name.
         $tools = array_map(fn (string $name) => self::notTheLoader($name, ToolNode::resolve($this->registry, $this->container, $name)), $spec->tools);
 
+        $agent = new FlowAgent($spec, $tools);
+
         try {
-            $response = (new FlowAgent($spec, $tools))->prompt($spec->prompt, provider: $spec->provider, model: $spec->model, timeout: $spec->timeout);
+            $response = $agent->prompt($spec->prompt, provider: $spec->provider, model: $spec->model, timeout: $spec->timeout);
         } catch (\Throwable $error) {
             // The node fails the step on an error finish; the engine must never see the SDK's exceptions.
-            return new AgentResult($error->getMessage(), null, [], 'error', new Usage($spec->provider ?? '', $spec->model ?? '', requested: $spec->model));
+            return new AgentResult($error->getMessage(), null, [], 'error', $this->usage($spec, $agent->used(), $agent->answeredBy()));
         }
 
         return new AgentResult(
@@ -36,18 +40,23 @@ final class LaravelAiCaller implements Caller
             $response instanceof StructuredAgentResponse && $response->structured !== [] ? $response->structured : null,
             $this->toolCalls($response, array_column($spec->skills, 'name')),
             $this->finish($response->steps->last()?->finishReason),
-            new Usage(
-                $response->meta->provider ?? $spec->provider ?? '',
-                $response->meta->model ?? $spec->model ?? '',
-                // Never below zero, so a provider that reports more cache than input cannot lower a cost.
-                input: max(0, $response->usage->uncachedInputTokens()),
-                output: $response->usage->outputTokens,
-                cacheRead: $response->usage->cacheReadInputTokens ?? 0,
-                cacheWrite: $response->usage->cacheWriteInputTokens ?? 0,
-                requested: $spec->model,
-            ),
+            $this->usage($spec, $response->usage, $response->meta),
             // One step of the SDK is one request to the model; a reply with none says no count.
             $response->steps->count() ?: null,
+        );
+    }
+
+    private function usage(AgentSpec $spec, TextUsage $used, ?Meta $answeredBy): Usage
+    {
+        return new Usage(
+            $answeredBy->provider ?? $spec->provider ?? '',
+            $answeredBy->model ?? $spec->model ?? '',
+            // Never below zero, so a provider that reports more cache than input cannot lower a cost.
+            input: max(0, $used->uncachedInputTokens()),
+            output: $used->outputTokens,
+            cacheRead: $used->cacheReadInputTokens ?? 0,
+            cacheWrite: $used->cacheWriteInputTokens ?? 0,
+            requested: $spec->model,
         );
     }
 

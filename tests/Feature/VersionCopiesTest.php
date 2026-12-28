@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Tests\Support\TwoSessions;
 use NeuroMomentum\Plexus\Tests\Support\WithoutCopiesMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\VersionCopies;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /** The table of the copies each version holds of a skill or a library base: its rows, their digests and their writers. */
 class VersionCopiesTest extends TestCase
@@ -418,6 +419,110 @@ class VersionCopiesTest extends TestCase
         $this->assertSame([25, 30], $told);
     }
 
+    /** @return list<array{string}> */
+    public static function kinds(): array
+    {
+        return [[VersionCopies::SKILL], [VersionCopies::KNOWLEDGE]];
+    }
+
+    /**
+     * Two flows whose versions hold `faq`, `FAQ` and `faq ` of the kind, and one of the other kind.
+     *
+     * @return array{support: int, sales: int, first: int, second: int, third: int} the ids of the flows and versions
+     */
+    private function heldUnderNamesAlike(string $kind): array
+    {
+        $support = Flow::create(['slug' => 'support', 'name' => 'Support'])->getKey();
+        $sales = Flow::create(['slug' => 'sales', 'name' => 'Sales'])->getKey();
+        $first = $this->storedByQuery($support, 1, null);
+        $second = $this->storedByQuery($support, 2, null);
+        $third = $this->storedByQuery($sales, 1, null);
+        $other = $kind === VersionCopies::SKILL ? VersionCopies::KNOWLEDGE : VersionCopies::SKILL;
+        $a = str_repeat('a', 64);
+        DB::table(VersionCopies::TABLE)->insert(array_map(fn (array $row) => array_combine(['version_id', 'kind', 'name', 'digest'], $row), [
+            [$third, $kind, 'faq', null],
+            [$first, $kind, 'faq ', $a],
+            [$first, $kind, 'FAQ', $a],
+            [$first, $kind, 'faq', $a],
+            [$second, $kind, 'faq', $a],
+            [$second, $other, 'faq', $a],
+        ]));
+
+        return ['support' => $support, 'sales' => $sales, 'first' => $first, 'second' => $second, 'third' => $third];
+    }
+
+    // Fails without: counted(), its grouping by the bytes of a name and its filter to exactly the names asked
+    #[DataProvider('kinds')]
+    public function test_the_copies_of_names_are_counted_by_exact_name_digest_and_flow(string $kind)
+    {
+        ['support' => $support, 'sales' => $sales] = $this->heldUnderNamesAlike($kind);
+        $a = str_repeat('a', 64);
+        $faq = [
+            ['name' => 'faq', 'digest' => null, 'flow_id' => $sales, 'flow_name' => 'Sales', 'copies' => 1],
+            ['name' => 'faq', 'digest' => $a, 'flow_id' => $support, 'flow_name' => 'Support', 'copies' => 2],
+        ];
+        $blank = ['name' => 'faq ', 'digest' => $a, 'flow_id' => $support, 'flow_name' => 'Support', 'copies' => 1];
+
+        $this->assertSame($faq, VersionCopies::counted($kind, ['faq']));
+        $this->assertSame([$faq[0], $blank, [...$blank, 'name' => 'FAQ'], $faq[1]], VersionCopies::counted($kind, ['FAQ', 'faq', 'faq ']));
+    }
+
+    // Fails without: holding() and its filter to exactly the name asked
+    #[DataProvider('kinds')]
+    public function test_the_versions_that_hold_exactly_a_name_come_with_their_flow_and_the_copys_digest(string $kind)
+    {
+        ['support' => $support, 'sales' => $sales, 'first' => $first, 'second' => $second, 'third' => $third] = $this->heldUnderNamesAlike($kind);
+        $a = str_repeat('a', 64);
+        $row = fn (int $id, int $number, int $flow, string $slug, string $name, ?string $digest) => [
+            'version' => ['id' => $id, 'number' => $number, 'hash' => hash('sha256', "query-{$number}"), 'state' => 'draft', 'flow' => ['slug' => $slug, 'name' => $name]],
+            'flow_id' => $flow,
+            'digest' => $digest,
+        ];
+
+        $this->assertSame([
+            $row($third, 1, $sales, 'sales', 'Sales', null),
+            $row($second, 2, $support, 'support', 'Support', $a),
+            $row($first, 1, $support, 'support', 'Support', $a),
+        ], VersionCopies::holding($kind, 'faq'));
+        $this->assertSame([$row($first, 1, $support, 'support', 'Support', $a)], VersionCopies::holding($kind, 'faq '));
+    }
+
+    // Fails without: the usort in holding(), by the flow's name and slug as bytes and then the number downwards
+    public function test_the_versions_that_hold_a_name_come_by_flow_name_then_slug_then_the_newest_first()
+    {
+        // Made in an order that is none of the three.
+        $flows = [['apple', 'apple'], ['same-b', 'Same'], ['zebra', 'Zebra'], ['same-a', 'Same']];
+        $made = [];
+        foreach ($flows as [$slug, $name]) {
+            $made[$slug] = Flow::create(['slug' => $slug, 'name' => $name])->getKey();
+        }
+        $versions = [['apple', 1], ['same-b', 1], ['zebra', 1], ['same-a', 1], ['same-a', 2]];
+        foreach ($versions as [$slug, $number]) {
+            DB::table(VersionCopies::TABLE)->insert(['version_id' => $this->storedByQuery($made[$slug], $number, null), 'kind' => VersionCopies::SKILL, 'name' => 'faq', 'digest' => null]);
+        }
+
+        $this->assertSame(
+            [['same-a', 2], ['same-a', 1], ['same-b', 1], ['zebra', 1], ['apple', 1]],
+            // `Same` and `Zebra` before `apple`: capitals come first byte by byte, whatever a database's collation says.
+            array_map(fn (array $copy) => [$copy['version']['flow']['slug'], $copy['version']['number']], VersionCopies::holding(VersionCopies::SKILL, 'faq')),
+        );
+    }
+
+    // Fails without: the here() check in counted() and in holding(), and the answer to no names before it
+    public function test_with_no_table_no_copy_is_found_and_no_names_ask_nothing()
+    {
+        $found = $this->withoutCopiesMigration(fn () => [
+            VersionCopies::counted(VersionCopies::SKILL, ['faq']),
+            VersionCopies::holding(VersionCopies::SKILL, 'faq'),
+        ]);
+        $this->assertSame([[], []], $found);
+
+        $seen = [];
+        $this->listenToTheTable($seen);
+        $this->assertSame([], VersionCopies::counted(VersionCopies::SKILL, []));
+        $this->assertSame([], $seen);
+    }
+
     // A pin: a run and the schedule's tick neither read nor write the table (tried by asking VersionCopies::here() in
     // Plexus::run() and in plexus:schedule: even that schema question names the table, and is seen)
     public function test_with_no_table_a_run_is_played_and_a_schedule_tick_passes()
@@ -439,5 +544,20 @@ class VersionCopiesTest extends TestCase
 
         $this->assertSame('done', $status);
         $this->assertSame([], $seen);
+    }
+
+    // Fails without: VersionCopies::none(), add() and said(), by which the skills' and the bases' pages count holders.
+    public function test_holders_are_counted_and_said_under_the_key_a_page_answers()
+    {
+        $held = VersionCopies::none();
+        $this->assertSame(['versions' => 0, 'flows' => [], 'differing' => 0], $held);
+
+        VersionCopies::add($held, false, 2, 7, 'Old name');
+        VersionCopies::add($held, true, 3, 7, 'News');
+        $this->assertSame(['versions' => 5, 'flows' => [7 => 'News'], 'differing' => 3], $held);
+        $this->assertSame(['versions' => 5, 'flows' => 1, 'flow' => 'News', 'behind' => 3], VersionCopies::said($held, 'behind'));
+
+        VersionCopies::add($held, false, 1, 8, 'Other');
+        $this->assertSame(['versions' => 6, 'flows' => 2, 'flow' => null, 'behind' => 3], VersionCopies::said($held, 'behind'));
     }
 }

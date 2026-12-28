@@ -133,6 +133,15 @@ class NodeGivesEverythingTest extends TestCase
         $this->assertGiven($this->node('output'), $output, $this->node('output')->run($output, $this->context('reply')), '');
     }
 
+    // Fails without: FailNode::gives() naming its message.
+    public function test_a_step_that_ends_the_run_gives_its_message()
+    {
+        $fail = $this->node('fail');
+        $config = ['message' => 'No news about {{ input.text }}.'];
+
+        $this->assertGiven($fail, $config, $fail->run($config, $this->context('give_up')), '');
+    }
+
     // Fails without: SubflowNode::gives() naming the run, its output, its failure and its error.
     public function test_a_sub_flow_node_gives_what_it_puts_out_by_every_port()
     {

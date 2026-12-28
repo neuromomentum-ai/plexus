@@ -1,7 +1,7 @@
 /** The words of "What changed" on a flow's versions page, apart from the page so each is tested alone. */
 import { edgeKeys, nodeIds } from '../graph/shape'
 import type { Comparison, ListedVersion, SettingChange, SkillChange } from '../types'
-import { given, has } from '../plain'
+import { capital, given, has } from '../plain'
 import { andList, count, figure } from '../format'
 import { GONE } from './calls'
 
@@ -43,8 +43,6 @@ export function documentsChanged(knowledge: Comparison['knowledge']): number {
 
   return n
 }
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** "2 nodes added, 1 changed": the noun on the first part of a kind only, singular when its count is 1. */
 function kind(one: string, many: string, parts: [number, string][]): string[] {

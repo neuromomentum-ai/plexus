@@ -2,7 +2,6 @@
 
 namespace NeuroMomentum\Plexus\Knowledge;
 
-use Carbon\CarbonInterface;
 use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -13,7 +12,9 @@ use NeuroMomentum\Plexus\Models\KnowledgeChange;
 use NeuroMomentum\Plexus\Models\KnowledgeDocument;
 use NeuroMomentum\Plexus\Skills\Library as Skills;
 use NeuroMomentum\Plexus\Support\Lengths;
+use NeuroMomentum\Plexus\Support\SaveTime;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
+use NeuroMomentum\Plexus\Support\UtcSeconds;
 use Throwable;
 
 /**
@@ -253,7 +254,7 @@ class KnowledgeLibrary
                 throw new KnowledgeRefused('stale', [], self::STALE_BASE);
             }
 
-            $this->stamped($base, ['description' => self::described($description), 'author' => $author], $this->latestLocked($base));
+            SaveTime::save($base, ['description' => self::described($description), 'author' => $author], $this->latestLocked($base));
 
             return $base;
         });
@@ -306,7 +307,7 @@ class KnowledgeLibrary
 
             $old = (string) $row->name;
             try {
-                $this->stamped($row, ['name' => $name, 'author' => $author], $this->latestLocked($row));
+                SaveTime::save($row, ['name' => $name, 'author' => $author], $this->latestLocked($row));
             } catch (UniqueConstraintViolationException) {
                 // Another request took the name between the read and the update.
                 throw new KnowledgeRefused('taken', [], self::BASE_TAKEN);
@@ -416,7 +417,7 @@ class KnowledgeLibrary
                 $new->save();
                 $added[] = $new;
             }
-            $this->stamped($row, ['author' => $author], $latest);
+            SaveTime::save($row, ['author' => $author], $latest);
 
             return $added;
         });
@@ -447,7 +448,7 @@ class KnowledgeLibrary
             }
 
             $stored = self::text($text);
-            $this->stamped($document, ['name' => $name, 'text' => $stored, 'bytes' => strlen($stored), 'author' => $author], $this->latestLocked($row));
+            SaveTime::save($document, ['name' => $name, 'text' => $stored, 'bytes' => strlen($stored), 'author' => $author], $this->latestLocked($row));
 
             return $document;
         });
@@ -473,7 +474,7 @@ class KnowledgeLibrary
             // Read before the delete: the base's new stamp is later than the deleted document's too.
             $latest = $this->latestLocked($row);
             $document->delete();
-            $this->stamped($row, ['author' => $author], $latest);
+            SaveTime::save($row, ['author' => $author], $latest);
             $this->recorded(KnowledgeChange::DELETE_DOCUMENT, (string) $row->name, (string) $document->name);
         });
     }
@@ -515,7 +516,7 @@ class KnowledgeLibrary
                 // Through the base query builder: a document's own stamp does not move when its place does.
                 KnowledgeDocument::query()->toBase()->where('id', $id)->update(['position' => $position]);
             }
-            $this->stamped($row, ['author' => $author], $this->latestLocked($row));
+            SaveTime::save($row, ['author' => $author], $this->latestLocked($row));
 
             return $row;
         });
@@ -533,11 +534,7 @@ class KnowledgeLibrary
     /** When the row was saved last, in seconds since the epoch, which is all the column holds; null when it cannot be read. */
     public static function stamp(KnowledgeBase|KnowledgeDocument $row): ?int
     {
-        try {
-            return $row->updated_at?->getTimestamp();
-        } catch (Throwable) {
-            return null;
-        }
+        return SaveTime::of($row);
     }
 
     /**
@@ -551,15 +548,6 @@ class KnowledgeLibrary
         $stamps = array_filter(array_map(self::stamp(...), [$row, ...$documents]), 'is_int');
 
         return $stamps === [] ? null : max($stamps);
-    }
-
-    /**
-     * The time a write stores: the clock's, or the stored one plus a second when the clock's is not after it. The column
-     * holds seconds, so the stored time must strictly increase or a page that read it would pass the stamp check.
-     */
-    private static function after(CarbonInterface $now, ?int $stored): CarbonInterface
-    {
-        return $stored !== null && $now->getTimestamp() <= $stored ? $now->copy()->setTimestamp($stored + 1) : $now;
     }
 
     /**
@@ -587,22 +575,6 @@ class KnowledgeLibrary
         $documents = KnowledgeDocument::query()->where('base_id', $base->getKey())->lockForUpdate()->get(['id', 'updated_at']);
 
         return self::latestStamp($base, $documents->all());
-    }
-
-    /**
-     * Fills the row and saves it under a stamp later than $latest, the latest stamp of its base and the base's documents,
-     * so the row's own stamp and the base's latest strictly increase.
-     */
-    private function stamped(KnowledgeBase|KnowledgeDocument $row, array $values, ?int $latest): void
-    {
-        if (self::stamp($row) === null) {
-            // A stored time that cannot be read is none: the write goes over it, and Eloquent never compares the new
-            // time with it, which would throw.
-            $row->setRawAttributes(['updated_at' => null] + $row->getAttributes(), true);
-        }
-        $row->fill($values);
-        $row->setUpdatedAt(self::after($row->freshTimestamp(), $latest));
-        $row->save();
     }
 
     /**
@@ -879,9 +851,9 @@ class KnowledgeLibrary
     {
         $author = $row->author;
         $latest = self::stamp($row);
-        $times = [self::stampOf($row)];
+        $times = [SaveTime::spelled($row)];
         foreach ($documents as $document) {
-            $times[] = self::stampOf($document);
+            $times[] = SaveTime::spelled($document);
             $stamp = self::stamp($document);
             if ($stamp !== null && ($latest === null || $stamp > $latest)) {
                 $latest = $stamp;
@@ -890,16 +862,6 @@ class KnowledgeLibrary
         }
 
         return [$author === null ? null : Skills::text((string) $author), self::latest($times)];
-    }
-
-    /** @return ?string the row's updated_at as read from it, or null when it cannot be read */
-    private static function stampOf(KnowledgeBase|KnowledgeDocument $row): ?string
-    {
-        try {
-            return $row->updated_at?->copy()->utc()->toIso8601String();
-        } catch (Throwable) {
-            return null;
-        }
     }
 
     /**
@@ -922,6 +884,6 @@ class KnowledgeLibrary
             }
         }
 
-        return $latest?->copy()->utc()->toIso8601String();
+        return UtcSeconds::withOffset($latest);
     }
 }

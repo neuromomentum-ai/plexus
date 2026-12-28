@@ -78,11 +78,10 @@ class SchedulesController
 
         // The sentences of the setting's own check, each under its field with the place taken off its front.
         $problems = [];
-        foreach (Settings::problems(['schedules' => [$entry]]) as $sentence) {
-            foreach (['cron', 'timezone'] as $field) {
-                if (str_starts_with($sentence, "settings.schedules.0.{$field} ")) {
-                    $problems[$field][] = substr($sentence, strlen('settings.schedules.0.'));
-                }
+        foreach (Settings::faults(['schedules' => [$entry]]) as ['at' => $at, 'sentence' => $sentence]) {
+            $field = $at[2] ?? null;
+            if ($field === 'cron' || $field === 'timezone') {
+                $problems[$field][] = substr($sentence, strlen('settings.schedules.0.'));
             }
         }
 

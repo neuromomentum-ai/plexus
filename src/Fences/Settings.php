@@ -29,43 +29,62 @@ final class Settings
     /** @return list<string> every fault, none when the settings are sound */
     public static function problems(array $settings): array
     {
-        $problems = [];
+        return array_column(self::faults($settings), 'sentence');
+    }
+
+    /**
+     * Every fault with its place: the keys and indexes that lead to it, as ['limits', 0, 'max'].
+     *
+     * @return list<array{at: list<string|int>, sentence: string}>
+     */
+    public static function faults(array $settings): array
+    {
+        $faults = [];
 
         foreach (array_keys($settings) as $key) {
             if (! in_array($key, self::KEYS, true)) {
-                $problems[] = "settings.{$key} is not a known key";
+                $faults[] = self::fault([$key], 'is not a known key');
             }
         }
 
         if (array_key_exists('limits', $settings)) {
-            array_push($problems, ...self::limits($settings['limits']));
+            array_push($faults, ...self::limits($settings['limits']));
         }
         if (array_key_exists('budget', $settings)) {
-            array_push($problems, ...self::budget($settings['budget']));
+            array_push($faults, ...self::budget($settings['budget']));
         }
         if (array_key_exists('chain_budget', $settings) && ! self::aboveNothing($settings['chain_budget'])) {
-            $problems[] = 'settings.chain_budget must be a number above 0';
+            $faults[] = self::fault(['chain_budget'], 'must be a number above 0');
         }
         if (array_key_exists('breaker', $settings)) {
-            array_push($problems, ...self::breaker($settings['breaker']));
+            array_push($faults, ...self::breaker($settings['breaker']));
         }
         if (array_key_exists('time_limit', $settings)) {
             $limit = $settings['time_limit'];
             if (! is_int($limit) || $limit < 1 || $limit > 600) {
-                $problems[] = 'settings.time_limit must be an integer from 1 to 600';
+                $faults[] = self::fault(['time_limit'], 'must be an integer from 1 to 600');
             }
         }
         if (array_key_exists('schedules', $settings)) {
-            array_push($problems, ...self::schedules($settings['schedules']));
+            array_push($faults, ...self::schedules($settings['schedules']));
         }
         if (array_key_exists('refused', $settings)) {
-            array_push($problems, ...self::refused($settings['refused']));
+            array_push($faults, ...self::refused($settings['refused']));
         }
         if (array_key_exists('trigger', $settings)) {
-            array_push($problems, ...self::trigger($settings['trigger']));
+            array_push($faults, ...self::trigger($settings['trigger']));
         }
 
-        return $problems;
+        return $faults;
+    }
+
+    /**
+     * @param  list<string|int>  $at
+     * @return array{at: list<string|int>, sentence: string}
+     */
+    private static function fault(array $at, string $wrong): array
+    {
+        return ['at' => $at, 'sentence' => 'settings.'.implode('.', $at)." {$wrong}"];
     }
 
     /**
@@ -77,89 +96,90 @@ final class Settings
         return Json::objectsAt($settings ?? [], Flow::JSON_MAPS['settings']);
     }
 
+    /** @return list<array{at: list<string|int>, sentence: string}> */
     private static function schedules(mixed $schedules): array
     {
         if (! is_array($schedules) || ! array_is_list($schedules)) {
-            return ['settings.schedules must be a list'];
+            return [self::fault(['schedules'], 'must be a list')];
         }
         if (count($schedules) > self::MAX_SCHEDULES) {
-            return ['settings.schedules must hold at most '.self::MAX_SCHEDULES.' entries'];
+            return [self::fault(['schedules'], 'must hold at most '.self::MAX_SCHEDULES.' entries')];
         }
 
-        $problems = [];
+        $faults = [];
         $names = [];
         foreach ($schedules as $index => $entry) {
-            $at = "settings.schedules.{$index}";
+            $at = ['schedules', $index];
             // [] is what {} reads as: an object that lacks all five.
             if (! is_array($entry) || ($entry !== [] && array_is_list($entry))) {
-                $problems[] = "{$at} must be an object";
+                $faults[] = self::fault($at, 'must be an object');
 
                 continue;
             }
             foreach (array_keys($entry) as $key) {
                 if (! in_array($key, self::SCHEDULE_KEYS, true)) {
-                    $problems[] = "{$at}.{$key} is not a known key";
+                    $faults[] = self::fault([...$at, $key], 'is not a known key');
                 }
             }
 
             $name = $entry['name'] ?? null;
             if (! is_string($name) || preg_match(self::SCHEDULE_NAME, $name) !== 1) {
-                $problems[] = "{$at}.name must be 1 to 64 letters, digits, - or _";
+                $faults[] = self::fault([...$at, 'name'], 'must be 1 to 64 letters, digits, - or _');
             } elseif (isset($names[strtolower($name)])) {
-                $problems[] = "{$at}.name is already the name of settings.schedules.{$names[strtolower($name)]}, whatever the case of its letters";
+                $faults[] = self::fault([...$at, 'name'], "is already the name of settings.schedules.{$names[strtolower($name)]}, whatever the case of its letters");
             } else {
                 $names[strtolower($name)] = $index;
             }
 
-            foreach (($entry['on'] ?? null) === false ? self::texts($entry) : self::times($entry) as $problem) {
-                $problems[] = "{$at}.{$problem}";
+            foreach (($entry['on'] ?? null) === false ? self::texts($entry) : self::times($entry) as [$field, $wrong]) {
+                $faults[] = self::fault([...$at, $field], $wrong);
             }
 
             $input = $entry['input'] ?? null;
             if (! is_array($input) || ($input !== [] && array_is_list($input))) {
-                $problems[] = "{$at}.input must be an object";
+                $faults[] = self::fault([...$at, 'input'], 'must be an object');
             }
 
             if (! is_bool($entry['on'] ?? null)) {
-                $problems[] = "{$at}.on must be true or false";
+                $faults[] = self::fault([...$at, 'on'], 'must be true or false');
             }
         }
 
-        return $problems;
+        return $faults;
     }
 
-    /** @return list<string> what keeps this host from reading the expression and the timezone of an entry */
+    /** @return list<array{0: string, 1: string}> by field, what keeps this host from reading the expression and the timezone of an entry */
     private static function times(array $entry): array
     {
-        $problems = [];
+        $faults = [];
 
         $cron = $entry['cron'] ?? null;
         if (! is_string($cron) || mb_strlen($cron, 'UTF-8') > self::MAX_TEXT || preg_match('/\A\S+(?: \S+){4}\z/', $cron) !== 1) {
-            $problems[] = 'cron must be five fields with one space between them, at most '.self::MAX_TEXT.' characters';
+            $faults[] = ['cron', 'must be five fields with one space between them, at most '.self::MAX_TEXT.' characters'];
         } elseif (! self::accepts($cron)) {
-            $problems[] = 'cron is not a cron expression the cron library accepts';
+            $faults[] = ['cron', 'is not a cron expression the cron library accepts'];
         }
 
         $zone = $entry['timezone'] ?? null;
         if (! is_string($zone) || ! in_array($zone, \DateTimeZone::listIdentifiers(), true)) {
-            $problems[] = 'timezone must be a timezone identifier, as Europe/Vilnius or UTC';
+            $faults[] = ['timezone', 'must be a timezone identifier, as Europe/Vilnius or UTC'];
         }
 
-        return $problems;
+        return $faults;
     }
 
-    /** @return list<string> what is wrong in `cron` and `timezone` of an off entry, which this host need not read */
+    /** @return list<array{0: string, 1: string}> by field, what is wrong in `cron` and `timezone` of an off entry, which this host need not read */
     private static function texts(array $entry): array
     {
-        $problems = [];
+        $faults = [];
         foreach (['cron', 'timezone'] as $key) {
             $text = $entry[$key] ?? null;
             if (! is_string($text) || ! mb_check_encoding($text, 'UTF-8') || mb_strlen($text, 'UTF-8') > self::MAX_TEXT) {
-                $problems[] = "{$key} must be a UTF-8 string of at most ".self::MAX_TEXT.' characters';
+                $faults[] = [$key, 'must be a UTF-8 string of at most '.self::MAX_TEXT.' characters'];
             }
         }
 
-        return $problems;
+        return $faults;
     }
 
     /** Whatever the library throws, not only its own exception, is "not accepted". */
@@ -174,37 +194,38 @@ final class Settings
         }
     }
 
+    /** @return list<array{at: list<string|int>, sentence: string}> */
     private static function limits(mixed $limits): array
     {
         if (! is_array($limits) || ! array_is_list($limits)) {
-            return ['settings.limits must be a list'];
+            return [self::fault(['limits'], 'must be a list')];
         }
 
-        $problems = [];
+        $faults = [];
         foreach ($limits as $index => $limit) {
-            $at = "settings.limits.{$index}";
+            $at = ['limits', $index];
             if (! is_array($limit)) {
-                $problems[] = "{$at} must be an object";
+                $faults[] = self::fault($at, 'must be an object');
 
                 continue;
             }
             if (! is_string($limit['name'] ?? null) || $limit['name'] === '') {
-                $problems[] = "{$at}.name must be a non-empty string";
+                $faults[] = self::fault([...$at, 'name'], 'must be a non-empty string');
             }
             foreach (['max', 'per_hours'] as $key) {
                 if (! is_int($limit[$key] ?? null) || $limit[$key] < 1) {
-                    $problems[] = "{$at}.{$key} must be an integer of at least 1";
+                    $faults[] = self::fault([...$at, $key], 'must be an integer of at least 1');
                 }
             }
             if (! in_array($limit['by'] ?? null, ['caller', 'thread'], true)) {
-                $problems[] = "{$at}.by must be caller or thread";
+                $faults[] = self::fault([...$at, 'by'], 'must be caller or thread');
             }
             if (isset($limit['tag']) && ! is_string($limit['tag'])) {
-                $problems[] = "{$at}.tag must be a string";
+                $faults[] = self::fault([...$at, 'tag'], 'must be a string');
             }
         }
 
-        return $problems;
+        return $faults;
     }
 
     /** Whether a value is a number above 0: an int or a float, never a string of one. */
@@ -213,80 +234,84 @@ final class Settings
         return (is_int($value) || is_float($value)) && $value > 0;
     }
 
+    /** @return list<array{at: list<string|int>, sentence: string}> */
     private static function budget(mixed $budget): array
     {
         if (! is_array($budget)) {
-            return ['settings.budget must be an object'];
+            return [self::fault(['budget'], 'must be an object')];
         }
 
-        $problems = [];
+        $faults = [];
         foreach (['day', 'month', 'usd_rate'] as $key) {
             $value = $budget[$key] ?? null;
             if (! self::aboveNothing($value)) {
-                $problems[] = "settings.budget.{$key} must be a number above 0";
+                $faults[] = self::fault(['budget', $key], 'must be a number above 0');
             }
         }
         if (! is_string($budget['currency'] ?? null) || $budget['currency'] === '') {
-            $problems[] = 'settings.budget.currency must be a non-empty string';
+            $faults[] = self::fault(['budget', 'currency'], 'must be a non-empty string');
         }
 
-        return $problems;
+        return $faults;
     }
 
+    /** @return list<array{at: list<string|int>, sentence: string}> */
     private static function breaker(mixed $breaker): array
     {
         if (! is_array($breaker)) {
-            return ['settings.breaker must be an object'];
+            return [self::fault(['breaker'], 'must be an object')];
         }
 
-        $problems = [];
+        $faults = [];
         foreach (['failures', 'window_minutes', 'rest_minutes'] as $key) {
             if (! is_int($breaker[$key] ?? null) || $breaker[$key] < 1) {
-                $problems[] = "settings.breaker.{$key} must be an integer of at least 1";
+                $faults[] = self::fault(['breaker', $key], 'must be an integer of at least 1');
             }
         }
 
-        return $problems;
+        return $faults;
     }
 
+    /** @return list<array{at: list<string|int>, sentence: string}> */
     private static function refused(mixed $refused): array
     {
         if (! is_array($refused)) {
-            return ['settings.refused must be an object'];
+            return [self::fault(['refused'], 'must be an object')];
         }
 
-        $problems = [];
+        $faults = [];
         foreach ($refused as $reason => $text) {
             if (! in_array($reason, self::REASONS, true)) {
-                $problems[] = "settings.refused.{$reason} is not a known reason";
+                $faults[] = self::fault(['refused', $reason], 'is not a known reason');
             } elseif (! is_string($text)) {
-                $problems[] = "settings.refused.{$reason} must be a string";
+                $faults[] = self::fault(['refused', $reason], 'must be a string');
             }
         }
 
-        return $problems;
+        return $faults;
     }
 
+    /** @return list<array{at: list<string|int>, sentence: string}> */
     private static function trigger(mixed $trigger): array
     {
         // [] is what {} reads as: an object that lacks both.
         if (! is_array($trigger) || ($trigger !== [] && array_is_list($trigger))) {
-            return ['settings.trigger must be an object'];
+            return [self::fault(['trigger'], 'must be an object')];
         }
 
-        $problems = [];
+        $faults = [];
         foreach (array_keys($trigger) as $key) {
             if (! in_array($key, self::TRIGGER_KEYS, true)) {
-                $problems[] = "settings.trigger.{$key} is not a known key";
+                $faults[] = self::fault(['trigger', $key], 'is not a known key');
             }
         }
         if (! is_string($trigger['listens'] ?? null) || preg_match('/\A[0-9a-f]{64}\z/', $trigger['listens']) !== 1) {
-            $problems[] = 'settings.trigger.listens must be 64 hexadecimal characters';
+            $faults[] = self::fault(['trigger', 'listens'], 'must be 64 hexadecimal characters');
         }
         if (! in_array($trigger['mode'] ?? null, Mode::ALL, true)) {
-            $problems[] = 'settings.trigger.mode must be on, off or trial';
+            $faults[] = self::fault(['trigger', 'mode'], 'must be on, off or trial');
         }
 
-        return $problems;
+        return $faults;
     }
 }

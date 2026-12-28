@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
@@ -397,5 +398,44 @@ class BudgetTest extends TestCase
         $run->steps()->create(['sequence' => 3, 'node_id' => 'decide', 'type' => 'agent', 'model' => 'unpriced-model', 'cost_usd' => null, 'started_at' => $today->copy()->addHours(8)]);
 
         $this->assertTrue(Spend::partial($version->flow, $today));
+    }
+
+    // Fails without: `$budget['usd_rate']` and `$budget[$period]` read as stored in Fences::budget, the day before the month
+    public function test_an_odd_stored_budget_is_read_as_it_is_by_the_fence(): void
+    {
+        $this->travelTo(now('UTC')->startOfDay()->addHours(12));
+        $version = $this->imported($this->budget());
+        $this->spent($version, 1.0);
+        $under = function (array $budget) use ($version) {
+            // Past the model, which refuses such settings on save.
+            DB::table('plexus_flows')->where('id', $version->flow_id)->update(['settings' => json_encode(['budget' => $budget])]);
+            $version->flow->refresh();
+
+            return $this->check($version);
+        };
+
+        $this->assertNull($under($this->budget(['usd_rate' => '0.9'])));
+        $this->assertSame('day', $under($this->budget(['usd_rate' => '1.0']))->period);
+        $this->assertNull($under($this->budget(['usd_rate' => 0])));
+        $this->assertNull($under($this->budget(['usd_rate' => -1])));
+        $this->assertSame('day', $under($this->budget(['usd_rate' => 0, 'day' => 0]))->period);
+        $this->assertSame('day', $under($this->budget(['usd_rate' => -1, 'day' => -1]))->period);
+        // A full day ends the check before the missing month is read.
+        $this->assertSame('day', $under(['day' => 1, 'usd_rate' => 1])->period);
+
+        $this->assertThrows(fn () => $under(['day' => 5, 'usd_rate' => 1]), \ErrorException::class);
+        // Nor is a missing rate passed over.
+        $this->assertThrows(fn () => $under(['day' => 5, 'month' => 50]), \ErrorException::class);
+    }
+
+    // Fails without: Spend::startOf(), the UTC day and month of the instant given, whatever its own zone
+    public function test_the_day_and_the_month_begin_in_utc_whatever_the_instants_zone(): void
+    {
+        // 23:30 UTC on the last day of the year, already the next year in Vilnius.
+        $now = Carbon::parse('2027-01-01 01:30:00', 'Europe/Vilnius');
+
+        $this->assertSame('2026-12-31T00:00:00+00:00', Spend::startOf('day', $now)->toIso8601String());
+        $this->assertSame('2026-12-01T00:00:00+00:00', Spend::startOf('month', $now)->toIso8601String());
+        $this->assertSame('2027-01-01T01:30:00+02:00', $now->toIso8601String());
     }
 }

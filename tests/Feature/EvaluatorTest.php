@@ -486,6 +486,20 @@ class EvaluatorTest extends TestCase
         $this->assertStringNotContainsString('data', $fake->specs[2]->prompt);
     }
 
+    // Fails without: the sentence in place of an empty error as the reason of a play
+    public function test_a_play_ended_by_fail_with_no_message_says_that_none_was_recorded()
+    {
+        $file = json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true);
+        $file['version']['graph']['nodes'] = array_map(fn (array $node) => $node['type'] === 'output' ? ['id' => $node['id'], 'type' => 'fail'] : $node, $file['version']['graph']['nodes']);
+        $this->version = $this->app->make(Plexus::class)->import($file);
+        $this->only($this->cases()['cases'][1]);
+        $this->fake($this->decide('answer', 'Hello.'));
+
+        $result = $this->play()->results()->sole();
+
+        $this->assertSame(['error', 'No error was recorded.', ''], [$result->result, $result->why, Run::sole()->error]);
+    }
+
     public function test_a_failed_run_is_an_error_and_the_later_turns_are_not_played()
     {
         $this->only($this->cases()['cases'][1], self::JUDGE);

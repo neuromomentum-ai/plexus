@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\Resources\SettingsResource;
 use NeuroMomentum\Plexus\Dashboard\SettingsWriting;
+use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Support\Options;
 
 /**
@@ -24,18 +25,7 @@ class SettingsController
     /** The changes of the settings, fifty to a page, newest first; every reader may read them. */
     public function changes(Request $request, SettingsResource $resource): JsonResponse
     {
-        $given = $request->query('page');
-        $page = 1;
-        if ($given !== null && $given !== '') {
-            $digits = is_string($given) ? ltrim($given, '0') : '';
-            if (! is_string($given) || ! ctype_digit($given) || $digits === '') {
-                return response()->json(['message' => 'page must be a whole number of 1 or more.'], 422);
-            }
-            // Past any page that could hold a row, yet an offset that stays an integer.
-            $page = strlen($digits) > 9 ? 999999999 : (int) $digits;
-        }
-
-        return response()->json($resource->changes($page));
+        return ListParameters::paged($request, fn (int $page): array => $resource->changes($page));
     }
 
     /**

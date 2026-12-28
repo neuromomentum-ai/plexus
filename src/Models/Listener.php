@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\RememberedTables;
-use Throwable;
 
 /** One row for a flow whose active version listens to a record, an event, a flow's end or a mail, and a count of its firings in trial. */
 final class Listener extends Model
@@ -47,15 +46,7 @@ final class Listener extends Model
      */
     public static function tableThere(): bool
     {
-        return RememberedTables::there('plexus:listeners-table', function () {
-            try {
-                return self::inSchema();
-            } catch (Throwable $e) {
-                report($e);
-
-                return false;
-            }
-        });
+        return RememberedTables::tableThere('plexus:listeners-table', self::class);
     }
 
     /** Whether the schema holds the table, asked at each call. What the database throws goes out. */

@@ -171,7 +171,7 @@ final class Options
         // A check that already answered no is not asked, nor reported, twice. A table seen once is remembered in the
         // cache, so later requests do not ask the schema.
         return $this->optionsThere ??= $this->migrated !== false
-            && RememberedTables::there('plexus:options-table', fn () => $this->has(fn ($schema) => $schema->hasTable((new Option)->getTable())));
+            && RememberedTables::tableThere('plexus:options-table', Option::class);
     }
 
     private function tablesThere(): bool

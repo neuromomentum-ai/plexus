@@ -1,6 +1,6 @@
 import { createApp, defineComponent, nextTick, ref, type Ref } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
-import { controlIn, flowPageTitle, focusAfter, focusControlAfter, focusFirstInvalid, firstInvalid, focusHeading, frameOf, inPlace, leaveQuestion, markOf, onlyPlayChanged, pageTitle, pagesAround, pageTo, readAgainAfterStale, scrollFor, scrollToControl, focusDrawn, focusDrawnId, focusFirstProblem, walkToolbar, useMedia } from './navigation'
+import { controlIn, flowPageTitle, focusAfter, focusControlAfter, focusFirstInvalid, firstInvalid, focusHeading, frameOf, inPlace, leaveQuestion, markOf, onlyPlayChanged, pageTitle, pagesAround, pageTo, readAgainAfterStale, scrollFor, scrollToControl, focusDrawn, focusDrawnId, focusFirstProblem, walkToolbar, useMedia, evaluationsPlace } from './navigation'
 
 describe('leaveQuestion', () => {
   it("asks, with the version's number, when something is edited and the page is not going on by its own", () => {
@@ -545,4 +545,10 @@ describe('useMedia', () => {
 
     window.matchMedia = original
   })
+})
+
+// Fails without: the query left out where no flow is chosen, which would ask for the evaluations of a flow with no name.
+it('leads to the evaluations of one flow, or to all of them where none is given', () => {
+  expect(evaluationsPlace('thanks')).toEqual({ name: 'evaluations', query: { flow: 'thanks' } })
+  expect(evaluationsPlace('')).toEqual({ name: 'evaluations', query: {} })
 })

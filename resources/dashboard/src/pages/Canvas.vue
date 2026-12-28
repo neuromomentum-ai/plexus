@@ -78,7 +78,7 @@ import type { Entry } from '../graph/history'
 import { menuName, nodeMenu, type CanvasAction, type CloseHow, type MenuRequest, type NodeAction, type Reader } from '../graph/menus'
 import { pastedInto } from '../graph/paste'
 import { missing, place, placeAdded, tidy } from '../graph/place'
-import { layoutWords, useLayoutSave } from '../graph/save'
+import { layoutTroubled, layoutWords, useLayoutSave } from '../graph/save'
 import { renamedWords } from '../graph/panelWords'
 import { readersOf } from '../graph/reads'
 import { announce, savedWords, saveWords, takeAnnouncement, useVersionSave } from '../graph/saveVersion'
@@ -481,8 +481,9 @@ watch(
   () => edits.graph.value,
   () => {
     // What a save said spoke for the graph that was sent: once the graph shown is another object (an edit, or an edit
-    // undone by hand) it is taken back. The words of arriving on a saved version go with the first edit only.
-    if (['same', 'again', 'failed', 'problems'].includes(save.state.value)) {
+    // undone by hand) it is taken back, but for a lost answer: that version may be there whatever is edited since. The
+    // words of arriving on a saved version go with the first edit only.
+    if (!save.lost.value && ['same', 'again', 'failed', 'problems'].includes(save.state.value)) {
       save.clear()
     }
 
@@ -1530,7 +1531,7 @@ const sentenceValid = computed(() =>
 )
 /** What is said beside the graph's state when a node of the drawn graph waits. */
 const waitsNote = computed(() => waitsHint(shownGraph.value.nodes))
-const troubled = computed(() => ['refused', 'ended', 'failed'].includes(layout.state.value))
+const troubled = computed(() => layoutTroubled(layout.state.value))
 
 const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line bg-surface px-2.5 text-[13px] text-ink'
 </script>

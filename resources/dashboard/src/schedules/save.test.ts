@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
+import { TIMES_UNREAD } from '../testing'
 import type { Entry } from './write'
 import { saveTimes } from './save'
 
@@ -30,11 +31,11 @@ describe('saveTimes', () => {
     expect(outcome.done).toBe(false)
   })
 
-  it('reads a 422 by its problems, and a request with no answer as a failure', async () => {
+  it('reads a 422 by its problems, and a request with no answer as one that may have been made', async () => {
     put.mockRejectedValueOnce(new ApiError(422, null, { problems: { name: ['The name is taken.'] } }))
     expect((await saveTimes('a', list, 'old')).alert).toBe('The name is taken.')
 
     put.mockRejectedValueOnce(new Error('offline'))
-    expect(await saveTimes('a', list, 'old')).toEqual({ done: false, stamp: null, stale: false, alert: 'The times could not be saved.' })
+    expect(await saveTimes('a', list, 'old')).toEqual({ done: false, stamp: null, stale: false, readAgain: true, alert: TIMES_UNREAD })
   })
 })

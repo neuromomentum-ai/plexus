@@ -30,6 +30,11 @@ export function fieldsOf(registry: Registry | null, type: string): Field[] {
   return registry?.nodes.find((node) => node.type === type)?.form ?? []
 }
 
+/** The fields of what a failed step of a type does; none for a type the registry does not hold. */
+export function failureFieldsOf(registry: Registry | null, type: string): Field[] {
+  return registry?.nodes.find((node) => node.type === type)?.failure ?? []
+}
+
 /**
  * The settings a new node of the type starts with: the default model, when one is chosen and the type's form has the
  * Model field (`key` model, its choices drawn from the models); none otherwise, and none before the registry has arrived.
@@ -40,6 +45,9 @@ export function startingConfig(registry: Registry | null, type: string): Record<
 
   return model === null || !hasModelField ? {} : { model }
 }
+
+/** What `optionsOf` is given for a field that offers fixed words alone, so nothing of a registry or a graph is read. */
+export const FIXED_WORDS_CONTEXT: OptionContext = { registry: null, knowledge: [], skills: [], graph: { nodes: [] } }
 
 export function optionsOf(field: Field, context: OptionContext): Option[] {
   const options = field.options

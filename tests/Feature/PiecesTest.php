@@ -135,6 +135,94 @@ class PiecesTest extends TestCase
         return array_fill_keys($paths, $state);
     }
 
+    /**
+     * The pieces of `start` to the step `from`, whose `out` leads to `after` and whose `error` leads to `caught`.
+     *
+     * @param  list<string>  $paths  what `after` and `caught` each read
+     */
+    private function around(array $from, array $paths): array
+    {
+        return $this->pieces(
+            [$this->manual(), $from, $this->reader($paths, 'after'), $this->reader($paths, 'caught')],
+            [GraphTest::edge('start', 'out', $from['id']), GraphTest::edge($from['id'], 'out', 'after'), GraphTest::edge($from['id'], 'error', 'caught')],
+        );
+    }
+
+    // Fails without: the two rows of a failure among what a node gives while its port is on
+    public function test_a_failure_can_be_read_where_its_port_is_on(): void
+    {
+        $paths = ['nodes.sort.error', 'nodes.sort.failure'];
+        $on = $this->around($this->agent('sort', ['on_failure' => 'error']), $paths);
+        $off = $this->around($this->agent('sort'), $paths);
+
+        $this->assertSame($this->each($paths, Pieces::KNOWN), $on['states']['after']);
+        $this->assertSame([...$this->registry()->nodeType('agent')->gives(self::AGENT), ['path' => 'failure', 'type' => 'string', 'added' => true], ['path' => 'error', 'type' => 'string', 'added' => true]], $on['gives']['sort']);
+        $this->assertSame($this->each($paths, Pieces::GONE), $off['states']['after']);
+    }
+
+    // Fails without: the rows added for a failure told apart from a row of the same name that the type gives itself
+    public function test_only_the_rows_added_for_a_failure_are_marked_as_added(): void
+    {
+        $this->registry()->node(new class extends Node
+        {
+            public function type(): string
+            {
+                return 'host.named';
+            }
+
+            public function ports(array $config): array
+            {
+                return ['out'];
+            }
+
+            public function gives(array $config): ?array
+            {
+                return [['path' => 'error', 'type' => 'group']];
+            }
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                return new Outcome('out');
+            }
+        });
+
+        $pieces = $this->around(GraphTest::node('h', 'host.named', ['on_failure' => 'error']), []);
+
+        $this->assertSame([['path' => 'error', 'type' => 'group'], ['path' => 'failure', 'type' => 'string', 'added' => true]], $pieces['gives']['h']);
+    }
+
+    // Fails without: `last` looking at the port its edge leaves by
+    public function test_last_after_the_port_error_is_the_failure(): void
+    {
+        $paths = ['last.failure', 'last.error', 'last.text'];
+        $pieces = $this->around($this->agent('sort', ['on_failure' => 'error']), $paths);
+
+        $this->assertSame(['last.failure' => Pieces::KNOWN, 'last.error' => Pieces::KNOWN, 'last.text' => Pieces::UNSAID], $pieces['states']['caught']);
+        $this->assertSame(['last.failure' => Pieces::UNSAID, 'last.error' => Pieces::UNSAID, 'last.text' => Pieces::KNOWN], $pieces['states']['after']);
+    }
+
+    // Fails without: a step that both ports lead to being asked once for each of them
+    public function test_a_step_reached_by_both_ports_knows_neither_side(): void
+    {
+        $paths = ['last.failure', 'last.text'];
+        $pieces = $this->pieces(
+            [$this->manual(), $this->agent('sort', ['on_failure' => 'error']), $this->reader($paths)],
+            [GraphTest::edge('start', 'out', 'sort'), GraphTest::edge('sort', 'out', 'end'), GraphTest::edge('sort', 'error', 'end')],
+        );
+
+        $this->assertSame($this->each($paths, Pieces::UNSAID), $pieces['states']['end']);
+    }
+
+    // Fails without: the failure's two keys known for a node whose type says nothing of what it gives
+    public function test_a_type_that_does_not_say_what_it_gives_still_gives_its_failure(): void
+    {
+        $paths = ['nodes.h.error', 'last.failure'];
+        $pieces = $this->around(GraphTest::node('h', 'host', ['on_failure' => 'error']), $paths);
+
+        $this->assertSame($this->each($paths, Pieces::KNOWN), $pieces['states']['caught']);
+        $this->assertNull($pieces['gives']['h']);
+    }
+
     // Fails without: a path of a node the graph does not hold being gone, in Graph::unread()'s own words and order.
     public function test_a_path_of_a_node_the_graph_does_not_hold_is_gone_as_unread_says()
     {

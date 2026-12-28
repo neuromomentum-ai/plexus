@@ -1,7 +1,7 @@
 /** The canvas page's words and first choices, apart from the page so each is tested alone. */
 import { endedWords } from './api'
 import { heldBackWords, MODEL_WORDS, settingsOf, unnamed } from './components/fields/model'
-import { drawsModelBlock, EMPTY_LIST, effortOf, takesTemperature, valueAt, wordsOf } from './components/fields/values'
+import { drawsModelBlock, EMPTY_LIST, effortOf, FAILURE_LABEL, failureSaid, takesTemperature, valueAt, wordsOf } from './components/fields/values'
 import { overruledWords, STILL_ACTIVE } from './evaluation'
 import { EVALUATION_STATUS } from './evaluations/names'
 import { count, pathWords, shortHash, stateWord } from './format'
@@ -348,6 +348,8 @@ export type SettingRow = {
   items?: SettingItem[]
   /** A sentence said under the value: why a stored temperature is not sent, with no model chosen or beside a thinking that is on. */
   note?: string
+  /** The key is a label in words, set in their face and not in that of a setting's key. */
+  named?: true
 }
 
 /** A value in words: not set for none, an empty list said so; as stored where it has no words. */
@@ -431,10 +433,11 @@ type ModelsRead = Pick<Registry, 'model_efforts' | 'model_settings' | 'model_det
 /**
  * Each top-level setting of a node as stored: plain values as text, an empty string as two quotes, a list, a group and
  * rows the form names in lines and words, a structured answer in its fields' words, a model's options in the words of
- * its block, anything else as JSON.
+ * its block, anything else as JSON. The settings of a failed step that `failure` draws stand last, as one group.
  */
-export function settingRows(config: Record<string, unknown>, fields: readonly Field[], models: ModelsRead = null, type = ''): SettingRow[] {
-  return Object.entries(config).map(([key, value]): SettingRow => {
+export function settingRows(config: Record<string, unknown>, fields: readonly Field[], models: ModelsRead = null, type = '', failure: readonly Field[] = []): SettingRow[] {
+  const grouped = new Set(failure.map((field) => field.key))
+  const rows = Object.entries(config).filter(([key]) => !grouped.has(key)).map(([key, value]): SettingRow => {
     const drawn = (key === 'options' ? modelRow(config, fields, models) : null) ?? drawnRow(key, value, fields.find((field) => field.key === key))
 
     if (drawn !== null) {
@@ -446,6 +449,18 @@ export function settingRows(config: Record<string, unknown>, fields: readonly Fi
 
     return note === null ? row : { ...row, note }
   })
+  const group = failureRow(config, failure)
+
+  return group === null ? rows : [...rows, group]
+}
+
+/** The stored settings of a failed step as a group under its label, each in the words of its choice; null with none. */
+function failureRow(config: Record<string, unknown>, failure: readonly Field[]): SettingRow | null {
+  const words = failure
+    .filter((field) => config[field.key] !== undefined)
+    .map((field) => wordOf(field.label, true, failureSaid(field, config)))
+
+  return words.length === 0 ? null : { key: FAILURE_LABEL, named: true, as: 'words', text: '', value: config, items: [{ words, value: config }] }
 }
 
 /** A setting no field draws in lines or words, as stored: an empty string as two quotes, a short value as text, else JSON. */

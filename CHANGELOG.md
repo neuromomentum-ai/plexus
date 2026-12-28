@@ -6,6 +6,56 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A step that fails can be tried again and left by a port `error`, and a new step ends a run as failed.
+
+After updating, run `php artisan migrate`, which adds one column with a default to `plexus_runs` and changes no stored row. Then run `php artisan plexus:install` to copy the dashboard's new files, and restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with.
+
+### Before you update
+
+Versions 0.6.0 to 0.6.4 change what an application sees. The list is given once, here.
+
+1. A `done` run can hold failed steps, once a flow uses the port `error`. The new column `failed_steps` and `RunEnded::$failedSteps` say how many. Evaluations and flows that wait for `done` take such a run as done, and "Unwell" leaves it out. If your code treats `done` as "no step failed", read the number.
+2. There is a new failure code, `ended`, and a new type name, `fail`. If your code switches over a run's `failure`, add `ended`.
+3. `try_again` and `on_failure` are stored in a step's `config`. An absent key is the default, so stored flows keep their hashes. If your code reads a version's graph or a flow file, expect the two keys and edges from the port `error`.
+4. From 0.6.1 a failed or stopped run can be continued with the button "Go on" on its page. A failed run that is continued can end `done`. `RunEnded` then arrives a second time, or a first time where the failed ending raised none, and a flow that started on the failure can start again on `done`. The run can also fail again: `RunEnded` with `failed` then comes more than once, and a flow that listens for `failed` starts again. A listener that must act once keeps the run's id. Each `RunEnded` carries the cost and time of the whole run, so a listener that adds them up counts the first part twice. Keep one figure for each run id instead.
+5. From 0.6.1 a stopped run can wait again. `RunWaiting` is raised again, an approval is mailed again, and the run ends a second time. A listener of `RunEnded` that must act once keeps the run's id.
+6. From 0.6.1 a failed or stopped run keeps its state in a new table until it ends again or is pruned. That state is not masked. With `plexus.redact_steps` on it still holds the failure sentences of handled steps and the text a stopped approval showed. If you must not keep these, prune sooner.
+7. From 0.6.4 the steps of a loop do not count in `max_steps`, since the loop has a limit of its own. If you rely on `max_steps` to bound a run, look at the limit of each loop too.
+8. The type names `fail`, `transform` and `foreach` and the config keys `try_again` and `on_failure` are taken, and `Node` now has `canFail(): bool` and `canTryAgain(): bool`. This affects an application with a node type or a guard of its own that uses one of these type names or keys, and a class of its own that extends `Node` and has a method of either name. Rename such a method before the update. For a type, a field or a key, before the update and in this order: register the new name beside the old one, draft and activate each flow with it, let the queued and the waiting runs end, and only then take the old name away and update. A `form()` or a guard with a field of one of the two keys otherwise stops the application as it starts, every command with it. See [Updating to 0.6.0](docs/reference/installation.md#updating-to-060). The `form()` of a node type of your own that extends `Node` now runs as the type is registered, so on every request and command where a service provider registers it. If it asks the database or the network, look at that before the update.
+9. A step that is tried again has several rows in one visit. If your code counts rows as visits, count a row that has a `failure`, no `port` and a next row of the same node as a try of the same visit.
+10. The breaker also counts a run whose provider failed and that went on, so a flow with a breaker can rest sooner. From 0.6.1 it counts a run again when its provider fails again after going on. Check the `failures` of a flow's `breaker` once the flow uses the port `error`.
+11. From 0.6.1 there is `Plexus::goOn()` with a route of its own. Whoever may `runPlexus` can send a failed run on, which spends, and whoever may `approvePlexus` can send a stopped run back to wait. An application that gave a reason through `unableToQueue()` is asked for it at a press of "Go on" too. Look at who has these gates before you update to 0.6.1.
+12. From 0.6.1 the row of a run that is continued changes back: `status` goes from `failed` to `queued` and `running`, and `failure`, `error`, `finished_at` and `output` are cleared. Such a run can be `queued` with `queued_at` null, and `resumed_at` is set on a run that never waited. If you read the runs table or copy ended runs, read the row again at each ending.
+13. From 0.6.1 a step that is played again does its work again. An application's own type or tool is called again, and a Sub-flow step makes a second called run. A step that must do a thing once looks for it before doing it.
+14. From 0.6.1 a schedule's minute is refused as `overlap` while an earlier run of the same entry is queued or running again after "Go on" was pressed. If you have schedules, you can find such a refused run after it.
+15. From 0.6.1 a chat's answer can come late, as its conversation's last turn or after a turn that began and ended while the run played on. If you show a thread's messages, read them again when `RunEnded` arrives.
+
+- If you go back to 0.5.9 later, take what 0.5.9 does not know out of your active versions first. See [Going back to 0.5.9](docs/reference/installation.md#going-back-to-059).
+
+### Added
+
+- Two settings of a step, "Try again" and "Then", under "When this step fails" in its form. "Try again" tries a failed step up to three more times. "Then" can leave the failed step by a new port `error`, and a later node reads what failed as `failure` and `error`, which "Insert a value" offers. A node type of your own gets the group too, unless its `canFail()` and `canTryAgain()` say otherwise. See [When a step fails](docs/reference/node-types.md#when-a-step-fails).
+- The node `fail`, "End as failed" in the list of node types, which ends a run as failed with a message of your own. The run's `failure` is `ended`. See [`fail`](docs/reference/node-types.md#fail).
+- The column `failed_steps` of `plexus_runs` and `RunEnded::$failedSteps`, how many failures of steps a run went on from. The Runs list shows `1 step failed` beside Done, and its status filter has `Done, a step failed` (`done_failed_step`).
+- A run's page says which step failed and that the run went on, draws a triangle above the failed step on the graph, and for a run that `End as failed` ended names the step.
+- `canFail()` and `canTryAgain()` on `Node`, for a node type of your own. See [Extending](docs/reference/extending.md#extending).
+- `GET api/registry` gives each node type `failure`, the fields of the two settings that it shows. `GET api/runs` and `GET api/runs/{id}` give `failed_steps`, and each step of a run `tried_again`.
+
+### Changed
+
+- The row of a failed step on a run's page says the reason after the failure, as in `Failed: the model's provider. The provider answered 529.` A reason longer than 120 characters is cut there, and the step's panel has it whole.
+- A flow's breaker counts a run whose step failed with the provider's failure and that was left by `error`, when the step failed within the breaker's window. It also counts a run that its limit of steps or of time ended before such a step could be tried again.
+- The dashboard's answer to a wrong `status` of the runs list names `done_failed_step` among the values.
+- A `choice` field with a fixed list whose `default` is one of its values is drawn with that default while nothing is stored. It offers no "Not set", and choosing the default stores nothing. This holds for a field of your own that already declared one. A field for an option that a guard or a check requires is as it was, since that option must be stored.
+- A write from the dashboard that gets no answer, or only a fault of the server or of a proxy, says that it may have been made and where to look, as in `No answer came: the version may have been saved. Look at the flow's versions before saving it again.` Until now the dashboard said that such a write had failed, which was untrue when only the answer was lost. For a time and for a trigger's mode the page then reads again, and says that the change was made when it finds it there. While it reads after a time is switched or deleted, or a trigger is turned on, the page or its open question says so, as in `No answer came. Reading the times again…` Where the change is not found it says `No answer came, and the times read again do not show the change. Try it again.`, and where the reading failed `No answer came: the times may have been changed. Reload the page to see them.` An import whose file got no answer at all still says that the file could not be sent. A fault that the package tells in its own sentence is said as before.
+- Under that sentence for the start of an evaluation stands a link, `Open the evaluations`, to the flow's evaluations.
+
+### Fixed
+
+- An agent whose model call fails after its first turn keeps the tokens of the turns that had ended. Until now they were counted nowhere, so the run's cost and the budget held less than the provider bills.
+- A number of more than 309 digits in a box of the Settings page is refused under its field. Until now the page sent such a number as an empty value, and the setting went back to what the configuration file says.
+- The skill's form names the field that holds half of a character (a lone surrogate, as a stray paste may leave), under that field and before anything is sent: `description must be valid UTF-8` or `instructions must be valid UTF-8`. Until now the form sent such a text, and the server, which could not read the body, named other fields as empty. A name that holds one shows the rule of names, `name must be lower-case letters and digits in words joined by single hyphens, at most 64 characters`, and so do the form of a new knowledge base and the dialog that renames a base.
+
 ## [0.5.9] - 2026-12-27
 
 The dashboard shows the Plexus mark while it reads, and the subject of the mail about a waiting run names the time zone.

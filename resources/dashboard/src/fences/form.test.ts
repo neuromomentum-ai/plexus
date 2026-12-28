@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Fences } from '../types'
 import { afterReadAgain, fencesOutcome, newLimit, toForm, toSettings } from './form'
+import { NO_ANSWERS } from '../testing'
 
 const read = (): Fences => ({
   limits: [
@@ -165,8 +166,13 @@ describe('toForm and toSettings', () => {
 })
 
 describe('fencesOutcome', () => {
+  // Fails without: a stamp that is no string read as none, and an empty one kept as it came.
+  it('reads the stamp of a saved body only when it is a string', () => {
+    expect([{ stamp: '' }, { stamp: 3 }, {}, [], null].map((body) => fencesOutcome(200, body).stamp)).toEqual(['', null, null, null, null])
+  })
+
   it('says a 200 saved, with the new stamp', () => {
-    expect(fencesOutcome(200, { saved: true, stamp: 'abc' })).toEqual({ saved: true, stamp: 'abc', stale: false, alert: null, application: [], fields: {} })
+    expect(fencesOutcome(200, { saved: true, stamp: 'abc' })).toEqual({ saved: true, stamp: 'abc', stale: false, lost: false, alert: null, application: [], fields: {} })
   })
 
   it('says a 409 stale, in the plan sentence', () => {
@@ -217,9 +223,17 @@ describe('fencesOutcome', () => {
     expect(fencesOutcome(401, null).alert).toBe('Your session has ended: reload the page to save the fences.')
   })
 
-  it('says a 404 and a 500 in a sentence, never silent', () => {
+  it('says a 404, a 413 and a 429 in a sentence, never silent', () => {
     expect(fencesOutcome(404, null).alert).toBe('The flow is no longer here.')
-    expect(fencesOutcome(500, null)).toMatchObject({ saved: false, stale: false, alert: 'The fences could not be saved.', fields: {}, application: [] })
+
+    for (const status of [413, 429]) {
+      expect(fencesOutcome(status, { message: 'Not for the reader.' }), String(status)).toEqual({ saved: false, stamp: null, stale: false, lost: false, alert: 'The fences could not be saved.', application: [], fields: {} })
+    }
+  })
+
+  // Fails without: a save that got no answer said not to have been made.
+  it.each(NO_ANSWERS)('says that a save answered with %s, %s may have been made', (status, body) => {
+    expect(fencesOutcome(status, body)).toEqual({ saved: false, stamp: null, stale: false, lost: true, alert: "No answer came: the fences may have been saved. Look at the flow's page before saving them again.", application: [], fields: {} })
   })
 })
 

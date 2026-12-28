@@ -37,7 +37,7 @@ A flow can also stop and wait for a person's yes or no, or for a set time, and g
 - A failed run cannot continue from the step that failed. You run it again.
 - It comes with one tool, which reads a feed. Any other tool is code you write in your application.
 
-Streaming, search over many documents, retrying one failed step and more ready-made tools are on the [roadmap](ROADMAP.md). If you need something that is missing, [open an issue](https://github.com/neuromomentum-ai/plexus/issues): the order of the work can change with what people ask for.
+Streaming, search over many documents, going on with a failed run from the step that failed and more ready-made tools are on the [roadmap](ROADMAP.md). If you need something that is missing, [open an issue](https://github.com/neuromomentum-ai/plexus/issues): the order of the work can change with what people ask for.
 
 ## Do you need it?
 

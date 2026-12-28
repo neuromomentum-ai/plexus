@@ -1,5 +1,5 @@
 import { config } from './config'
-import { isObject, isStrings, sentence, sentences } from './plain'
+import { isCount, isObject, isStrings, sentence, sentences } from './plain'
 
 export class ApiError extends Error {
   readonly status: number
@@ -39,6 +39,24 @@ export function failureOf(error: unknown): { status: number; body: unknown } {
   return error instanceof ApiError ? { status: error.status, body: error.body } : { status: 0, body: null }
 }
 
+/**
+ * What a write came to, by the writer's one outcome: a resolved call is `success` with its answer, a failure its status and
+ * body. A success that could not be read is `unread`; a writer that gives none has it said as no answer.
+ */
+export async function outcomeOfSend<Said>(call: () => Promise<unknown>, outcome: (status: number, body: unknown) => Said, success = 200, unread?: Said): Promise<Said> {
+  try {
+    return outcome(success, await call())
+  } catch (error) {
+    if (unread !== undefined && error instanceof UnreadAnswer) {
+      return unread
+    }
+
+    const { status, body } = failureOf(error)
+
+    return outcome(status, body)
+  }
+}
+
 /** A host's own middleware may answer an ended session with 401 rather than Laravel's 419: both are an ended session. */
 export const isSessionEnded = (status: number): boolean => status === 401 || status === 419
 
@@ -48,14 +66,78 @@ export const endedWords = (does: string): string => `Your session has ended: rel
 /** Said of a write whose session has ended, where the page saves. */
 export const SESSION_ENDED = endedWords('save')
 
+/** Said where the flow a page reads or writes is not found. */
+export const FLOW_GONE = 'The flow is no longer here.'
+
 /** The sentence a refusal's body says in its `message`, or null. */
 export const messageOf = (body: unknown): string | null => (isObject(body) ? sentence(body.message) : null)
+
+/** The stamp a saved body gives, an empty one as it came, or null when it gives none. */
+export const stampOf = (body: unknown): string | null => (isObject(body) && typeof body.stamp === 'string' ? body.stamp : null)
 
 /** The keyed problems of a refusal's body; none when it has no keyed ones. */
 export const problemsIn = (body: unknown): Record<string, unknown> => (isObject(body) && isObject(body.problems) ? body.problems : {})
 
 /** The message of a 404, 409 or 422, whose words are the server's own for the reader. */
 export const told = (status: number, body: unknown): string | null => ([404, 409, 422].includes(status) ? messageOf(body) : null)
+
+/** Whether a success says which version it speaks of, by its number: what a page says of a save or an activation. */
+export const namesVersion = (value: unknown): value is { version: { number: number } } => isObject(value) && isObject(value.version) && isCount(value.version.number)
+
+/** Whether a write got no answer that says what came of it: none at all (status 0), or a fault of the server or of a proxy. */
+// The flags `lost`, `readAgain` and `reread` ask this alone; the sentence `lost` of `writeRefusal` is also for a 2xx it is handed.
+export const gotNoAnswer = (status: number): boolean => status === 0 || status >= 500
+
+/** What a refused delete says when the server gave no sentence of its own. */
+export const DELETE_FAILED = 'It could not be deleted.'
+
+/** What a delete that got no answer says: the second press finds the thing gone, or deletes it. */
+export const DELETE_UNANSWERED = 'No answer came: it may have been deleted. Press again to make sure.'
+
+/**
+ * What a writer says of each refusal. `lost` is for no answer, a fault of the server among them, and for a success the
+ * writer could not read. A writer that leaves out `gone` has a 404 said as `failed`; one that leaves out `stale`, a 409.
+ */
+interface WriteWords {
+  forbidden: string
+  ended: string
+  failed: string
+  lost: string
+  gone?: string
+  stale?: string
+}
+
+/** What a page that reads again after no answer says: while it reads, where that reading does not show the change, and where there is none to look in. */
+export interface LostWords {
+  reading: string
+  unshown: string
+  unread: string
+}
+
+/** The sentence of a refused write, chosen by its status from the writer's own words. A 422 is the writer's to read. */
+export function writeRefusal(status: number, words: WriteWords): string {
+  if (status === 403) {
+    return words.forbidden
+  }
+
+  if (isSessionEnded(status)) {
+    return words.ended
+  }
+
+  if (status === 404) {
+    return words.gone ?? words.failed
+  }
+
+  if (status === 409) {
+    return words.stale ?? words.failed
+  }
+
+  if (gotNoAnswer(status) || (status >= 200 && status < 300)) {
+    return words.lost
+  }
+
+  return words.failed
+}
 
 /** The entries of the problems under `prefix`, the prefix taken off. */
 export function under(problems: Record<string, string[]>, prefix: string): Record<string, string[]> {

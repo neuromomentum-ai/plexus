@@ -4,7 +4,7 @@ import { accentButtonClass } from '../style'
 import { canvasPlace } from '../navigation'
 import { computed, nextTick, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
-import { failureOf, post } from '../api'
+import { outcomeOfSend, post } from '../api'
 import { MAKING, outcomeOf, slugOf, statusLine, type Outcome } from '../flows/newFlow'
 import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
 import { useModal } from './modal'
@@ -66,14 +66,7 @@ async function submit(): Promise<void> {
   problems.value = { slug: null, name: null }
   status.value = ''
 
-  let outcome: Outcome
-
-  try {
-    outcome = outcomeOf(201, await post('flows', { slug: slug.value.trim(), name: name.value.trim() }))
-  } catch (error) {
-    const fault = failureOf(error)
-    outcome = outcomeOf(fault.status, fault.body)
-  }
+  const outcome = await outcomeOfSend(() => post('flows', { slug: slug.value.trim(), name: name.value.trim() }), outcomeOf, 201)
 
   busy.value = false
 

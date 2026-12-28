@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import ActivateVersion from './ActivateVersion.vue'
 import type { Callers } from '../types'
-import { TRIGGER_WAS_ON, mountsApps } from '../testing'
+import { button, flush, TRIGGER_WAS_ON, mountsApps, settle, words } from '../testing'
+
+const { post } = vi.hoisted(() => ({ post: vi.fn() }))
+
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), post }))
 
 const DOCUMENTS = 'The documents of "site" have changed at their source since this version was made. Version 2 would answer with the documents it was made with.'
 
@@ -42,6 +46,26 @@ describe('ActivateVersion', () => {
 
     expect(dialog.textContent).not.toContain('trigger was turned on')
     expect(dialog.getAttribute('aria-describedby')).toBeNull()
+  })
+})
+
+describe('ActivateVersion: a success that names no version', () => {
+  // Fails without: the version's number looked for in the answer before the dialog closes; the page would find nothing to say of it.
+  it.each([[{}], [{ version: {}, notes: [] }]])('says of %j that the version may have been activated, in the open dialog, and has the page read again', async (answer) => {
+    post.mockReset().mockResolvedValue(answer)
+    const heard: string[] = []
+    const dialog = ref<InstanceType<typeof ActivateVersion> | null>(null)
+    const { root } = mount(
+      defineComponent({ setup: () => () => h(ActivateVersion, { ref: dialog, onActivated: () => heard.push('activated'), onRefused: () => heard.push('refused') }) }),
+    )
+    await dialog.value!.open({ id: 7, number: 2, passed_by: null }, 'Greeter', 1)
+    await settle()
+    button(root, 'Activate version 2').form!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flush()
+    await settle()
+
+    expect(words(root.querySelector('dialog [role="alert"]'))).toBe("No answer came: the version may have been activated. Look at the flow's versions before activating it again.")
+    expect(heard).toEqual(['refused'])
   })
 })
 

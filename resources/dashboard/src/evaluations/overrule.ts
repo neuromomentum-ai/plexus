@@ -1,7 +1,7 @@
 import { day, figure, needs, rate } from '../format'
 import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
 import type { GateGroup, OverruleEntry, OverruleForesight, PlayDetail } from '../types'
-import { endedWords, isSessionEnded, messageOf } from '../api'
+import { endedWords, told, writeRefusal } from '../api'
 
 /**
  * What the evaluation's page hands to a play's panel so that it hears a press whose panel has gone from the page (another
@@ -88,26 +88,16 @@ export function noteProblem(text: string): string | null {
 /**
  * What the page says of an overrule, or a withdrawal (`does`), that was not recorded: a 409's and a 422's own sentence
  * (a rule's refusal, a name that cannot be read, the note's problem); an ended session, a refused permission and a play
- * that is gone in the page's own words; anything else, a network failure among them, as not recorded. Never silent.
+ * that is gone in the page's own words; no answer as one that may have been recorded; anything else as not recorded.
  */
 export function refusalWords(status: number, body: unknown, does: 'overrule' | 'withdraw' = 'overrule'): string {
   const failed = does === 'overrule' ? 'The overrule could not be recorded.' : 'The withdrawal could not be recorded.'
 
-  if (isSessionEnded(status)) {
-    return endedWords(does === 'overrule' ? 'overrule' : 'withdraw the overrule')
-  }
-
-  if (status === 403) {
-    return does === 'overrule' ? FORBIDDEN : 'You may not withdraw an overrule.'
-  }
-
-  if (status === 404) {
-    return GONE
-  }
-
-  if (status === 409 || status === 422) {
-    return messageOf(body) ?? failed
-  }
-
-  return failed
+  return writeRefusal(status, {
+    forbidden: does === 'overrule' ? FORBIDDEN : 'You may not withdraw an overrule.',
+    ended: endedWords(does === 'overrule' ? 'overrule' : 'withdraw the overrule'),
+    gone: GONE,
+    failed: told(status, body) ?? failed,
+    lost: `No answer came: the ${does === 'overrule' ? 'overrule' : 'withdrawal'} may have been recorded. This page reads it again.`,
+  })
 }

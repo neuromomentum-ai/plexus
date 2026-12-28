@@ -8,6 +8,7 @@ import FieldOf from './FieldOf.vue'
 import FieldGroup from './FieldGroup.vue'
 import ReadWords from './ReadWords.vue'
 import StoredOnly from './StoredOnly.vue'
+import { groupedClass } from './style'
 import { drawsStored, groupFrom, INNER_KINDS, nestedId, readWords, withField } from './values'
 import { has } from '../../plain'
 import { useStored } from './stored'
@@ -44,7 +45,7 @@ const { mark } = useFaults((invalid) => emit('invalid', invalid))
   <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="[]" @restart="restart" />
   <ReadWords v-else-if="stored" :label="field.label" :text="readWords(value)" />
   <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy">
-    <div class="flex min-w-0 flex-col gap-3 border-0 border-l-2 border-solid border-line pl-3">
+    <div :class="groupedClass">
       <template v-for="(one, at) in inner" :key="one.key">
         <FieldOf
           v-if="drawable(one)"

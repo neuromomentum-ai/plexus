@@ -6,8 +6,8 @@ function registered(...types: string[]): { nodes: RegistryNode[] } {
   return { nodes: types.map((type) => ({ type, trigger: type.startsWith('trigger.'), calls_model: false, form: [] })) }
 }
 
-/** What the registry of this application answers: the sixteen built-in types, in an order of its own, and two of a host. */
-const ALL = registered('trigger.chat', 'acme.state', 'output', 'delay', 'agent', 'tool', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'judge', 'condition', 'acme.ask', 'classify', 'guard', 'approval')
+/** What the registry of this application answers: the seventeen built-in types, in an order of its own, and two of a host. */
+const ALL = registered('trigger.chat', 'acme.state', 'output', 'delay', 'agent', 'tool', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'judge', 'condition', 'acme.ask', 'classify', 'guard', 'approval', 'fail')
 
 /** Each group's name and its types' names, which is what the order is about. */
 const names = (list: PaletteGroup[]) => list.map((group) => [group.name, group.types.map((type) => type.type)])
@@ -17,7 +17,7 @@ describe('groups', () => {
     expect(names(groups(ALL))).toEqual([
       ['A model decides', ['agent', 'classify', 'judge']],
       ['Code decides', ['condition', 'guard', 'tool']],
-      ['Start and end', ['trigger.chat', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'output']],
+      ['Start and end', ['trigger.chat', 'trigger.manual', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'output', 'fail']],
       ['People and time', ['approval', 'delay']],
       ['From your app', ['acme.state', 'acme.ask']],
     ])
@@ -41,6 +41,7 @@ describe('groups', () => {
       ['trigger.event', 'Event trigger', 'A Laravel event starts a run'],
       ['trigger.flow', 'Flow trigger', "The end of a flow's run starts a run"],
       ['output', 'Output', 'Ends with a reply'],
+      ['fail', 'End as failed', 'Ends the run as failed'],
       ['approval', 'Approval', "Waits for a person's yes or no"],
       ['delay', 'Delay', 'Waits a set time'],
     ])

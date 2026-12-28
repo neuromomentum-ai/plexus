@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { cardOf, foldOf, handleOfPort, idField, leadsTo, middleOf, nodesOf, problemsOf, saveButton, stateOf, toListButton, typeOf, typesOf, typesUnread } from './canvas'
+import { cardOf, chooseByRowOrFitted, foldOf, handleOfPort, idField, leadsTo, middleOf, nodesOf, problemsOf, saveButton, stateOf, toListButton, typeOf, typesOf, typesUnread } from './canvas'
 import { isSaveOfShapable, PATH, SEEDED, sentOf, standing } from './editable'
 import { ARRANGER, VIEWER } from './demo'
 import { ALL_WIDTHS, hold, panelOf, scan, settled, sideways } from './page'
@@ -37,29 +37,6 @@ async function opened(page: Page, id?: string): Promise<void> {
   if (id !== undefined) {
     await chooseByRowOrFitted(page, id)
   }
-}
-
-async function chooseByRowOrFitted(page: Page, id: string): Promise<void> {
-  // The list's row by its `data-row`: with several chosen, the panel's lines are buttons of the same name.
-  const line = page.locator(`button[data-row="${id}"]`)
-  const card = cardOf(page, id)
-  await expect(line.or(card)).toBeVisible()
-
-  if (await line.isVisible()) {
-    await line.click()
-  } else {
-    // A card the drawing does not show whole (a narrower drawing, beside the list of node types) is shown by fitting the view.
-    const drawing = (await page.locator('.vue-flow').boundingBox())!
-    const at = (await card.boundingBox())!
-
-    if (at.x < drawing.x || at.y < drawing.y || at.x + at.width > drawing.x + drawing.width || at.y + at.height > drawing.y + drawing.height) {
-      await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view' }).click()
-    }
-
-    await card.click()
-  }
-
-  await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
 }
 
 /** The words of the option a select shows. */
@@ -466,7 +443,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   const status = typesOf(page).getByRole('status')
   await expect(status).toBeAttached()
   await expect(status).toHaveText('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(20)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(21)
 
   await searchOf(page).fill('label')
   await expect(typesOf(page).getByRole('button')).toHaveCount(1)
@@ -479,7 +456,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   await expect(typesOf(page).getByRole('heading')).toHaveCount(0)
 
   await searchOf(page).fill('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(20)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(21)
   await expect(status).toHaveText('')
   expect(sent).toEqual([])
 })
@@ -495,7 +472,7 @@ test('a type\'s line is the description of its button', async ({ page }) => {
 test('"Start and end" names its types in order, and the schedule trigger and the webhook trigger draw marks of their own', async ({ page }) => {
   await opened(page)
   const group = typesOf(page).locator(':scope > div').filter({ has: page.getByRole('heading', { name: 'Start and end', level: 2 }) })
-  await expect(group.getByRole('button')).toHaveText([/^Chat trigger/, /^Manual trigger/, /^Schedule trigger/, /^Webhook trigger/, /^Record trigger/, /^Event trigger/, /^Flow trigger/, /^Mail trigger/, /^Output/])
+  await expect(group.getByRole('button')).toHaveText([/^Chat trigger/, /^Manual trigger/, /^Schedule trigger/, /^Webhook trigger/, /^Record trigger/, /^Event trigger/, /^Flow trigger/, /^Mail trigger/, /^Output/, /^End as failed/])
 
   for (const words of ['Schedule trigger', 'Webhook trigger']) {
     await expect(typeOf(page, words).locator('svg path[d^="M6.5 3.5L2 9"]')).toHaveCount(0)

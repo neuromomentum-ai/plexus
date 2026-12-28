@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { clone, compare, given, has, isObject, isStrings, keyMaker, list, newest, patched, plainDigits, queryPage, removedAt, replacedAt, same, sentence, sentences, swapped, typedNumber, without, withoutSaid, withoutSaidAt, wrappedStep } from './plain'
+import { capital, clone, compare, given, has, isObject, isStrings, keyMaker, list, newest, patched, plainDigits, queryPage, removedAt, replacedAt, same, sentence, sentences, swapped, typedNumber, uncapital, without, withoutSaid, withoutSaidAt, wrappedStep } from './plain'
 
 describe('plain helpers', () => {
+  // Fails without: capital changing more than the first letter, or giving an empty word a word of its own.
+  it('writes the first letter as a capital and leaves an empty word empty', () => {
+    expect(capital('two WORDS')).toBe('Two WORDS')
+    expect(capital('')).toBe('')
+  })
+
+  // Fails without: uncapital(), or it changing more than the first letter.
+  it('writes the first letter small and leaves an empty word empty', () => {
+    expect(uncapital('Two WORDS')).toBe('two WORDS')
+    expect(uncapital('')).toBe('')
+  })
+
   // Fails without: isObject accepting an array or null, which would read a list as a keyed config.
   it('takes an object and refuses null, a list and a scalar', () => {
     expect(isObject({ a: 1 })).toBe(true)

@@ -20,7 +20,12 @@ describe('the names of a run', () => {
       { value: 'waiting', words: 'Waiting' },
       { value: 'refused', words: 'Refused' },
     ])
-    expect(STATUS_FILTERS).toEqual([...STATUS_OPTIONS, { value: 'expired', words: 'Expired' }, { value: 'unwell', words: 'Did not end well' }])
+  })
+
+  // Fails without: `done_failed_step` right after Done among the filters.
+  it('offers the done runs in which a step failed right after Done', () => {
+    const [done, ...rest] = STATUS_OPTIONS
+    expect(STATUS_FILTERS).toEqual([done, { value: 'done_failed_step', words: 'Done, a step failed' }, ...rest, { value: 'expired', words: 'Expired' }, { value: 'unwell', words: 'Did not end well' }])
   })
 
   it('reads a run that waits or is played as not ended, and any other word as ended', () => {

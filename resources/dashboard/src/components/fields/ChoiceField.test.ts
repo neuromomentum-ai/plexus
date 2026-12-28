@@ -12,7 +12,7 @@ const detail = (model: string, provider: string | null, off = false): ModelDetai
 
 const REGISTRY: Registry = {
   nodes: [],
-  tools: [],
+  tools: ['lookup'],
   guards: [],
   histories: [],
   sources: [],
@@ -105,5 +105,57 @@ describe('ChoiceField of the providers', () => {
     expect(options(select)).toEqual(["The SDK's default", 'anthropic', 'openai', 'Stored in this node: mistral'])
     expect(select.value).toBe('mistral')
     expect(describedLines(root, select)).toContain('Not among the providers of config/ai.php. It is kept until another is chosen.')
+  })
+})
+
+describe('ChoiceField with a default', () => {
+  const words = { end: 'End the run as failed', error: 'Leave by the port error' }
+  const then: Field = { key: 'on_failure', label: 'Then', kind: 'choice', options: words, default: 'end' }
+
+  // Fails without: the arm for a default, by which the field stands on it while nothing is stored.
+  it('shows the words of the default and no "Not set" when nothing is stored', async () => {
+    const { root } = await drawn(then, undefined)
+    const select = root.querySelector('select')!
+
+    expect(options(select)).toEqual(Object.values(words))
+    expect(select.selectedOptions[0]!.textContent).toBe(words.end)
+  })
+
+  // Fails without: the arm for a default storing nothing for it.
+  it('emits nothing stored when the default is chosen again', async () => {
+    const { root, sent } = await drawn(then, 'error')
+    const select = root.querySelector('select')!
+
+    await choose(select, 'end')
+    await choose(select, 'error')
+    expect(sent).toEqual([undefined, 'error'])
+  })
+
+  // Fails without: the arm for a default keeping a stored value the choices lack, with no "Not set" beside it.
+  it('shows a stored value that is none of the choices as stored', async () => {
+    const { root, sent } = await drawn(then, 'retry')
+    const select = root.querySelector('select')!
+
+    expect(options(select)).toEqual([...Object.values(words), 'retry (not one of the choices)'])
+    expect(select.value).toBe('retry')
+    expect(sent).toEqual([])
+  })
+
+  // Fails without: the check that the default is one of the choices.
+  it('ignores a default that is none of the choices', async () => {
+    const { root } = await drawn({ ...then, default: 'retry' }, undefined)
+    const select = root.querySelector('select')!
+
+    expect(options(select)).toEqual(['Not set', ...Object.values(words)])
+    expect(select.value).toBe('')
+  })
+
+  // Fails without: the arm for a default being that of a fixed list alone.
+  it('leaves a named list on "Not set" though it offers the default', async () => {
+    const { root } = await drawn({ key: 'tool', label: 'Tool', kind: 'choice', options: 'tools', default: 'lookup' }, undefined)
+    const select = root.querySelector('select')!
+
+    expect(options(select)).toEqual(['Not set', 'lookup'])
+    expect(select.value).toBe('')
   })
 })

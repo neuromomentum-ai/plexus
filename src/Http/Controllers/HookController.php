@@ -4,9 +4,10 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use NeuroMomentum\Plexus\Dashboard\Finite;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
+use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Hooks\Config;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Http\IdempotencyKey;
@@ -24,9 +25,6 @@ use NeuroMomentum\Plexus\Runs\StartedBy;
  */
 class HookController
 {
-    /** json_decode()'s depth: the top object is a level, and 33 reads 32 of them. */
-    private const DEPTH = 33;
-
     public function __invoke(Request $request, string $slug): JsonResponse
     {
         try {
@@ -70,20 +68,13 @@ class HookController
 
             // Of what kind.
             if (! $request->isJson()) {
-                return $this->answer(['message' => 'The body must be JSON.'], 415);
+                return $this->answer(['message' => JsonBody::NOT_JSON], 415);
             }
 
-            // Of what shape. Decoded once, to arrays; an object is told by the first byte that is no JSON blank being a
-            // brace, since as arrays `{}` and `[]` read alike and an object's key may be what no property can be.
-            $input = json_decode($content, true, self::DEPTH);
-            if (json_last_error() === JSON_ERROR_DEPTH) {
-                return $this->answer(['message' => 'The body may nest at most 32 levels deep.'], 422);
-            }
-            if (! is_array($input) || ! str_starts_with(ltrim($content, " \t\n\r"), '{')) {
-                return $this->answer(['message' => 'The body must be a JSON object.'], 422);
-            }
-            if (! Finite::holds($input)) {
-                return $this->answer(['message' => 'A number in the body is not finite.'], 422);
+            // Of what shape.
+            $input = JsonBody::read($content);
+            if (is_string($input)) {
+                return $this->answer(['message' => $input], 422);
             }
 
             // Under what name. None sent is no key; one sent once and in bounds is the run's key; anything else is refused,
@@ -135,25 +126,17 @@ class HookController
         }
     }
 
-    /** A fence's refusal: its message is the flow's own words for the reason, or a fixed sentence; 429 for a limit, else 503. */
+    /** A fence's refusal of the run that was asked for, which is not stored. */
     private function refused(Run $run): JsonResponse
     {
-        $reason = (string) $run->failure;
-        $text = is_array($run->output) ? ($run->output['text'] ?? '') : '';
-        $message = is_string($text) && $text !== '' ? $text : match ($reason) {
-            'rate' => 'Too many runs of this flow were asked for. Try again later.',
-            'budget' => "The flow's budget is spent.",
-            'resting' => 'The flow is resting after repeated failures of its provider.',
-            'unpriced' => 'The flow cannot be run: a model it calls has no price.',
-            default => 'The flow refused the run.',
-        };
+        $refused = Refusal::answerFor($run);
 
-        return $this->answer(['message' => $message, 'reason' => $reason], $reason === 'rate' ? 429 : 503);
+        return $this->answer(['message' => $refused['message'], 'reason' => $refused['reason']], $refused['status']);
     }
 
     private function tooLong(int $max): JsonResponse
     {
-        return $this->answer(['message' => "The body is larger than {$max} bytes."], 413);
+        return $this->answer(['message' => JsonBody::tooLong($max)], 413);
     }
 
     private function unauthenticated(): JsonResponse

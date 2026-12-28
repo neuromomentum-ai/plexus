@@ -4,7 +4,7 @@ import { accentButtonClass, wrapClass } from '../style'
 import { canvasPlace, focusDrawn } from '../navigation'
 import { computed, nextTick, ref, useId } from 'vue'
 import { postRaw, UnreadAnswer } from '../api'
-import { importedWords, importRefusal, isImportedFlow } from '../flows/importFlow'
+import { importedWords, importRefusal, isImportedFlow, mayBeImported } from '../flows/importFlow'
 import type { ImportedFlow } from '../types'
 import { controlClass, labelClass, noteClass } from './fields/style'
 import { useModal } from './modal'
@@ -15,7 +15,7 @@ import ErrorLine from './ErrorLine.vue'
 /**
  * The dialog that imports a flow file. The file goes to the server as it is, so a number written `1.0` stays so. While
  * the request is in flight Cancel and Escape do nothing. A success replaces the form (`imported`). A refusal is said
- * inside and the form stays; so is an answer that could not be read (`unread`). Both have the page read its list.
+ * inside and the form stays; so is an answer that leaves the import open (`unread`). It and a success have the page read its list.
  */
 const emit = defineEmits<{ imported: [answer: ImportedFlow]; unread: [] }>()
 
@@ -86,7 +86,7 @@ async function submit(): Promise<void> {
     busy.value = false
     refusal.value = importRefusal(error)
 
-    if (error instanceof UnreadAnswer) {
+    if (mayBeImported(error)) {
       emit('unread')
     }
 

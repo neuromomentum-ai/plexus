@@ -52,7 +52,11 @@ defineProps<{ type: string }>()
       <rect x="2" y="3.9" width="14" height="10.2" rx="1.6" class="stroke-ink" />
       <path d="M2.6 5.2L9 10l6.4 -4.8" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
     </template>
-    <rect v-else-if="type === 'output'" x="2" y="5" width="14" height="8" rx="4" class="stroke-ink" />
+    <!-- The output's mark, struck through for the step that ends a run as failed. -->
+    <template v-else-if="type === 'output' || type === 'fail'">
+      <rect x="2" y="5" width="14" height="8" rx="4" class="stroke-ink" />
+      <path v-if="type === 'fail'" d="M4.4 15.2L13.6 2.8" class="stroke-ink [stroke-linecap:round]" />
+    </template>
     <template v-else-if="type === 'approval'">
       <circle cx="9" cy="6" r="3" class="stroke-ink [stroke-linecap:round]" />
       <path d="M3.2 15.5c0.6 -3.2 3 -5 5.8 -5s5.2 1.8 5.8 5" class="stroke-ink [stroke-linecap:round]" />

@@ -62,9 +62,22 @@ abstract class Node implements NodeType
         return [];
     }
 
+    /** Whether a step of this type has a failure of its own that the run can leave it by. */
+    public function canFail(): bool
+    {
+        return FailureSettings::canFailByDefault($this);
+    }
+
+    /** Whether a failed step of this type can be tried again. */
+    public function canTryAgain(): bool
+    {
+        return FailureSettings::canTryAgainByDefault($this);
+    }
+
     /**
      * The dashboard's form of this type's config, a field for each key it draws. docs/reference/extending.md names the
      * kinds of field and the keys each takes. With no fields the config is edited as JSON.
+     * A `choice` with a list of its own stands on its `default` while the key is absent.
      *
      * @return list<array{key: string, label: string, kind: string, help?: string, options?: string|list<string>|array<string, string>, also?: list<string>|array<string, string>, template?: true, default?: string, of?: string, add?: string, units?: list<string>, required?: true, types?: list<string>, none?: string, fields?: list<array>}>
      */

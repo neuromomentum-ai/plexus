@@ -2,7 +2,6 @@
 
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
-use Carbon\CarbonInterface;
 use NeuroMomentum\Plexus\Dashboard\FenceWriting;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Settings;
@@ -11,6 +10,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\SettingsChange;
 use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Support\UtcSeconds;
 
 /**
  * A flow's fences as the dashboard reads them: their keys as stored with the stamp a save is made from, what the
@@ -45,7 +45,7 @@ final class FenceResource
             'stamp' => FenceWriting::stamp($flow),
             'spend' => $this->spend($flow),
             'chain_default' => PlexusConfig::chainBudget(),
-            'resting_until' => $this->breaker->restingUntil($flow)?->utc()->format('Y-m-d\TH:i:s\Z'),
+            'resting_until' => UtcSeconds::of($this->breaker->restingUntil($flow)),
             'problems' => Settings::problems($settings),
             'changes' => $flow->settingsChanges()->limit(self::RECENT)->get()->map(fn (SettingsChange $change) => $this->change($change))->all(),
         ];
@@ -77,12 +77,12 @@ final class FenceResource
         }
 
         $now = now('UTC');
-        $day = $now->copy()->startOfDay();
-        $month = $now->copy()->startOfMonth();
+        $day = Spend::startOf('day', $now);
+        $month = Spend::startOf('month', $now);
 
         return [
-            'day' => round(Spend::of($flow, $day) * (float) $budget['usd_rate'], 2),
-            'month' => round(Spend::of($flow, $month) * (float) $budget['usd_rate'], 2),
+            'day' => round(Spend::inCurrency($flow, $day, (float) $budget['usd_rate']), 2),
+            'month' => round(Spend::inCurrency($flow, $month, (float) $budget['usd_rate']), 2),
             'partial' => ['day' => Spend::partial($flow, $day), 'month' => Spend::partial($flow, $month)],
         ];
     }
@@ -103,7 +103,7 @@ final class FenceResource
 
         return [
             'id' => (int) $change->getKey(),
-            'at' => $change->created_at instanceof CarbonInterface ? $change->created_at->copy()->utc()->format('Y-m-d\TH:i:s\Z') : null,
+            'at' => UtcSeconds::of($change->created_at),
             'actor' => $change->actor,
             'via' => $change->via,
             'changes' => $changes,

@@ -20,6 +20,7 @@ import ChoiceBox from './ChoiceBox.vue'
 import ConnectNote from './ConnectNote.vue'
 import NodeCard from './NodeCard.vue'
 import StartedLine from './StartedLine.vue'
+import TriangleMark from './TriangleMark.vue'
 import WaitMark from './WaitMark.vue'
 import { has } from '../plain'
 import { walkToolbar } from '../navigation'
@@ -46,6 +47,8 @@ const props = defineProps<{
   flowing?: string | null
   /** On the map, the nodes a run visited more than once, with how many times. */
   visits?: Map<string, number>
+  /** On the map, the nodes that failed, each with the triangle above it. */
+  failed?: Set<string>
   /**
    * What the canvas opens its view for (a version's id): the view opens again when it changes, and not for an edit of
    * the graph.
@@ -107,6 +110,8 @@ const CHIP_TOP = 16
 const CHIP_TOP_WAITING = 34
 const CHIP_HEIGHT = 34
 const CHIP_SPARE = 80
+/** How far above its node on the map the top of a failed step's triangle stands. */
+const TRIANGLE_TOP = 51
 /**
  * Low enough that "Fit to view" shows a graph of fifty-odd nodes whole. Such a canvas still opens at 100%: see open().
  */
@@ -385,9 +390,13 @@ const backs = computed(() => {
   )
 })
 
+/** On the map, the failed nodes' ids as one string, so that a read which changes none leaves the drawing as it is. */
+const failedIds = computed(() => (canvas.value ? '' : drawn.value.nodes.filter((node) => props.failed?.has(node.id)).map((node) => node.id).join(' ')))
+
 /**
- * On the map, a node of no size under each connection back's port name and at the foot of the chip, so that fitting the
- * view to the nodes shows them whole; the canvas opens its view by its own rule and is panned.
+ * On the map, a node of no size under each connection back's port name, at the foot of the chip and at the top of each
+ * failed node's triangle, so that fitting the view to the nodes shows them whole; the canvas opens its view by its own
+ * rule and is panned.
  */
 const roomNodes = computed<Node[]>(() =>
   canvas.value
@@ -395,6 +404,10 @@ const roomNodes = computed<Node[]>(() =>
     : [
         ...[...backs.value.values()].map(({ below, labelX }, i) => ({ id: `${ROOM}${i}`, position: { x: labelX, y: below + ROOM_BELOW } })),
         ...chips.value.map((chip) => ({ id: `${ROOM}chip`, position: { x: chip.x + chip.width / 2, y: chip.y + chip.height } })),
+        ...failedIds.value
+          .split(' ')
+          .filter((id) => boxes.value.has(id))
+          .map((id, i) => ({ id: `${ROOM}failed${i}`, position: { x: boxes.value.get(id)!.x, y: boxes.value.get(id)!.y - TRIANGLE_TOP } })),
       ].map((room) => ({
         ...room,
         type: 'room',
@@ -1377,6 +1390,7 @@ const arrows = (event: KeyboardEvent): void => walkToolbar(toolbar.value, event)
             <!-- The node at work: a halo that pulses (still, with reduced motion) and a chip under it that counts its
                  time. The node a run waits at: a halo that stands still, which a ring of the chosen would cover, and a
                  chip that says for what. -->
+            <TriangleMark v-if="failed?.has(id)" :size="34" :drawing="14" class="pointer-events-none absolute -left-px bottom-full mb-[25px] fill-none stroke-fail-ink stroke-[1.3] [stroke-linecap:round] [stroke-linejoin:round]" />
             <span v-if="running?.node === id" class="pointer-events-none absolute -z-10 rounded-[30px]" :class="waitsAt(id) ? '-inset-6 bg-wait-tint' : 'plexus-at-work -inset-[22px] bg-ring-tint'"></span>
             <Handle type="target" :position="Position.Left" :connectable="false" />
             <span class="min-w-0 truncate whitespace-nowrap leading-[32px]">{{ id }}</span>

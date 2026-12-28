@@ -13,4 +13,10 @@ describe('TypeIcon', () => {
     expect(shapes('trigger.mail')).toEqual(['rect', 'path'])
     expect(shapes('acme.own')).toEqual(['path'])
   })
+
+  // Fails without: the output mark struck through for the type fail, told apart from the output's own.
+  it('draws two shapes for fail and one for output', () => {
+    expect(shapes('fail')).toEqual(['rect', 'path'])
+    expect(shapes('output')).toEqual(['rect'])
+  })
 })

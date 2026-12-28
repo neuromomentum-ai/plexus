@@ -1,6 +1,7 @@
 import type { ListedToken } from './types'
 import { isObject, sentences } from './plain'
-import { endedWords, isSessionEnded, messageOf, problemsIn } from './api'
+import { DELETE_FAILED, DELETE_UNANSWERED, endedWords, FLOW_GONE, messageOf, problemsIn, writeRefusal } from './api'
+import { deletedSentence } from './writing'
 
 /**
  * The words of a flow's webhook tokens, and what each answer of `POST flows/{slug}/hook-tokens` and of
@@ -31,16 +32,14 @@ export const TOKEN = {
     button: 'Delete the token',
     keep: 'Keep it',
   }),
-  deleted: (name: string): string => `${name} is deleted.`,
+  deleted: deletedSentence,
   notAllowed: "You may not make or delete this flow's tokens.",
   noAnswer: 'No answer came: the token may have been made. Look at the list before making it again.',
 } as const
 
 const FAILED = 'The token could not be made.'
-const GONE = 'The flow is no longer here.'
 const MAKE_SESSION_ENDED = endedWords('make it')
 const DELETE_SESSION_ENDED = endedWords('delete it')
-const DELETE_FAILED = 'It could not be deleted.'
 
 /** The shape of a token, as `Tokens::SHAPE` holds it. */
 const SHAPE = /^plx_[0-9A-Za-z]{40}$/
@@ -70,7 +69,7 @@ export function madeOutcome(status: number, body: unknown): MadeOutcome {
   if (status === 201) {
     const token = isObject(body) && typeof body.token === 'string' && SHAPE.test(body.token) ? body.token : null
 
-    return token === null ? refused(FAILED) : { token, made: isObject(body) ? listed(body.made) : null, fields: { name: [] }, alert: null }
+    return token === null ? refused(TOKEN.noAnswer) : { token, made: isObject(body) ? listed(body.made) : null, fields: { name: [] }, alert: null }
   }
 
   if (status === 422) {
@@ -79,25 +78,9 @@ export function madeOutcome(status: number, body: unknown): MadeOutcome {
     return name.length > 0 ? refused(null, name) : refused(messageOf(body) ?? FAILED)
   }
 
-  if (status === 403) {
-    return refused(TOKEN.notAllowed)
-  }
-
-  if (isSessionEnded(status)) {
-    return refused(MAKE_SESSION_ENDED)
-  }
-
-  if (status === 404) {
-    return refused(GONE)
-  }
-
   // The route has no failure of its own that says nothing was made: no answer, or a fault of the server or of a proxy, leaves it
   // unknown whether the token was made, so it is not said that it was not.
-  if (status === 0 || status >= 500) {
-    return refused(TOKEN.noAnswer)
-  }
-
-  return refused(FAILED)
+  return refused(writeRefusal(status, { forbidden: TOKEN.notAllowed, ended: MAKE_SESSION_ENDED, gone: FLOW_GONE, failed: FAILED, lost: TOKEN.noAnswer }))
 }
 
 /** What an answer of a delete means: deleted, or the sentence the dialog says. A 404 is a token another deleted meanwhile: it counts as deleted. */
@@ -106,13 +89,11 @@ export function deleteOutcome(status: number, body: unknown): { deleted: boolean
     return { deleted: true, alert: null }
   }
 
-  if (status === 403) {
-    return { deleted: false, alert: TOKEN.notAllowed }
+  if (status === 415 || status === 422) {
+    return { deleted: false, alert: messageOf(body) ?? DELETE_FAILED }
   }
 
-  if (isSessionEnded(status)) {
-    return { deleted: false, alert: DELETE_SESSION_ENDED }
-  }
+  const words = { forbidden: TOKEN.notAllowed, ended: DELETE_SESSION_ENDED, failed: DELETE_FAILED, lost: DELETE_UNANSWERED }
 
-  return { deleted: false, alert: [415, 422].includes(status) ? (messageOf(body) ?? DELETE_FAILED) : DELETE_FAILED }
+  return { deleted: false, alert: writeRefusal(status, words) }
 }

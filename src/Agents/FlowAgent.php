@@ -15,10 +15,13 @@ use Laravel\Ai\Contracts\HasStructuredOutput;
 use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Enums\Lab;
+use Laravel\Ai\Events\StepCompleted;
 use Laravel\Ai\Messages\AssistantMessage;
 use Laravel\Ai\Messages\ToolResultMessage;
 use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\Promptable;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Responses\Data\ToolResult;
 use Laravel\Ai\Skills\Skill;
@@ -37,8 +40,36 @@ final class FlowAgent implements Agent, Conversational, HasProviderOptions, HasS
 {
     use Promptable;
 
+    /** What the turns that have ended used. */
+    private TextUsage $used;
+
+    /** Who answered the last turn that ended; null before the first has. */
+    private ?Meta $answeredBy = null;
+
     /** @param  list<Tool>  $tools */
-    public function __construct(private readonly AgentSpec $spec, private readonly array $tools = []) {}
+    public function __construct(private readonly AgentSpec $spec, private readonly array $tools = [])
+    {
+        $this->used = new TextUsage;
+    }
+
+    /** The SDK's exception carries no usage, so an agent keeps the count of each turn as the SDK reports its end. */
+    public static function turnEnded(StepCompleted $event): void
+    {
+        if ($event->agent instanceof self) {
+            $event->agent->used = $event->agent->used->add($event->response->usage);
+            $event->agent->answeredBy = $event->response->meta;
+        }
+    }
+
+    public function used(): TextUsage
+    {
+        return $this->used;
+    }
+
+    public function answeredBy(): ?Meta
+    {
+        return $this->answeredBy;
+    }
 
     public function instructions(): string
     {

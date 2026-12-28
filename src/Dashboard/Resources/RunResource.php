@@ -5,11 +5,13 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Queued\Config;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
@@ -57,6 +59,7 @@ final class RunResource
                 ? $run->steps->contains(fn (Step $step) => $step->model !== null)
                 : (bool) $run->getAttribute('called_model'),
             'expired' => self::readsExpired($run),
+            'failed_steps' => $run->failedSteps(),
             // What a waiting run waits for, under the word of the list; the version's graph says the rounds.
             'wait' => $run->status === RunStatus::WAITING && $latest !== null ? [
                 'kind' => $latest->kind,
@@ -101,6 +104,7 @@ final class RunResource
         $called = $this->waits->runs($waits, array_values($calls));
         $output = $run->output;
         $allowed = self::turnsAllowed($run->version->graph);
+        $again = self::triedAgain($run->steps, $run->version->graph);
         $abandoned = self::abandoned($run);
         // Being played: running, and not for longer than a run is let run. An abandoned run says no time at work.
         $played = $run->status === RunStatus::RUNNING && ! $abandoned;
@@ -109,7 +113,7 @@ final class RunResource
             'finished_at' => EvaluationResource::date($run->finished_at),
             'input' => $run->input,
             'output' => $output,
-            'error' => $run->error,
+            'error' => $run->errorSaid(),
             // The engine's rule: only true is the flow's own words; a key of any other value is not; none is not known.
             'fixed' => is_array($output) && array_key_exists('fixed', $output) ? $output['fixed'] === true : null,
             'caller' => $run->caller,
@@ -122,7 +126,8 @@ final class RunResource
                 'runs' => self::ofThread($run->thread_id, withStart: true),
             ],
             'evaluation' => $this->evaluation($run),
-            'steps' => $run->steps->map(fn (Step $step) => $this->step($step, $allowed, $played, $called[$calls[$step->getKey()] ?? 0] ?? null))->all(),
+            'steps' => $run->steps->map(fn (Step $step) => $this->step($step, $allowed, $played, $called[$calls[$step->getKey()] ?? 0] ?? null)
+                + ['tried_again' => $again[$step->getKey()] ?? null])->all(),
             'queued_at' => EvaluationResource::date($run->queued_at),
             // Until when a waiting run may wait: the rule of `Run::inQueue()`, said as a time.
             'expires_at' => $run->status === RunStatus::QUEUED && $run->started_at !== null
@@ -276,6 +281,35 @@ final class RunResource
     }
 
     /**
+     * The try that followed each failed row of a step that was tried again, by the id of the failed row. Such a row
+     * was left by no port, and the next row is of the same node.
+     *
+     * @param  EloquentCollection<int, Step>  $steps  in the order of the run
+     * @return array<int, array{number: int, of: int}>
+     */
+    private static function triedAgain(EloquentCollection $steps, mixed $graph): array
+    {
+        $configs = array_column(Graph::stored($graph), 'config', 'id');
+        $again = [];
+        $try = 1;
+        $before = null;
+        foreach ($steps as $step) {
+            if ($before !== null && $before->node_id === $step->node_id && $before->failure !== null && $before->port === null) {
+                $try++;
+                $asked = FailureSettings::asked($configs[$step->node_id] ?? []);
+                if ($asked > 0) {
+                    $again[$before->getKey()] = ['number' => $try, 'of' => $asked + 1];
+                }
+            } else {
+                $try = 1;
+            }
+            $before = $step;
+        }
+
+        return $again;
+    }
+
+    /**
      * The model turns each agent node of a version's graph is allowed: its `max_steps`, 1 when it has none. A node
      * whose `max_steps` is not what a config may hold is left out, and so is anything that is not an agent node.
      *
@@ -284,12 +318,12 @@ final class RunResource
     private static function turnsAllowed(mixed $graph): array
     {
         $allowed = [];
-        foreach (is_array($graph) && is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [] as $node) {
-            if (! is_array($node) || ($node['type'] ?? null) !== 'agent' || ! is_string($node['id'] ?? null)) {
+        foreach (Graph::stored($graph) as $node) {
+            if ($node['type'] !== 'agent') {
                 continue;
             }
 
-            $steps = is_array($node['config'] ?? null) ? ($node['config']['max_steps'] ?? 1) : 1;
+            $steps = $node['config']['max_steps'] ?? 1;
             if (is_int($steps) && $steps >= 1) {
                 $allowed[$node['id']] = $steps;
             }

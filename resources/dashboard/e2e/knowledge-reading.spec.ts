@@ -6,6 +6,7 @@ import { HARBOUR_OFFICE, INFORMED_VERSIONS, KNOWLEDGE_PAGE, LONG, NO_BASE } from
 import { entryOf, termOf } from './library'
 import { articleNamed, hold, panelOf, scan, sideways } from './page'
 import { servedAs } from './kept'
+import { NAME_RULE } from './skills'
 
 // Reading the library of knowledge and one base, against the demo's seed (workbench/database/seeders/DemoSeeder.php):
 // six bases. `harbour-office` (three documents of 1, 9 and 2 KiB, saved by ada@example.com on 3 Dec 2026 at 11:05 UTC)
@@ -324,7 +325,7 @@ test.describe('the library', () => {
       element.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await press.click()
-    await expect(name).toHaveAccessibleDescription(/name must be valid UTF-8/)
+    await expect(name).toHaveAccessibleDescription(new RegExp(NAME_RULE))
     await expect(name).toBeFocused()
     expect(puts).toEqual([])
 

@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import AskFirst from '../components/AskFirst.vue'
+import { computed, ref } from 'vue'
+import AskFirst, { type AskSend } from '../components/AskFirst.vue'
+import DoneAndRefused from '../components/DoneAndRefused.vue'
 import PageState from '../components/PageState.vue'
 import ScheduleForm from '../components/ScheduleForm.vue'
 import SchedulerSign from '../components/SchedulerSign.vue'
 import StaleLine from '../components/StaleLine.vue'
 import TimesOfFlows from '../components/TimesOfFlows.vue'
 import { NEW_TIME } from '../drafts/offer'
-import { useSay } from '../knowledge/write'
-import { focusFell, focusHeading } from '../navigation'
+import { focusList, useKeptFocus } from '../keptFocus'
 import { usePoll, useTicker } from '../poll'
+import { useRefusedOf } from '../refusedOf'
 import { QUIET_READ_LIMIT_MS, useResource } from '../resource'
 import { type TimesRead, useTimeChanges } from '../schedules/change'
 import { timeOf, useAskedTime } from '../schedules/asked'
@@ -55,11 +56,8 @@ const empty = computed(() => (rows.value.length > 0 || lost.value.length > 0 ? n
 const may = computed(() => data.value?.can.trigger === true)
 const mayAdd = computed(() => may.value && choices.value.length > 0)
 
-/** What was done last, said in a line of the page's own. */
-const said = ref<string | null>(null)
 /** What the last save said of its time, by `{slug}/{name}`: drawn under that time's row. */
 const timeNotes = ref<Record<string, string[]>>({})
-const say = useSay(said)
 
 /** The flow of that slug when its times are known: one that was not read is never written to. */
 const known = (slug: string): SchedulesFlow | undefined => flows.value.find((flow) => flow.slug === slug && wasRead(flow))
@@ -68,21 +66,29 @@ const labels = computed(() => labelsOf(flows.value))
 const nameOf = (slug: string): string => labels.value.get(slug) ?? slug
 const called = (slug: string, name: string): string => `${name} of ${nameOf(slug)}`
 
+const times = ref<InstanceType<typeof TimesOfFlows> | null>(null)
+const addButton = ref<HTMLButtonElement | null>(null)
+
 type Time = { slug: string; name: string }
-/** The button pressed for what is being done. */
-let pressed: Element | null = null
-/** The time of a write that has been answered, until land() has placed the focus. */
-let written: Time | null = null
-/** Whether a read is to be made when the form or the question closes. */
-let owed = false
 
-/** Reads again after a write of that time, for land() to place the focus by. */
-function readWritten(time: Time): Promise<boolean> {
-  written = time
-  owed = false
+// After a write the focus goes to the time's row, or to "Add a time" when the row is gone; else, when it fell, to the list.
+const { said, say, alertBox, press, readWritten, refused, land } = useKeptFocus<Time>({
+  list: () => times.value,
+  data: () => data.value,
+  reread: () => reload(true),
+  open: () => open.value,
+  places: [
+    ({ slug, name }) => times.value?.focusTime(slug, name) === true,
+    () => {
+      addButton.value?.focus()
 
-  return reload(true)
-}
+      return addButton.value !== null
+    },
+  ],
+  nothingWritten: () => focusList(times.value),
+  vanished: () => () => focusList(times.value),
+  mayLand: () => !open.value && !busy.value,
+})
 
 /** The time a switch or a delete was asked for last, and what its flow was called then. */
 let changing: Time & { flow: string } = { slug: '', name: '', flow: '' }
@@ -93,27 +99,28 @@ function timesOf(slug: string): TimesRead | null {
   return flow === undefined ? null : { entries: entriesOf(flow), stamp: flow.stamp }
 }
 
-const { busy, alert, settle, switchTime, deleteTime } = useTimeChanges({
+/** What the question of a delete sends. While it stands with a refusal it is as if nothing had been pressed. */
+async function sendAsked(send: AskSend, says: Parameters<AskSend>[0]): ReturnType<AskSend> {
+  const outcome = await send(says)
+
+  if (!outcome.done) {
+    refused()
+  }
+
+  return outcome
+}
+
+const { busy, alert, readingAgain, settle, switchTime, deleteTime } = useTimeChanges({
   timesOf,
   reread: () => readWritten(changing),
   say,
-  ask: (words, send) => void askDelete.value?.open(words, send),
+  ask: (words, send) => void askDelete.value?.open(words, (says) => sendAsked(send, says)),
   called,
 })
-/** The name of the flow the alert is of: a question asked after it is of another. */
-const refusedOf = ref('')
-watch(
-  alert,
-  (is) => {
-    if (is !== null) {
-      refusedOf.value = changing.flow
-    }
-  },
-  { flush: 'sync' },
-)
+const refusedOf = useRefusedOf(alert, () => changing.flow)
 
 function begin(slug: string, name: string): void {
-  pressed = document.activeElement
+  press()
   changing = { slug, name, flow: nameOf(slug) }
 }
 
@@ -124,8 +131,7 @@ async function flip(slug: string, name: string): Promise<void> {
 
   begin(slug, name)
   await switchTime(slug, name)
-  written = { slug, name }
-  await land()
+  await land({ slug, name })
 }
 
 function askToDelete(slug: string, name: string): void {
@@ -154,7 +160,7 @@ const formTimes = computed(() => {
 })
 
 function openForm(slug: string, entry: Entry | null, misfit?: Record<string, string[]>): void {
-  pressed = document.activeElement
+  press()
   hold()
   chosen.value = slug
 
@@ -214,88 +220,6 @@ async function timeSaved(name: string, slug: string, warnings: string[]): Promis
   await land()
 }
 
-const times = ref<InstanceType<typeof TimesOfFlows> | null>(null)
-const addButton = ref<HTMLButtonElement | null>(null)
-const alertBox = ref<HTMLElement | null>(null)
-
-/** The list has the focus since a width hid what was pressed, not since the reader pressed the list. */
-const handed = (): boolean => times.value?.holdsFocus() === true && pressed?.getClientRects().length === 0
-
-function focusList(): void {
-  if (times.value?.focusList() !== true) {
-    void focusHeading()
-  }
-}
-
-/**
- * After a write the focus goes to the refusal, or the time's row, or "Add a time" when the row is gone, or the heading,
- * unless the reader has gone on. A dialog closed with nothing written only puts back a focus that fell.
- */
-async function land(): Promise<void> {
-  await nextTick()
-
-  if (open.value || busy.value) {
-    return
-  }
-
-  const time = written
-  written = null
-
-  if (!focusFell() && document.activeElement !== pressed && !handed()) {
-    return
-  }
-
-  if (time === null) {
-    if (focusFell()) {
-      focusList()
-    }
-  } else if (alertBox.value !== null) {
-    alertBox.value.focus()
-  } else if (times.value?.focusTime(time.slug, time.name) !== true) {
-    if (addButton.value !== null) {
-      addButton.value.focus()
-    } else {
-      void focusHeading()
-    }
-  }
-}
-
-watch(open, (is) => {
-  if (is) {
-    owed = true
-
-    return
-  }
-
-  if (owed) {
-    void reload(true)
-  }
-
-  void land()
-})
-
-// A read again that moves the row the focus is in, or takes it away, gives the focus back to it, or to the list, or to
-// the page's heading when no row is left. The read after a write is left to land().
-watch(data, async () => {
-  const on = document.activeElement
-
-  if (written !== null || !(on instanceof HTMLElement) || on === document.body) {
-    return
-  }
-
-  await nextTick()
-
-  if (!focusFell()) {
-    return
-  }
-
-  if (on.isConnected) {
-    on.focus({ preventScroll: true })
-  } else {
-    focusList()
-  }
-})
-
 const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h-11'
 </script>
 
@@ -305,9 +229,7 @@ const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h
     <button v-if="mayAdd && empty !== 'no time'" ref="addButton" type="button" :aria-disabled="busy ? 'true' : undefined" :class="addClass" class="max-sm:w-full" @click="addTime">{{ TIME.add }}</button>
   </div>
 
-  <!-- A live region exists before its text does; while it is empty it leaves the flow and takes no gap of the page. -->
-  <p role="status" :class="said ? 'm-0 text-muted [overflow-wrap:anywhere]' : 'sr-only'">{{ said }}</p>
-  <p v-if="alert" ref="alertBox" role="alert" tabindex="-1" class="m-0 max-w-[80ch] text-[13px] text-fail-ink [overflow-wrap:anywhere]"><b class="font-semibold">{{ refusedOf }}:</b> {{ alert }}</p>
+  <DoneAndRefused v-model:box="alertBox" :said="said" :reading="readingAgain" :alert="alert" :of="refusedOf" />
 
   <!-- There for one who may not set times too: it shows the line of edits kept for a time that cannot be opened. -->
   <ScheduleForm

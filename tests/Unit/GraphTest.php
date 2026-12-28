@@ -468,6 +468,38 @@ class GraphTest extends TestCase
         return $registry;
     }
 
+    // Fails without: the port of a failure after a step's own ports
+    public function test_a_step_that_leaves_by_its_failure_has_the_port_last(): void
+    {
+        $registry = $this->namingRegistry();
+        $agent = fn (array $more) => $this->node('a', 'agent', ['instructions' => 'Answer.', 'stops' => ['refused']] + $more);
+        $graph = fn (array $more) => [
+            'schema' => 1,
+            'nodes' => [$this->node('start', 'trigger.manual'), $agent($more), $this->node('end', 'output')],
+            'edges' => [$this->edge('start', 'out', 'a'), $this->edge('a', 'out', 'end'), $this->edge('a', 'error', 'end')],
+        ];
+
+        $this->assertSame(['out', 'refused', 'error'], Graph::portsRead($registry, $agent(['on_failure' => 'error'])));
+        $this->assertSame(['edge a.error -> end: node a has no port error'], Graph::check($graph([]), $registry)['graph']);
+    }
+
+    // Fails without: the port of a failure being none of the ports its type bounds
+    public function test_a_cycle_that_only_a_failure_closes_is_refused(): void
+    {
+        $check = Graph::check([
+            'schema' => 1,
+            'nodes' => [
+                $this->node('start', 'trigger.manual'),
+                $this->node('p', 'plain'),
+                $this->node('a', 'agent', ['instructions' => 'Answer.', 'on_failure' => 'error']),
+                $this->node('end', 'output'),
+            ],
+            'edges' => [$this->edge('start', 'out', 'p'), $this->edge('p', 'out', 'a'), $this->edge('a', 'out', 'end'), $this->edge('a', 'error', 'p')],
+        ], $this->namingRegistry());
+
+        $this->assertSame(['a cycle passes through no port that bounds it'], $check['graph']);
+    }
+
     public function test_uses_lists_node_types_and_what_each_config_names()
     {
         $registry = $this->namingRegistry();

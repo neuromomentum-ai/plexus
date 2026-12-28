@@ -3,7 +3,6 @@
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Illuminate\Contracts\Container\Container;
-use Illuminate\Database\Query\Builder;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Skills\LibrarySkill;
@@ -26,7 +25,7 @@ final class SkillResource
      * What each listed name's holders come to, once read: the versions, the flows (by id, with the flow's name) and
      * how many copies are not the library's text.
      *
-     * @var array<string, array{versions: int, flows: array<int, ?string>, older: int}>|null
+     * @var array<string, array{versions: int, flows: array<int, ?string>, differing: int}>|null
      */
     private ?array $held = null;
 
@@ -66,10 +65,6 @@ final class SkillResource
         }
 
         ['versions' => $versions, 'held' => $held] = $this->holdersOf($name, $skill);
-        // By the flow's name and slug, then the newest version first.
-        usort($versions, fn (array $a, array $b) => strcmp((string) $a['flow']['name'], (string) $b['flow']['name'])
-            ?: strcmp((string) $a['flow']['slug'], (string) $b['flow']['slug'])
-            ?: $b['number'] <=> $a['number']);
 
         return [
             ...$this->listed($skill, $held),
@@ -153,7 +148,7 @@ final class SkillResource
     }
 
     /**
-     * @param  array{versions: int, flows: array<int, ?string>, older: int}|null  $held  what the skill's holders come to; null reads them with the list's
+     * @param  array{versions: int, flows: array<int, ?string>, differing: int}|null  $held  what the skill's holders come to; null reads them with the list's
      * @return array<string, mixed> the keys of a skill both the list and one skill answer
      */
     private function listed(LibrarySkill $skill, ?array $held = null): array
@@ -170,24 +165,7 @@ final class SkillResource
             'author' => $skill->author,
             'saved_at' => $skill->savedAt,
             'path' => $skill->path === null ? null : self::shown($skill->path),
-            'held' => self::said($held ?? $this->heldByName()[$skill->name] ?? ['versions' => 0, 'flows' => [], 'older' => 0]),
-        ];
-    }
-
-    /**
-     * The versions that hold a copy under the name, the flows they are of (with the flow's name when there is one), and
-     * how many of the copies are not the text the library shows first under the name.
-     *
-     * @param  array{versions: int, flows: array<int, ?string>, older: int}  $held
-     * @return array{versions: int, flows: int, flow: ?string, older: int}
-     */
-    private static function said(array $held): array
-    {
-        return [
-            'versions' => $held['versions'],
-            'flows' => count($held['flows']),
-            'flow' => count($held['flows']) === 1 ? array_values($held['flows'])[0] : null,
-            'older' => $held['older'],
+            'held' => VersionCopies::said($held ?? $this->heldByName()[$skill->name] ?? VersionCopies::none(), 'older'),
         ];
     }
 
@@ -229,107 +207,51 @@ final class SkillResource
         return VersionCopies::skillDigest(['description' => $skill->description, 'instructions' => $skill->instructions, 'tools' => $skill->tools]);
     }
 
-    /** The query of the copies of one kind, joined to their versions and (inner) to their flows. */
-    private function joined(): Builder
-    {
-        return PlexusConfig::db()->table(VersionCopies::TABLE)
-            ->join('plexus_versions', 'plexus_versions.id', '=', VersionCopies::TABLE.'.version_id')
-            ->join('plexus_flows', 'plexus_flows.id', '=', 'plexus_versions.flow_id')
-            ->where(VersionCopies::TABLE.'.kind', VersionCopies::SKILL);
-    }
-
     /**
-     * What each listed name's holders come to, from one read of the copies joined to their versions and flows. Rows
-     * are grouped by name as bytes where a collation compares names (MySQL and MariaDB join `FAQ` and `faq ` to
-     * `faq`), and kept in PHP only when the name is exactly a listed one. A version whose flow is gone is passed over.
+     * What each listed name's holders come to, from one read of the copies ({@see VersionCopies::counted()}).
      *
-     * @return array<string, array{versions: int, flows: array<int, ?string>, older: int}>
+     * @return array<string, array{versions: int, flows: array<int, ?string>, differing: int}>
      */
     private function heldByName(): array
     {
         if ($this->held !== null) {
             return $this->held;
         }
+
         $firsts = $this->firsts();
-        if ($firsts === [] || ! VersionCopies::here()) {
-            return $this->held = [];
-        }
-
-        $query = $this->joined();
-        $name = $query->getGrammar()->wrap(VersionCopies::TABLE.'.name');
-        $bytes = in_array($query->getConnection()->getDriverName(), ['mysql', 'mariadb'], true) ? "cast({$name} as binary)" : $name;
-        $rows = $query->whereIn(VersionCopies::TABLE.'.name', array_map('strval', array_keys($firsts)))
-            ->groupBy($query->raw($bytes), VersionCopies::TABLE.'.digest', 'plexus_flows.id', 'plexus_flows.name')
-            ->select([
-                $query->raw("{$bytes} as copy_name"),
-                VersionCopies::TABLE.'.digest as copy_digest',
-                'plexus_flows.id as flow_id',
-                'plexus_flows.name as flow_name',
-                $query->raw('count(*) as copies'),
-            ])->get();
-
         $held = [];
-        foreach ($rows as $row) {
-            $copy = (string) $row->copy_name;
-            if (isset($firsts[$copy])) {
-                self::add($held, $copy, (int) $row->copies, (int) $row->flow_id, $row->flow_name, $row->copy_digest, self::digestOf($firsts[$copy]));
-            }
+        foreach (VersionCopies::counted(VersionCopies::SKILL, array_map('strval', array_keys($firsts))) as $copy) {
+            $older = ! self::isLibrarys($copy['digest'], self::digestOf($firsts[$copy['name']]));
+            $held[$copy['name']] ??= VersionCopies::none();
+            VersionCopies::add($held[$copy['name']], $older, $copy['copies'], $copy['flow_id'], $copy['flow_name']);
         }
 
         return $this->held = $held;
     }
 
-    /**
-     * Counts `$copies` copies of a flow under a name: held by that many versions, of that flow, and older when the
-     * copy's digest is not the library's (a copy that is not an array has none, and is never the library's).
-     *
-     * @param  array<string, array{versions: int, flows: array<int, ?string>, older: int}>  $held
-     */
-    private static function add(array &$held, string $name, int $copies, int $flow, ?string $flowName, ?string $digest, ?string $library): void
+    /** Whether a stored copy's digest is the library's; a copy that is not an array has none, and is never the library's. */
+    private static function isLibrarys(?string $digest, ?string $library): bool
     {
-        $held[$name] ??= ['versions' => 0, 'flows' => [], 'older' => 0];
-        $held[$name]['versions'] += $copies;
-        $held[$name]['flows'][$flow] = $flowName;
-        if ($digest === null || $digest !== $library) {
-            $held[$name]['older'] += $copies;
-        }
+        return $digest !== null && $digest === $library;
     }
 
     /**
-     * The versions that hold a copy under exactly this name, one read of the copies joined to the versions and flows,
-     * with each copy weighed against the skill the library shows first under the name. Before the table's migration
-     * none hold, and nothing is read.
+     * The versions that hold a copy under exactly this name ({@see VersionCopies::holding()}), with each copy weighed
+     * against the skill the library shows first under the name, and what they come to.
      *
-     * @return array{versions: list<array<string, mixed>>, held: array{versions: int, flows: array<int, ?string>, older: int}}
+     * @return array{versions: list<array<string, mixed>>, held: array{versions: int, flows: array<int, ?string>, differing: int}}
      */
     private function holdersOf(string $name, LibrarySkill $skill): array
     {
+        $digest = self::digestOf($skill);
         $versions = [];
-        $held = [];
-        if (VersionCopies::here()) {
-            $digest = self::digestOf($skill);
-            $rows = $this->joined()->where(VersionCopies::TABLE.'.name', $name)->select([
-                'plexus_versions.id', 'plexus_versions.number', 'plexus_versions.hash', 'plexus_versions.state',
-                'plexus_flows.id as flow_id', 'plexus_flows.slug as flow_slug', 'plexus_flows.name as flow_name',
-                VersionCopies::TABLE.'.name as copy_name', VersionCopies::TABLE.'.digest as copy_digest',
-            ])->get();
-            foreach ($rows as $row) {
-                // The collation of MySQL and MariaDB also finds `FAQ` and `faq ` under `faq`: only exactly the name is held.
-                if ($row->copy_name !== $name) {
-                    continue;
-                }
-                self::add($held, $name, 1, (int) $row->flow_id, $row->flow_name, $row->copy_digest, $digest);
-                $versions[] = [
-                    'id' => (int) $row->id,
-                    'number' => (int) $row->number,
-                    'hash' => $row->hash,
-                    'state' => $row->state,
-                    'flow' => ['slug' => $row->flow_slug, 'name' => $row->flow_name],
-                    'same' => $row->copy_digest !== null && $row->copy_digest === $digest,
-                ];
-            }
+        $held = VersionCopies::none();
+        foreach (VersionCopies::holding(VersionCopies::SKILL, $name) as $copy) {
+            $same = self::isLibrarys($copy['digest'], $digest);
+            VersionCopies::add($held, ! $same, 1, $copy['flow_id'], $copy['version']['flow']['name']);
+            $versions[] = [...$copy['version'], 'same' => $same];
         }
 
-        return ['versions' => $versions, 'held' => $held[$name] ?? ['versions' => 0, 'flows' => [], 'older' => 0]];
+        return ['versions' => $versions, 'held' => $held];
     }
 }

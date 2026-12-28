@@ -2,7 +2,7 @@
 import { focusDrawn } from '../navigation'
 import { accentButtonClass, wrapClass } from '../style'
 import { ref, useId } from 'vue'
-import { ApiError, endedWords, isSessionEnded, messageOf, post } from '../api'
+import { ApiError, endedWords, messageOf, post, writeRefusal } from '../api'
 import { stopLimit } from '../evaluation'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
@@ -34,24 +34,19 @@ async function open(evaluation: number): Promise<void> {
   await modal.show(cancelButton)
 }
 
-/** Why a stop was refused, in the page's words; a 409 says it in the server's own sentence. */
+/** Why a stop was refused, or that no answer came, in the page's words; a 409 says it in the server's own sentence. */
 function refusalOf(error: unknown): string {
   const status = error instanceof ApiError ? error.status : 0
   const message = error instanceof ApiError ? messageOf(error.body) : null
+  const failed = 'The evaluation could not be stopped.'
 
-  if (status === 409 && message !== null) {
-    return message
-  }
-
-  if (isSessionEnded(status)) {
-    return endedWords('stop the evaluation')
-  }
-
-  if (status === 403) {
-    return 'You may not stop an evaluation.'
-  }
-
-  return 'The evaluation could not be stopped.'
+  return writeRefusal(status, {
+    forbidden: 'You may not stop an evaluation.',
+    ended: endedWords('stop the evaluation'),
+    stale: message ?? failed,
+    failed,
+    lost: NO_ANSWER,
+  })
 }
 
 async function submit(): Promise<void> {
@@ -68,11 +63,13 @@ async function submit(): Promise<void> {
 
   try {
     const answer = await post<{ evaluation: { id: number; status: string; ended_because: string | null } }>(`evaluations/${id.value}/stop`, {}, controller.signal)
+    // Read first: an answer without an evaluation is said below as one that never came, in the dialog still open.
+    const reason = answer.evaluation.ended_because ?? null
 
     busy.value = false
     // The page moves focus to its heading once it has read again; the button that opened the dialog is gone by then.
     modal.leave()
-    emit('stopped', answer.evaluation.ended_because ?? null, id.value)
+    emit('stopped', reason, id.value)
   } catch (error) {
     busy.value = false
     refusal.value = controller.signal.aborted ? NO_ANSWER : refusalOf(error)

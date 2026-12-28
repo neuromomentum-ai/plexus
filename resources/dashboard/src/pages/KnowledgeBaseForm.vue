@@ -18,16 +18,15 @@ import { basePageRoute } from '../knowledge/library'
 import {
   BASE_SHAPE,
   baseBody,
-  brokenFields,
   descriptionCount,
   formPlace,
   NOT_HERE,
-  saveFailure,
   saveOutcome,
+  sendSave,
   WRITE,
 } from '../knowledge/write'
 import { sentence, withoutSaid } from '../plain'
-import { hasPage, keptName, nameRefusal, savedSentence, whoseName } from '../writing'
+import { brokenNamed, hasPage, keptName, nameRefusal, savedSentence, whoseName } from '../writing'
 import type { BaseAnswer, KnowledgeAnswer, WriteAnswer } from '../types'
 import { wrapClass } from '../style'
 import InfoNote from '../components/InfoNote.vue'
@@ -151,7 +150,7 @@ async function overwrite(): Promise<void> {
     baseId.value = now.id
   } catch (error) {
     const fault = readRefused(error)
-    await said(saveOutcome(fault.status, fault.body, 'description'))
+    await said(saveOutcome(fault.status, fault.body, 'description', false))
 
     return
   }
@@ -180,12 +179,13 @@ async function submit(over = false): Promise<void> {
     return
   }
 
-  // Half of a character is refused here, in the server's own sentence under its field: nothing is sent, and what an earlier
-  // answer said (the stale refusal, with its two ways) is still true, so it stands.
-  const broken = brokenFields(editing.value ? { description: draft.value.description } : { name: draft.value.name, description: draft.value.description })
+  // Half of a character is refused here, in the server's own sentence under its field, which for a name is the rule of names:
+  // nothing is sent, and what an earlier answer said (the stale refusal, with its two ways) is still true, so it stands. An
+  // edit sends no name.
+  const broken = brokenNamed({ name: editing.value ? '' : draft.value.name, description: draft.value.description })
 
   if (broken.name.length > 0 || broken.description.length > 0) {
-    problems.value = { name: broken.name, description: broken.description }
+    problems.value = broken
     await nextTick()
     focusFirst()
 
@@ -199,21 +199,13 @@ async function submit(over = false): Promise<void> {
   const sent = kept.sending()
   const body = baseBody(draft.value, editing.value ? { stamp: stamp.value, id: baseId.value } : null)
   const what = editing.value ? 'description' : 'base'
-  let outcome: ReturnType<typeof saveOutcome>
-  let saved: WriteAnswer | null = null
-
-  try {
-    saved = editing.value ? await put<WriteAnswer>(`knowledge/${encodeURIComponent(props.name ?? '')}`, body) : await post<WriteAnswer>('knowledge', body)
-    outcome = saveOutcome(editing.value ? 200 : 201, saved, what)
-  } catch (error) {
-    outcome = saveFailure(error, what)
-  }
+  const outcome = await sendSave(() => (editing.value ? put<WriteAnswer>(`knowledge/${encodeURIComponent(props.name ?? '')}`, body) : post<WriteAnswer>('knowledge', body)), what)
 
   // The link and the button stand after the stale refusal and only it: any other answer takes them away.
   settled(outcome.stale)
 
   if (outcome.saved) {
-    const name = sentence(saved?.written?.name) ?? (editing.value ? (props.name ?? '') : draft.value.name)
+    const name = sentence(outcome.answer?.written?.name) ?? (editing.value ? (props.name ?? '') : draft.value.name)
 
     kept.saved(sent)
     stale.value = false

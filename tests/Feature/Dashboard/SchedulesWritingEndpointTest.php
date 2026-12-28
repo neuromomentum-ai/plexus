@@ -226,6 +226,34 @@ class SchedulesWritingEndpointTest extends TestCase
         $this->assertSame($before, [$this->stored(), $this->rowsBut('plexus_flows')], 'Nothing is written.');
     }
 
+    // Fails without: each fault of a save under its time and field, an unknown key taken whole whatever it holds
+    public function test_faults_of_several_times_and_keys_that_read_like_a_sentence_are_each_under_their_place(): void
+    {
+        $this->scheduled([$this->entry('monday-morning')]);
+
+        $answer = $this->save(['schedules' => [
+            'text',
+            ['a.b' => 1, 'a b' => 1, '' => 1, '7' => 1, 'cron must' => 1, 'x is not a known key' => 1, 'name' => 'no name', 'cron' => '0 8 * *', 'timezone' => 'Mars', 'input' => [1], 'on' => 'yes'],
+            $this->entry('sound'),
+            ['name' => 'SOUND'] + $this->entry(),
+        ], 'stamp' => $this->stamp()])->assertStatus(422);
+
+        $this->assertSame('{"message":"The times have problems.","problems":{'
+            .'"0":{"entry":["settings.schedules.0 must be an object"]},'
+            .'"1":{"a.b":["settings.schedules.1.a.b is not a known key"],'
+            .'"a b":["settings.schedules.1.a b is not a known key"],'
+            .'"":["settings.schedules.1. is not a known key"],'
+            .'"7":["settings.schedules.1.7 is not a known key"],'
+            .'"cron must":["settings.schedules.1.cron must is not a known key"],'
+            .'"x is not a known key":["settings.schedules.1.x is not a known key is not a known key"],'
+            .'"name":["settings.schedules.1.name must be 1 to 64 letters, digits, - or _"],'
+            .'"cron":["settings.schedules.1.cron must be five fields with one space between them, at most 100 characters"],'
+            .'"timezone":["settings.schedules.1.timezone must be a timezone identifier, as Europe\/Vilnius or UTC"],'
+            .'"input":["settings.schedules.1.input must be an object"],'
+            .'"on":["settings.schedules.1.on must be true or false"]},'
+            .'"3":{"name":["settings.schedules.3.name is already the name of settings.schedules.2, whatever the case of its letters"]}}}', $answer->getContent());
+    }
+
     // Fails without: an off time checked as one that is on in ScheduleWriting::problems(); the model takes it as it is
     public function test_a_time_typed_off_that_cannot_be_read_is_refused_as_one_that_is_on(): void
     {

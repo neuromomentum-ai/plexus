@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { askWords, buttons, conditionParts, eventsWords, facts, firingFacts, firingFields, footWords, lead, mayNotWords, modeWords, noteParts, pendingWords, pill, schedulerWords, windowWords, writeOutcome } from './listener'
+import { askWords, buttons, conditionParts, eventsWords, facts, firingFacts, firingFields, footWords, lead, mayNotWords, modeOutcome, modeWords, noteParts, pendingWords, pill, schedulerWords, windowWords } from './listener'
 import { eventListenerOf, flowListenerOf, goneFlowListenerOf, listenerOf, mailListenerOf } from './listener/fixture'
 import { wordsOf } from './lineParts'
 import type { FlowListener, ListenerCondition } from './types'
-import { SCHEDULE_NEVER_RAN } from './testing'
+import { NO_ANSWERS, SCHEDULE_NEVER_RAN, TRIGGER_UNANSWERED } from './testing'
 
 const NOTE = { words: 'Version 4 listens to more than version 3 did: deleted was added. The trigger watches again until you turn it on.', names: ['deleted'] }
 
@@ -497,45 +497,54 @@ describe('what was recorded', () => {
   })
 })
 
-describe('writeOutcome', () => {
-  // Fails without: writeOutcome() taking 200 for done.
+describe('modeOutcome', () => {
+  // Fails without: modeOutcome() taking 200 for done.
   it('is done on 200', () => {
-    expect(writeOutcome(200, { saved: true })).toEqual({ done: true, stale: false, alert: null })
+    expect(modeOutcome(200, { saved: true })).toEqual({ done: true, stale: false, alert: null })
   })
 
-  // Fails without: writeOutcome() taking 409 for stale, with its sentence.
+  // Fails without: modeOutcome() taking 409 for stale, with its sentence.
   it('says a stale write changed nothing and is read again', () => {
-    expect(writeOutcome(409, { message: 'x' })).toEqual({
+    expect(modeOutcome(409, { message: 'x' })).toEqual({
       done: false,
       stale: true,
       alert: 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.',
     })
   })
 
-  // Fails without: writeOutcome() giving the message, else the problems' lines, else the fixed sentence, on 422.
+  // Fails without: modeOutcome() giving the message, else the problems' lines, else the fixed sentence, on 422.
   it("gives the server's message, or its problems' lines, on 422", () => {
-    expect(writeOutcome(422, { message: 'The fields differ.' }).alert).toBe('The fields differ.')
-    expect(writeOutcome(422, { problems: { mode: ['mode must be on, off or trial'], stamp: ['stamp must be the stamp the page read'] } }).alert).toBe(
+    expect(modeOutcome(422, { message: 'The fields differ.' }).alert).toBe('The fields differ.')
+    expect(modeOutcome(422, { problems: { mode: ['mode must be on, off or trial'], stamp: ['stamp must be the stamp the page read'] } }).alert).toBe(
       'mode must be on, off or trial stamp must be the stamp the page read',
     )
-    expect(writeOutcome(422, {}).alert).toBe('The trigger could not be set.')
+    expect(modeOutcome(422, {}).alert).toBe('The trigger could not be set.')
   })
 
-  // Fails without: writeOutcome() adding the application's lines after the message.
+  // Fails without: modeOutcome() adding the application's lines after the message.
   it("says the host's own refusal after the message", () => {
-    expect(writeOutcome(422, { message: 'Refused.', problems: { application: ['Not now.'] } }).alert).toBe('Refused. Not now.')
+    expect(modeOutcome(422, { message: 'Refused.', problems: { application: ['Not now.'] } }).alert).toBe('Refused. Not now.')
   })
 
-  // Fails without: writeOutcome() for 403, 401 and 419.
+  // Fails without: modeOutcome() for 403, 401 and 419.
   it('says who may not, and that a session has ended', () => {
-    expect(writeOutcome(403, {}).alert).toBe('You may not set this trigger.')
-    expect(writeOutcome(401, {}).alert).toBe('Your session has ended: reload the page to save.')
-    expect(writeOutcome(419, {}).alert).toBe('Your session has ended: reload the page to save.')
+    expect(modeOutcome(403, {}).alert).toBe('You may not set this trigger.')
+    expect(modeOutcome(401, {}).alert).toBe('Your session has ended: reload the page to save.')
+    expect(modeOutcome(419, {}).alert).toBe('Your session has ended: reload the page to save.')
   })
 
-  // Fails without: writeOutcome() answering any other status with the fixed sentence.
+  // Fails without: modeOutcome() answering any other status with the fixed sentence.
   it('says anything else could not be set', () => {
-    expect(writeOutcome(500, {})).toEqual({ done: false, stale: false, alert: 'The trigger could not be set.' })
+    for (const status of [404, 413, 429]) {
+      expect(modeOutcome(status, { message: 'Not for the reader.' }), String(status)).toEqual({ done: false, stale: false, alert: 'The trigger could not be set.' })
+    }
+  })
+
+  // Fails without: a write that got no answer said as one that may have been made.
+  it('says of a write with no answer that it may have been made', () => {
+    for (const [status, body] of NO_ANSWERS) {
+      expect(modeOutcome(status, body), `${status}`).toEqual({ done: false, stale: false, alert: TRIGGER_UNANSWERED })
+    }
   })
 })
 

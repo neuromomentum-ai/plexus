@@ -2,14 +2,22 @@
 
 namespace NeuroMomentum\Plexus\Tests\Unit;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Graph\FieldChecks;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Guards;
+use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Nodes\GuardNode;
 use NeuroMomentum\Plexus\Registry;
-use PHPUnit\Framework\TestCase;
+use NeuroMomentum\Plexus\Tests\TestCase;
 
 class GuardNodeTest extends TestCase
 {
+    use RefreshDatabase;
+
     private function registry(): Registry
     {
         $registry = new Registry;
@@ -67,6 +75,33 @@ class GuardNodeTest extends TestCase
         $this->assertSame(['text' => 'HEY!', 'changed' => true], $outcome->output);
         $this->assertSame('out', $outcome->port);
         $this->assertSame(['shout', '!', 'me'], $seen);
+    }
+
+    // Fails without: FailureSettings::without() before FieldChecks and the runner hand a config to a guard's code
+    public function test_a_guard_and_its_validator_see_no_reserved_key(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $seen = [];
+        $registry->guard('seen', function (string $text, array $config) use (&$seen) {
+            $seen['guard'] = $config;
+
+            return $text;
+        }, [], null, function (array $config) use (&$seen) {
+            $seen['validator'] = $config;
+
+            return [];
+        });
+        $nodes = [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'mid', 'type' => 'guard', 'config' => ['use' => 'seen', 'text' => 'Hi', 'try_again' => 2]],
+        ];
+
+        FieldChecks::problems($nodes, $registry);
+        $graph = Graph::fromArray(['schema' => 1, 'nodes' => $nodes, 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'mid']]], $registry);
+        $this->app->make(Interpreter::class)->run(Version::draft(Flow::create(['slug' => 'seen', 'name' => 'Seen']), $graph), []);
+
+        $own = ['use' => 'seen', 'text' => 'Hi'];
+        $this->assertEquals(['validator' => $own, 'guard' => $own], $seen);
     }
 
     public function test_the_problems_are_an_unknown_guard_and_a_missing_option()

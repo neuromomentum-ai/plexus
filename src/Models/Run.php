@@ -16,6 +16,7 @@ use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Support\RememberedTables;
 
 class Run extends Model
 {
@@ -352,6 +353,45 @@ class Run extends Model
         $unit = $minutes === 1 ? 'minute' : 'minutes';
 
         return "The run waited on the queue for more than {$minutes} {$unit} and was not played.";
+    }
+
+    /** The run's `error` as a person is told it: a failed run with none says that none was recorded. */
+    public function errorSaid(): ?string
+    {
+        return $this->status === RunStatus::FAILED && ($this->error ?? '') === '' ? 'No error was recorded.' : $this->error;
+    }
+
+    /** Whether plexus_runs has its column failed_steps, or was seen to once. A check that throws is reported and answers no. */
+    public static function countsFailedSteps(): bool
+    {
+        return RememberedTables::columnThere('plexus:runs-failed-steps', self::class, 'failed_steps');
+    }
+
+    /** How many of the run's steps failed and were left by their port `error`, as this object holds it. */
+    public function failedSteps(): int
+    {
+        // Read from the attributes: a row just created holds none, and a host with strict models would throw for it.
+        return (int) ($this->attributes['failed_steps'] ?? 0);
+    }
+
+    /**
+     * Adds one to failed_steps, where the column is there. With $whileRunning a row no longer running is left alone.
+     *
+     * @internal for the Interpreter, as it handles a step's failure.
+     */
+    public function countFailedStep(bool $whileRunning): void
+    {
+        if (! self::countsFailedSteps()) {
+            return;
+        }
+
+        $counted = static::query()->whereKey($this->getKey())
+            ->when($whileRunning, fn (Builder $running) => $running->where('status', RunStatus::RUNNING))
+            ->increment('failed_steps');
+        if ($counted === 1) {
+            $this->attributes['failed_steps'] = $this->failedSteps() + 1;
+            $this->syncOriginalAttribute('failed_steps');
+        }
     }
 
     public function steps(): HasMany

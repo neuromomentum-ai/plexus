@@ -21,9 +21,11 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
+use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\OneCase;
 use NeuroMomentum\Plexus\Tests\Support\WaitingNode;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /** An evaluation answers a wait from its case, and the run goes on in the same call; nothing of the wait is stored. */
 class EvaluationAnswersTest extends TestCase
@@ -189,5 +191,123 @@ class EvaluationAnswersTest extends TestCase
         $this->assertSame([30, 12], [(int) $step->input_tokens, (int) $step->output_tokens]);
         $this->assertEqualsWithDelta($cost, (float) $step->cost_usd, 1e-9);
         $this->assertEqualsWithDelta($cost, (float) $result->run->cost_usd, 1e-9);
+    }
+
+    // Fails without: the branch in answered(), its context taken after the wait's round is set
+    public function test_a_failure_after_an_answer_of_a_case_takes_the_branch()
+    {
+        $this->waits(pause: ['on_failure' => 'error']);
+        $registry = $this->app->make(Registry::class);
+        $registry->node(new class extends WaitingNode
+        {
+            public function resume(array $config, RunContext $context, Answer $answer): Outcome
+            {
+                $context->set('noted', 'by the failed step');
+
+                throw new \RuntimeException('no');
+            }
+        });
+        $registry->node(new ClosureNode('publish', fn ($config, $context) => new Outcome('out', [
+            'text' => 'Published.',
+            'round' => $context->get('waits.pause'),
+            'noted' => $context->get('noted'),
+        ])));
+        $this->only('waits', $this->endingAt('publish', ['pause' => [['answer' => 'yes']]]));
+
+        $result = $this->play();
+
+        $run = $result->run;
+        $this->assertSame('done', $run->status);
+        $this->assertSame(['pass', 1, null], [$result->result, $run->output['round'], $run->output['noted']]);
+        $step = $this->steps($run, 'pause')[0];
+        $this->assertSame(['node', 'error', null], [$step->failure, $step->port, $step->output]);
+
+        $this->only('waits', $this->endingAt('publish'));
+        $none = $this->play();
+        $this->assertSame(['error', CaseAnswers::noneLeft('pause'), 'failed'], [$none->result, $none->why, $none->run->status]);
+    }
+
+    /** `pause` as a node that gives $given and takes 20 ms before its wait, and goes on by $resume. */
+    private function pausing(array $given, \Closure $resume): void
+    {
+        $this->app->make(Registry::class)->node(new class($given, $resume) extends WaitingNode
+        {
+            public function __construct(private readonly array $given, private readonly \Closure $resume) {}
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                $context->given($this->given);
+                usleep(20_000);
+
+                return parent::run($config, $context);
+            }
+
+            public function resume(array $config, RunContext $context, Answer $answer): Outcome
+            {
+                return ($this->resume)($context);
+            }
+        });
+    }
+
+    /** One play of the flow `waits` as an evaluation's, with a yes for its `pause`. */
+    private function answeredRun(bool $budgeted = false): Run
+    {
+        return $this->app->make(Interpreter::class)->run($this->version, ['text' => 'Hi'], null, StartedBy::EVALUATION, budgeted: $budgeted, answers: new CaseAnswers(['pause' => [['answer' => 'yes']]]));
+    }
+
+    // Fails without: what the node was given before its wait stored as the step ends, and the clock of its first call
+    #[TestWith([false, [], 'yes'])]
+    #[TestWith([true, ['on_failure' => 'error'], 'error'])]
+    #[TestWith([true, [], null])]
+    public function test_a_step_ended_after_a_cases_answer_keeps_its_input_and_counts_its_time_before_the_wait(bool $throws, array $pause, ?string $port)
+    {
+        $this->waits(pause: $pause);
+        $this->pausing(['prompt' => 'asked'], function (RunContext $context) use ($throws) {
+            $context->given(['prompt' => 'asked again']);
+
+            return $throws ? throw new \RuntimeException('no') : new Outcome('yes');
+        });
+
+        $step = $this->steps($this->answeredRun(), 'pause')[0];
+
+        $this->assertSame([$port, ['prompt' => 'asked']], [$step->port, $step->input]);
+        $this->assertGreaterThanOrEqual(20, $step->duration_ms);
+    }
+
+    // Fails without: null stored for a node that was given nothing, not an empty list
+    public function test_a_step_that_was_given_nothing_stores_no_input_after_a_cases_answer()
+    {
+        $this->waits();
+        $this->pausing([], fn () => new Outcome('yes'));
+
+        $step = $this->steps($this->answeredRun(), 'pause')[0];
+
+        $this->assertSame(['yes', null], [$step->port, $step->getRawOriginal('input')]);
+    }
+
+    // Fails without: a step left by `error` counted whatever the row says, in a play that writes its ending so
+    public function test_a_step_left_by_error_after_a_cases_answer_is_counted_though_the_row_was_closed()
+    {
+        $this->waits(pause: ['on_failure' => 'error']);
+        $this->pausing([], function () {
+            Run::query()->update(['status' => 'failed']);
+
+            throw new \RuntimeException('no');
+        });
+
+        $run = $this->answeredRun();
+
+        $this->assertSame(['done', 1], [$run->fresh()->status, $run->fresh()->failedSteps()]);
+    }
+
+    // Fails without: a case's going on asked nothing about a price
+    public function test_an_unpriced_call_after_a_cases_answer_does_not_fail_the_run()
+    {
+        $this->waits();
+        $this->pausing([], fn () => new Outcome('yes', [], new Usage('anthropic', 'unpriced', 10, 5)));
+
+        $run = $this->answeredRun(budgeted: true);
+
+        $this->assertSame(['done', null], [$run->status, $run->error]);
     }
 }

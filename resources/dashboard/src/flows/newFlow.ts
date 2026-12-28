@@ -1,5 +1,5 @@
 import type { MadeFlow } from '../types'
-import { endedWords, isSessionEnded, messageOf } from '../api'
+import { endedWords, messageOf, namesVersion, writeRefusal } from '../api'
 import { sentence } from '../plain'
 
 /** What the dialog does with an answer: where to go, what to say under each field, and what to say in its status region. */
@@ -10,6 +10,7 @@ export interface Outcome {
 }
 
 const FAILED = 'The flow could not be made.'
+const UNANSWERED = 'No answer came: the flow may have been made. Look at the flows before making it again.'
 
 /** What the submit button and the status line say while the request is in flight. */
 export const MAKING = 'Making the flow…'
@@ -43,11 +44,13 @@ export function slugOf(name: string): string {
 }
 
 function made(body: unknown): { slug: string; number: number } | null {
-  const found = body as Partial<MadeFlow> | null
+  if (!namesVersion(body)) {
+    return null
+  }
 
-  return typeof found?.flow?.slug === 'string' && typeof found.version?.number === 'number'
-    ? { slug: found.flow.slug, number: found.version.number }
-    : null
+  const slug = (body as Partial<MadeFlow>).flow?.slug
+
+  return typeof slug === 'string' ? { slug, number: body.version.number } : null
 }
 
 /**
@@ -57,10 +60,10 @@ function made(body: unknown): { slug: string; number: number } | null {
 export function outcomeOf(status: number, body: unknown): Outcome {
   const fields: Outcome['fields'] = { slug: null, name: null }
 
-  if (status === 201) {
-    const go = made(body)
+  const go = status === 201 ? made(body) : null
 
-    return { go, fields, status: go === null ? FAILED : '' }
+  if (go !== null) {
+    return { go, fields, status: '' }
   }
 
   if (status === 422) {
@@ -75,13 +78,7 @@ export function outcomeOf(status: number, body: unknown): Outcome {
     return { go: null, fields, status: fields.slug === null && fields.name === null ? (messageOf(body) ?? FAILED) : '' }
   }
 
-  if (status === 403) {
-    return { go: null, fields, status: 'You may not make a flow.' }
-  }
+  const words = { forbidden: 'You may not make a flow.', ended: endedWords('make a flow'), failed: messageOf(body) ?? FAILED, lost: UNANSWERED }
 
-  if (isSessionEnded(status)) {
-    return { go: null, fields, status: endedWords('make a flow') }
-  }
-
-  return { go: null, fields, status: messageOf(body) ?? FAILED }
+  return { go: null, fields, status: writeRefusal(status, words) }
 }

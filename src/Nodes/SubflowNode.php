@@ -29,6 +29,11 @@ class SubflowNode extends Node implements Waits
         return 'subflow';
     }
 
+    public function canFail(): bool
+    {
+        return false;
+    }
+
     public function ports(array $config): array
     {
         return ['out', 'failed', 'refused'];

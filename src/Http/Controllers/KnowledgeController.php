@@ -6,8 +6,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\Resources\KnowledgeResource;
 use NeuroMomentum\Plexus\Exceptions\KnowledgeRefused;
+use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\KnowledgeDocument;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
@@ -64,7 +66,7 @@ class KnowledgeController
      */
     public function document(Request $request, string $name, string $id): JsonResponse
     {
-        if (! $this->named($name) || ! $this->numbered($id)) {
+        if (! $this->named($name) || ! AddressId::strict($id)) {
             return $this->missing();
         }
 
@@ -87,7 +89,7 @@ class KnowledgeController
     public function store(Request $request): JsonResponse
     {
         if (! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
         if (($half = $this->undecodable($request)) !== null) {
             return $half;
@@ -109,7 +111,7 @@ class KnowledgeController
     public function update(Request $request, string $name): JsonResponse
     {
         if (! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
         if (! $this->named($name)) {
             return $this->missing();
@@ -138,7 +140,7 @@ class KnowledgeController
     public function destroy(Request $request, string $name): JsonResponse
     {
         if ($request->getContent() !== '' && ! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
         if (! $this->named($name)) {
             return $this->missing();
@@ -169,7 +171,7 @@ class KnowledgeController
     public function addDocuments(Request $request, string $name): JsonResponse
     {
         if (! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
         if (! $this->named($name)) {
             return $this->missing();
@@ -199,7 +201,7 @@ class KnowledgeController
     public function order(Request $request, string $name): JsonResponse
     {
         if (! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
         if (! $this->named($name)) {
             return $this->missing();
@@ -229,9 +231,9 @@ class KnowledgeController
     public function saveDocument(Request $request, string $name, string $id): JsonResponse
     {
         if (! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
-        if (! $this->named($name) || ! $this->numbered($id)) {
+        if (! $this->named($name) || ! AddressId::strict($id)) {
             return $this->missing();
         }
         if (($half = $this->undecodable($request)) !== null) {
@@ -264,9 +266,9 @@ class KnowledgeController
     public function deleteDocument(Request $request, string $name, string $id): JsonResponse
     {
         if ($request->getContent() !== '' && ! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
-        if (! $this->named($name) || ! $this->numbered($id)) {
+        if (! $this->named($name) || ! AddressId::strict($id)) {
             return $this->missing();
         }
         if (($notObject = $this->deleteBodyRefused($request)) !== null) {
@@ -293,9 +295,9 @@ class KnowledgeController
     public function rename(Request $request, string $id): JsonResponse
     {
         if (! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
-        if (! $this->numbered($id)) {
+        if (! AddressId::strict($id)) {
             return $this->missing();
         }
         if (($half = $this->undecodable($request)) !== null) {
@@ -324,9 +326,9 @@ class KnowledgeController
     public function destroyById(Request $request, string $id): JsonResponse
     {
         if ($request->getContent() !== '' && ! $request->isJson()) {
-            return $this->notJson();
+            return JsonBody::notJson();
         }
-        if (! $this->numbered($id)) {
+        if (! AddressId::strict($id)) {
             return $this->missing();
         }
         if (($notObject = $this->deleteBodyRefused($request)) !== null) {
@@ -437,19 +439,13 @@ class KnowledgeController
             return null;
         }
 
-        return response()->json(['message' => 'The body must be a JSON object.'], 422);
+        return response()->json(['message' => JsonBody::NOT_AN_OBJECT], 422);
     }
 
     /** Whether a name in an address is one the library can hold: any other is not looked for. */
     private function named(string $name): bool
     {
         return KnowledgeLibrary::problemsOfBase(['name' => $name]) === [];
-    }
-
-    /** Whether an id in an address is a document's number: digits, no leading zero, at most 18 of them. */
-    private function numbered(string $id): bool
-    {
-        return preg_match('/\A[1-9]\d{0,17}\z/', $id) === 1;
     }
 
     /**
@@ -506,11 +502,6 @@ class KnowledgeController
     private function unsound(array $problems, string $message): JsonResponse
     {
         return response()->json(['message' => $message, 'problems' => (object) $problems], 422);
-    }
-
-    private function notJson(): JsonResponse
-    {
-        return response()->json(['message' => 'The body must be JSON.'], 415);
     }
 
     /** @param  ?string  $gone  'base' or 'document' when the library says which is not there; none says nothing of it */

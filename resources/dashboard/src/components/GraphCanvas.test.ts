@@ -10,6 +10,8 @@ const handed = vi.hoisted(() => [] as unknown[])
 const flowIds = vi.hoisted(() => [] as string[])
 /** The listeners each drawing hands Vue Flow, so that a test can emit what Vue Flow emits. */
 const listeners = vi.hoisted(() => [] as Record<string, unknown>[])
+/** Set by a test that looks at what the drawing puts in its nodes. */
+const slotted = vi.hoisted(() => ({ on: false }))
 
 // Vue Flow stands in as a component that keeps the `nodes` it is handed and draws nothing; the rest of the library is its own.
 vi.mock('@vue-flow/core', async (original) => {
@@ -18,17 +20,21 @@ vi.mock('@vue-flow/core', async (original) => {
 
   return {
     ...real,
+    // A real handle needs the node Vue Flow would draw round it.
+    Handle: defineComponent({ name: 'Handle', setup: () => () => null }),
     VueFlow: defineComponent({
       name: 'VueFlow',
       props: { id: { type: String, default: '' }, nodes: { type: Array, default: () => [] } },
-      setup(props, { attrs }) {
+      setup(props, { attrs, slots }) {
         flowIds.push(props.id)
         listeners.push(attrs)
 
         return () => {
           handed.push(props.nodes)
 
-          return h('div')
+          const nodes = slotted.on ? (props.nodes as { id: string; type: string }[]) : []
+
+          return h('div', nodes.map((node) => h('div', { 'data-id': node.id }, slots[`node-${node.type}`]?.({ id: node.id }))))
         }
       },
     }),
@@ -46,15 +52,45 @@ function node(id: string): GraphNode {
   return { id, type: 'agent', known: true, trigger: false, calls_model: false, ports: ['out'], config: {} }
 }
 
+/** jsdom has no ResizeObserver, which Vue Flow asks for. */
+function stubResizeObserver(): void {
+  globalThis.ResizeObserver ??= class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+}
+
 describe('GraphCanvas', () => {
+  // Fails without: the triangle of the prop `failed` above a map's node, and the room it needs inside the fitted view.
+  it('draws the triangle above a failed step and keeps its count', async () => {
+    stubResizeObserver()
+    slotted.on = true
+    const root = document.createElement('div')
+    const graph = { nodes: [node('a'), node('b')], edges: [] }
+    const positions = { a: { x: 0, y: 0 }, b: { x: 320, y: 0 } }
+    const app = createApp({
+      render: () =>
+        h(GraphCanvas, { graph, positions, mode: 'map', movable: false, connectable: false, chosen: [], lit: null, openKey: null, visits: new Map([['b', 3]]), failed: new Set(['b']) }),
+    })
+
+    app.mount(root)
+    await nextTick()
+    slotted.on = false
+    const of = (id: string) => root.querySelector(`[data-id="${id}"]`)!
+    const drawn = handed.at(-1) as { type: string; position: { x: number; y: number } }[]
+
+    expect(of('a').querySelector('svg')).toBeNull()
+    expect(of('b').querySelector('svg.stroke-fail-ink')).not.toBeNull()
+    expect(of('b').textContent).toContain('3×')
+    expect(drawn.filter((it) => it.type === 'room').map((room) => room.position.y < Math.min(...drawn.filter((it) => it.type !== 'room').map((card) => card.position.y)))).toEqual([true])
+    app.unmount()
+  })
+
   it('hands Vue Flow the same list of cards when only the choice changes', async () => {
     // Fails without: the untracked read of the choice, `toRaw(chosenNow)`, where the cards are made in GraphCanvas.vue's
     // `cardNodes` (tried by hand with `chosenNow.has(node.id)`: a new list for each change, two hundred cards drawn again).
-    globalThis.ResizeObserver ??= class {
-      observe(): void {}
-      unobserve(): void {}
-      disconnect(): void {}
-    }
+    stubResizeObserver()
     const state = reactive({ chosen: ['a'] as string[] })
     // The graph and the places are the same objects at each drawing of the page, as the page's own are between edits.
     const graph = { nodes: [node('a'), node('b'), node('c')], edges: [] }
@@ -81,11 +117,7 @@ describe('GraphCanvas', () => {
   it('is not drawn again when the view is panned', async () => {
     // Fails without: the drag's threshold reckoned apart, `dragThreshold`, in GraphCanvas.vue (tried by hand with
     // `DRAG_SLOP / viewport.zoom` read in the template: the whole drawing is drawn again at each frame of a pan).
-    globalThis.ResizeObserver ??= class {
-      observe(): void {}
-      unobserve(): void {}
-      disconnect(): void {}
-    }
+    stubResizeObserver()
     const graph = { nodes: [node('a'), node('b')], edges: [] }
     const positions = { a: { x: 0, y: 0 }, b: { x: 320, y: 0 } }
     const chosen = ['a']
@@ -122,11 +154,7 @@ describe('GraphCanvas', () => {
    * and its listbox, where its keys are heard. `state` is read at each drawing.
    */
   function drawingOf(state: { connectable: boolean; graph?: { nodes: GraphNode[]; edges: GraphEdge[] } }, root = document.createElement('div'), edges: GraphEdge[] = []) {
-    globalThis.ResizeObserver ??= class {
-      observe(): void {}
-      unobserve(): void {}
-      disconnect(): void {}
-    }
+    stubResizeObserver()
     const said: string[] = []
     const graph = { nodes: [node('a'), node('b'), node('c')], edges }
     const positions = { a: { x: 0, y: 0 }, b: { x: 320, y: 0 } }

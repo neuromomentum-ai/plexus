@@ -58,4 +58,20 @@ class RunContextTest extends TestCase
 
         $this->assertSame(['b' => 1], $context->get('a'));
     }
+
+    // Fails without: rewind()
+    public function test_rewind_puts_back_what_all_gave_and_leaves_the_node_and_the_deadline()
+    {
+        $context = new RunContext(['text' => 'hi']);
+        $context->nodeId = 'ask';
+        $context->deadline = 5.0;
+        $before = $context->all();
+        $context->set('visits.ask', 1);
+        $context->put('ask', ['text' => 'half']);
+
+        $context->rewind($before);
+
+        $this->assertSame($before, $context->all());
+        $this->assertSame(['ask', 5.0], [$context->nodeId, $context->deadline]);
+    }
 }

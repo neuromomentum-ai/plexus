@@ -891,6 +891,22 @@ describe('Canvas: a save and the edits kept', () => {
     post.mockImplementation((path: string, body: unknown) => (path === 'flows/f/versions' ? answer() : checked(path, body)))
   }
 
+  const saidOfSave = (root: HTMLElement): string[] => [...root.querySelectorAll('[role="status"]')].map(words)
+
+  // Fails without: the sentence of a lost answer kept through an edit, when nobody knows yet whether the version is there; or a refusal's kept too.
+  it.each([
+    ['keeps what it says of no answer', new ApiError(0), "No answer came: the version may have been saved. Look at the flow's versions before saving it again.", true],
+    ['takes back what it says of a refusal', new ApiError(422, 'A number in the graph is not finite.', { message: 'A number in the graph is not finite.' }), 'A number in the graph is not finite.', false],
+  ])('%s once the graph is edited again', async (_, failure, sentence, kept) => {
+    const root = await edited()
+    answersSave(() => Promise.reject(failure))
+    await press(root, 'Save as version 2')
+    expect(saidOfSave(root)).toContain(sentence)
+
+    await setting(root, '{"a":3}')
+    expect(saidOfSave(root).includes(sentence)).toBe(kept)
+  })
+
   // Fails without: edits that are now a version are offered again.
   it('removes them where the page then holds none', async () => {
     const root = await edited()
@@ -1238,5 +1254,19 @@ describe('Canvas: a node that calls a flow', () => {
 
     expect(card().call).toMatchObject({ version: { number: 4 } })
     expect(words(root)).toContain('Version 4 9c1e77a0, the version of Customer note that was active when this version was made.')
+  })
+})
+
+describe('Canvas: a layout save that got no answer', () => {
+  // Fails without: `troubled` on the layout's line, which would say in the muted tone that nobody knows whether it is stored.
+  it('is said on the canvas in the failing tone', async () => {
+    // The page saves a layout by itself where a node has no place yet.
+    version = { ...VERSION, positions: { ...VERSION.positions, Reply: undefined } } as unknown as typeof VERSION
+    put.mockRejectedValue(new ApiError(0))
+    const root = await opened()
+    const said = root.querySelector('[aria-label="Layout"]')!
+
+    expect(words(said)).toBe('No answer came: the layout may have been saved. Reload the page before saving it again.')
+    expect(said.classList).toContain('text-fail-ink')
   })
 })

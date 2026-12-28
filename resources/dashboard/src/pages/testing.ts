@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest'
 import type { ScheduleEntry } from '../types'
 import { words } from '../testing'
 
@@ -29,6 +30,15 @@ export const submitting =
     await settled()
   }
 
+/** The addresses a page has read, in their order. */
+export const requestsOf =
+  (get: Mock) =>
+  (): string[] =>
+    get.mock.calls.map(([path]) => path)
+
+/** The line under a history of changes. */
+export const foot = (root: ParentNode) => root.querySelector('main > div > p:last-child')?.textContent
+
 /** The time as a page sends it, from the entry the page draws it with. */
 export const storedOf =
   (entry: (name: string, change?: Partial<ScheduleEntry>) => ScheduleEntry) =>
@@ -37,3 +47,18 @@ export const storedOf =
 
     return { name, cron, timezone, input, on }
   }
+
+/** What an open question shows between its text and its buttons, whether its buttons wait, and what has the focus; null while none is open. */
+export function questionOf(root: ParentNode) {
+  const dialog = root.querySelector('dialog[open]')
+
+  return dialog === null
+    ? null
+    : {
+        reading: dialog.querySelector('[role="status"]')?.textContent ?? '',
+        mark: dialog.querySelector('[role="status"] svg.plexus-wait') !== null,
+        alert: dialog.querySelector('[role="alert"]')?.textContent ?? null,
+        waits: [...dialog.querySelectorAll('button')].map((button) => button.getAttribute('aria-disabled')),
+        focus: document.activeElement?.textContent?.trim(),
+      }
+}

@@ -5,7 +5,8 @@ import FlowCrumbs from '../components/FlowCrumbs.vue'
 import PageState from '../components/PageState.vue'
 import { CONVERSATIONS, emptyListSentence, filterQuery, flowOfUnreadList, listFilters, listQuery, threadsPath } from '../conversations/page'
 import { keyShown, listBegan, listLast, OLDER_CONVERSATIONS, quoted, rowMeta } from '../conversations/words'
-import { flowPageTitle, pagesAround, pageTo } from '../navigation'
+import { useFlowTitle } from '../flowTitle'
+import { pagesAround, pageTo } from '../navigation'
 import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
 import type { FlowShown, ThreadsAnswer } from '../types'
@@ -39,12 +40,7 @@ const { data, state, message } = useResource<ThreadsAnswer>(() => path.value)
 const { data: flow } = useResource<FlowShown>(() => flowOfUnreadList(props.slug, state.value))
 const name = computed(() => data.value?.flow.name ?? flow.value?.flow.name ?? props.slug)
 
-// The title names the flow as the heading does, once it is read; the router titled the page by its slug before that.
-watch([name, () => route.fullPath], () => {
-  if (route.name === 'conversations') {
-    document.title = flowPageTitle('conversations', name.value)
-  }
-})
+useFlowTitle('conversations', name)
 
 const key = ref('')
 const refused = ref(false)

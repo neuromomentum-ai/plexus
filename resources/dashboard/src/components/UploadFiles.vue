@@ -3,9 +3,9 @@ import { focusDrawn } from '../navigation'
 import { secondaryButton36Class, helpClass, wrapClass } from '../style'
 import { borderedOffClass, primaryOnClass } from './fields/style'
 import { computed, nextTick, ref, useId } from 'vue'
-import { post } from '../api'
+import { outcomeOfSend, post } from '../api'
 import { boxed, FILE_REFUSALS, type FileRefusal, readFile, refusalsOfFiles, storedBytes } from '../knowledge/files'
-import { addFailure, addOutcome, brokenFile, named, UPLOAD, uploadWords, useSay, WRITE } from '../knowledge/write'
+import { ADD_UNREAD, addOutcome, brokenFile, named, UPLOAD, uploadWords, useSay, WRITE } from '../knowledge/write'
 import { size } from '../format'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
@@ -157,13 +157,12 @@ async function submit(): Promise<void> {
   busy.value = true
   failure.value = null
   const listed = [...files.value]
-  let outcome: ReturnType<typeof addOutcome>
-
-  try {
-    outcome = addOutcome(201, await post(`knowledge/${encodeURIComponent(base.value.name)}/documents`, { documents: listed.map((file) => ({ name: file.name, text: boxed(file.text ?? '') })) }))
-  } catch (error) {
-    outcome = addFailure(error)
-  }
+  const outcome = await outcomeOfSend(
+    () => post(`knowledge/${encodeURIComponent(base.value.name)}/documents`, { documents: listed.map((file) => ({ name: file.name, text: boxed(file.text ?? '') })) }),
+    addOutcome,
+    201,
+    ADD_UNREAD,
+  )
 
   busy.value = false
 

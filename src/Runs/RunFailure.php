@@ -28,4 +28,7 @@ final class RunFailure
 
     /** A run refused because its input does not fit the fields its version's trigger names. */
     public const string INPUT = 'input';
+
+    /** A run a step of the type `fail` ended. */
+    public const string ENDED = 'ended';
 }

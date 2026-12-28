@@ -20,6 +20,9 @@ export const focusOne = (of: (HTMLElement | null)[], how?: FocusOptions): boolea
     return one !== null && document.activeElement === one
   })
 
+/** Gives the focus to the first button of a row, or to its link when it has none. `rows` is the row as it is drawn at each width. */
+export const focusRow = (rows: HTMLElement[]): boolean => focusOne(rows.flatMap((row) => [...row.querySelectorAll<HTMLElement>(row.querySelector('button') === null ? 'a' : 'button')]))
+
 /** The bottom right corner of an element in the page, wherever the page is scrolled to. */
 function placeOf(element: HTMLElement): Place {
   const { right, bottom } = element.getBoundingClientRect()

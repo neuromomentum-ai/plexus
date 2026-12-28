@@ -121,6 +121,8 @@ async function canvasOpened(page: Page, number: number): Promise<void> {
 async function versionsOpened(page: Page): Promise<void> {
   await page.goto(CANVAS)
   await expect(versionCardOf(page, 3)).toBeVisible()
+  // The latest runs stand above the versions and are read on their own: until they are there, the versions still move down.
+  await expect(page.getByRole('region', { name: 'Its latest runs' }).getByText('Reading…', { exact: true })).toHaveCount(0)
 }
 
 // A read the page sends through a route may still be on its way when a test ends: it is let go of, or its `route.fetch` throws into whichever test runs next in the worker.

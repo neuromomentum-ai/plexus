@@ -415,6 +415,7 @@ class ActivateEndpointTest extends TestCase
 
         $this->activate($one, 'x=1', 'text/plain')->assertStatus(415)->assertExactJson(['message' => 'The body must be JSON.']);
         $this->activate('999', 'x=1', 'text/plain')->assertStatus(415);
+        $this->activate('999', str_repeat(' ', 262145).'{}')->assertNotFound();
         $this->assertSame('draft', $one->fresh()->state);
     }
 

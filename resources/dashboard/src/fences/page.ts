@@ -2,7 +2,7 @@ import { chainSum, date, leastSpent } from '../format'
 import type { Change, Fences, SpendPartial } from '../types'
 import { FENCE_WORDS } from './form'
 import { REASON_LABELS } from './words'
-import { oneShot } from '../plain'
+import { capital, oneShot, uncapital } from '../plain'
 
 /** What the pages of a flow's fences say: the box on the flow's page, the form and the changes of its settings. */
 export const FENCES = {
@@ -204,7 +204,7 @@ export function problemPlace(path: string): { label: string; field: string } | n
 
     const label = LIMIT_FIELDS[limit[2]!]
 
-    return label === undefined ? null : { label: `${FENCES.limit(number)}, ${label.charAt(0).toLowerCase()}${label.slice(1)}`, field: path }
+    return label === undefined ? null : { label: `${FENCES.limit(number)}, ${uncapital(label)}`, field: path }
   }
 
   const label = FIELDS[path]
@@ -224,7 +224,7 @@ function rest(path: string, sentence: string): string | null {
 export function fieldSentence(path: string, sentence: string): string {
   const said = rest(path, sentence)
 
-  return said === null ? sentence : `${said.charAt(0).toUpperCase()}${said.slice(1)}.`
+  return said === null ? sentence : `${capital(said)}.`
 }
 
 /** A field's fault as it stands after its link in the list of faults. */

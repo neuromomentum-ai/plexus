@@ -5,7 +5,7 @@ import type { FlowListener, KeptFiring } from '../types'
 import LineParts from './LineParts.vue'
 import ReadingMark from './ReadingMark.vue'
 import RowFacts from './RowFacts.vue'
-import { helpClass, wrapClass } from '../style'
+import { helpClass, secondaryButtonNarrowClass, wrapClass } from '../style'
 
 /** What a watching trigger recorded, newest first. The page adds the earlier ones that `more` asks for to `firings`. */
 const props = defineProps<{ listener: FlowListener; firings: KeptFiring[]; more: boolean; loading?: boolean }>()
@@ -85,7 +85,7 @@ onUpdated(() => {
         type="button"
         :aria-disabled="loading ? 'true' : undefined"
         :aria-describedby="`${ids}-heading`"
-        class="h-8 cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-2.5 font-medium text-ink"
+        :class="secondaryButtonNarrowClass"
         @click="showMore"
       >
         <ReadingMark v-if="loading">{{ LISTENER.reading }}</ReadingMark><template v-else>{{ LISTENER.more }}</template>

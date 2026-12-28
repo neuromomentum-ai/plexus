@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import RowMenu from './RowMenu.vue'
+import RowMenuButton from './RowMenuButton.vue'
 import LastRun from './LastRun.vue'
 import ModePill from './ModePill.vue'
 import WarningLine from './WarningLine.vue'
 import { noteParts } from '../listener'
-import { focusOne, useRowMenu } from '../rowMenu'
+import { focusOne, focusRow, useRowMenu } from '../rowMenu'
 import { keepsFocus } from '../rows'
 import { actionsOf, dayWords, listensWords, menuName, openLabel, TRIGGERS, underWords } from '../triggers/page'
 import type { FlowListener, TriggersFlow } from '../types'
-import { listCellClass, captionClass, wrapClass } from '../style'
+import { listButtonClass, listCellClass, captionClass, wrapClass } from '../style'
 
 // `queue`: the read's sentence of why this host cannot start a run; while it stands no button is filled but a mail trigger's.
 const props = defineProps<{ flows: TriggersFlow[]; may: boolean; queue: string | null; busy?: boolean }>()
@@ -53,9 +54,7 @@ const { menu, menuRow, toggleMenu, closeMenu, choose } = useRowMenu(box, items, 
 const rowsOf = (slug: string): HTMLElement[] => [...(box.value?.querySelectorAll<HTMLElement>('[data-trigger]') ?? [])].filter((row) => row.dataset.trigger === slug)
 
 /** Gives the focus to the first button of a trigger's row, or to its link when it has none; false without a row. */
-function focusTrigger(slug: string): boolean {
-  return focusOne(rowsOf(slug).flatMap((row) => [...row.querySelectorAll<HTMLElement>(row.querySelector('button') === null ? 'a' : 'button')]))
-}
+const focusTrigger = (slug: string): boolean => focusRow(rowsOf(slug))
 
 /** Gives the focus to the flow's name in its row, which sends nothing; false without a row. */
 const focusFlow = (slug: string, how?: FocusOptions): boolean => focusOne(rowsOf(slug).map((row) => row.querySelector('a')), how)
@@ -68,7 +67,7 @@ const head = 'whitespace-nowrap px-2 py-[7px] font-semibold'
 const sourceClass = 'font-mono text-[13px] font-semibold [font-variant-ligatures:none]'
 const smallClass = 'block text-[13px] leading-[18px]'
 const openClass = 'mt-0.5 inline-block whitespace-nowrap py-0.5 font-medium text-ink underline'
-const buttonClass = (filled: boolean): string => (filled ? 'primary-action justify-center' : 'cursor-pointer border border-solid border-line-strong bg-surface font-medium text-ink')
+const buttonClass = (filled: boolean): string => (filled ? 'primary-action justify-center' : listButtonClass)
 </script>
 
 <template>
@@ -120,19 +119,7 @@ const buttonClass = (filled: boolean): string => (filled ? 'primary-action justi
               <span v-if="actions.length > 0" class="hidden justify-end gap-1.5 whitespace-nowrap @min-[1100px]/triggers:flex">
                 <button v-for="action in actions" :key="action.action" type="button" :aria-label="action.label" :aria-disabled="busy ? 'true' : undefined" :class="buttonClass(action.filled)" class="h-8 rounded-lg px-2.5" @click="action.act">{{ action.word }}</button>
               </span>
-              <button
-                v-if="actions.length > 0"
-                type="button"
-                :aria-label="menuLabel"
-                aria-haspopup="menu"
-                :aria-expanded="menuRow?.key === key ? 'true' : 'false'"
-                :aria-disabled="busy ? 'true' : undefined"
-                :class="buttonClass(false)"
-                class="h-8 w-8 rounded-lg px-0 @min-[1100px]/triggers:hidden"
-                @click="toggleMenu(key, $event.currentTarget as HTMLElement)"
-              >
-                <span aria-hidden="true" class="text-lg leading-none">⋯</span>
-              </button>
+              <RowMenuButton v-if="actions.length > 0" :name="menuLabel" :open="menuRow?.key === key" :busy="busy" class="@min-[1100px]/triggers:hidden" @press="toggleMenu(key, $event)" />
             </td>
           </tr>
         </tbody>

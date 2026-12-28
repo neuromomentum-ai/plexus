@@ -2,7 +2,7 @@
 import { focusDrawn } from '../navigation'
 import { secondaryButtonClass, wrapClass } from '../style'
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
-import { failureOf, post } from '../api'
+import { outcomeOfSend, post } from '../api'
 import { copyText } from '../clipboard'
 import { useLeaving } from '../leaving'
 import { madeOutcome, TOKEN } from '../tokens'
@@ -78,14 +78,7 @@ async function submit(): Promise<void> {
   problems.value = []
   alert.value = null
   const asked = name.value
-  let outcome: ReturnType<typeof madeOutcome>
-
-  try {
-    outcome = madeOutcome(201, await post<unknown>(`flows/${encodeURIComponent(props.slug)}/hook-tokens`, { name: asked }))
-  } catch (error) {
-    const fault = failureOf(error)
-    outcome = madeOutcome(fault.status, fault.body)
-  }
+  const outcome = await outcomeOfSend(() => post<unknown>(`flows/${encodeURIComponent(props.slug)}/hook-tokens`, { name: asked }), madeOutcome, 201)
 
   busy.value = false
 

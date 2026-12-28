@@ -32,6 +32,7 @@ describe('the fences keep their edits', () => {
     box: (root) => labelled(root, FENCES.tag)[0],
     sends: put,
     savedSince: () => get.mockResolvedValue(read('b', 'two')),
+    boxed: { heading: 'The fences were not saved', unanswered: "No answer came: the fences may have been saved. Look at the flow's page before saving them again." },
     denied: () => get.mockResolvedValue(read('a', 'one', false)),
     question: FENCES.leaveQuestion,
     since: 'These fences have',

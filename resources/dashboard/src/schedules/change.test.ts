@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import type { AskSend, AskWords } from '../components/AskFirst.vue'
 import { type TimesRead, useTimeChanges } from './change'
+import { NO_ANSWERS, TIMES_READ_AGAIN, TIMES_UNREAD, TIMES_UNSHOWN, TRIGGER_UNANSWERED } from '../testing'
 import type { Entry } from './write'
 
 const put = vi.hoisted(() => vi.fn())
@@ -17,12 +18,22 @@ beforeEach(() => put.mockReset().mockResolvedValue({ saved: true, stamp: 'z' }))
 function page(called?: (slug: string, name: string) => string) {
   const done: string[] = []
   const asked: { words: AskWords; send: AskSend }[] = []
-  const is = { flow: 'daily-news' }
+  /** The flow the page is of; what a read gives it: other times, or none for one that fails; and what the read waits for. */
+  const is: { flow: string; next: TimesRead | 'failed' | null; until?: Promise<void> } = { flow: 'daily-news', next: null }
   const holds: { news: TimesRead | null } = { news: { entries: [entry('morning'), entry('month-end', false)], stamp: 'a' } }
   const changes = useTimeChanges({
     timesOf: (slug) => (slug === 'daily-news' ? holds.news : null),
-    reread: async () => void done.push(`reread, writing ${changes.writing.value}`),
-    say: (sentence) => void done.push(sentence),
+    reread: async () => {
+      done.push(`reread, writing ${changes.writing.value}`)
+      await is.until
+
+      if (is.next !== null && is.next !== 'failed') {
+        holds.news = is.next
+      }
+
+      return is.next !== 'failed'
+    },
+    say: (sentence) => void (sentence !== null && done.push(sentence)),
     ask: (words, send) => void asked.push({ words, send }),
     flow: () => is.flow,
     ...(called === undefined ? {} : { called }),
@@ -156,7 +167,7 @@ describe('useTimeChanges: a delete', () => {
 
     for (const read of [{ entries: [entry('month-end'), entry('noon')], stamp: 'b' }, null]) {
       holds.news = read
-      put.mockRejectedValueOnce(new ApiError(500, null, {}))
+      put.mockRejectedValueOnce(new ApiError(413, null, {}))
       await asked[0]!.send()
       expect(put.mock.lastCall).toEqual(['flows/daily-news/schedules', { schedules: [entry('morning')], stamp: 'a' }])
     }
@@ -166,13 +177,213 @@ describe('useTimeChanges: a delete', () => {
   it('is over for the question when the answer is stale, which the page says; any other refusal stays in the question', async () => {
     const { deleteTime, asked, alert } = page()
     deleteTime('daily-news', 'month-end')
-    put.mockRejectedValueOnce(new ApiError(500, null, {}))
+    put.mockRejectedValueOnce(new ApiError(413, null, {}))
     expect(await asked[0]!.send()).toEqual({ done: false, alert: 'The times could not be saved.' })
     expect(alert.value).toBeNull()
 
     put.mockRejectedValueOnce(new ApiError(409, null, {}))
     expect(await asked[0]!.send()).toEqual({ done: true, alert: STALE })
     expect(alert.value).toBe(STALE)
+  })
+})
+
+const unanswered = (status: number, body: unknown): Error => (status === 0 ? new TypeError('Failed to fetch') : new ApiError(status, null, body))
+
+describe('useTimeChanges: a switch that got no answer', () => {
+  const off: TimesRead = { entries: [entry('morning', false), entry('month-end', false)], stamp: 'b' }
+
+  // Fails without: the page asked again before it speaks; a switch that was made is said to be uncertain.
+  it.each(NO_ANSWERS)('is said as done where the times read again have it, after %s, %s', async (status, body) => {
+    const { switchTime, alert, done, is } = page()
+    put.mockRejectedValueOnce(unanswered(status, body))
+    is.next = off
+    await switchTime('daily-news', 'morning')
+
+    expect(done).toEqual(['reread, writing false', 'morning is off.'])
+    expect(alert.value).toBeNull()
+  })
+
+  // Fails without: the sentence kept until the read is over, and chosen by whether there was a read to look in.
+  it.each([
+    ['has the time as it was', { entries: [entry('morning'), entry('month-end', false)], stamp: 'a' }, TIMES_UNSHOWN],
+    ['has the time no more', { entries: [], stamp: 'b' }, TIMES_UNSHOWN],
+    ['did not come', 'failed' as const, TIMES_UNREAD],
+  ])('is not said as done where the read %s, and what the read found is said once it is over', async (_, next, said) => {
+    const { switchTime, alert, busy, done, is } = page()
+    put.mockRejectedValueOnce(unanswered(0, null))
+    is.next = next
+    let ended: () => void = () => {}
+    is.until = new Promise((resolve) => (ended = resolve))
+    const switching = switchTime('daily-news', 'morning')
+    await vi.waitFor(() => expect(done).toHaveLength(1))
+    expect(alert.value).toBeNull()
+    ended()
+    await switching
+
+    expect(alert.value).toBe(said)
+    expect(busy.value).toBe(false)
+    expect(done).toEqual(['reread, writing false'])
+  })
+
+  // Fails without: the flow compared once the read is over; another flow's times would answer for the one left.
+  it('says nothing on the page of another flow, whatever that flow holds', async () => {
+    const { switchTime, deleteTime, asked, alert, done, is } = page()
+    put.mockRejectedValueOnce(unanswered(0, null)).mockRejectedValueOnce(unanswered(0, null))
+    is.next = { entries: [entry('morning', false)], stamp: 'other' }
+    const first = switchTime('daily-news', 'morning')
+    is.flow = 'order-follow-up'
+    await first
+
+    is.flow = 'daily-news'
+    deleteTime('daily-news', 'month-end')
+    const second = asked[0]!.send()
+    is.flow = 'order-follow-up'
+    expect(await second).toEqual({ done: false, alert: TIMES_UNREAD })
+
+    expect(alert.value).toBeNull()
+    expect(done).toEqual(['reread, writing false', 'reread, writing false'])
+  })
+
+  // Fails without: the wait kept to a write that says how to tell whether it was made.
+  it('is answered at once where the page cannot tell whether it was made', async () => {
+    const { writeAtOnce, busy, is } = page()
+    is.until = new Promise(() => {})
+    const outcome = { done: false, stale: false, readAgain: true, alert: TRIGGER_UNANSWERED }
+    const answered = writeAtOnce(async () => outcome, 'done.')
+
+    expect(await answered).toBe(outcome)
+    expect(busy.value).toBe(true)
+  })
+})
+
+describe('useTimeChanges: the reading after a switch that got no answer', () => {
+  /** A switch whose read stands until `ended` or `broke`. */
+  async function held(answer: Error | null, next: TimesRead | 'failed' | null = null) {
+    const the = page()
+    let ended: () => void = () => {}
+    let broke: (error: Error) => void = () => {}
+    the.is.until = new Promise((resolve, reject) => ([ended, broke] = [resolve, reject]))
+    the.is.next = next
+
+    if (answer !== null) {
+      put.mockRejectedValueOnce(answer)
+    }
+
+    const switching = the.switchTime('daily-news', 'morning')
+    await vi.waitFor(() => expect(the.done).toHaveLength(1))
+
+    return { ...the, switching, ended, broke }
+  }
+
+  // Fails without: the sentence held from the lost answer to the end of the read, whatever the read gives.
+  it.each<[string, TimesRead | 'failed' | null]>([['has the time switched', { entries: [entry('morning', false)], stamp: 'b' }], ['has the time as it was', null], ['did not come', 'failed']])('is told until it has ended, where it %s', async (_, next) => {
+    const { readingAgain, switching, ended } = await held(unanswered(502, null), next)
+    expect(readingAgain.value).toBe(TIMES_READ_AGAIN)
+
+    ended()
+    await switching
+    expect(readingAgain.value).toBeNull()
+  })
+
+  // Fails without: the sentence taken back where the read throws; it would stand for good.
+  it('is told no more where it throws', async () => {
+    const { readingAgain, switching, broke } = await held(unanswered(0, null))
+    broke(new Error('gone'))
+
+    await expect(switching).rejects.toThrow('gone')
+    expect(readingAgain.value).toBeNull()
+  })
+
+  // Fails without: the sentence kept to a write that got no answer; a reading follows these two as well.
+  it.each([['done', null], ['stale', new ApiError(409, null, {})]])('is not told of after a write that is %s', async (_, answer) => {
+    const { readingAgain, switching, ended } = await held(answer)
+    expect(readingAgain.value).toBeNull()
+
+    ended()
+    await switching
+  })
+
+  // Fails without: the flow whose page sent the write kept with the sentence.
+  it('is not told on the page of another flow', async () => {
+    const { readingAgain, is, switching, ended } = await held(unanswered(0, null))
+    is.flow = 'order-follow-up'
+    expect(readingAgain.value).toBeNull()
+
+    ended()
+    await switching
+  })
+})
+
+describe('useTimeChanges: a delete that got no answer', () => {
+  const kept: TimesRead = { entries: [entry('morning'), entry('noon'), entry('month-end')], stamp: 'b' }
+
+  // Fails without: the page asked again before the question answers; a time that is gone would be asked about once more.
+  it('ends the question as done where the times read again have it no more', async () => {
+    const { deleteTime, asked, alert, done, is } = page()
+    deleteTime('daily-news', 'month-end')
+    put.mockRejectedValueOnce(unanswered(0, null))
+    is.next = { entries: [entry('morning')], stamp: 'b' }
+    const outcome = await asked[0]!.send()
+
+    expect(outcome).toMatchObject({ done: true, alert: null })
+    outcome.closed!()
+    expect(done).toEqual(['reread, writing false', 'month-end is deleted.'])
+    expect(alert.value).toBeNull()
+  })
+
+  // Fails without: the times taken anew after such a read, or stale at the second press, and kept where no read came.
+  it.each<[string, TimesRead | 'failed', object, string]>([
+    ['the times read again', kept, { schedules: [entry('morning'), entry('noon')], stamp: 'b' }, TIMES_UNSHOWN],
+    ['the times it was asked over, where the read failed', 'failed', { schedules: [entry('morning')], stamp: 'a' }, TIMES_UNREAD],
+  ])('stays in the question, and the second press deletes from %s', async (_, next, sent, said) => {
+    const { deleteTime, asked, alert, holds, is } = page()
+    deleteTime('daily-news', 'month-end')
+    // Another read came while the question stood.
+    holds.news = kept
+    put.mockRejectedValueOnce(unanswered(504, null))
+    is.next = next
+
+    expect(await asked[0]!.send()).toEqual({ done: false, alert: said })
+    expect(alert.value).toBeNull()
+
+    await asked[0]!.send()
+    expect(put.mock.lastCall).toEqual(['flows/daily-news/schedules', sent])
+  })
+
+  // Fails without: the times that are not known kept apart from times without the one deleted.
+  it('is not taken for done where the page does not know the times any more', async () => {
+    const { deleteTime, asked, holds } = page()
+    deleteTime('daily-news', 'month-end')
+    holds.news = null
+    put.mockRejectedValueOnce(unanswered(0, null))
+
+    expect(await asked[0]!.send()).toEqual({ done: false, alert: TIMES_UNREAD })
+  })
+
+  // Fails without: the reading told to the question that sent the write, up to the end of the read, and to nothing behind it.
+  it.each([
+    ['has no answer', unanswered(502, null), [TIMES_READ_AGAIN], [TIMES_READ_AGAIN, null]],
+    ['is refused', new ApiError(403, null, {}), [], []],
+    ['is stale', new ApiError(409, null, {}), [], []],
+    ['is done', null, [], []],
+  ])('has the question told of the reading only where it %s', async (_, answer, during, after) => {
+    const { deleteTime, asked, readingAgain, is } = page()
+    let ended: () => void = () => {}
+    is.until = new Promise((resolve) => (ended = resolve))
+    deleteTime('daily-news', 'month-end')
+
+    if (answer !== null) {
+      put.mockRejectedValueOnce(answer)
+    }
+
+    const told: (string | null)[] = []
+    const sent = asked[0]!.send((sentence) => void told.push(sentence))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect([told, readingAgain.value]).toEqual([during, null])
+
+    ended()
+    await sent
+    expect(told).toEqual(after)
   })
 })
 

@@ -1,6 +1,6 @@
 import { APPLICATION, type Entry, TIME } from './schedules/write'
 import { isObject } from './plain'
-import { isSessionEnded, messageOf, SESSION_ENDED } from './api'
+import { gotNoAnswer, type LostWords, messageOf, SESSION_ENDED, stampOf, writeRefusal } from './api'
 
 /**
  * What the dashboard says while one who may set a flow's times switches one on or off or deletes one from the box: the
@@ -11,7 +11,7 @@ import { isSessionEnded, messageOf, SESSION_ENDED } from './api'
 /** The list with the entry of that exact name turned over, and nothing else of any entry moved. */
 export const switched = (list: Entry[], name: string): Entry[] => list.map((entry) => (entry.name === name ? { ...entry, on: !entry.on } : entry))
 
-export const without = (list: Entry[], name: string): Entry[] => list.filter((entry) => entry.name !== name)
+export const withoutTime = (list: Entry[], name: string): Entry[] => list.filter((entry) => entry.name !== name)
 
 export const deleteTimeWords = (name: string): { heading: string; text: string; button: string; keep: string } => ({
   heading: `Delete the time ${name}?`,
@@ -27,10 +27,16 @@ export function switchWords(entry: Entry): { button: string; label: string } {
   return { button, label: `${button} the time ${entry.name}` }
 }
 
-export const saidOf = (kind: 'on' | 'off' | 'deleted', name: string): string => `${name} is ${kind}.`
+export const saidOf = (kind: 'on' | 'off', name: string): string => `${name} is ${kind}.`
 
 const STALE = 'The times of this flow had been changed since the page read them. They are read again as they are now: nothing was changed.'
 const FAILED = 'The times could not be saved.'
+/** Said after a switch or a delete that got no answer. */
+export const TIMES_LOST: LostWords = {
+  reading: 'No answer came. Reading the times again…',
+  unshown: 'No answer came, and the times read again do not show the change. Try it again.',
+  unread: 'No answer came: the times may have been changed. Reload the page to see them.',
+}
 
 /** Every sentence of a 422's problems, in the order the server gave them. */
 export function problemLines(problems: unknown): string[] {
@@ -53,16 +59,12 @@ export function problemsWithApplication(body: unknown): { lines: string[]; appli
   }
 }
 
-/** What an answer of a switch or a delete means: done, or stale (the page reads the flow again), or the sentence the box says. */
-export function writeOutcome(status: number, body: unknown): { done: boolean; stamp: string | null; stale: boolean; alert: string | null } {
+/** What an answer of a switch or a delete means: done, or stale or not known (the page reads the flow again after both), or the sentence the box says. */
+export function timesOutcome(status: number, body: unknown): { done: boolean; stamp: string | null; stale: boolean; readAgain?: true; alert: string | null } {
   const refused = (alert: string, stale = false) => ({ done: false, stamp: null, stale, alert })
 
   if (status === 200) {
-    return { done: true, stamp: isObject(body) && typeof body.stamp === 'string' ? body.stamp : null, stale: false, alert: null }
-  }
-
-  if (status === 409) {
-    return refused(STALE, true)
+    return { done: true, stamp: stampOf(body), stale: false, alert: null }
   }
 
   if (status === 422) {
@@ -77,13 +79,7 @@ export function writeOutcome(status: number, body: unknown): { done: boolean; st
     return refused(lines.length > 0 ? lines.join(' ') : (message ?? FAILED))
   }
 
-  if (status === 403) {
-    return refused(TIME.notAllowed)
-  }
+  const outcome = refused(writeRefusal(status, { forbidden: TIME.notAllowed, ended: SESSION_ENDED, stale: STALE, failed: FAILED, lost: TIMES_LOST.unread }), status === 409)
 
-  if (isSessionEnded(status)) {
-    return refused(SESSION_ENDED)
-  }
-
-  return refused(FAILED)
+  return gotNoAnswer(status) ? { ...outcome, readAgain: true } : outcome
 }

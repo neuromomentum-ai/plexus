@@ -10,6 +10,7 @@ use NeuroMomentum\Plexus\Dashboard\Resources\CaseChanges;
 use NeuroMomentum\Plexus\Dashboard\Resources\CaseResource;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
+use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
 
@@ -58,33 +59,16 @@ class CasesController
 
         $change = $request->query('change');
         if ($change !== null && $change !== '') {
-            $id = self::whole($change);
+            $id = ListParameters::whole($change);
             if ($id === null) {
-                return response()->json(['message' => 'change must be a whole number of 1 or more.'], 422);
+                return response()->json(['message' => ListParameters::sentence('change')], 422);
             }
             $found = $flow->caseChanges()->whereKey($id)->first();
 
             return $found === null ? $this->missing() : response()->json($history->before($found));
         }
 
-        $given = $request->query('page');
-        $page = $given === null || $given === '' ? 1 : self::whole($given);
-        if ($page === null) {
-            return response()->json(['message' => 'page must be a whole number of 1 or more.'], 422);
-        }
-
-        return response()->json($history->page($flow, $page));
-    }
-
-    /** A whole number of 1 or more as a query gives it, clamped to what stays an integer; null for anything else. */
-    private static function whole(mixed $given): ?int
-    {
-        $digits = is_string($given) ? ltrim($given, '0') : '';
-        if (! is_string($given) || ! ctype_digit($given) || $digits === '') {
-            return null;
-        }
-
-        return strlen($digits) > 9 ? 999999999 : (int) $digits;
+        return ListParameters::paged($request, fn (int $page): array => $history->page($flow, $page));
     }
 
     /**

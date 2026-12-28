@@ -50,6 +50,14 @@ Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that 
 
 ## Updating to 0.6.0
 
+An application that requires `^0.5` does not get 0.6.0 from `composer update`. When you have read this part, run `composer require neuromomentum/plexus:^0.6`. Then run, in this order:
+
+```bash
+php artisan migrate
+php artisan plexus:install
+php artisan queue:restart
+```
+
 **A node type's `form()`.** The `form()` of a node type of your own that extends `Node` runs as the type is registered. Where a service provider registers it, that is on every request and every command of the application, and a `form()` that asks the database or the network does so there.
 
 **Names that are taken.** 0.6.0 takes some names that an application may use already. Read this if yours has one of these:

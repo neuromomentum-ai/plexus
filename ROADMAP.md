@@ -12,10 +12,6 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 This stage covers what happens when a step fails, and adds two nodes that shape the work between steps.
 
-### v0.6.0: An error branch
-
-- **Error branch.** A branch taken when a node fails, instead of the whole run failing, beside the `refused` and `cut` ports an agent and a classify can have today and the `failed` port of a sub-flow.
-
 ### v0.6.1: A failed run goes on
 
 - **A failed run goes on from the step that failed.** Today a run that failed stays failed, and running the flow again repeats every step and its cost. A failed run is planned to be continued from the dashboard at the step that failed, with what the earlier steps returned kept.

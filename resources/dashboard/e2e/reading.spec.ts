@@ -151,6 +151,7 @@ test('a flow this application cannot run is shown as stored, and so is its evalu
 test('the runs list is filtered by status and by who triggered it', async ({ page }) => {
   await page.goto('/plexus/runs')
   const table = page.getByRole('region', { name: 'The runs' })
+  await expect(table).toBeVisible()
   // The header row and every run, counted from the list itself.
   const all = await table.getByRole('row').count()
   expect(all).toBeGreaterThan(2)

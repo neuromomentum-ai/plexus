@@ -3728,7 +3728,10 @@ class DocumentationTest extends TestCase
             'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.' => 'reads the box again and says in it `%s`',
             'You may not set this trigger.' => '- 403 when the gate says no (the page says `%s`)',
             'The trigger could not be set.' => 'For a 404, a 413 and a 415 the page says `%s`',
-            'No answer came: the trigger may have been set. This page reads it again.' => 'For a fault of the server or a proxy, and for no answer at all, it says `%s`',
+            'No answer came: the trigger may have been set. This page reads it again.' => 'For a fault of the server or a proxy, and for no answer at all, it says after "Turn off" and "Watch only" `%s`',
+            'No answer came. Reading the trigger again…' => 'The question of "Turn on" says `%s` while the page reads.',
+            'No answer came, and the trigger read again does not show the change. Try it again.' => 'the question says `%s`',
+            'No answer came: the trigger may have been set. Reload the page to see it.' => 'where the box could not be read or has no such trigger any more, `%s`',
         ] as $sentence => $said) {
             $this->assertStringContainsString("'{$sentence}'", $words);
             $this->assertStringContainsString(sprintf($said, $sentence), $part);
@@ -5653,7 +5656,11 @@ class DocumentationTest extends TestCase
             'docs/guides/dashboard.md' => [
                 'skills/write.ts' => ['No answer came: the skill may have been saved. Look at the skills before saving it again.'],
                 'schedules/write.ts' => ["No answer came: the time may have been saved. Look at the flow's times before saving it again."],
-                'triggerWrite.ts' => ['No answer came: the times may have been changed. This page reads them again.'],
+                'triggerWrite.ts' => [
+                    'No answer came. Reading the times again…',
+                    'No answer came, and the times read again do not show the change. Try it again.',
+                    'No answer came: the times may have been changed. Reload the page to see them.',
+                ],
                 'flows/importFlow.ts' => ['No answer came: the flow may have been imported. Look at the flows before importing it again.'],
                 'api.ts' => ['No answer came: it may have been deleted. Press again to make sure.'],
             ],

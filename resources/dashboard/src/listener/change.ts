@@ -1,7 +1,7 @@
 import { ref, shallowRef, watch } from 'vue'
 import { get, gotNoAnswer, isSessionEnded, outcomeOfSend, put } from '../api'
 import type { AskSend, AskWords } from '../components/AskFirst.vue'
-import { askWords, buttons, LISTENER, modeOutcome, saidOf } from '../listener'
+import { askWords, buttons, LISTENER, modeOutcome, saidOf, TRIGGER_LOST } from '../listener'
 import { FLOW_UNREAD } from '../runNow'
 import type { Outcome, useTimeChanges } from '../schedules/change'
 import type { FlowListener, KeptFiring } from '../types'
@@ -63,8 +63,12 @@ export function useListenerChanges({ slug, listenerOf, queueOf, mayOf, reread, a
     }
   }
 
-  /** Whether the page is still the flow's and holds its trigger in this mode: a write that got no answer was made then. */
-  const isIn = (flow: string, mode: Mode): boolean => slug() === flow && listenerOf()?.mode === mode
+  /** Whether the page holds the flow's trigger in this mode: a write that got no answer was made then. Null where it does not hold that trigger. */
+  function isIn(flow: string, mode: Mode): boolean | null {
+    const listener = slug() === flow ? listenerOf() : null
+
+    return listener === null ? null : listener.mode === mode
+  }
 
   async function setMode(mode: Mode): Promise<void> {
     const listener = listenerOf()
@@ -107,7 +111,7 @@ export function useListenerChanges({ slug, listenerOf, queueOf, mayOf, reread, a
     const listener = listenerOf()
 
     if (listener !== null && buttons(listener, mayOf()).some((button) => button.mode === 'on')) {
-      ask(askWords(listener, queueOf()), writeAsked(() => saveMode(flow, 'on', listener.stamp), saidOf('on'), () => isIn(flow, 'on')))
+      ask(askWords(listener, queueOf()), writeAsked(() => saveMode(flow, 'on', listener.stamp), saidOf('on'), { words: TRIGGER_LOST, wasMade: () => isIn(flow, 'on') }))
     }
   }
 

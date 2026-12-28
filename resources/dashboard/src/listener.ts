@@ -7,7 +7,7 @@ import { LATE_MS } from './schedules/page'
 import { problemsWithApplication } from './triggerWrite'
 import type { FlowListener, KeptFiring, ListenerCondition } from './types'
 import { IS_WORDS } from './values/conditions'
-import { messageOf, SESSION_ENDED, writeRefusal } from './api'
+import { type LostWords, messageOf, SESSION_ENDED, writeRefusal } from './api'
 
 /** The words of a trigger at a record, an event, a flow's end or a mail on the flow's page: pure functions of what the flow's answer holds. */
 
@@ -17,6 +17,12 @@ export const LISTENER = { label: 'The trigger', recorded: 'What it would have st
 
 const FAILED = 'The trigger could not be set.'
 const UNANSWERED = 'No answer came: the trigger may have been set. This page reads it again.'
+/** Said after "Turn on" that got no answer, whose question waits until the page has read again. */
+export const TRIGGER_LOST: LostWords = {
+  reading: 'No answer came. Reading the trigger again…',
+  unshown: 'No answer came, and the trigger read again does not show the change. Try it again.',
+  unread: 'No answer came: the trigger may have been set. Reload the page to see it.',
+}
 const STALE = 'The trigger had been changed since the page read it. It is read again as it is now: nothing was changed.'
 const DAY_MS = 86_400_000
 

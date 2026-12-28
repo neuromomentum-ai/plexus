@@ -47,3 +47,18 @@ export const storedOf =
 
     return { name, cron, timezone, input, on }
   }
+
+/** What an open question shows between its text and its buttons, whether its buttons wait, and what has the focus; null while none is open. */
+export function questionOf(root: ParentNode) {
+  const dialog = root.querySelector('dialog[open]')
+
+  return dialog === null
+    ? null
+    : {
+        reading: dialog.querySelector('[role="status"]')?.textContent ?? '',
+        mark: dialog.querySelector('[role="status"] svg.plexus-wait') !== null,
+        alert: dialog.querySelector('[role="alert"]')?.textContent ?? null,
+        waits: [...dialog.querySelectorAll('button')].map((button) => button.getAttribute('aria-disabled')),
+        focus: document.activeElement?.textContent?.trim(),
+      }
+}

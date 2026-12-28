@@ -107,6 +107,13 @@ interface WriteWords {
   stale?: string
 }
 
+/** What a page that reads again after no answer says: while it reads, where that reading does not show the change, and where there is none to look in. */
+export interface LostWords {
+  reading: string
+  unshown: string
+  unread: string
+}
+
 /** The sentence of a refused write, chosen by its status from the writer's own words. A 422 is the writer's to read. */
 export function writeRefusal(status: number, words: WriteWords): string {
   if (status === 403) {

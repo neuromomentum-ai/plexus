@@ -100,8 +100,8 @@ function timesOf(slug: string): TimesRead | null {
 }
 
 /** What the question of a delete sends. While it stands with a refusal it is as if nothing had been pressed. */
-async function sendAsked(send: AskSend): ReturnType<AskSend> {
-  const outcome = await send()
+async function sendAsked(send: AskSend, says: Parameters<AskSend>[0]): ReturnType<AskSend> {
+  const outcome = await send(says)
 
   if (!outcome.done) {
     refused()
@@ -110,11 +110,11 @@ async function sendAsked(send: AskSend): ReturnType<AskSend> {
   return outcome
 }
 
-const { busy, alert, settle, switchTime, deleteTime } = useTimeChanges({
+const { busy, alert, readingAgain, settle, switchTime, deleteTime } = useTimeChanges({
   timesOf,
   reread: () => readWritten(changing),
   say,
-  ask: (words, send) => void askDelete.value?.open(words, () => sendAsked(send)),
+  ask: (words, send) => void askDelete.value?.open(words, (says) => sendAsked(send, says)),
   called,
 })
 const refusedOf = useRefusedOf(alert, () => changing.flow)
@@ -229,7 +229,7 @@ const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h
     <button v-if="mayAdd && empty !== 'no time'" ref="addButton" type="button" :aria-disabled="busy ? 'true' : undefined" :class="addClass" class="max-sm:w-full" @click="addTime">{{ TIME.add }}</button>
   </div>
 
-  <DoneAndRefused v-model:box="alertBox" :said="said" :alert="alert" :of="refusedOf" />
+  <DoneAndRefused v-model:box="alertBox" :said="said" :reading="readingAgain" :alert="alert" :of="refusedOf" />
 
   <!-- There for one who may not set times too: it shows the line of edits kept for a time that cannot be opened. -->
   <ScheduleForm

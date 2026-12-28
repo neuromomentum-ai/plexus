@@ -17,6 +17,7 @@ import MakeToken from '../components/MakeToken.vue'
 import PageState from '../components/PageState.vue'
 import RunNow from '../components/RunNow.vue'
 import ScheduleForm from '../components/ScheduleForm.vue'
+import SaidLine from '../components/SaidLine.vue'
 import StartedBox from '../components/StartedBox.vue'
 import StateBadge from '../components/StateBadge.vue'
 import VersionHash from '../components/VersionHash.vue'
@@ -267,7 +268,7 @@ function askFirst(words: AskWords, send: AskSend, focusAfter: (() => void) | nul
 
 // A switch and a delete from the box: after one that is done or stale the flow is read again, and a refusal is said in
 // the box.
-const { writing, busy, alert: boxAlert, settle, writeAtOnce, saidIfMade, writeAsked, switchTime, deleteTime } = useTimeChanges({
+const { writing, busy, alert: boxAlert, readingAgain, settle, writeAtOnce, saidIfMade, writeAsked, switchTime, deleteTime } = useTimeChanges({
   timesOf: () => (shown.value === null ? null : { entries: scheduleEntries.value, stamp: shown.value.trigger.stamp }),
   reread: () => reloadShown(true),
   say: sayTime,
@@ -458,8 +459,7 @@ const rows = computed(() =>
     @more-firings="showMore"
   />
   <p v-else-if="shownState !== 'loading'" class="m-0 text-muted">How this flow is started could not be read.</p>
-  <!-- A live region exists before its text does; while it is empty it leaves the flow, so it takes no gap of the page. -->
-  <p role="status" :class="timeSaid ? 'm-0 min-h-0 text-muted' : 'sr-only'">{{ timeSaid }}</p>
+  <SaidLine :said="timeSaid" :reading="readingAgain" />
   <p role="status" :class="fencesSaid ? 'm-0 font-medium text-pass-ink' : 'sr-only'">{{ fencesSaid }}</p>
   <FlowFences v-if="shown" :fences="shown.fences" :can="shown.can.fences" :slug="slug" />
   <p v-else-if="shownState !== 'loading'" class="m-0 text-muted">{{ FENCES.unread }}</p>

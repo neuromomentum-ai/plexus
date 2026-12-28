@@ -1,6 +1,6 @@
 import { APPLICATION, type Entry, TIME } from './schedules/write'
 import { isObject } from './plain'
-import { gotNoAnswer, messageOf, SESSION_ENDED, stampOf, writeRefusal } from './api'
+import { gotNoAnswer, type LostWords, messageOf, SESSION_ENDED, stampOf, writeRefusal } from './api'
 
 /**
  * What the dashboard says while one who may set a flow's times switches one on or off or deletes one from the box: the
@@ -31,7 +31,12 @@ export const saidOf = (kind: 'on' | 'off', name: string): string => `${name} is 
 
 const STALE = 'The times of this flow had been changed since the page read them. They are read again as they are now: nothing was changed.'
 const FAILED = 'The times could not be saved.'
-const UNANSWERED = 'No answer came: the times may have been changed. This page reads them again.'
+/** Said after a switch or a delete that got no answer. */
+export const TIMES_LOST: LostWords = {
+  reading: 'No answer came. Reading the times again…',
+  unshown: 'No answer came, and the times read again do not show the change. Try it again.',
+  unread: 'No answer came: the times may have been changed. Reload the page to see them.',
+}
 
 /** Every sentence of a 422's problems, in the order the server gave them. */
 export function problemLines(problems: unknown): string[] {
@@ -74,7 +79,7 @@ export function timesOutcome(status: number, body: unknown): { done: boolean; st
     return refused(lines.length > 0 ? lines.join(' ') : (message ?? FAILED))
   }
 
-  const outcome = refused(writeRefusal(status, { forbidden: TIME.notAllowed, ended: SESSION_ENDED, stale: STALE, failed: FAILED, lost: UNANSWERED }), status === 409)
+  const outcome = refused(writeRefusal(status, { forbidden: TIME.notAllowed, ended: SESSION_ENDED, stale: STALE, failed: FAILED, lost: TIMES_LOST.unread }), status === 409)
 
   return gotNoAnswer(status) ? { ...outcome, readAgain: true } : outcome
 }

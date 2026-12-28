@@ -4,8 +4,8 @@ import { ApiError } from '../api'
 import { schedulerOf, statesOf, triggersReadOf } from '../triggers/fixture'
 import type { TriggersFlow, TriggersRead } from '../types'
 import Triggers from './Triggers.vue'
-import { NO_TRIGGER_QUEUE, STALE_TRIGGER, TRIGGER_UNANSWERED, mountsApps, words, LinkStub } from '../testing'
-import { buttonNamed, pressing, submitting } from './testing'
+import { NO_TRIGGER_QUEUE, STALE_TRIGGER, TRIGGER_READ_AGAIN, TRIGGER_UNANSWERED, TRIGGER_UNREAD, TRIGGER_UNSHOWN, mountsApps, words, LinkStub } from '../testing'
+import { buttonNamed, pressing, questionOf, submitting } from './testing'
 
 const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 
@@ -503,7 +503,7 @@ describe('Triggers: Turn on', () => {
   // before the press when it is closed. On a trigger that is off the first button of the row is not the one pressed.
   it.each([
     ['422', new ApiError(422, null, { message: FIELDS }), FIELDS],
-    ['no answer', new TypeError('Failed to fetch'), TRIGGER_UNANSWERED],
+    ['no answer', new TypeError('Failed to fetch'), TRIGGER_UNSHOWN],
   ])('refused with %s stays in the question once the list is read again, and Cancel goes back to its button', async (_, error, why) => {
     const name = 'Turn on the trigger of Invoice sent'
     await opened()
@@ -539,10 +539,50 @@ describe('Triggers: Turn on', () => {
     expect(focused()).toBe('Have the trigger of Paid thanks watch only')
   })
 
+  // Fails without: the reading told to the question, and the ending said by what the reading found.
+  it.each([
+    ['is on', moved(WATCHES, { mode: 'on', given: 'on' }), null],
+    ['is as it was', triggersReadOf(), TRIGGER_UNSHOWN],
+    ['is not known, for its flow is gone from the list', without(WATCHES), TRIGGER_UNREAD],
+    ['is not known, for that read fails', new ApiError(500), TRIGGER_UNREAD],
+  ])('with no answer says in the question that the trigger is read again, and then that it %s', async (_, now, alert) => {
+    await opened()
+    await press(TURN_ON)
+    put.mockRejectedValueOnce(new ApiError(502))
+    const came = held(get)
+    await answerYes()
+    expect(questionOf(root)).toEqual({ reading: TRIGGER_READ_AGAIN, mark: true, alert: null, waits: ['true', 'true'], focus: 'Cancel' })
+    expect(statuses()).toEqual([TRIGGER_READ_AGAIN])
+
+    await came(now)
+    expect(questionOf(root)).toEqual(alert === null ? null : { reading: '', mark: false, alert, waits: [null, null], focus: alert })
+    expect(statuses()).toEqual(alert === null ? ['The trigger of Paid thanks is on.'] : [])
+  })
+
+  // Fails without: the sentence of a lost answer kept from a refusal and from a save that is done, whose readings follow too.
+  it.each([
+    ['a refusal, which is said once that reading is over', new ApiError(422, null, { message: FIELDS }), FIELDS],
+    ['a save that is done', null, null],
+  ])('says nothing of the reading after %s', async (_, error, alert) => {
+    await opened()
+    await press(TURN_ON)
+
+    if (error !== null) {
+      put.mockRejectedValueOnce(error)
+    }
+
+    const came = held(get)
+    await answerYes()
+    expect(questionOf(root)).toMatchObject({ reading: '', alert: null, waits: ['true', 'true'] })
+
+    await came(triggersReadOf())
+    expect(questionOf(root)?.alert ?? null).toBe(alert)
+  })
+
   // Fails without: the question's own look at the list when the read after the write fails; what it holds by then decides.
   it.each([
     ['ends the question as done', 'on', [false, null, ['The trigger of Paid thanks is on.']]],
-    ['stays in the question with the refusal', 'trial', [true, TRIGGER_UNANSWERED, []]],
+    ['stays in the question with the refusal', 'trial', [true, TRIGGER_UNREAD, []]],
   ] as const)('with no answer and no read after it %s where the list has the trigger as %s', async (_, mode, shown) => {
     await opened()
     const late = held(get)

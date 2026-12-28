@@ -3,8 +3,8 @@ import { h, nextTick } from 'vue'
 import { ApiError } from '../api'
 import Schedules from './Schedules.vue'
 import type { ScheduleEntry, SchedulesFlow, SchedulesRead } from '../types'
-import { MISFIT_WARNING, TIMES_QUEUE, TIMES_UNANSWERED, configuredAt, mountsApps, LinkStub, NoLinkStub } from '../testing'
-import { buttonNamed, pressing, storedOf, submitting } from './testing'
+import { MISFIT_WARNING, TIMES_QUEUE, TIMES_READ_AGAIN, TIMES_UNREAD, TIMES_UNSHOWN, configuredAt, mountsApps, LinkStub, NoLinkStub } from '../testing'
+import { buttonNamed, pressing, questionOf, storedOf, submitting } from './testing'
 
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 
@@ -530,7 +530,7 @@ describe('Schedules: a switch', () => {
     await press('Switch off the time morning of Daily news')
 
     const alert = root.querySelector('[role="alert"]')!
-    expect(alert.textContent?.trim()).toBe(`Daily news: ${TIMES_UNANSWERED}`)
+    expect(alert.textContent?.trim()).toBe(`Daily news: ${TIMES_UNSHOWN}`)
     expect(document.activeElement).toBe(alert)
     expect(rereads()).toBe(1)
 
@@ -538,6 +538,29 @@ describe('Schedules: a switch', () => {
     get.mockResolvedValue(all({ flows: [NEWS] }))
     await vi.advanceTimersByTimeAsync(60_000)
     expect(focused()).toBe('The times')
+  })
+
+  // Fails without: the reading after a lost answer told in the page's status line, and what was done before it emptied for good.
+  it('that got no answer says so while the page is read again, with no alert yet and the focus where it was', async () => {
+    const pressed = 'Switch off the time morning of Daily news'
+    await opened(all())
+    await press('Switch off the time morning of Request sorter')
+    const status = root.querySelector('[role="status"]')!
+    expect(status.textContent).toBe('morning of Request sorter is off.')
+
+    let came: (body: SchedulesRead) => void = () => {}
+    put.mockRejectedValueOnce(new ApiError(502, null, null))
+    get.mockReturnValueOnce(new Promise((resolve) => (came = resolve)))
+    await press(pressed)
+    expect(status.textContent).toBe(TIMES_READ_AGAIN)
+    expect(status.querySelector('svg.plexus-wait')).not.toBeNull()
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+    expect(focused()).toBe(pressed)
+
+    came(all())
+    await settled()
+    expect(status.textContent).toBe('')
+    expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe(`Daily news: ${TIMES_UNSHOWN}`)
   })
 
   // Fails without: the switch looked for in the times read again.
@@ -675,7 +698,7 @@ describe('Schedules: a delete', () => {
     put.mockRejectedValueOnce(new ApiError(504, null, null))
     await save()
 
-    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(TIMES_UNANSWERED)
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(TIMES_UNSHOWN)
     expect(rereads()).toBe(1)
 
     await press('Keep it')
@@ -686,6 +709,27 @@ describe('Schedules: a delete', () => {
     get.mockResolvedValue(all({ flows: [NEWS] }))
     await vi.advanceTimersByTimeAsync(60_000)
     expect(focused()).toBe('The times')
+  })
+
+  // Fails without: the reading told to the question, and the ending said by what the reading found.
+  it.each<[string, SchedulesRead | Error, string | null]>([
+    ['is gone from them', all({ flows: [NEWS, { ...SORTER, stamp: 's2', schedules: [] }] }), null],
+    ['is still in them', all(), TIMES_UNSHOWN],
+    ['is not known, for that read fails', new ApiError(500), TIMES_UNREAD],
+  ])('that got no answer says in the question that the times are read again, and then that the time %s', async (_, now, alert) => {
+    await opened(all())
+    await press(question)
+    let came: () => void = () => {}
+    put.mockRejectedValueOnce(new ApiError(504, null, null))
+    get.mockReturnValueOnce(new Promise((resolve, reject) => (came = () => (now instanceof Error ? reject(now) : resolve(now)))))
+    await save()
+    expect(questionOf(root)).toEqual({ reading: TIMES_READ_AGAIN, mark: true, alert: null, waits: ['true', 'true'], focus: 'Keep it' })
+    expect(said().split(TIMES_READ_AGAIN)).toHaveLength(2)
+
+    came()
+    await settled()
+    expect(questionOf(root)).toEqual(alert === null ? null : { reading: '', mark: false, alert, waits: [null, null], focus: alert })
+    expect(said().includes('morning of Request sorter is deleted.')).toBe(alert === null)
   })
 
   // Fails without: the time looked for in the times read again.
@@ -848,7 +892,7 @@ describe('Schedules: the focus through a new reading', () => {
   // Fails without: the focus placed after a write whose read fails, as after one that came.
   it.each([
     ['done goes to the row', {}, EDIT],
-    ['that got no answer goes to the alert', new TypeError('Failed to fetch'), `Request sorter: ${TIMES_UNANSWERED}`],
+    ['that got no answer goes to the alert', new TypeError('Failed to fetch'), `Request sorter: ${TIMES_UNREAD}`],
   ])('a switch %s when the read after it fails', async (_, answer, to) => {
     await opened(all())
     put.mockImplementationOnce(() => (answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)))
@@ -865,7 +909,7 @@ describe('Schedules: the focus through a new reading', () => {
     get.mockResolvedValue(all({ flows: [NEWS] }))
     await press(FLIP)
 
-    expect(focused()).toBe(`Request sorter: ${TIMES_UNANSWERED}`)
+    expect(focused()).toBe(`Request sorter: ${TIMES_UNREAD}`)
   })
 
   // Fails without: the time that was written kept while the read after it is on its way; the focus would go to "Add a time", for the new row is not there yet.

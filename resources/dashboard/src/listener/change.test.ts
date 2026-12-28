@@ -8,7 +8,7 @@ import { useTimeChanges } from '../schedules/change'
 import type { FlowListener, KeptFiring } from '../types'
 import { saveMode, useListenerChanges } from './change'
 import { listenerOf, mailListenerOf } from './fixture'
-import { STALE_TRIGGER, TRIGGER_UNANSWERED } from '../testing'
+import { STALE_TRIGGER, TRIGGER_READ_AGAIN, TRIGGER_UNANSWERED, TRIGGER_UNREAD, TRIGGER_UNSHOWN } from '../testing'
 
 const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 
@@ -53,7 +53,7 @@ function page(wait: () => Promise<void> = async () => {}) {
 
     return true
   }
-  const { busy, alert, settle, writeAtOnce, saidIfMade, writeAsked } = useTimeChanges({ timesOf: () => null, reread, say: (sentence) => void done.push(sentence), ask })
+  const { busy, alert, settle, writeAtOnce, saidIfMade, writeAsked } = useTimeChanges({ timesOf: () => null, reread, say: (sentence) => void (sentence !== null && done.push(sentence)), ask })
   const changes = useListenerChanges({
     slug: () => is.slug, listenerOf: () => holds.value, queueOf: () => is.queue, mayOf: () => is.may, reread, ask, busy, alert, settle, writeAtOnce, saidIfMade, writeAsked,
   })
@@ -196,12 +196,12 @@ describe('useListenerChanges: turning on, with no answer', () => {
     expect([alert.value, done]).toEqual([null, ['reread', 'reread', 'The trigger is on.']])
   })
 
-  // Fails without: the wait for that read before the question says that the trigger may have been set, and the box free once it has.
+  // Fails without: the wait for that read before the question says what it found, told as a reading meanwhile, and the box free once it has.
   it.each([
-    ['has it as it was', () => listenerOf()],
-    ['has no trigger any more', () => null],
-    ['did not come', () => undefined],
-  ])('stays in the question where the read %s, which is said once it is over, and sends again', async (_, next) => {
+    ['has it as it was', () => listenerOf(), TRIGGER_UNSHOWN],
+    ['has no trigger any more', () => null, TRIGGER_UNREAD],
+    ['did not come', () => undefined, TRIGGER_UNREAD],
+  ])('stays in the question where the read %s, which is said once it is over, and sends again', async (_, next, said) => {
     const ends: (() => void)[] = []
     const { setMode, asked, alert, busy, is } = page(() => new Promise((resolve) => ends.push(resolve)))
     void setMode('on')
@@ -210,13 +210,14 @@ describe('useListenerChanges: turning on, with no answer', () => {
     put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     is.next = next
     const answered = vi.fn()
-    void asked[0]!.send().then(answered)
+    const told: (string | null)[] = []
+    void asked[0]!.send((sentence) => void told.push(sentence)).then(answered)
     await settled()
-    expect([answered.mock.calls, busy.value]).toEqual([[], true])
+    expect([answered.mock.calls, busy.value, told]).toEqual([[], true, [TRIGGER_READ_AGAIN]])
 
     ends.shift()!()
     await settled()
-    expect(answered.mock.calls).toEqual([[{ done: false, alert: TRIGGER_UNANSWERED }]])
+    expect(answered.mock.calls).toEqual([[{ done: false, alert: said }]])
     expect([alert.value, busy.value]).toEqual([null, false])
 
     void asked[0]!.send()
@@ -232,7 +233,7 @@ describe('useListenerChanges: turning on, with no answer', () => {
     const sent = asked[0]!.send()
     is.slug = 'paid-thanks'
 
-    expect(await sent).toEqual({ done: false, alert: TRIGGER_UNANSWERED })
+    expect(await sent).toEqual({ done: false, alert: TRIGGER_UNREAD })
   })
 })
 

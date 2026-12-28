@@ -7,6 +7,7 @@ import PageState from '../components/PageState.vue'
 import StaleLine from '../components/StaleLine.vue'
 import TriggersOfFlows from '../components/TriggersOfFlows.vue'
 import { focusList, useKeptFocus } from '../keptFocus'
+import { TRIGGER_LOST } from '../listener'
 import { saveMode } from '../listener/change'
 import { usePoll } from '../poll'
 import { useRefusedOf } from '../refusedOf'
@@ -85,14 +86,19 @@ usePoll(
   () => true,
 )
 
-const isIn = (slug: string, mode: FlowListener['mode']): boolean => flows.value.find((one) => one.slug === slug)?.listener.mode === mode
+/** Whether the list has the flow's trigger in this mode; null where the flow is not in it. */
+function isIn(slug: string, mode: FlowListener['mode']): boolean | null {
+  const flow = flows.value.find((one) => one.slug === slug)
+
+  return flow === undefined ? null : flow.listener.mode === mode
+}
 
 /**
  * What the question sends, answered once the list is read again: a write that got no answer may have been made. Where
  * the trigger is on by then the question ends as done; else it stays with its refusal, as if nothing had been pressed.
  */
-async function turnOn(slug: string, sentence: string, send: AskSend): ReturnType<AskSend> {
-  const outcome = await send()
+async function turnOn(slug: string, sentence: string, send: AskSend, says: Parameters<AskSend>[0]): ReturnType<AskSend> {
+  const outcome = await send(says)
 
   if (outcome.done) {
     return outcome
@@ -128,8 +134,8 @@ async function set(slug: string, mode: FlowListener['mode']): Promise<void> {
   const sentence = saidOf(flow.name, mode)
 
   if (mode === 'on') {
-    const asked = writeAsked(send, sentence)
-    void question.value?.open(askOf(flow, queue.value), () => turnOn(slug, sentence, asked))
+    const asked = writeAsked(send, sentence, { words: TRIGGER_LOST, wasMade: () => isIn(slug, 'on') })
+    void question.value?.open(askOf(flow, queue.value), (says) => turnOn(slug, sentence, asked, says))
 
     return
   }

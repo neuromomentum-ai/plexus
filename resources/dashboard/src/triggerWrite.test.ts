@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Entry } from './schedules/write'
-import { NO_ANSWERS, TIMES_UNANSWERED } from './testing'
+import { NO_ANSWERS, TIMES_UNREAD } from './testing'
 import { deleteTimeWords, saidOf, switched, switchWords, timesOutcome, withoutTime } from './triggerWrite'
 
 const entry = (name: string, over: Partial<Entry> = {}): Entry => ({ name, cron: '0 8 * * 1', timezone: 'Europe/Vilnius', input: { text: 'Hi' }, on: true, ...over })
@@ -94,6 +94,6 @@ describe('timesOutcome', () => {
 
   // Fails without: a write that got no answer said not to have been made, or the page not told to read again.
   it.each(NO_ANSWERS)('says that a write answered with %s, %s may have been made, and has the page read again', (status, body) => {
-    expect(timesOutcome(status, body)).toEqual({ done: false, stamp: null, stale: false, readAgain: true, alert: TIMES_UNANSWERED })
+    expect(timesOutcome(status, body)).toEqual({ done: false, stamp: null, stale: false, readAgain: true, alert: TIMES_UNREAD })
   })
 })

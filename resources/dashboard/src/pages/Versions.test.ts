@@ -4,8 +4,8 @@ import { ApiError, UnreadAnswer } from '../api'
 import Versions from './Versions.vue'
 import { listenerOf } from '../listener/fixture'
 import type { Callers, FlowListener, FlowShown, ListedVersion, NodeCall, ScheduleEntry } from '../types'
-import { configuredAt, DELETE_UNANSWERED, mountsApps, NO_ANSWERS, AnchorStub, words } from '../testing'
-import { buttonNamed, pressing, storedOf, submitting } from './testing'
+import { configuredAt, DELETE_UNANSWERED, mountsApps, NO_ANSWERS, TIMES_READ_AGAIN, TIMES_UNREAD, TIMES_UNSHOWN, TRIGGER_READ_AGAIN, TRIGGER_UNREAD, TRIGGER_UNSHOWN, AnchorStub, words } from '../testing'
+import { buttonNamed, pressing, questionOf, storedOf, submitting } from './testing'
 
 const { get, post, put, remove } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), remove: vi.fn() }))
 
@@ -97,9 +97,9 @@ const press = pressing(buttonOf, settled)
 
 const save = submitting(() => root.querySelector('dialog[open] form')!, settled)
 
-/** Answers every read of the flow that is on its way with the times as another person has them now. */
-async function came(body: FlowShown): Promise<void> {
-  reads.splice(0).forEach((read) => read.answer(body))
+/** Answers every read of the flow that is on its way: with the flow as it is now, or with a failure. */
+async function came(body: FlowShown | Error): Promise<void> {
+  reads.splice(0).forEach((read) => (body instanceof Error ? read.fail(body) : read.answer(body)))
   await settled()
 }
 
@@ -189,6 +189,57 @@ describe("A flow's page: after one's own write", () => {
     await press(EDIT)
     await save()
     expect(bodies()[1]).toEqual({ schedules: [stored('morning', { on: false })], stamp: 'b' })
+  })
+
+  const statuses = () => [...root.querySelectorAll('[role="status"]')].map((line) => line.textContent)
+
+  /** A switch that got no answer, up to the read after it. */
+  async function lost(): Promise<void> {
+    put.mockRejectedValueOnce(new ApiError(502, null, null))
+    await press(SWITCH)
+    expect(statuses()).toContain(TIMES_READ_AGAIN)
+  }
+
+  // Fails without: the reading after a lost answer told in the line under the box until the read has ended.
+  it.each([
+    ['as made', shown('b', [entry('morning', { on: false })]), 'morning is off.', undefined],
+    ['as not found', shown('b', [entry('morning')]), '', TIMES_UNSHOWN],
+    ['as uncertain, for the read fails', new ApiError(500), '', TIMES_UNREAD],
+  ])('says that it reads again after a switch with no answer, and then tells the switch %s', async (_, now, status, alert) => {
+    await lost()
+    expect(root.querySelector('svg.plexus-wait')?.closest('p')?.textContent).toBe(TIMES_READ_AGAIN)
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+    expect(document.activeElement).toBe(buttonOf(SWITCH))
+
+    await came(now)
+    expect(statuses()).not.toContain(TIMES_READ_AGAIN)
+    expect(statuses()).toContain(status)
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe(alert)
+  })
+
+  // Fails without: the reading told to the question, and the ending said by what the reading found.
+  it.each([
+    ['is gone', shown('b', []), null],
+    ['is still there', shown('b', [entry('morning')]), TIMES_UNSHOWN],
+    ['is not known, for the read fails', new ApiError(500), TIMES_UNREAD],
+  ])('says in the question of a delete with no answer that it reads again, and then that the time %s', async (_, now, alert) => {
+    await press(DELETE)
+    put.mockRejectedValueOnce(new ApiError(502, null, null))
+    await save()
+    expect(questionOf(root)).toEqual({ reading: TIMES_READ_AGAIN, mark: true, alert: null, waits: ['true', 'true'], focus: 'Keep it' })
+    expect(statuses().filter((line) => line === TIMES_READ_AGAIN)).toHaveLength(1)
+
+    await came(now)
+    expect(questionOf(root)).toEqual(alert === null ? null : { reading: '', mark: false, alert, waits: [null, null], focus: alert })
+    expect(statuses().includes('morning is deleted.')).toBe(alert === null)
+  })
+
+  // Fails without: the sentence kept to the flow whose page sent the switch.
+  it("says nothing of that reading once the page is another flow's", async () => {
+    await lost()
+    slug.value = 'other'
+    await settled()
+    expect(statuses()).not.toContain(TIMES_READ_AGAIN)
   })
 
   // Fails without: the refusal taken back by a save from the form; "nothing was changed" would stand beside "is saved".
@@ -311,6 +362,24 @@ describe("A flow's page: a trigger that listens", () => {
 
     expect(behind.join('')).toBe('')
     expect(lines()).toContain('The trigger is on.')
+  })
+
+  // Fails without: the reading told to the question, and the ending said by what the reading found.
+  it.each([
+    ['is on', listening({ mode: 'on' }), null],
+    ['is as it was', listening(), TRIGGER_UNSHOWN],
+    ['is not known, for the flow has none any more', shown('b', []), TRIGGER_UNREAD],
+    ['is not known, for the read fails', new ApiError(500), TRIGGER_UNREAD],
+  ])('says in the question with no answer that it reads again, and then that the trigger %s', async (_, now, alert) => {
+    await open(listening())
+    await askOn()
+    put.mockRejectedValueOnce(new ApiError(502))
+    await save()
+    expect(questionOf(root)).toEqual({ reading: TRIGGER_READ_AGAIN, mark: true, alert: null, waits: ['true', 'true'], focus: 'Cancel' })
+
+    await came(now)
+    expect(questionOf(root)).toEqual(alert === null ? null : { reading: '', mark: false, alert, waits: [null, null], focus: alert })
+    expect(root.textContent!.includes('The trigger is on.')).toBe(alert === null)
   })
 
   // Fails without: the refusal said before the box is read again, the question kept open with it over that read, and its closing answered where its button is gone.

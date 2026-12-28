@@ -52,6 +52,7 @@ Versions 0.6.0 to 0.6.4 change what an application sees. The list is given once,
 
 ### Fixed
 
+- An agent whose model call fails after its first turn keeps the tokens of the turns that had ended. Until now they were counted nowhere, so the run's cost and the budget held less than the provider bills.
 - A number of more than 309 digits in a box of the Settings page is refused under its field. Until now the page sent such a number as an empty value, and the setting went back to what the configuration file says.
 - The skill's form names the field that holds half of a character (a lone surrogate, as a stray paste may leave), under that field and before anything is sent: `description must be valid UTF-8` or `instructions must be valid UTF-8`. Until now the form sent such a text, and the server, which could not read the body, named other fields as empty. A name that holds one shows the rule of names, `name must be lower-case letters and digits in words joined by single hyphens, at most 64 characters`, and so do the form of a new knowledge base and the dialog that renames a base.
 

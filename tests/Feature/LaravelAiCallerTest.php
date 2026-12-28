@@ -242,7 +242,7 @@ class LaravelAiCallerTest extends TestCase
         // Every turn spent on a tool: the count is the limit.
         $spent = $this->caller()->call($this->spec(['tools' => ['lookup'], 'maxSteps' => 2]));
         $this->assertSame([2, 'tool_calls'], [$spent->turns, $spent->finish]);
-        // A call that threw says no count: what turns were taken before it cannot be read.
+        // A call that threw says no count.
         $this->assertNull($this->caller()->call($this->spec())->turns);
     }
 
@@ -301,6 +301,24 @@ class LaravelAiCallerTest extends TestCase
 
         FlowAgent::fake(['ok']);
         $this->assertNull($this->caller()->call($this->spec(['model' => null]))->usage->requested);
+    }
+
+    // Fails without: the usage of the turns that ended in the answer to a call that threw in a later one
+    public function test_a_call_that_throws_in_a_later_turn_keeps_what_the_turns_before_it_cost()
+    {
+        $this->app->make(Registry::class)->tool('lookup', LookupTool::class);
+        $call = fn (string $id, array $usage) => $this->anthropic([['type' => 'tool_use', 'id' => $id, 'name' => 'lookup', 'input' => ['q' => 'a']]], 'tool_use', $usage);
+        Http::fake(['api.anthropic.com/*' => Http::sequence()
+            ->push($call('toolu_1', ['input_tokens' => 300, 'output_tokens' => 40, 'cache_creation_input_tokens' => 100]))
+            ->push($call('toolu_2', ['input_tokens' => 50, 'output_tokens' => 6, 'cache_read_input_tokens' => 100]))
+            ->push(['type' => 'error', 'error' => ['type' => 'overloaded_error', 'message' => 'Overloaded']], 529),
+        ]);
+
+        $result = $this->caller()->call($this->spec(['tools' => ['lookup'], 'maxSteps' => 5]));
+
+        $this->assertSame(['error', 'AI provider [anthropic] is overloaded.'], [$result->finish, $result->text]);
+        $this->assertSame([350, 46, 100, 100], [$result->usage->input, $result->usage->output, $result->usage->cacheRead, $result->usage->cacheWrite]);
+        $this->assertSame(['anthropic', 'claude-haiku-5-5-20261001', 'claude-haiku-5-5'], [$result->usage->provider, $result->usage->model, $result->usage->requested]);
     }
 
     public function test_provider_options_reach_anthropics_request_as_they_are()

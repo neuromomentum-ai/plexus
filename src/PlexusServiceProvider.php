@@ -5,8 +5,10 @@ namespace NeuroMomentum\Plexus;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Ai\Events\StepCompleted;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\EnvironmentKeys;
+use NeuroMomentum\Plexus\Agents\FlowAgent;
 use NeuroMomentum\Plexus\Agents\LaravelAiCaller;
 use NeuroMomentum\Plexus\Agents\ProviderKeys;
 use NeuroMomentum\Plexus\Console\ActivateVersion;
@@ -107,6 +109,7 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->scoped(Tick::MIGRATED, fn () => Tick::tableThere());
         $this->app->scoped(Listener::MIGRATED, fn () => Listener::tableThere());
         Event::listen(RunWaiting::class, [MailWaits::class, 'handle']);
+        Event::listen(StepCompleted::class, FlowAgent::turnEnded(...));
         $this->app->singleton(Assets::class, fn () => new Assets(__DIR__.'/../dist', public_path('vendor/plexus')));
 
         $this->app->singleton(Registry::class, function ($app) {

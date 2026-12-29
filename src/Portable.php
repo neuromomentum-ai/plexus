@@ -283,7 +283,7 @@ class Portable
     /**
      * The flow file of a version. Its empty objects stay objects when it is written as JSON, so the array holds a
      * \stdClass there: in the graph (a node's empty config), in the knowledge, in the settings' empty maps and in the
-     * cases' empty `judge.options` and empty `earlier` entries.
+     * cases' empty `judge.options`, empty turns and empty `earlier` entries.
      */
     public function export(Version $version): array
     {

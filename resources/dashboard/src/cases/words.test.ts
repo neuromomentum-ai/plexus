@@ -112,6 +112,12 @@ describe('G1', () => {
     expect(casePhone(two)).toBe('declining · 2 turns · 1 good, 1 bad')
   })
 
+  // Fails without: a turn that gives nothing drawn as a blank.
+  it('says that a turn gives no text where it gives nothing', () => {
+    expect(caseSaid(one('a', 'b', { turns: [{}, 'Hello'] }))).toBe('No text. · Hello')
+    expect(casePhone(one('a', 'b', { turns: [{}] }))).toBe('b · No text. · 1 good, 1 bad')
+  })
+
   it('filters the cases by the group kept in the address', () => {
     const cases = [one('a', 'x'), one('b', 'y'), one('c', 'x')]
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
-import { NO_NODES, toForm, toCase, type CaseForm, type CaseNodes } from '../cases/form'
+import { NO_NODES, newCase, newExample, toForm, toCase, type CaseForm, type CaseNodes } from '../cases/form'
+import { caseFromRun, type RunCase } from '../cases/fromRun'
 import { formOfTakes } from '../startFields'
 import type { CheckDetail, FlowStart, InputTakes } from '../types'
 import CaseFields from './CaseFields.vue'
@@ -687,5 +688,194 @@ describe("CaseFields: a case of a mail trigger's flow", () => {
 
     expect(toCase(form).turns).toEqual([{ mailbox: 'support', fields: MAIL }])
     expect(turnsOf(root).textContent).not.toContain('The run is also given')
+  })
+})
+
+describe('CaseFields: a form filled from a run', () => {
+  const node = (id: string, type: string, ports: string[]) => ({ id, type, known: true, trigger: false, calls_model: false, ports, config: {} })
+  const graph = { nodes: [node('ask', 'agent', ['yes', 'no']), node('done', 'output', [])], edges: [] }
+  const read = (over: Partial<RunCase> = {}): RunCase => ({
+    run: { id: 812, started_at: '2026-12-13T12:31:00Z', version: 7, status: 'done' },
+    turns: [{ text: 'Hi' }],
+    earlier: [],
+    answer: { text: 'Three items.', ended_at: 'done' },
+    approvals: {},
+    subflows: {},
+    steps: [],
+    ...over,
+  })
+
+  async function mountedWith(over: Partial<RunCase> = {}, takes: InputTakes | null = null, faults: Record<string, string[]> = {}) {
+    const { fields, source } = takes === null ? { fields: null, source: null } : formOfTakes(takes, [])
+    const form = reactive(caseFromRun(read(over), newCase(['g'], askedAt(['sign'], { call: 'Note' }), fields, source))) as CaseForm
+    const invalid: boolean[] = []
+    const moved: string[] = []
+    const { root } = mount({
+      render: () =>
+        h(CaseFields, {
+          form,
+          registry: [],
+          graph,
+          number: 2,
+          groups: [{ name: 'g', kind: '' }],
+          faults,
+          tried: null,
+          idOf: (path: string) => `case-${path.replace(/\./g, '-')}`,
+          takes,
+          slug: 'order-note',
+          onInvalid: (is: boolean) => invalid.push(is),
+          onMoved: (prefix: string) => moved.push(prefix),
+        }),
+    })
+    await settle()
+
+    return { root, form, invalid, moved }
+  }
+
+  const section = (root: HTMLElement, heading: string): HTMLElement => [...root.querySelectorAll('section')].find((one) => one.querySelector('h2')?.textContent === heading)!
+  /** The boxes of the examples by their legends, and the switch of the choice, in the order drawn. */
+  const drawnOrder = (root: HTMLElement): string[] => [...section(root, 'Its examples').querySelectorAll('legend, [role="radiogroup"]')].map((one) => (one.matches('legend') ? words(one) : 'switch'))
+  const boxOf = (root: ParentNode, legend: string): HTMLElement => [...root.querySelectorAll('fieldset')].find((one) => words(one.querySelector('legend')) === legend)!
+
+  async function press(root: HTMLElement, name: string): Promise<void> {
+    button(root, name).click()
+    await settle()
+  }
+
+  /** A step of the node with ports and no port chosen, which holds the save. */
+  async function addWaitingStep(box: HTMLElement): Promise<void> {
+    button(box, 'Add a step').click()
+    await settle()
+    await choose(box.querySelector<HTMLElement>('select[aria-label="Node of step 1"]')!, 'ask')
+  }
+
+  // Fails without: the run's answer is not shown, or stands after the examples it is chosen for.
+  it('shows the box of the answer and the choice before the first example', async () => {
+    const { root } = await mountedWith()
+
+    expect(drawnOrder(root)).toEqual(['The answer of run 812', 'switch', 'Good example 1', 'Bad example 1'])
+  })
+
+  // Fails without: a choice leaves the answer out of the lists, keeps what was said of the rows that moved, or drops the focus.
+  it('puts the answer first of the chosen side, with the switch after it and in focus, both ways', async () => {
+    const { root, form, moved } = await mountedWith()
+    await press(root, 'A bad example')
+
+    expect(drawnOrder(root)).toEqual(['Good example 1', 'Bad example 1', 'switch'])
+    expect(boxOf(root, 'Bad example 1').querySelector('textarea')!.value).toBe('Three items.')
+    expect(boxOf(root, 'Bad example 1').querySelector<HTMLSelectElement>('select[id$="-ended"]')!.value).toBe('done')
+    expect(moved).toEqual(['answer', 'good', 'bad'])
+    expect(document.activeElement).toBe(button(root, 'A bad example'))
+
+    await press(root, 'A good example')
+
+    expect(drawnOrder(root)).toEqual(['Good example 1', 'switch', 'Bad example 1'])
+    expect(form.good.map((one) => one.text)).toEqual(['Three items.'])
+    expect(document.activeElement).toBe(button(root, 'A good example'))
+  })
+
+  // Fails without: a part that waits leaves a mark at its old place, which holds the save for ever, or loses the one at its new place.
+  it.each([
+    ['its own part', 'Bad example 1', 'Good example 1'],
+    ['a part of an earlier answer', 'Earlier answer 1', 'Earlier answer 1'],
+  ])('holds the save for %s that waits, where the choice put it', async (_what, from, to) => {
+    const { root, invalid } = await mountedWith({ turns: [{ text: 'a' }, { text: 'b' }], earlier: [{ text: 'First' }] })
+    await press(root, 'A bad example')
+    await addWaitingStep(boxOf(root, from))
+
+    expect(invalid.at(-1)).toBe(true)
+
+    await press(root, 'A good example')
+
+    expect(invalid.at(-1)).toBe(true)
+
+    await press(boxOf(root, to), 'Remove step 1')
+
+    expect(invalid.at(-1)).toBe(false)
+  })
+
+  // Fails without: the switch or the box stays for an answer the person removed, so the next choice brings it back.
+  it('draws no box and no switch once the answer\'s example is removed', async () => {
+    const { root, form } = await mountedWith()
+    await press(root, 'A good example')
+    await press(root, 'Remove good example 1')
+
+    expect(form.from!.side).toBe('gone')
+    expect(drawnOrder(root)).toEqual(['Bad example 1'])
+  })
+
+  // Fails without: a run with no answer offers a choice, or says nothing of why both examples are to be written.
+  it('says why there is no answer to mark in place of the box and the choice', async () => {
+    const { root } = await mountedWith({ run: { id: 812, started_at: null, version: 7, status: 'refused' }, answer: null })
+
+    expect(words(section(root, 'Its examples'))).toContain('Run 812 was refused, so it has no answer to mark. Write both examples.')
+    expect(drawnOrder(root)).toEqual(['Good example 1', 'Bad example 1'])
+  })
+
+  // Fails without: a save with neither side says nothing beside the choice.
+  it('says the fault of the choice under the switch', async () => {
+    const { root } = await mountedWith({}, null, { answer: ['Say which.'] })
+
+    expect(describing(root, root.querySelector('[role="radiogroup"]')!)).toBe('Say which.')
+  })
+
+  // Fails without: rows the run filled read as written by the person, or an empty part claims the run filled it.
+  it.each([
+    ['What the person answers', 'approvals', { sign: [{ answer: 'no' }] }, 'Filled with the answers given in run 812. Change them if the case should answer otherwise.'],
+    ['What a called flow answers', 'subflows', { call: ['failed'] }, 'Filled with the calls that were refused or failed in run 812. Change them if the case should answer otherwise.'],
+  ])('ends "%s" with where its rows came from, only where the run gave one', async (heading, key, rows, line) => {
+    const filled = await mountedWith({ [key]: rows })
+
+    expect(words([...section(filled.root, heading).querySelectorAll('p')].at(-1))).toBe(line)
+    unmount()
+    document.body.innerHTML = ''
+
+    expect(words((await mountedWith()).root)).not.toContain(line)
+  })
+
+  // Fails without: a chat flow's form filled from a run does not say that a case keeps what was given, or a form says it twice.
+  it.each([
+    ["a chat flow's, which has no list to fill from", takesOf('trigger.chat', null)],
+    ['one with "Fill it from an earlier run"', takesOf('trigger.manual', ORDER_NOTE)],
+  ])('says once what a case keeps in a form that is %s', async (_what, takes) => {
+    const { root } = await mountedWith({}, takes)
+    await vi.waitFor(() => expect(section(root, 'Turns').textContent).toContain('A case keeps what these fields hold'))
+
+    expect(section(root, 'Turns').textContent!.split('A case keeps what these fields hold')).toHaveLength(2)
+  })
+
+  // Fails without: the sentence goes with "Fill it from an earlier run" where the flow has no run to fill from, so nothing says it.
+  it('says what a case keeps where there is no run to fill a turn from', async () => {
+    get.mockResolvedValue({ starts: [] })
+    const { root } = await mountedWith({ turns: [{ order: 1 }, { order: 2 }] }, takesOf('trigger.manual', ORDER_NOTE))
+    await vi.waitFor(() => expect(section(root, 'Turns').textContent).toContain('A case keeps what these fields hold'))
+
+    expect(section(root, 'Turns').textContent!.split('A case keeps what these fields hold')).toHaveLength(2)
+  })
+
+  // Fails without: a later turn with nothing listed puts the sentence in the lead, beside the one under the first turn's list.
+  it('says once what a case keeps where only a later turn has no run to fill from', async () => {
+    get.mockResolvedValueOnce({ starts: [{ by: 'manual', at: null, version: 1, input: {} }] }).mockResolvedValue({ starts: [] })
+    const { root } = await mountedWith({ turns: [{ order: 1 }, { order: 2 }] }, takesOf('trigger.manual', ORDER_NOTE))
+    await vi.waitFor(() => expect(section(root, 'Turns').textContent).toContain('Fill it from an earlier run'))
+    await settle()
+
+    expect(section(root, 'Turns').textContent!.split('A case keeps what these fields hold')).toHaveLength(2)
+  })
+
+  // Fails without: a form with no run gains a line, a choice, or a key that its kept edits would hold.
+  it('draws nothing of a run for a case that was not filled from one', async () => {
+    const form = reactive(toForm(caseOf(['Hi']), askedAt(['sign']), null, null)) as CaseForm
+    form.good = [newExample()]
+    const { root } = mount({ render: () => h(CaseFields, { form, registry: [], graph, number: 2, groups: [], faults: {}, tried: null, idOf: (path: string) => path, takes: takesOf('trigger.chat', null), slug: 'f' }) })
+    await settle()
+
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull()
+    expect(root.textContent).not.toContain('A case keeps what these fields hold')
+    expect(root.textContent).not.toContain('Filled with')
+
+    await press(root, 'Remove good example 1')
+
+    expect('from' in form).toBe(false)
   })
 })

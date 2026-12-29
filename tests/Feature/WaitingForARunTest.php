@@ -35,6 +35,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\CallingFlow;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
+use NeuroMomentum\Plexus\Tests\Support\TakesOnByJob;
 use NeuroMomentum\Plexus\Tests\Support\WaitingFlow;
 use NeuroMomentum\Plexus\Tests\Support\WaitingNode;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -45,6 +46,7 @@ class WaitingForARunTest extends TestCase
     use CallingFlow;
     use RefreshDatabase;
     use ScheduledFlow;
+    use TakesOnByJob;
     use WaitingFlow;
 
     protected function defineEnvironment($app)
@@ -90,17 +92,6 @@ class WaitingForARunTest extends TestCase
         $middle = $this->calledBy($top);
 
         return [$top, $middle, $this->calledBy($middle)];
-    }
-
-    /** Plays the one job handed over for the run's latest wait, as a worker does, and answers the run as it is stored. */
-    private function takenOn(Run $run): Run
-    {
-        $wait = $this->waitOf($run)->getKey();
-        $job = Bus::dispatched(ResumeRun::class, fn (ResumeRun $job) => $job->wait === $wait)->sole();
-        $this->app->forgetScopedInstances();
-        $this->app->call([$job, 'handle']);
-
-        return $run->fresh();
     }
 
     /** Ends the run by a statement of its own, which tells nobody. */

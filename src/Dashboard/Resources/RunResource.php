@@ -101,7 +101,7 @@ final class RunResource
     /**
      * What a write on a run answers: the run read again, as its page reads it, and the reader's `can`.
      *
-     * @return array{run: array, can: array{approve: bool, goOn: bool}}
+     * @return array{run: array, can: array{approve: bool, goOn: bool, case: bool}}
      */
     public function answered(Run $run, Request $request): array
     {
@@ -113,11 +113,15 @@ final class RunResource
     /**
      * The reader's `can` of a run's page; `goOn` says whether the host has the table a run goes on from.
      *
-     * @return array{approve: bool, goOn: bool}
+     * @return array{approve: bool, goOn: bool, case: bool}
      */
     public function can(Request $request): array
     {
-        return ['approve' => Abilities::allows($request, 'approvePlexus'), 'goOn' => Halt::migrated()];
+        return [
+            'approve' => Abilities::allows($request, 'approvePlexus'),
+            'goOn' => Halt::migrated(),
+            'case' => Abilities::allows($request, 'casePlexus'),
+        ];
     }
 
     /**
@@ -162,7 +166,7 @@ final class RunResource
             ],
             'evaluation' => $this->evaluation($run),
             'steps' => $run->steps->map(fn (Step $step) => $this->step($step, $allowed, $played, $called[$calls[$step->getKey()] ?? 0] ?? null)
-                + ['tried_again' => $again[$step->getKey()] ?? null, 'undone' => self::undone($step, $halts)])->all(),
+                + ['tried_again' => $again[$step->getKey()] ?? null, 'undone' => Halt::undid($halts, $step)])->all(),
             'queued_at' => EvaluationResource::date($run->queued_at),
             // Until when a waiting run may wait: the rule of `Run::inQueue()`, said as a time.
             'expires_at' => $run->status === RunStatus::QUEUED
@@ -296,9 +300,9 @@ final class RunResource
         $waited = $waits->keyBy('step');
         $calls = [];
         foreach ($run->steps->where('type', SubflowNode::TYPE) as $step) {
-            $called = is_array($step->output) ? ($step->output['run'] ?? null) : null;
-            $called ??= $waited->get((int) $step->sequence)?->awaited();
-            if (is_int($called)) {
+            /** @var Step $step */
+            $called = $step->calledRun($waited->get((int) $step->sequence));
+            if ($called !== null) {
                 $calls[$step->getKey()] = $called;
             }
         }
@@ -345,16 +349,6 @@ final class RunResource
         }
 
         return $again;
-    }
-
-    /**
-     * Whether a going on undid what the step did: it is the step gone on from, or came after it before that ending.
-     *
-     * @param  Collection<int, Halt>  $halts  those the run went on from
-     */
-    private static function undone(Step $step, Collection $halts): bool
-    {
-        return $halts->contains(fn (Halt $halt) => $halt->from_step !== null && $step->sequence >= $halt->from_step && $step->sequence <= $halt->after_step);
     }
 
     /**

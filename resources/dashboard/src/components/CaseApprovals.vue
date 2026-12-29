@@ -26,6 +26,7 @@ const made = (): AnswerRow => ({ answer: 'yes', note: '', read: null })
     :made="made"
     :faults="faults"
     :id-of="idOf"
+    :note="note"
     @typed="(path) => emit('typed', path)"
     @moved="(prefix) => emit('moved', prefix)"
   >

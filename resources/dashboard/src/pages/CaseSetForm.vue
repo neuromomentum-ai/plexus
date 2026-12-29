@@ -6,6 +6,7 @@ import FlowCrumbs from '../components/FlowCrumbs.vue'
 import AskedChoice from '../components/AskedChoice.vue'
 import CaseFields from '../components/CaseFields.vue'
 import FieldFaults from '../components/FieldFaults.vue'
+import FilledFromRun from '../components/FilledFromRun.vue'
 import JudgeModel from '../components/JudgeModel.vue'
 import JudgeRules from '../components/JudgeRules.vue'
 import CaseUnreadable from '../components/CaseUnreadable.vue'
@@ -27,6 +28,7 @@ import { firstGroup, JUDGE_MODEL_KEYS, judgeWaits, newCase, newGroup, NO_NODES, 
 import { keptSet, resumedSet, SET_SHAPE, type KeptSet, type SetWithFirst } from '../cases/kept'
 import { afterReadAgain, CASE_WORDS, forgetSaid, saveOutcome, untried, type SaveOutcome, type TryOutcome } from '../cases/outcome'
 import { alertShown, announceCases, CASES, fieldFor, forbiddenWords, idRefusal, mayChange, placed, readableSet, refusedIds, usedBy, waitsUnread } from '../cases/page'
+import { choiceFault, filledBy, useRunPage, withChoiceFault } from '../cases/runFill'
 import { sendTry, triedAbove } from '../cases/try'
 import { savedWords, setLegend } from '../cases/words'
 import { useKeptForm } from '../drafts/form'
@@ -37,7 +39,7 @@ import { formOfTakes, useKept as useKeptStart } from '../startFields'
 import type { CasesAnswer, FlowShown, Registry } from '../types'
 import { clone, same } from '../plain'
 import { faultAria, pathId } from '../components/fields/ids'
-import { actionClass, boxedAreaClass, formLabelClass, helpClass, inputClass, formColumnClass, formActionsClass } from '../style'
+import { actionClass, saveActionClass, boxedAreaClass, formLabelClass, helpClass, inputClass, formColumnClass, formActionsClass } from '../style'
 
 /**
  * The runs, groups and judge of a flow's case set, at `/flows/:slug/case-set`, saved together with the stamp the page
@@ -67,6 +69,7 @@ const editable = computed(() => mayChange(data.value))
 const nodes = useCaseNodes(flow, flowState, () => editable.value && set.value === null)
 const registryRead = useResource<Registry>(() => 'registry')
 const newest = useNewest(() => props.slug)
+const run = useRunPage('case-set', () => props.slug, () => data.value, () => kept.leave())
 const place = computed(() => {
   if (state.value !== 'ready' || data.value === null) {
     return state.value
@@ -76,7 +79,7 @@ const place = computed(() => {
     return 'forbidden'
   }
 
-  return nodes.value === null || newest.state.value === 'loading' || registryRead.state.value === 'loading' ? 'loading' : 'ready'
+  return run.away.value ?? (nodes.value === null || newest.state.value === 'loading' || registryRead.state.value === 'loading' ? 'loading' : 'ready')
 })
 const forbidden = computed(() => forbiddenWords(data.value))
 const registry = computed(() => data.value?.checks ?? [])
@@ -89,7 +92,7 @@ const form = ref<SetWithFirst>({ set: toSetForm(null), first: null })
 const made = (): CaseForm => {
   const { fields, source } = formOfTakes(data.value?.takes, keptStart.value ?? [])
 
-  return newCase([''], nodes.value ?? NO_NODES, fields, source)
+  return filledBy(run.read.value, newCase([''], nodes.value ?? NO_NODES, fields, source))
 }
 const heading = useRefusedHeading()
 const outcome = ref<SaveOutcome | null>(null)
@@ -108,7 +111,7 @@ const kept = useKeptForm<KeptSet>({
   place: 'case-set',
   shape: SET_SHAPE,
   id: () => props.slug,
-  state: () => (place.value === 'ready' && waitsUnread(data.value) ? 'loading' : place.value),
+  state: () => (run.away.value !== null || (place.value === 'ready' && waitsUnread(data.value)) ? 'loading' : place.value),
   mayChange: () => editable.value,
   name: () => name.value,
   of: () => name.value,
@@ -127,9 +130,9 @@ const kept = useKeptForm<KeptSet>({
 
 // The form starts from the set as read, once what its first case needs is known too, and again when it is read anew.
 watch(
-  [data, nodes, keptStart],
+  [data, nodes, keptStart, run.read, run.away],
   ([answer, asked, read]) => {
-    if (answer === null || asked === null || read === null) {
+    if (answer === null || asked === null || read === null || run.away.value !== null) {
       return
     }
 
@@ -193,7 +196,7 @@ const said = computed(() => {
     }
   }
 
-  return { items: found.items.map((item) => ({ ...item, target: item.target === null ? null : domPath(item.target) })), byField }
+  return withChoiceFault({ items: found.items.map((item) => ({ ...item, target: item.target === null ? null : domPath(item.target) })), byField }, fields.value)
 })
 
 const errorsOf = (path: string): string[] => said.value.byField[path] ?? []
@@ -255,7 +258,7 @@ async function save(): Promise<void> {
 
   const first = form.value.first
   const id = first === null ? null : idRefusal(first.id)
-  const own_ = { ...setFaults(form.value.set), ...(id === null ? {} : { id: [id] }) }
+  const own_ = { ...setFaults(form.value.set), ...(id === null ? {} : { id: [id] }), ...choiceFault(first) }
 
   if (Object.keys(own_).length > 0) {
     tried.value = null
@@ -368,13 +371,14 @@ function judgeStoredRemoved(path: string[]): void {
       <p class="m-0 max-w-[80ch] text-muted">{{ CASES.setLead }}<template v-if="form.first !== null">{{ ' ' }}{{ CASES.firstLead }}</template></p>
     </div>
 
-    <KeptPage :form="kept" :state="place" :forbidden="forbidden">
+    <KeptPage :form="kept" :state="place" :forbidden="forbidden" :missing="run.missing.value">
       <template v-if="data">
         <!-- A set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
         <CaseUnreadable v-if="!readable" :problems="data.problems" />
 
         <form v-if="editable" :key="kept.drawn.value" ref="formBox" class="m-0 min-w-0" novalidate @submit.prevent="save">
           <KeptFields :form="kept">
+            <FilledFromRun v-if="form.first?.from !== undefined" :from="form.first.from" first />
             <CaseRefused ref="summaryBox" :ids="ids" :summary="summary" :items="said.items" :id-of="idOf" @read-again="readAgain" />
 
             <FormSection :id="`${ids}-runs-heading`" :heading="CASES.runs">
@@ -528,7 +532,7 @@ function judgeStoredRemoved(path: string[]): void {
                 <button v-if="form.first !== null" type="button" :disabled="kept.waits.value" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink', offClass]" @click="tryFirst">
                   {{ busy === 'try' ? CASES.trying : CASES.try }}
                 </button>
-                <button ref="saveButton" type="submit" :disabled="kept.waits.value" :aria-disabled="busy !== null || blocked ? 'true' : undefined" :class="[actionClass, 'border-accent bg-accent px-4 text-surface', offClass]">
+                <button ref="saveButton" type="submit" :disabled="kept.waits.value" :aria-disabled="busy !== null || blocked ? 'true' : undefined" :class="[actionClass, saveActionClass, offClass]">
                   {{ busy === 'save' ? CASES.saving : CASES.saveSet }}
                 </button>
                 <button type="button" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="kept.cancel(close)">{{ CASES.cancel }}</button>

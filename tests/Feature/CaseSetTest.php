@@ -268,12 +268,19 @@ class CaseSetTest extends TestCase
         $this->assertSame([$turn], CaseSet::fromArray($this->withCase(['turns' => [$turn]]), $this->registry())->cases()[0]['turns']);
     }
 
-    // Fails without: an empty object or a text that is no string, null included, is let through
-    public function test_an_empty_turn_and_a_turn_whose_text_is_no_string_are_refused()
+    // Fails without: a run given nothing, such as a schedule's, can be no case
+    public function test_an_object_turn_may_give_nothing(): void
+    {
+        $this->assertSame([], $this->problems($this->withCase(['turns' => [[]]])));
+        $this->assertSame([[]], CaseSet::fromArray($this->withCase(['turns' => [[]]]), $this->registry())->cases()[0]['turns']);
+    }
+
+    // Fails without: a text that is no string, null included, or a list is let through
+    public function test_a_turn_whose_text_is_no_string_and_a_turn_that_is_a_list_are_refused()
     {
         $sentence = 'declining-1: turn 1 must be a non-empty string or an object';
 
-        $this->assertProblem($sentence, $this->withCase(['turns' => [[]]]));
+        $this->assertProblem($sentence, $this->withCase(['turns' => [['a']]]));
         $this->assertProblem($sentence, $this->withCase(['turns' => [['text' => 5]]]));
         $this->assertProblem($sentence, $this->withCase(['turns' => [['text' => null, 'x' => 1]]]));
     }

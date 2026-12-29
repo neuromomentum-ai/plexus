@@ -54,7 +54,7 @@ async function opened(chain?: RunChain | null, over: Partial<RunAnswer['run']> =
   answer = { ...answerOf(chain, over), ...(can === undefined ? {} : { can }) }
   // The graph's version is never answered: its drawing is not looked at here.
   get.mockImplementation((path: string) => (path === `runs/${answer.run.id}` ? Promise.resolve(JSON.parse(JSON.stringify(answer))) : new Promise(() => {})))
-  const routes = [['/', 'home'], ['/runs', 'runs'], ['/runs/:id', 'run'], ['/flows/:slug/versions', 'versions'], ['/flows/:slug/versions/:number', 'canvas']]
+  const routes = [['/', 'home'], ['/runs', 'runs'], ['/runs/:id', 'run'], ['/flows/:slug/versions', 'versions'], ['/flows/:slug/versions/:number', 'canvas'], ['/flows/:slug/cases/new', 'case-new']]
   const router = createRouter({ history: createMemoryHistory(), routes: routes.map(([path, name]) => ({ path: path!, name: name!, component: { render: () => null } })) })
   ;({ root } = mount({ render: () => h(Run, { id: id.value }) }, { tag: 'main', attach: 'replace', before: (app) => app.use(router) }))
   await settled()
@@ -615,5 +615,27 @@ describe('a run that went on, on its page', () => {
     await settled()
 
     expect(root.querySelector('[role="group"] p')!.textContent).toBe(question)
+  })
+})
+
+describe('Save as a case, on the page of a run', () => {
+  const link = () => [...root.querySelectorAll('a')].find((one) => one.textContent!.trim() === 'Save as a case')
+
+  // Fails without: the link to a new case that names the run, whatever the run's status.
+  it.each<[string, Partial<RunAnswer['run']>]>([
+    ['done', {}],
+    ['failed', { status: 'failed', failure: 'provider', error: 'The provider answered 529.' }],
+    ['waiting', { status: 'waiting', finished_at: null }],
+  ])('leads from a %s run to a new case filled from it', async (_, over) => {
+    await opened(null, over, { approve: true, case: true })
+
+    expect(link()!.getAttribute('href')).toBe('/flows/paid-order-thanks/cases/new?run=5122')
+  })
+
+  // Fails without: the link kept from one who may not change cases.
+  it('is not there without the right to save a case', async () => {
+    await opened(null, {}, { approve: true, case: false })
+
+    expect(link()).toBeUndefined()
   })
 })

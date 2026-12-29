@@ -357,6 +357,21 @@ class CaseChangesEndpointTest extends TestCase
         $this->assertSame(3, $answer->json('set.runs'));
     }
 
+    // Fails without: the set as it was answered as it is stored, where a turn that gives nothing is read as a list
+    public function test_a_turn_that_gave_nothing_is_an_object_in_the_set_as_it_was(): void
+    {
+        $this->flow();
+        $first = $this->fixture();
+        $first['cases'][0]['turns'] = [[]];
+        $this->store($first);
+        $this->store(['runs' => 4] + $first);
+        $change = CaseChange::query()->orderByDesc('id')->first();
+
+        $answer = $this->getJson("/plexus/api/flows/decide/case-changes?change={$change->getKey()}")->assertOk();
+
+        $this->assertEquals([new \stdClass], json_decode($answer->getContent(), false)->set->cases[0]->turns);
+    }
+
     public function test_a_change_of_no_flow_here_or_not_a_number_is_refused(): void
     {
         $this->flow();

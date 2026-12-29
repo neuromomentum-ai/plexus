@@ -39,7 +39,7 @@ class Flow extends Model
      */
     public const JSON_MAPS = [
         'settings' => ['$', 'budget', 'breaker', 'refused', 'trigger', 'limits.*', 'schedules.*', 'schedules.*.input'],
-        'cases' => ['judge.options', 'cases.*.good.*.earlier.*', 'cases.*.bad.*.earlier.*'],
+        'cases' => ['judge.options', 'cases.*.turns.*', 'cases.*.good.*.earlier.*', 'cases.*.bad.*.earlier.*'],
     ];
 
     protected $table = 'plexus_flows';

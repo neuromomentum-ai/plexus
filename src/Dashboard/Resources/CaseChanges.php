@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
+use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Models\CaseChange;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Support\Json;
@@ -34,10 +35,12 @@ final class CaseChanges
     /** The set as it stood before the change, for "Show the case as it was"; null when there was none or it cannot be read. */
     public function before(CaseChange $change): array
     {
+        $set = self::set($change->before);
+
         return [
             'id' => (int) $change->getKey(),
             'hash' => $change->hash_before,
-            'set' => self::set($change->before),
+            'set' => $set === null ? null : CaseSet::written($set),
         ];
     }
 

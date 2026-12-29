@@ -3,7 +3,7 @@ import { heldBackWords, notSentWords } from '../components/fields/model'
 import type { CaseChange, CaseData, CaseGroup, CasesBox, Registry } from '../types'
 import { plural, rate } from '../format'
 import { whenWho } from '../fences/page'
-import { isObject, jsonOf, list, sentence } from '../plain'
+import { isObject, jsonOf, list, sentence, shown } from '../plain'
 
 /** What the dashboard says of a flow's cases and of the changes of them, in words: the flow's box, the cases page and the history. */
 
@@ -111,7 +111,18 @@ export function hashLine(version: number | null, current: boolean | null): strin
   return `Version ${version}'s passing evaluation was made ${current ? 'on this set' : 'on an earlier set'}.`
 }
 
-const turnText = (turn: unknown): string => (typeof turn === 'string' ? turn : isObject(turn) && typeof turn.text === 'string' ? turn.text : '')
+/** What a turn that gives nothing says in the place of its text. */
+export const NO_TEXT = 'No text.'
+
+/** The text of a turn as it is stored; a turn that gives nothing says so. */
+export function turnText(turn: unknown): string {
+  if (!isObject(turn)) {
+    return shown(turn)
+  }
+
+  return Object.keys(turn).length === 0 ? NO_TEXT : shown(turn.text ?? '')
+}
+
 const turnsOf = (one: CaseData): unknown[] => list(one.turns)
 const count = (list: unknown): number => (Array.isArray(list) ? list.length : 0)
 

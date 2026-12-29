@@ -6,7 +6,7 @@ import { CASE_SHAPE } from '../cases/kept'
 import { CASE_WORDS } from '../cases/outcome'
 import { CASES as WORDS } from '../cases/page'
 import { LEFT_BY, PORT_NUMBER } from '../cases/testing'
-import { drawn, keepsItsEdits, leaves, line, opensPage, pressed, push, save, typeIn } from '../drafts/testing'
+import { drawn, keepsItsEdits, leaves, line, opensPage, pressed, push, replace, route, save, typeIn } from '../drafts/testing'
 import { read, write } from '../drafts/store'
 import { boxes, button, buttons, choose, configuredAt, control, DELETE_UNANSWERED, labelled, mountsApps, settleTimers, typeNoNumber, words, AnchorStub } from '../testing'
 import { portedNode } from '../graph/testing'
@@ -38,6 +38,8 @@ beforeEach(() => {
   get.mockReset().mockImplementation(async (path: string) => (path.endsWith('/cases') ? cases : path === 'versions/1' ? VERSION : FLOW))
   put.mockReset().mockResolvedValue({ saved: true, stamp: 'b' })
   post.mockReset()
+  route.query = {}
+  replace.mockClear()
 })
 
 const { mount } = mountsApps()
@@ -410,5 +412,202 @@ describe('a new case keeps its edits', () => {
     unformed: true,
     since: null,
     gone: { now: () => get.mockRejectedValue(new ApiError(404)), says: 'There is no such thing here.' },
+  })
+})
+
+const RUN = (id: number) => ({
+  run: { id, started_at: '2026-12-13T12:31:00Z', version: 7, status: 'done' },
+  turns: [{ order: `Asked in ${id}` }],
+  earlier: [],
+  answer: { text: 'Three items.' },
+  approvals: {},
+  subflows: {},
+  steps: [],
+})
+const UNMARKED = 'Say whether the answer of run 812 is a good or a bad example.'
+
+describe('a new case filled from a run', () => {
+  const open = opensPage(CaseForm, { slug: 'f' })
+  const reads = (): string[] => get.mock.calls.map(([path]) => path as string).filter((path) => path.includes('/runs/'))
+  const note = (root: ParentNode): string | null => {
+    const found = root.querySelector('form [role="note"]')
+
+    return found === null ? null : words(found)
+  }
+  const turn = (root: ParentNode): string | undefined => [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].find((box) => box.value.startsWith('Asked'))?.value
+  let pruned = false
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    configuredAt('/plexus', 'anna')
+    cases = answer()
+    pruned = false
+    route.query = { run: '812' }
+    const others = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => {
+      const run = /^flows\/f\/runs\/(\d+)\/case$/.exec(path)
+
+      if (run === null) {
+        return others(path)
+      }
+
+      if (pruned) {
+        throw new ApiError(404)
+      }
+
+      return RUN(Number(run[1]))
+    })
+    post.mockResolvedValue({ saved: true, stamp: 'c' })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  // Fails without: the form opens empty, or says nothing of the run that filled it.
+  it('asks the run and opens the form filled from it', async () => {
+    const root = await open()
+
+    expect(reads()).toEqual(['flows/f/runs/812/case'])
+    expect(note(root)).toBe('Filled from run 812 of 13 Dec 12:31, version 7. Nothing is saved until you save the case.')
+    expect(turn(root)).toBe('Asked in 812')
+    expect(words(root.querySelector('form'))).toContain('The answer of run 812')
+  })
+
+  // Fails without: a case is saved with the run's answer in neither list, or the person is not told which choice is owed.
+  it('sends nothing on Save with neither side chosen, and a choice takes the sentence away', async () => {
+    const root = await open()
+
+    await save(root)
+
+    expect(post).not.toHaveBeenCalled()
+    expect([...root.querySelectorAll('[role="alert"] li')].map(words)).toEqual([UNMARKED])
+    expect(root.querySelector('[role="alert"] li a')).toBeNull()
+    expect(words(root.querySelector('form')).split(UNMARKED)).toHaveLength(3)
+
+    await pressed(root, 'A bad example')
+
+    expect(root.textContent).not.toContain(UNMARKED)
+  })
+
+  // Fails without: a try, which stores nothing, held by the choice.
+  it('tries the checks with neither side chosen', async () => {
+    const root = await open()
+
+    await pressed(root, WORDS.try)
+
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  // Fails without: the answer is left out of the case, or what the form draws of the run is sent with it.
+  it('saves the answer among the examples of the chosen side', async () => {
+    const root = await open()
+    await pressed(root, 'A bad example')
+
+    await save(root)
+
+    const sent = post.mock.calls[0]![1] as { case: { bad: unknown[] } }
+    expect(sent.case.bad).toEqual([{ text: 'Three items.' }])
+    expect(sent.case).not.toHaveProperty('from')
+  })
+
+  // Fails without: a half-filled form of a run that is gone, or edits offered over it and put into no form.
+  it('says that there is no such run, and keeps the edits for the plain address', async () => {
+    await typeIn(idBox(await open())!, 'mine')
+    await vi.advanceTimersByTimeAsync(2000)
+    pruned = true
+
+    const gone = await open()
+    expect(words(gone)).toContain('There is no run 812 of this flow.')
+    expect([gone.querySelector('form'), line(gone)]).toEqual([null, null])
+
+    route.query = {}
+    const plain = await open()
+    await pressed(plain, 'Continue')
+
+    expect(idBox(plain)!.value).toBe('mine')
+    expect(note(plain)).toContain('Filled from run 812')
+  })
+
+  // Fails without: a press of the button drops the edits of a new case unasked, or puts the run into them.
+  it('offers the kept edits of a new case, and shows the run when they are discarded', async () => {
+    route.query = {}
+    await typeIn(idBox(await open())!, 'mine')
+    await vi.advanceTimersByTimeAsync(2000)
+    route.query = { run: '812' }
+
+    const continued = await open()
+    expect([line(continued)?.includes('Continue'), turn(continued)]).toEqual([true, 'Asked in 812'])
+    expect(continued.querySelector('button[type="submit"]')!.matches(':disabled')).toBe(true)
+    await pressed(continued, 'Continue')
+    expect([idBox(continued)!.value, note(continued)]).toEqual(['mine', null])
+
+    await vi.advanceTimersByTimeAsync(2000)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const discarded = await open()
+    await pressed(discarded, 'Discard')
+
+    expect([idBox(discarded)!.value, turn(discarded)]).toEqual(['', 'Asked in 812'])
+  })
+
+  // Fails without: the run's data is lost on a flow whose set is not made yet.
+  it('goes to the form of the set where the flow has none, with the run', async () => {
+    cases = answer({ set: null })
+
+    await open()
+
+    expect(replace.mock.calls).toEqual([[{ name: 'case-set', params: { slug: 'f' }, query: { run: '812' } }]])
+    expect(reads()).toEqual([])
+  })
+
+  // Fails without: the form of the run before stays when the address names another.
+  it('begins again from another run of the address', async () => {
+    const root = await open()
+
+    route.query = { run: '813' }
+    await drawn()
+
+    expect(turn(root)).toBe('Asked in 813')
+    expect(note(root)).toContain('run 813')
+  })
+
+  // Fails without: the edits typed at one run are lost, or put away unoffered, once the address names another.
+  it('offers the edits typed at one run after the address names another, and Continue brings them back', async () => {
+    const root = await open()
+    await typeIn(idBox(root)!, 'mine')
+    await vi.advanceTimersByTimeAsync(2000)
+
+    route.query = { run: '813' }
+    await drawn()
+    expect([line(root)?.includes('Continue'), turn(root)]).toEqual([true, 'Asked in 813'])
+
+    await pressed(root, 'Continue')
+
+    expect([idBox(root)!.value, turn(root)]).toEqual(['mine', 'Asked in 812'])
+  })
+
+  // Fails without: one who may not change the set is sent to the other form, or the run is read for them.
+  it.each([
+    ['has a set', {}],
+    ['has none', { set: null }],
+  ])('reads no run and goes nowhere for one who may not change the cases, where the flow %s', async (_, over) => {
+    cases = answer({ ...over, can_change: false })
+
+    const root = await open()
+
+    expect([replace.mock.calls, reads()]).toEqual([[], []])
+    expect(words(root)).toContain(CASE_WORDS.notAllowed)
+  })
+
+  // Fails without: a form with no run in its address reads one, or gains a note.
+  it('asks no run where the address names none', async () => {
+    route.query = {}
+
+    const root = await open()
+
+    expect([reads(), note(root), turn(root)]).toEqual([[], null, undefined])
   })
 })

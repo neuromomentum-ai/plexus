@@ -397,7 +397,7 @@ export interface RunChain {
 export interface RunAnswer {
   run: RunDetail
   /** `goOn` says whether the application has the table a run goes on from. */
-  can?: { approve: boolean; goOn?: boolean }
+  can?: { approve: boolean; goOn?: boolean; case?: boolean }
   /** Null of a run that nothing started and that started nothing; absent from an older application's reply and from the reply to an answer. */
   chain?: RunChain | null
 }

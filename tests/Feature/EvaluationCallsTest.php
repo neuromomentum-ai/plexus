@@ -5,18 +5,22 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 use Closure;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
+use NeuroMomentum\Plexus\Evaluation\RunAnswers;
 use NeuroMomentum\Plexus\Events\RunWaiting;
 use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Fences\Spend;
+use NeuroMomentum\Plexus\Jobs\ResumeRun;
 use NeuroMomentum\Plexus\Mail\WaitMail;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Version;
@@ -27,6 +31,8 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\CallingFlow;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\OneCase;
+use NeuroMomentum\Plexus\Tests\Support\TakesOnByJob;
+use NeuroMomentum\Plexus\Tests\Support\WaitingFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 /** An evaluation of a flow that calls another: the called version is played for real, or its case says how the call ends. */
@@ -35,6 +41,8 @@ class EvaluationCallsTest extends TestCase
     use CallingFlow;
     use OneCase;
     use RefreshDatabase;
+    use TakesOnByJob;
+    use WaitingFlow;
 
     /** How many times a run said that it waits. */
     private int $waits = 0;
@@ -259,6 +267,104 @@ class EvaluationCallsTest extends TestCase
         $this->passes($version, $this->endingAt('write'));
 
         $this->assertSame([], $chains);
+    }
+
+    /**
+     * `paid-order-thanks`, which asks and then calls `customer-note`, which asks too. Both approvals are named `ask`,
+     * so a case's answers are taken in the order the two were asked. A broken `write` fails.
+     */
+    private function askingTwice(bool $broken = false): Version
+    {
+        $this->app->make(Registry::class)->node(new ClosureNode('writes', function () use ($broken) {
+            return $broken ? throw new \RuntimeException('No pen.') : new Outcome('out', ['text' => 'Dear Ann.']);
+        }));
+        $ask = ['id' => 'ask', 'type' => 'approval', 'config' => ['question' => 'Send it?', 'show' => 'A note.']];
+        $says = fn (string $id, string $text) => ['id' => $id, 'type' => 'output', 'config' => ['text' => $text]];
+        $this->activated('customer-note', [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'write', 'type' => 'writes'],
+            $ask,
+            $says('sent', 'Sent.'),
+            $says('kept', 'Kept. {{ nodes.ask.note }}'),
+        ], [
+            ['from' => 'start', 'port' => 'out', 'to' => 'write'],
+            ['from' => 'write', 'port' => 'out', 'to' => 'ask'],
+            ['from' => 'ask', 'port' => 'yes', 'to' => 'sent'],
+            ['from' => 'ask', 'port' => 'no', 'to' => 'kept'],
+        ]);
+
+        return $this->activated('paid-order-thanks', [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            $ask,
+            ['id' => 'note', 'type' => 'subflow', 'config' => ['flow' => 'customer-note']],
+            $says('thanked', '{{ nodes.note.output.text }} {{ nodes.ask.note }}'),
+            $says('broke', 'It failed. {{ nodes.ask.note }}'),
+            $says('dropped', 'Dropped.'),
+        ], [
+            ['from' => 'start', 'port' => 'out', 'to' => 'ask'],
+            ['from' => 'ask', 'port' => 'yes', 'to' => 'note'],
+            ['from' => 'ask', 'port' => 'no', 'to' => 'dropped'],
+            ['from' => 'note', 'port' => 'out', 'to' => 'thanked'],
+            ['from' => 'note', 'port' => 'failed', 'to' => 'broke'],
+        ]);
+    }
+
+    /** A real run of `paid-order-thanks`, stopped at its own approval and then answered yes with a note. */
+    private function approvedWithANote(): Run
+    {
+        Bus::fake([ResumeRun::class]);
+        $run = $this->thank(['text' => 'Hi']);
+        $this->app->make(Plexus::class)->answer($this->waitOf($run), true, 'ada', 'Go on.');
+
+        return $this->takenOn($run);
+    }
+
+    /** @return list<string> the nodes the run went through, each with the port it left by */
+    private function path(Run $run): array
+    {
+        return Halt::standing($run)->map(fn (Step $step) => "{$step->node_id}:{$step->port}")->all();
+    }
+
+    /** Plays a case filled from the run, which must end at $node and go the run's way to its answer. */
+    private function playsBack(Version $version, Run $run, string $node): Run
+    {
+        // A case names no empty map, as the dashboard's form saves it.
+        $case = $this->endingAt($node) + array_filter(RunAnswers::of([$run]));
+
+        $played = $this->played($this->passes($version, $case));
+
+        $this->assertSame($this->path($run), $this->path($played));
+        $this->assertSameStored($run->output, $played->output);
+
+        return $played;
+    }
+
+    // Fails without: each approval's answer and note taken from the run and from the run it called, in the order asked.
+    public function test_a_case_filled_from_a_run_plays_the_way_the_run_went(): void
+    {
+        $version = $this->askingTwice();
+        $run = $this->approvedWithANote();
+        $called = $this->calledBy($run);
+        $this->app->make(Plexus::class)->answer($this->waitOf($called), false, 'ada', 'Shorter.');
+        $called = $this->takenOn($called);
+        $run = $this->takenOn($run);
+        $this->assertSame('Kept. Shorter. Go on.', $run->output['text']);
+
+        $played = $this->playsBack($version, $run, 'thanked');
+
+        $this->assertSame($this->path($called), $this->path($this->calledBy($played)));
+    }
+
+    // Fails without: the result of a failed call taken from the run, so that the play makes no call.
+    public function test_a_case_filled_from_a_run_whose_call_failed_plays_that_way_too(): void
+    {
+        $version = $this->askingTwice(broken: true);
+        $run = $this->approvedWithANote();
+        $this->assertSame('It failed. Go on.', $run->output['text']);
+
+        $played = $this->playsBack($version, $run, 'broke');
+
+        $this->assertSame(0, Run::where('origin_run_id', $played->getKey())->count());
     }
 
     /** Two versions of `customer-note`, the second active and called by the caller's; answers the caller's and the first. */

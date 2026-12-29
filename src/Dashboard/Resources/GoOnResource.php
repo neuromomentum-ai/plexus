@@ -77,7 +77,7 @@ final class GoOnResource
                 'last' => $kept->last(),
                 'went_on' => $kept->contains(fn (Halt $halt) => $halt->taken_at !== null)
                     && ! in_array($run->status, RunStatus::UNDER_WAY, true),
-                'halts' => $this->goneOn($run, $kept),
+                'halts' => Halt::goneOn($run, $kept),
                 'verdict' => $verdict,
             ];
         }
@@ -141,21 +141,6 @@ final class GoOnResource
     private static function hostCounts(?CannotGoOn $why): bool
     {
         return $why === null || $why->reason === CannotGoOn::QUEUE;
-    }
-
-    /**
-     * The kept states whose going on the run shows: those it was taken on from, and the last one while it is queued
-     * for it.
-     *
-     * @param  Collection<int, Halt>  $kept  the run's, oldest first
-     * @return Collection<int, Halt>
-     */
-    private function goneOn(Run $run, Collection $kept): Collection
-    {
-        $last = $kept->last();
-        $queued = $run->status === RunStatus::QUEUED && ! RunResource::readsExpired($run);
-
-        return $kept->filter(fn (Halt $halt) => $halt->taken_at !== null || ($queued && $halt === $last && $halt->went_on_at !== null))->values();
     }
 
     /**

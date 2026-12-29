@@ -27,6 +27,11 @@ function drawn(read: Partial<CaseData>, checks: CheckDetail[] = REGISTRY): strin
   return root.textContent ?? ''
 }
 
+// Fails without: a turn that gives nothing drawn as a blank.
+it('says that a turn gives no text where it gives nothing', () => {
+  expect(drawn({ turns: [{}] })).toContain('No text.')
+})
+
 describe('CaseRead: a check', () => {
   // Fails without: a check's options read by their fields' labels, a list as its lines, with no JSON.
   it('reads the options by the labels of their fields, a list as its lines', () => {

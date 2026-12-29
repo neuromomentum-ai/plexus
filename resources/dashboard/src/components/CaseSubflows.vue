@@ -25,6 +25,7 @@ const made = (): ResultRow => ({ result: 'refused' })
     :made="made"
     :faults="faults"
     :id-of="idOf"
+    :note="note"
     @typed="(path) => emit('typed', path)"
     @moved="(prefix) => emit('moved', prefix)"
   >

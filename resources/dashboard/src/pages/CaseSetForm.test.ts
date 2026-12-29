@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SET_SHAPE } from '../cases/kept'
+import { CASE_WORDS } from '../cases/outcome'
 import { CASES } from '../cases/page'
 import { LEFT_BY, PORT_NUMBER } from '../cases/testing'
 import { ApiError } from '../api'
-import { drawn, keepsItsEdits, line, opensPage, pressed, save, typeIn } from '../drafts/testing'
+import { drawn, keepsItsEdits, leaves, line, opensPage, pressed, replace, route, save, typeIn } from '../drafts/testing'
 import { read } from '../drafts/store'
-import { button, choose, control, labelled, typeNoNumber } from '../testing'
+import { button, choose, configuredAt, control, labelled, typeNoNumber, words } from '../testing'
 import CaseSetForm from './CaseSetForm.vue'
 import { portedNode } from '../graph/testing'
 
@@ -38,6 +39,8 @@ beforeEach(() => {
   get.mockReset().mockImplementation(async (path: string) => (path.endsWith('/cases') ? cases : path === 'versions/1' ? VERSION : path === 'registry' ? { nodes: [], tools: [], providers: [], models: [] } : FLOW))
   put.mockReset().mockResolvedValue({ saved: true, stamp: 'c' })
   post.mockReset()
+  route.query = {}
+  replace.mockClear()
 })
 
 const open = opensPage(CaseSetForm, { slug: 'news' })
@@ -176,5 +179,171 @@ describe('the case set keeps its edits', () => {
     await save(again)
     expect(put).toHaveBeenCalledOnce()
     expect(read('case-set', 'news')).toBeNull()
+  })
+})
+
+const RUN = {
+  run: { id: 812, started_at: '2026-12-13T12:31:00Z', version: 7, status: 'done' },
+  turns: [{ text: 'Asked in 812' }],
+  earlier: [],
+  answer: { text: 'Three items.' },
+  approvals: {},
+  subflows: {},
+  steps: [],
+}
+const UNMARKED = 'Say whether the answer of run 812 is a good or a bad example.'
+const NOTE = 'Its first case is filled from run 812 of 13 Dec 12:31, version 7. Nothing is saved until you save runs, groups and judge.'
+
+describe("the set's form, its first case filled from a run", () => {
+  const note = (root: ParentNode): string | null => {
+    const found = root.querySelector('form [role="note"]')
+
+    return found === null ? null : words(found)
+  }
+  const turn = (root: ParentNode): string | undefined => [...root.querySelectorAll('textarea')].find((box) => box.value === 'Asked in 812')?.value
+  const nameGroup = async (root: HTMLElement): Promise<void> => {
+    await pressed(root, CASES.addGroup)
+    await typeIn(control(root, CASES.name), 'news')
+    await typeIn(control(root, CASES.threshold), '0.9')
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    configuredAt('/plexus', 'anna')
+    cases = answer('a', '', NONE)
+    route.query = { run: '812' }
+    const others = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => (path === 'flows/news/runs/812/case' ? RUN : others(path)))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  // Fails without: the first case of a flow with no set opens empty, or the note says what a new case's says.
+  it('fills the first case from the run and says so', async () => {
+    const root = await open()
+
+    expect(note(root)).toBe(NOTE)
+    expect(turn(root)).toBe('Asked in 812')
+    expect(words(root.querySelector('form'))).toContain('The answer of run 812')
+  })
+
+  // Fails without: the set is saved with a case whose answer stands in neither list.
+  it('sends nothing with the choice owed, and says it under the choice', async () => {
+    const root = await open()
+    await nameGroup(root)
+
+    await save(root)
+
+    expect(put).not.toHaveBeenCalled()
+    expect([...root.querySelectorAll('[role="alert"] li')].map(words)).toEqual([UNMARKED])
+    expect(words(root.querySelector('form')).split(UNMARKED)).toHaveLength(3)
+  })
+
+  // Fails without: the set and its first case go in two requests, or without the marked answer.
+  it('saves the set with the case and its marked answer in one request', async () => {
+    const root = await open()
+    await nameGroup(root)
+    await pressed(root, 'A good example')
+
+    await save(root)
+
+    expect(put).toHaveBeenCalledOnce()
+    const sent = put.mock.calls[0]![1] as { case: { good: unknown[] } }
+    expect(sent.case).toMatchObject({ group: 'news', good: [{ text: 'Three items.' }] })
+    expect(sent.case).not.toHaveProperty('from')
+  })
+
+  // Fails without: the set's form says there is no such thing, and names no run.
+  it('says that there is no such run, with no form and no offer', async () => {
+    await typeIn(labelled(await open(), CASES.id)[0]!, 'mine')
+    await vi.advanceTimersByTimeAsync(2000)
+    const others = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => {
+      if (path === 'flows/news/runs/812/case') {
+        throw new ApiError(404)
+      }
+
+      return others(path)
+    })
+
+    const root = await open()
+
+    expect(words(root)).toContain('There is no run 812 of this flow.')
+    expect([root.querySelector('form'), line(root)]).toEqual([null, null])
+  })
+
+  // Fails without: a run pressed on a flow with a set opens the set's form, which has no case to fill.
+  it('goes to the form of a new case where the flow has a set, with the run', async () => {
+    cases = answer('a', 'Judge.')
+
+    await open()
+
+    expect(replace.mock.calls).toEqual([[{ name: 'case-new', params: { slug: 'news' }, query: { run: '812' } }]])
+    expect(get.mock.calls.map(([path]) => path)).not.toContain('flows/news/runs/812/case')
+  })
+
+  // Fails without: a browser that keeps nothing asks whether to leave on the way to the other form, and a no leaves the page loading for good.
+  it('goes to the form of a new case unasked once "Read them again" finds a set, with the storage refused', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    const confirm = vi.spyOn(window, 'confirm').mockImplementation((question) => question !== CASES.leaveSet)
+    replace.mockImplementationOnce(async (to) => {
+      if (leaves.every((leave) => leave() !== false)) {
+        route.query = to.query
+      }
+    })
+    const root = await open()
+    await nameGroup(root)
+    await pressed(root, 'A good example')
+    put.mockRejectedValueOnce(new ApiError(409))
+    await save(root)
+    cases = answer('b', 'Judge.')
+
+    await pressed(root, 'Read them again')
+
+    expect(replace).toHaveBeenCalledOnce()
+    expect(confirm.mock.calls.map(([question]) => question)).not.toContain(CASES.leaveSet)
+  })
+
+  // Fails without: one who may not change the set is sent to the other form, or the run is read for them.
+  it.each([
+    ['has a set', {}],
+    ['has none', NONE],
+  ])('reads no run and goes nowhere for one who may not change the set, where the flow %s', async (_, over) => {
+    cases = answer('a', 'Judge.', { ...over, can_change: false })
+
+    const root = await open()
+
+    expect(replace).not.toHaveBeenCalled()
+    expect(get.mock.calls.map(([path]) => path)).not.toContain('flows/news/runs/812/case')
+    expect(words(root)).toContain(CASE_WORDS.notAllowed)
+  })
+
+  // Fails without: a first case filled from a run is lost, or comes back with nothing said of the run.
+  it('opens the kept edits of such a case at the plain address', async () => {
+    await typeIn(labelled(await open(), CASES.id)[0]!, 'mine')
+    await vi.advanceTimersByTimeAsync(2000)
+    route.query = {}
+
+    const plain = await open()
+    await pressed(plain, 'Continue')
+
+    expect([labelled(plain, CASES.id)[0]!.value, note(plain), turn(plain)]).toEqual(['mine', NOTE, 'Asked in 812'])
+  })
+
+  // Fails without: a form with no run in its address reads one, or gains a note.
+  it('asks no run where the address names none', async () => {
+    route.query = {}
+
+    const root = await open()
+
+    expect([note(root), turn(root)]).toEqual([null, undefined])
+    expect(get.mock.calls.map(([path]) => path).join()).not.toContain('/runs/')
   })
 })

@@ -1,9 +1,10 @@
 <script setup lang="ts" generic="Row, Node extends { id: string; rows: Row[] }">
 import FieldFaults from './FieldFaults.vue'
 import FormSection from './FormSection.vue'
-import type { CaseFaultProps, CasePartEmits } from '../cases/partProps'
+import type { CaseFaultProps, CasePartEmits, CasePartProps } from '../cases/partProps'
 import { focusAfter, focusControlAfter } from '../navigation'
 import { faultAria } from './fields/ids'
+import { noteClass } from './fields/style'
 import { formButtonClass, linkButtonClass, wrapClass } from '../style'
 
 /**
@@ -11,7 +12,7 @@ import { formButtonClass, linkButtonClass, wrapClass } from '../style'
  * with "Remove", and the button that adds one. The slot draws a row's fields at its `path`. The form is the page's,
  * changed in place; `faults`, `idOf`, `typed` and `moved` are as in CaseFields.
  */
-const props = defineProps<CaseFaultProps & {
+const props = defineProps<CaseFaultProps & Pick<CasePartProps<unknown>, 'note'> & {
   /** The case's key, which every path of the part begins with. */
   part: 'approvals' | 'subflows'
   nodes: Node[]
@@ -77,5 +78,6 @@ function remove(node: Node, at: number): void {
         <button :id="partId(node.id, 'add')" type="button" :class="formButtonClass" @click="add(node)">{{ words.add }}</button>
       </div>
     </div>
+    <p v-if="note !== undefined" :class="[noteClass, 'text-muted']">{{ note }}</p>
   </FormSection>
 </template>

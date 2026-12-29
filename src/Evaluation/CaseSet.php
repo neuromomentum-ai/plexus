@@ -9,7 +9,6 @@ use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Nodes\ModelFields;
 use NeuroMomentum\Plexus\Registry;
-use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\Lengths;
@@ -561,7 +560,7 @@ final class CaseSet
             $said = "{$name}: answer {$number} for {$node}";
 
             return match (true) {
-                ! in_array($answered, ['yes', 'no', 'none'], true) || array_diff_key($answer, ['answer' => 1, 'note' => 1]) !== [] => "{$said} must be yes, no or none, with a note at most",
+                ! in_array($answered, CaseAnswers::ANSWERS, true) || array_diff_key($answer, ['answer' => 1, 'note' => 1]) !== [] => "{$said} must be yes, no or none, with a note at most",
                 array_key_exists('note', $answer) && (! is_string($answer['note']) || mb_strlen($answer['note']) > Lengths::NOTE) => "{$name}: the note of answer {$number} for {$node} must be text of at most ".Lengths::NOTE.' characters',
                 $answered === 'no' && trim((string) ($answer['note'] ?? '')) === '' => "{$said} is a no, which needs a note",
                 default => null,
@@ -579,7 +578,7 @@ final class CaseSet
      */
     private static function subflows(mixed $subflows, string $name, array $at, array &$faults): array
     {
-        return self::byNode('subflows', $subflows, $name, $at, $faults, fn (mixed $result, int $number, string $node): ?string => in_array($result, [RunStatus::REFUSED, RunStatus::FAILED], true)
+        return self::byNode('subflows', $subflows, $name, $at, $faults, fn (mixed $result, int $number, string $node): ?string => in_array($result, CaseAnswers::RESULTS, true)
             ? null
             : "{$name}: result {$number} for {$node} must be refused or failed");
     }
@@ -688,7 +687,7 @@ final class CaseSet
         foreach ($turns as $index => $turn) {
             if (is_string($turn) && $turn !== '') {
                 $normal[] = ['text' => $turn];
-            } elseif (is_array($turn) && $turn !== [] && ! array_is_list($turn) && (! array_key_exists('text', $turn) || is_string($turn['text']))) {
+            } elseif (Json::isObject($turn) && (! array_key_exists('text', $turn) || is_string($turn['text']))) {
                 $normal[] = $turn;
             } else {
                 $faults[] = [[...$at, $index], "{$name}: turn ".($index + 1).' must be a non-empty string or an object'];

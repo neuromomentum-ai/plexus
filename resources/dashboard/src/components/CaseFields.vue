@@ -5,6 +5,7 @@ import { anyInvalid, markInvalid } from '../canvas'
 import { newCheck, saidOf, setCheck, type CheckForm } from '../cases/checks'
 import { newOutput, type OutputForm } from '../cases/examples'
 import { filledTurn, newExample, newTurn, turnEdited, turnFaults, turnUnshown, type CaseForm } from '../cases/form'
+import { afterRemoved, FROM_RUN, marked } from '../cases/fromRun'
 import { versionLine } from '../cases/graph'
 import type { TryOutcome } from '../cases/outcome'
 import { CASES } from '../cases/page'
@@ -24,8 +25,9 @@ import InputForm from './InputForm.vue'
 import LineParts from './LineParts.vue'
 import NothingNamed from './NothingNamed.vue'
 import OutputParts from './OutputParts.vue'
+import RunAnswerChoice from './RunAnswerChoice.vue'
 import StoredOnly from './fields/StoredOnly.vue'
-import { borderOf, checkClass, stackedRowBoxClass } from './fields/style'
+import { borderOf, checkClass, noteClass, stackedRowBoxClass } from './fields/style'
 import { keyMaker, removedAt, same, without } from '../plain'
 import { faultAria } from './fields/ids'
 import { boxedAreaClass, formButtonClass, formLabelClass, helpClass, inputClass, linkButtonClass } from '../style'
@@ -145,6 +147,9 @@ const fillKind = computed(() => {
   return ['trigger.manual', 'trigger.schedule', 'trigger.webhook'].includes(trigger) ? 'run' : form.value.source !== null && form.value.fields !== null ? 'firing' : null
 })
 
+/** Whether the first turn found nothing to fill from, so no list is drawn: every turn reads the same one. */
+const nothingListed = ref(false)
+
 /** Whether the turns are a chat flow's, whose first field is the trigger's own text. */
 const chat = computed(() => form.value.fields?.[0]?.chatText === true)
 
@@ -195,6 +200,12 @@ function addExample(kind: 'good' | 'bad'): void {
 }
 
 async function removeExample(kind: 'good' | 'bad', at: number): Promise<void> {
+  const from = afterRemoved(form.value, kind, at)
+
+  if (from !== form.value.from) {
+    form.value.from = from
+  }
+
   await removeRowInPlace(form.value[kind], at, () => emit('moved', kind), `${ids}-add-${kind}`)
 }
 
@@ -230,6 +241,21 @@ function removeEarlier(kind: 'good' | 'bad', at: number, place: number): void {
   if (Array.isArray(earlier)) {
     changeExample(kind, at, { earlier: removedAt(earlier, place) } as Partial<OutputForm>)
     focusAfter(`${ids}-${kind}-${at}-add-earlier`)
+  }
+}
+
+/** What the choice of the answer's side is given, in either place; null where there is none to make. */
+const choice = computed(() => {
+  const from = form.value.from
+
+  return from === undefined || from.none !== null || from.side === 'gone' ? null : { id: props.idOf('answer'), run: from.run.id, answer: from.answer, side: from.side, faults: errorsOf('answer') }
+})
+
+/** The answer goes to the side chosen, and the rows that move lose what was said of them. */
+function chooseSide(side: 'good' | 'bad'): void {
+  Object.assign(form.value, marked(form.value, side))
+  for (const prefix of ['answer', 'good', 'bad']) {
+    emit('moved', prefix)
   }
 }
 
@@ -282,9 +308,10 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
   <FormSection :id="`${ids}-turns`" :heading="CASES.said" :lead="CASES.saidHelp">
     <template #lead>
       <p v-if="whose !== null" class="m-0 max-w-[80ch] text-muted">{{ whose }}</p>
+      <p v-if="form.from !== undefined && (fillKind === null || nothingListed)" :class="helpClass">{{ CASES.keptInCase }}</p>
     </template>
     <div v-for="(turn, at) in form.turns" :key="turn.key" class="flex min-w-0 flex-col gap-1">
-      <FillFromStart v-if="fillKind !== null" :id="`${ids}-turn-${at}-fill`" :slug="slug" :kind="fillKind" :source="form.source" class="mb-2" @fill="fill(at, $event)">
+      <FillFromStart v-if="fillKind !== null" :id="`${ids}-turn-${at}-fill`" :slug="slug" :kind="fillKind" :source="form.source" class="mb-2" @fill="fill(at, $event)" @none="nothingListed = nothingListed || at === 0">
         <p :class="helpClass">{{ CASES.keptInCase }}</p>
       </FillFromStart>
       <!-- The place a fault of the turn links to: the turn's box, or the first control of its form. -->
@@ -351,9 +378,9 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
     </div>
   </FormSection>
 
-  <CaseApprovals v-if="form.approvals.nodes.length > 0" :form="form.approvals" :faults="faults" :id-of="idOf" @typed="(path) => emit('typed', path)" @moved="(prefix) => emit('moved', prefix)" />
+  <CaseApprovals v-if="form.approvals.nodes.length > 0" :form="form.approvals" :note="form.from?.approvals ? FROM_RUN.approvals(form.from.run.id) : undefined" :faults="faults" :id-of="idOf" @typed="(path) => emit('typed', path)" @moved="(prefix) => emit('moved', prefix)" />
 
-  <CaseSubflows v-if="form.subflows.nodes.length > 0" :form="form.subflows" :faults="faults" :id-of="idOf" @typed="(path) => emit('typed', path)" @moved="(prefix) => emit('moved', prefix)" />
+  <CaseSubflows v-if="form.subflows.nodes.length > 0" :form="form.subflows" :note="form.from?.subflows ? FROM_RUN.subflows(form.from.run.id) : undefined" :faults="faults" :id-of="idOf" @typed="(path) => emit('typed', path)" @moved="(prefix) => emit('moved', prefix)" />
 
   <FormSection :id="`${ids}-checks`" :heading="CASES.checks" :lead="CASES.checksHelp">
     <fieldset v-for="(check, at) in form.checks" :key="rowKey(check)" :class="stackedRowBoxClass">
@@ -393,62 +420,68 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
       <p class="m-0">{{ tried?.line ?? '' }}</p>
     </div>
 
+    <p v-if="form.from?.none" :class="[noteClass, 'text-muted']">{{ FROM_RUN.none[form.from.none](form.from.run.id) }}</p>
+    <RunAnswerChoice v-if="choice?.side === null" v-bind="choice" @mark="chooseSide" />
+
     <template v-for="kind in (['good', 'bad'] as const)" :key="kind">
-      <fieldset v-for="(example, at) in form[kind]" :key="`${kind}-${at}`" :class="stackedRowBoxClass">
-        <legend :class="legendClass">
-          {{ CASES.example(kind, at + 1) }}
-          <span v-if="triedOf(kind, at) !== null" :class="markClass(triedOf(kind, at)!.does)">{{ triedOf(kind, at)!.legend }}</span>
-        </legend>
-        <label :for="idOf(`${kind}.${at}`)" :class="formLabelClass">{{ CASES.text }}</label>
-        <textarea
-          :id="idOf(`${kind}.${at}`)"
-          v-model="example.text"
-          rows="2"
-          :aria-invalid="invalid(`${kind}.${at}`)"
-          :aria-describedby="described(`${kind}.${at}`, triedOf(kind, at)?.why ? `${ids}-${kind}-${at}-why` : null)"
-          :class="[boxedAreaClass, borderOf(errorsOf(`${kind}.${at}`).length > 0)]"
-          @input="emit('typed', `${kind}.${at}`)"
-        ></textarea>
-        <p v-if="triedOf(kind, at)?.why" :id="`${ids}-${kind}-${at}-why`" :class="[helpClass, triedOf(kind, at)!.does ? '' : 'text-fail-ink']">{{ triedOf(kind, at)!.why }}</p>
-        <FieldFaults :id="errorId(`${kind}.${at}`)" :lines="errorsOf(`${kind}.${at}`)" />
-        <div :class="ticksClass">
-          <label class="flex min-h-7 cursor-pointer items-center gap-2">
-            <input v-model="example.fixed" type="checkbox" :class="checkClass" @change="emit('typed', `${kind}.${at}`)" />
-            <span>{{ CASES.fixed }}</span>
-          </label>
-        </div>
-        <OutputParts :output="example" :id="`${ids}-${kind}-${at}`" :graph="graph" :number="number" @update="changeExample(kind, at, $event)" @invalid="mark('examples', `${kind}.${at}`, $event)" />
-        <StoredOnly v-if="!Array.isArray(example.earlier)" :id="`${ids}-${kind}-${at}-earlier`" :label="CASES.earlier" :value="example.earlier.stored" :problems="[]" :why="CASES.earlierWhy" @restart="changeExample(kind, at, { earlier: [] } as Partial<OutputForm>)" />
-        <div v-else-if="showsEarlier(example)" role="group" :aria-labelledby="`${ids}-${kind}-${at}-earlier-heading`" class="flex min-w-0 flex-col gap-2">
-          <span :id="`${ids}-${kind}-${at}-earlier-heading`" :class="formLabelClass">{{ CASES.earlier }}</span>
-          <p :class="helpClass">{{ CASES.earlierHelp }}</p>
-          <fieldset v-for="(output, place) in example.earlier" :key="place" :class="stackedRowBoxClass">
-            <legend :class="legendClass">{{ CASES.earlierN(place + 1) }}</legend>
-            <label :for="`${ids}-${kind}-${at}-earlier-${place}-text`" :class="formLabelClass">{{ CASES.text }}</label>
-            <textarea
-              :id="`${ids}-${kind}-${at}-earlier-${place}-text`"
-              :value="output.text"
-              rows="2"
-              :class="[boxedAreaClass, borderOf(false)]"
-              @input="changeEarlier(kind, at, place, { text: ($event.target as HTMLTextAreaElement).value })"
-            ></textarea>
-            <div :class="ticksClass">
-              <label class="flex min-h-7 cursor-pointer items-center gap-2">
-                <input type="checkbox" :checked="output.fixed" :class="checkClass" @change="changeEarlier(kind, at, place, { fixed: ($event.target as HTMLInputElement).checked })" />
-                <span>{{ CASES.fixed }}</span>
-              </label>
-              <button type="button" :class="[formButtonClass, 'h-8']" @click="removeEarlier(kind, at, place)">{{ CASES.removeEarlier(place + 1) }}</button>
-            </div>
-            <OutputParts :output="output" :id="`${ids}-${kind}-${at}-earlier-${place}`" :graph="graph" :number="number" @update="changeEarlier(kind, at, place, $event)" @invalid="mark('examples', `${kind}.${at}.earlier.${place}`, $event)" />
-          </fieldset>
-          <div v-if="form.turns.length > 1">
-            <button :id="`${ids}-${kind}-${at}-add-earlier`" type="button" :class="formButtonClass" @click="addEarlier(kind, at)">{{ CASES.addEarlier }}</button>
+      <template v-for="(example, at) in form[kind]" :key="`${kind}-${at}`">
+        <fieldset :class="stackedRowBoxClass">
+          <legend :class="legendClass">
+            {{ CASES.example(kind, at + 1) }}
+            <span v-if="triedOf(kind, at) !== null" :class="markClass(triedOf(kind, at)!.does)">{{ triedOf(kind, at)!.legend }}</span>
+          </legend>
+          <label :for="idOf(`${kind}.${at}`)" :class="formLabelClass">{{ CASES.text }}</label>
+          <textarea
+            :id="idOf(`${kind}.${at}`)"
+            v-model="example.text"
+            rows="2"
+            :aria-invalid="invalid(`${kind}.${at}`)"
+            :aria-describedby="described(`${kind}.${at}`, triedOf(kind, at)?.why ? `${ids}-${kind}-${at}-why` : null)"
+            :class="[boxedAreaClass, borderOf(errorsOf(`${kind}.${at}`).length > 0)]"
+            @input="emit('typed', `${kind}.${at}`)"
+          ></textarea>
+          <p v-if="triedOf(kind, at)?.why" :id="`${ids}-${kind}-${at}-why`" :class="[helpClass, triedOf(kind, at)!.does ? '' : 'text-fail-ink']">{{ triedOf(kind, at)!.why }}</p>
+          <FieldFaults :id="errorId(`${kind}.${at}`)" :lines="errorsOf(`${kind}.${at}`)" />
+          <div :class="ticksClass">
+            <label class="flex min-h-7 cursor-pointer items-center gap-2">
+              <input v-model="example.fixed" type="checkbox" :class="checkClass" @change="emit('typed', `${kind}.${at}`)" />
+              <span>{{ CASES.fixed }}</span>
+            </label>
           </div>
-        </div>
-        <div>
-          <button type="button" :aria-label="CASES.removeExample(kind, at + 1)" :class="[formButtonClass, 'h-8']" @click="removeExample(kind, at)">{{ CASES.remove }}</button>
-        </div>
-      </fieldset>
+          <OutputParts :output="example" :id="`${ids}-${kind}-${at}`" :graph="graph" :number="number" @update="changeExample(kind, at, $event)" @invalid="mark('examples', `${kind}.${at}`, $event)" />
+          <StoredOnly v-if="!Array.isArray(example.earlier)" :id="`${ids}-${kind}-${at}-earlier`" :label="CASES.earlier" :value="example.earlier.stored" :problems="[]" :why="CASES.earlierWhy" @restart="changeExample(kind, at, { earlier: [] } as Partial<OutputForm>)" />
+          <div v-else-if="showsEarlier(example)" role="group" :aria-labelledby="`${ids}-${kind}-${at}-earlier-heading`" class="flex min-w-0 flex-col gap-2">
+            <span :id="`${ids}-${kind}-${at}-earlier-heading`" :class="formLabelClass">{{ CASES.earlier }}</span>
+            <p :class="helpClass">{{ CASES.earlierHelp }}</p>
+            <fieldset v-for="(output, place) in example.earlier" :key="place" :class="stackedRowBoxClass">
+              <legend :class="legendClass">{{ CASES.earlierN(place + 1) }}</legend>
+              <label :for="`${ids}-${kind}-${at}-earlier-${place}-text`" :class="formLabelClass">{{ CASES.text }}</label>
+              <textarea
+                :id="`${ids}-${kind}-${at}-earlier-${place}-text`"
+                :value="output.text"
+                rows="2"
+                :class="[boxedAreaClass, borderOf(false)]"
+                @input="changeEarlier(kind, at, place, { text: ($event.target as HTMLTextAreaElement).value })"
+              ></textarea>
+              <div :class="ticksClass">
+                <label class="flex min-h-7 cursor-pointer items-center gap-2">
+                  <input type="checkbox" :checked="output.fixed" :class="checkClass" @change="changeEarlier(kind, at, place, { fixed: ($event.target as HTMLInputElement).checked })" />
+                  <span>{{ CASES.fixed }}</span>
+                </label>
+                <button type="button" :class="[formButtonClass, 'h-8']" @click="removeEarlier(kind, at, place)">{{ CASES.removeEarlier(place + 1) }}</button>
+              </div>
+              <OutputParts :output="output" :id="`${ids}-${kind}-${at}-earlier-${place}`" :graph="graph" :number="number" @update="changeEarlier(kind, at, place, $event)" @invalid="mark('examples', `${kind}.${at}.earlier.${place}`, $event)" />
+            </fieldset>
+            <div v-if="form.turns.length > 1">
+              <button :id="`${ids}-${kind}-${at}-add-earlier`" type="button" :class="formButtonClass" @click="addEarlier(kind, at)">{{ CASES.addEarlier }}</button>
+            </div>
+          </div>
+          <div>
+            <button type="button" :aria-label="CASES.removeExample(kind, at + 1)" :class="[formButtonClass, 'h-8']" @click="removeExample(kind, at)">{{ CASES.remove }}</button>
+          </div>
+        </fieldset>
+        <RunAnswerChoice v-if="at === 0 && choice?.side === kind" v-bind="choice" @mark="chooseSide" />
+      </template>
     </template>
     <div class="flex flex-wrap gap-2 border-t border-line pt-3.5">
       <button :id="`${ids}-add-good`" type="button" :class="formButtonClass" @click="addExample('good')">{{ CASES.addGood }}</button>

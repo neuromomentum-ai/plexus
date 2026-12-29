@@ -229,7 +229,7 @@
     },
     "resources/dashboard/src/pages/Evaluation.vue": {
         "file": [
-            594
+            592
         ]
     },
     "resources/dashboard/src/pages/KnowledgeBaseForm.vue": {
@@ -247,7 +247,7 @@
             16
         ],
         "file": [
-            675
+            672
         ]
     },
     "resources/dashboard/src/pages/Settings.vue": {
@@ -493,7 +493,7 @@
             18
         ],
         "file": [
-            529
+            528
         ]
     },
     "src/Evaluation/EvaluationJudge.php": {

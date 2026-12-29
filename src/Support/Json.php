@@ -2,12 +2,25 @@
 
 namespace NeuroMomentum\Plexus\Support;
 
+use Illuminate\Database\Eloquent\Model;
+
 final class Json
 {
     /** An array that is empty or no list: JSON's {} decodes to an empty one. */
     public static function isObject(mixed $value): bool
     {
         return is_array($value) && ($value === [] || ! array_is_list($value));
+    }
+
+    /**
+     * A stored JSON column of the row as its text decodes it, an object kept as an object; null where it holds no
+     * text.
+     */
+    public static function stored(Model $row, string $column): mixed
+    {
+        $text = $row->getAttributes()[$column] ?? null;
+
+        return is_string($text) ? json_decode($text) : null;
     }
 
     /**

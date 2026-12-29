@@ -12,7 +12,8 @@ use Workbench\Database\Seeders\DemoSeeder;
 
 /**
  * The demo's flow `cased`, which the browser tests of a flow's cases (resources/dashboard/e2e/cases.spec.ts) stand on:
- * four cases in two groups, played five times and judged, and the two changes of its cases that led to them.
+ * four cases in two groups, played five times and judged, and the two changes of its cases that led to them. It has one
+ * run, done, for resources/dashboard/e2e/save-as-case.spec.ts.
  */
 class DemoCasesTest extends TestCase
 {
@@ -50,6 +51,17 @@ class DemoCasesTest extends TestCase
             ['count' => 4, 'groups' => 2, 'runs' => 5, 'readable' => true, 'can_read' => true, 'can_change' => true, 'threw' => null],
             $this->getJson('/plexus/api/flows/cased')->assertOk()->json('cases_box'),
         );
+    }
+
+    // Fails without: the run that e2e/save-as-case.spec.ts saves as a case.
+    public function test_it_has_a_done_run_to_save_as_a_case(): void
+    {
+        $run = Flow::where('slug', 'cased')->firstOrFail()->runs()->sole();
+
+        $answer = $this->getJson("/plexus/api/flows/cased/runs/{$run->getKey()}/case")->assertOk();
+
+        $this->assertSame([['text' => 'What do you build?']], $answer->json('turns'));
+        $this->assertSame('Hello.', $answer->json('answer.text'));
     }
 
     public function test_its_two_changes_are_read_newest_first_each_by_whom_through_what_and_from_which_set(): void

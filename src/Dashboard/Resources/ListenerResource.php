@@ -15,6 +15,7 @@ use NeuroMomentum\Plexus\Nodes\RecordTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Triggers\Conditions;
 use NeuroMomentum\Plexus\Triggers\Mode;
@@ -200,8 +201,7 @@ final class ListenerResource
             return null;
         }
 
-        $text = $firing->getAttributes()['input'] ?? null;
-        $stored = is_string($text) ? json_decode($text) : null;
+        $stored = Json::stored($firing, 'input');
         $kept = is_object($stored) ? ($stored->fields ?? null) : null;
 
         return is_object($kept) || is_array($kept) ? $kept : null;

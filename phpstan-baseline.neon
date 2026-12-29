@@ -817,18 +817,6 @@ parameters:
 			path: src/Dashboard/Resources/RunResource.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$output\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/Resources/RunResource.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$sequence\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/Resources/RunResource.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
 			identifier: property.notFound
 			count: 1

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { entriesOf } from '../output'
+import { NO_TEXT } from '../cases/words'
 import JsonBlock from './JsonBlock.vue'
 import OutputFields from './OutputFields.vue'
 
@@ -12,7 +13,7 @@ const props = defineProps<{ turn: { text: string | null; other: unknown }; empty
 
 const other = computed(() => entriesOf(props.turn.other))
 const given = computed(() => other.value.fields.length > 0 || other.value.whole !== null)
-const said = computed(() => props.empty ?? (given.value ? 'No text: only the input below.' : 'No text.'))
+const said = computed(() => props.empty ?? (given.value ? 'No text: only the input below.' : NO_TEXT))
 </script>
 
 <template>

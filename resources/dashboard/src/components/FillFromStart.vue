@@ -9,12 +9,12 @@ import type { FlowStart, StartsAnswer } from '../types'
 import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
 
 /**
- * A choice among the starts the flow kept with what they were given, newest first: a chosen one fills the form below.
- * Nothing is drawn where the read answers none, is refused or finds no flow; another failure is said. The slot stands
- * under the help. `source` is what the trigger listens to, null where it listens to nothing.
+ * A choice among the flow's kept starts, newest first, that fills the form below; the slot stands under its help. Nothing is
+ * drawn where the read answers none, is refused or finds no flow, and another failure is said. `none`: the read, done or
+ * failed, listed nothing. `source`: what the trigger listens to, null where it listens to nothing.
  */
 const props = defineProps<{ id: string; slug: string; kind: 'firing' | 'run'; source: StartSource | null }>()
-const emit = defineEmits<{ fill: [input: Record<string, unknown>] }>()
+const emit = defineEmits<{ fill: [input: Record<string, unknown>]; none: [] }>()
 
 const WORDS = {
   firing: { label: 'Fill it from a firing', help: "What this flow's trigger caught, newest first. The fields below take what it held.", unread: "What this flow's trigger caught could not be read. Fill the fields by hand, or reload the page." },
@@ -53,6 +53,10 @@ onMounted(async () => {
   } catch (error) {
     starts.value = []
     unread.value = !(error instanceof ApiError && (error.status === 403 || error.status === 404))
+  }
+
+  if (starts.value.length === 0) {
+    emit('none')
   }
 })
 

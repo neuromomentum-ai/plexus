@@ -3,7 +3,6 @@
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Carbon\CarbonInterface;
-use Illuminate\Database\Eloquent\Model;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
@@ -13,6 +12,7 @@ use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
 use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
@@ -71,7 +71,7 @@ final class StartsResource
         $firing = Firing::query()->where('flow_id', $flow->getKey())->where('state', Firing::TRIAL)
             ->where('kind', StartedBy::EVENT)->where('source', $name)->orderByDesc('id')->first(['id', 'input', 'created_at']);
         $newest = $firing !== null && ($run === null || $firing->created_at->greaterThan($run->started_at)) ? $firing : $run;
-        $input = $newest === null ? null : self::stored($newest);
+        $input = $newest === null ? null : Json::stored($newest, 'input');
         $fields = is_object($input) ? ($input->fields ?? null) : null;
         if (! is_object($fields)) {
             return [];
@@ -99,7 +99,7 @@ final class StartsResource
         $runs = Run::query()->where('flow_id', $flow->getKey())->whereIn('triggered_by', $by)->whereNotNull('input')
             ->with('version:id,number')->select(['id', 'version_id', 'triggered_by', 'input', 'started_at', ...$origin])
             ->lazyByIdDesc(self::NEWEST)
-            ->filter(fn (Run $run) => self::stored($run) !== null)
+            ->filter(fn (Run $run) => Json::stored($run, 'input') !== null)
             ->take(self::NEWEST)->values()->collect();
 
         $called = $runs->where('triggered_by', StartedBy::SUBFLOW);
@@ -115,7 +115,7 @@ final class StartsResource
      */
     private static function fromRun(Run $run, array $callers): array
     {
-        $input = self::stored($run);
+        $input = Json::stored($run, 'input');
 
         return self::start($run->started_at, $run->triggered_by, $run->version === null ? null : (int) $run->version->number, $input, match ($run->triggered_by) {
             StartedBy::RECORD => [self::text($input, 'record'), self::text($input, 'event'), self::text($input, 'key')],
@@ -130,7 +130,7 @@ final class StartsResource
     /** @return array<string, mixed> */
     private static function fromFiring(Firing $firing): array
     {
-        return self::start($firing->created_at, $firing->kind, null, self::stored($firing), [
+        return self::start($firing->created_at, $firing->kind, null, Json::stored($firing, 'input'), [
             $firing->source,
             $firing->event,
             $firing->kind === StartedBy::EVENT ? null : $firing->shownSubject(),
@@ -152,14 +152,6 @@ final class StartsResource
             'subject' => $caught[2],
             'input' => $input,
         ];
-    }
-
-    /** The stored input as its text decodes it, an object kept as an object. */
-    private static function stored(Model $row): mixed
-    {
-        $text = $row->getAttributes()['input'] ?? null;
-
-        return is_string($text) ? json_decode($text) : null;
     }
 
     /** A text the input holds, or a whole number as a text. */

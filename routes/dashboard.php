@@ -17,6 +17,7 @@ use NeuroMomentum\Plexus\Http\Controllers\NotFoundController;
 use NeuroMomentum\Plexus\Http\Controllers\OverrulingController;
 use NeuroMomentum\Plexus\Http\Controllers\RegistryController;
 use NeuroMomentum\Plexus\Http\Controllers\ReturnsController;
+use NeuroMomentum\Plexus\Http\Controllers\RunCaseController;
 use NeuroMomentum\Plexus\Http\Controllers\RunNowController;
 use NeuroMomentum\Plexus\Http\Controllers\RunsController;
 use NeuroMomentum\Plexus\Http\Controllers\SchedulesController;
@@ -91,6 +92,10 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     // What the flow's trigger caught, twenty with their inputs whole, newest first, for one whom runPlexus or casePlexus
     // allows: no gate in front of a route can say "or", so the controller asks both, each by its own name.
     Route::get('api/flows/{slug}/starts', [StartsController::class, 'index'])->name('plexus.api.flows.starts');
+    // What a case takes from a run of the flow, with the run's input whole: for one whom casePlexus allows.
+    Route::get('api/flows/{slug}/runs/{id}/case', RunCaseController::class)
+        ->middleware('plexus.can:casePlexus')
+        ->name('plexus.api.flows.runs.case');
     // The names and types of the fields of the newest start of an event the flow caught, and no value; every reader may
     // read them. The parameter is {name}: a host may bind {export} and {import} to models.
     Route::get('api/flows/{slug}/event-fields/{name}', [StartsController::class, 'eventFields'])->name('plexus.api.flows.event-fields');

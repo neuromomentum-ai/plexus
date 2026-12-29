@@ -1,4 +1,5 @@
 import { FAILURE_PORT } from '../graph/shape'
+import type { LinePart } from '../lineParts'
 import { has } from '../plain'
 import { RUN_STATUS } from './names'
 
@@ -77,6 +78,11 @@ export function handledNodes(steps: readonly FailedStep[]): string[] {
   return [...new Set(steps.filter((step) => step.failure !== null && step.port === FAILURE_PORT).map((step) => step.node_id))]
 }
 
+/** The nodes whose failure a run went on from, of its standing steps; a run that ended failed has none. */
+export function wentOnFrom(status: string, standing: readonly FailedStep[]): string[] {
+  return status === RUN_STATUS.failed ? [] : handledNodes(standing)
+}
+
 /** The ids a map marks as failed: those gone on from, and the one a failed run failed at, unless a person stopped it there. */
 export function failedNodes(status: string, steps: readonly FailedStep[]): Set<string> {
   const last = steps.at(-1)
@@ -84,3 +90,6 @@ export function failedNodes(status: string, steps: readonly FailedStep[]): Set<s
 
   return new Set([...handledNodes(steps), ...at])
 }
+
+/** The sentence of a step the run went on from, opened by the caller's words and naming the step and the port. */
+export const wentOnParts = (opening: string, node: string): LinePart[] => [opening, { code: node }, ' failed and the run went on by its port ', { code: FAILURE_PORT }, '.']

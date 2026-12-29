@@ -302,6 +302,9 @@ class DemoSeeder extends Seeder
                 ['created_at' => '2026-12-05 10:12:00', 'actor' => 'ada@example.com', 'via' => 'dashboard'],
             ][$at]);
         }
+
+        // One done chat run, which e2e/save-as-case.spec.ts saves as a case.
+        $plexus->run('cased', ['text' => 'What do you build?'], $plexus->thread('cased'));
     }
 
     /**

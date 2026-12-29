@@ -16,6 +16,7 @@ use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Models\CaseChange;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\SettingsChange;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
@@ -495,6 +496,22 @@ class CasesKeepJsonTest extends TestCase
         $this->assertSame(['as-int' => 'pass', 'as-float' => 'warn'], $results);
     }
 
+    // Fails without: a turn that gives nothing refused, or played as anything but an empty input
+    public function test_a_case_whose_turn_gives_nothing_is_played_with_an_empty_input(): void
+    {
+        $version = $this->plexus()->import(['plexus' => 1, 'flow' => ['slug' => 'bare', 'name' => 'Bare'], 'version' => ['note' => 'x', 'graph' => ['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'said', 'type' => 'output', 'config' => ['text' => 'said']],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'said']]], 'knowledge' => []]]);
+        $case = ['id' => 'nothing', 'group' => 'g', 'turns' => [[]], 'checks' => [['use' => 'ends_at', 'node' => 'said']], 'good' => [['ended_at' => 'said']], 'bad' => [['ended_at' => 'other']]];
+        $this->plexus()->cases('bare', ['runs' => 1, 'groups' => ['g' => ['kind' => 'quality']], 'cases' => [$case]]);
+
+        $this->app->make(Evaluator::class)->play($version);
+
+        $this->assertSame(['pass'], DB::table('plexus_evaluation_results')->pluck('result')->all());
+        $this->assertSame([[]], Run::query()->get()->pluck('input')->all());
+    }
+
     // The dashboard
 
     public function test_the_dashboards_case_save_keeps_the_floats_of_the_other_cases_and_stores_what_the_page_sent_for_its_own()
@@ -516,6 +533,23 @@ class CasesKeepJsonTest extends TestCase
             $this->assertSame(2, $stored[3]->turns[0]->amount);
         }
         $this->assertSame($changes, CaseChange::query()->count());
+    }
+
+    // Fails without: a turn that gives nothing is stored and sent as [], which the page's text box would show
+    public function test_a_turn_that_gives_nothing_is_saved_and_read_back_as_an_object(): void
+    {
+        $this->decide();
+        $this->plexus()->cases('decide', $this->fixture());
+        $case = $this->fixture()['cases'][3];
+        $case['turns'] = [new \stdClass];
+        $case['checks'] = [['use' => 'ends_at', 'node' => 'answered']];
+        $case['bad'] = [['ended_at' => 'declined']];
+
+        $this->putJson('/plexus/api/flows/decide/cases/answering-2', ['case' => $case, 'stamp' => Flow::bySlug('decide')->cases_hash])->assertOk();
+
+        $this->assertEquals([new \stdClass], $this->stored()->cases[3]->turns);
+        $read = json_decode($this->getJson('/plexus/api/flows/decide/cases')->assertOk()->getContent(), false);
+        $this->assertEquals([new \stdClass], $read->set->cases[3]->turns);
     }
 
     // The files

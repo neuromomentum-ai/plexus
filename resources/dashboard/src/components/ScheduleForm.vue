@@ -27,7 +27,7 @@ import DialogAlert from './DialogAlert.vue'
 import ModalDialog from './ModalDialog.vue'
 import { ariaDescribedBy, ariaInvalid, pathId } from './fields/ids'
 import { clone, newest, same, sentence as filled, withoutSaid } from '../plain'
-import { codeClass, helpClass, wrapClass, bareSetOf } from '../style'
+import { codeClass, helpClass, wrapClass, bareSetOf, saveActionClass } from '../style'
 
 /**
  * The form of a time, for one flow or, with `flows`, for the one chosen first. A save sends the flow's whole list from its
@@ -834,7 +834,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
       <KeptFoot :form="kept" />
 
       <div class="flex flex-wrap items-center gap-2.5">
-        <button v-if="!kept.alone.value" type="submit" :disabled="kept.waits.value" :aria-disabled="busy ? 'true' : undefined" :class="[buttonClass, 'border-accent bg-accent px-4 text-surface', offClass]">{{ busy ? TIME.saving : TIME.save }}</button>
+        <button v-if="!kept.alone.value" type="submit" :disabled="kept.waits.value" :aria-disabled="busy ? 'true' : undefined" :class="[buttonClass, saveActionClass, offClass]">{{ busy ? TIME.saving : TIME.save }}</button>
         <button
           type="button"
           :aria-disabled="busy ? 'true' : undefined"

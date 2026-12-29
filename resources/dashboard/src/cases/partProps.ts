@@ -7,6 +7,8 @@ export interface CaseFaultProps {
 /** What a part of a case's form is given that draws one piece of the form. */
 export interface CasePartProps<F> extends CaseFaultProps {
   form: F
+  /** A line at the end of the part. */
+  note?: string
 }
 
 /** What a part of a case's form tells: a field typed in, and rows that moved under a prefix. */

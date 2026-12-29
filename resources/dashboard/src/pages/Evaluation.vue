@@ -6,8 +6,7 @@ import AgainstEvaluation from '../components/AgainstEvaluation.vue'
 import EvaluateVersion from '../components/EvaluateVersion.vue'
 import EvaluationMark from '../components/EvaluationMark.vue'
 import GateTable from '../components/GateTable.vue'
-import JsonBlock from '../components/JsonBlock.vue'
-import OutputFields from '../components/OutputFields.vue'
+import ReplyBody from '../components/ReplyBody.vue'
 import ReplyText from '../components/ReplyText.vue'
 import OverrulePlay from '../components/OverrulePlay.vue'
 import PageState from '../components/PageState.vue'
@@ -750,10 +749,9 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
                   <h3 :class="subheadClass">The reply</h3>
                   <p v-if="holds(reply) && replyHeading(play.fixed, play.called_model)" class="m-0 text-[13px] text-muted">{{ replyHeading(play.fixed, play.called_model) }}</p>
                 </div>
-                <ReplyText v-if="reply.text !== null" :text="reply.text" paragraph-class="m-0 whitespace-pre-wrap break-words" />
-                <p v-else-if="reply.said" class="m-0 text-muted">{{ reply.said }}</p>
-                <JsonBlock v-if="reply.whole !== null" :value="reply.whole" />
-                <OutputFields :fields="reply.fields" />
+                <ReplyBody v-slot="{ text }" :reply="reply">
+                  <ReplyText :text="text" paragraph-class="m-0 whitespace-pre-wrap break-words" />
+                </ReplyBody>
               </div>
 
               <div v-if="play.mark === PLAY_MARK.check && sentence(play.why)" class="flex flex-col gap-1">

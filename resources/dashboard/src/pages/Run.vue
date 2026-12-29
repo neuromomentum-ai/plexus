@@ -3,16 +3,16 @@ import { computed, nextTick, reactive, ref, shallowRef, useId, watch } from 'vue
 import CalledRunLine from '../components/CalledRunLine.vue'
 import ChainPlace from '../components/ChainPlace.vue'
 import CrumbSlash from '../components/CrumbSlash.vue'
-import GoOnButton from '../components/GoOnButton.vue'
 import GraphMap from '../components/GraphMap.vue'
 import { canvasPlace } from '../navigation'
 import JsonBlock from '../components/JsonBlock.vue'
 import LineParts from '../components/LineParts.vue'
-import OutputFields from '../components/OutputFields.vue'
+import ReplyBody from '../components/ReplyBody.vue'
 import ReplyText from '../components/ReplyText.vue'
 import PageState from '../components/PageState.vue'
 import StaleLine from '../components/StaleLine.vue'
 import RunChain from '../components/RunChain.vue'
+import RunActions from '../components/RunActions.vue'
 import RunCost from '../components/RunCost.vue'
 import RunStatus from '../components/RunStatus.vue'
 import SaidLine from '../components/SaidLine.vue'
@@ -24,7 +24,7 @@ import WarningNote from '../components/WarningNote.vue'
 import { count, duration, elapsed, figure, money, refusalWords, statusWord, unendedWords, usd } from '../format'
 import { isSessionEnded, wordsAfterReading } from '../api'
 import { calledWords, usdCell } from '../runs/called'
-import { bracketedCode, failedNodes, failureReason, failureWords, handledNodes, shortReason, STOPPED } from '../runs/failures'
+import { bracketedCode, failedNodes, failureReason, failureWords, shortReason, STOPPED, wentOnFrom, wentOnParts } from '../runs/failures'
 import { datesLine, GO_ON_LOST, goesOnWords, pressFailure, reasonParts, sendOn, wentOnWords } from '../runs/goingOn'
 import { RUN_STATUS, unended } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
@@ -179,7 +179,7 @@ async function refocus(): Promise<void> {
   }
 }
 
-const goOnButton = ref<InstanceType<typeof GoOnButton> | null>(null)
+const runActions = ref<InstanceType<typeof RunActions> | null>(null)
 const goOnLine = useId()
 /** The runs whose press of "Go on" is away, up to the end of the reading after it, and those read again after no answer. */
 const sending = reactive(new Set<number>())
@@ -192,7 +192,7 @@ const offerParts = computed(() => (run.value === null ? [] : run.value.go_on?.ca
 watch(
   () => [run.value?.id, run.value?.go_on != null] as const,
   ([id, offered], [before]) => {
-    if (id === before && !offered && goOnButton.value?.holdsFocus()) {
+    if (id === before && !offered && runActions.value?.holdsFocus()) {
       void refocus()
     }
   },
@@ -432,7 +432,7 @@ const visitCounts = computed(() => (graph.value === null ? new Map<string, numbe
 /** The steps whose doing stands: a going on undoes the step it goes on from and those after it. */
 const standing = computed(() => steps.value.filter((step) => !step.undone))
 /** The steps the sentences above what was asked name; a run that ended failed has none. */
-const goneOnFrom = computed(() => (run.value?.status === RUN_STATUS.failed ? [] : handledNodes(standing.value)))
+const goneOnFrom = computed(() => wentOnFrom(run.value?.status ?? '', standing.value))
 /** The nodes that carry the triangle on the map. */
 const failed = computed(() => failedNodes(run.value?.status ?? '', standing.value))
 const dates = computed(() => (run.value === null ? '' : datesLine(run.value)))
@@ -547,13 +547,11 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
         <span v-else-if="runSoFar !== null" class="font-mono text-[13px]">{{ WAIT.soFar(elapsed(runSoFar)) }}</span>
         <span v-if="!waiting" class="font-mono text-[13px]"><RunCost :run="run" /></span>
         <span v-else-if="run.cost_usd !== null" class="font-mono text-[13px]">{{ WAIT.soFar(money(run.cost_usd)) }}</span>
-        <GoOnButton
-          v-if="run.go_on"
-          ref="goOnButton"
-          :off="!run.go_on.can || goOnHeld"
-          :describedby="goOnLine"
-          class="ml-auto"
-          @click="goOn"
+        <RunActions
+          ref="runActions"
+          :go-on="run.go_on ? { off: !run.go_on.can || goOnHeld, describedby: goOnLine } : null"
+          :case-to="data?.can?.case ? { name: 'case-new', params: { slug: run.flow.slug }, query: { run: run.id } } : null"
+          @go-on="goOn"
         />
       </div>
 
@@ -573,7 +571,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
 
       <div v-if="goneOnFrom.length > 0" class="flex flex-col gap-1.5">
         <WarningNote v-for="node in goneOnFrom" :key="node" max="80ch"
-          >The step <span class="font-mono text-[13px]">{{ node }}</span> failed and the run went on by its port <span class="font-mono text-[13px]">error</span>.</WarningNote
+          ><LineParts :parts="wentOnParts('The step ', node)" code="font-mono text-[13px]" /></WarningNote
         >
       </div>
 
@@ -659,10 +657,9 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
             </h2>
             <p v-if="holds(reply) && replyHeading(run.fixed, run.called_model)" class="m-0 text-[13px] text-muted">{{ replyHeading(run.fixed, run.called_model) }}</p>
           </div>
-          <ReplyText v-if="reply.text !== null" :text="reply.text" :paragraph-class="replyParagraphClass" />
-          <p v-else-if="reply.said" class="m-0 text-muted">{{ reply.said }}</p>
-          <JsonBlock v-if="reply.whole !== null" :value="reply.whole" />
-          <OutputFields :fields="reply.fields" />
+          <ReplyBody v-slot="{ text }" :reply="reply">
+            <ReplyText :text="text" :paragraph-class="replyParagraphClass" />
+          </ReplyBody>
         </div>
 
         <p v-if="run.go_on" :id="goOnLine" class="m-0 max-w-[80ch] text-muted" :class="wrapClass"><LineParts :parts="offerParts" /></p>

@@ -5,6 +5,7 @@ import { saidOf } from '../cases/checks'
 import { exampleForm, type OutputForm } from '../cases/examples'
 import { CASES } from '../cases/page'
 import { resultsRead, SUBFLOWS } from '../cases/subflows'
+import { turnText } from '../cases/words'
 import type { CaseData, CheckDetail, Field } from '../types'
 import FormSection from './FormSection.vue'
 import AlsoStored from './fields/AlsoStored.vue'
@@ -24,13 +25,9 @@ type Rest = Record<string, unknown>
 
 const turns = computed(() =>
   list(props.read.turns).map((turn) => {
-    if (!isObject(turn)) {
-      return { text: shown(turn), more: '' }
-    }
+    const rest = isObject(turn) ? without(turn, ['text']) : {}
 
-    const rest = without(turn, ['text'])
-
-    return { text: shown(turn.text ?? ''), more: Object.keys(rest).length === 0 ? '' : jsonOf(rest) }
+    return { text: turnText(turn), more: Object.keys(rest).length === 0 ? '' : jsonOf(rest) }
   }),
 )
 

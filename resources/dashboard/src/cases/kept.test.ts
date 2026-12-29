@@ -225,3 +225,14 @@ it('keeps a field of the input that is called key', () => {
   expect(toCase(back(form, form))).toEqual(toCase(form))
   expect(keptCase(form).turns[0]!.state).toEqual({ key: { text: '7' } })
 })
+
+// Fails without: the note and the box of a run are lost with the kept edits, or one form's run appears on another's.
+it('keeps what a form draws of its run, and no such key for another form', () => {
+  const plain = newCase(['g'])
+  const filled: CaseForm = { ...plain, from: { run: { id: 812, started_at: null, version: 3 }, before: 0, handled: [], none: null, answer: null, side: null, approvals: false, subflows: false } }
+
+  expect(keptCase(filled).from).toEqual(filled.from)
+  expect(keptCase(plain)).not.toHaveProperty('from')
+  expect(back(filled, plain).from).toEqual(filled.from)
+  expect(back(plain, filled).from).toBeUndefined()
+})

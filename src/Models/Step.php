@@ -20,6 +20,9 @@ class Step extends Model
      */
     public const JSON_MAPS = ['input' => ['$', 'arguments'], 'output' => ['$', 'tool_calls.*.arguments']];
 
+    /** What is read of a step to say what a run's doing was: never `input`, which holds all an agent was sent. */
+    public const array STANDING_COLUMNS = ['id', 'run_id', 'sequence', 'node_id', 'type', 'port', 'failure', 'output'];
+
     public $timestamps = false;
 
     protected $table = 'plexus_steps';
@@ -29,6 +32,15 @@ class Step extends Model
     public function run(): BelongsTo
     {
         return $this->belongsTo(Run::class);
+    }
+
+    /** The run this sub-flow step called: the one its output names, or else the one its $wait is for. */
+    public function calledRun(?Wait $wait): ?int
+    {
+        $output = $this->getAttribute('output');
+        $called = (is_array($output) ? ($output['run'] ?? null) : null) ?? $wait?->awaited();
+
+        return is_int($called) ? $called : null;
     }
 
     /**

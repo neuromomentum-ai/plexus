@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
+use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Models\CaseChange;
@@ -78,7 +79,7 @@ final class CaseResource
         $newest = InputFields::newest($flow);
 
         return [
-            'set' => is_array($flow->cases) ? $flow->cases : null,
+            'set' => is_array($flow->cases) ? CaseSet::written($flow->cases) : null,
             'stamp' => $flow->cases_hash,
             'problems' => $this->problems($flow),
             // Sorted by name, as the registry lists them.

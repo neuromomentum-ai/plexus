@@ -110,7 +110,7 @@ class HaltedRuns
     public function kept(array $ids): Collection
     {
         return Halt::query()->useWritePdo()->whereIn('run_id', $ids)->orderBy('id')
-            ->get(['id', 'run_id', 'failure', 'place', 'node_id', 'from_step', 'after_step', 'wait_id', 'halted_at', 'went_on_at', 'taken_at', 'turn'])
+            ->get(Halt::KEPT_COLUMNS)
             ->toBase()->groupBy('run_id');
     }
 

@@ -2445,7 +2445,7 @@ class DocumentationTest extends TestCase
 
         // The maps the page names are the ones the model declares but `trigger`, and the lists are not among them.
         $this->assertSame(['$', 'budget', 'breaker', 'refused', 'trigger', 'limits.*', 'schedules.*', 'schedules.*.input'], Flow::JSON_MAPS['settings']);
-        $this->assertSame(['judge.options', 'cases.*.good.*.earlier.*', 'cases.*.bad.*.earlier.*'], Flow::JSON_MAPS['cases']);
+        $this->assertSame(['judge.options', 'cases.*.turns.*', 'cases.*.good.*.earlier.*', 'cases.*.bad.*.earlier.*'], Flow::JSON_MAPS['cases']);
 
         // What it says is what a save does: a float kept, each empty map an object, a nested empty object a list, the lists lists.
         $flow = $this->rawSettingsFlow('news', '{"time_limit":30}');
@@ -2488,7 +2488,7 @@ class DocumentationTest extends TestCase
         $page = $this->page('docs/guides/evaluating.md');
 
         $this->assertStringContainsString('a number in a case saved from a file, the console or code is stored as it was written (`2.0` stays `2.0`; the [dashboard\'s forms](dashboard.md) send what they edit back as the browser read it, so a whole float there is stored without its fraction), and a group\'s `threshold` is always stored as a float (`1.0`, `0.95`).', $page);
-        $this->assertStringContainsString('An empty `judge.options` and an empty output in an example\'s `earlier` list are stored `{}`, and an empty object anywhere else in a turn, a check or an example is stored `[]`.', $page);
+        $this->assertStringContainsString('An empty `judge.options`, a turn that gives nothing and an empty output in an example\'s `earlier` list are stored `{}`, and an empty object anywhere else in a turn, a check or an example is stored `[]`.', $page);
         $this->assertStringContainsString('no hash moves, so an evaluation that passed keeps counting.', $page);
         $this->assertStringContainsString('storing a file equal to the stored set writes nothing, except that a whole float an earlier release stored as an integer (a group threshold of exactly 1 is always one) is written once with its fraction, with no change of the cases recorded for it.', $page);
         $this->assertStringContainsString('The history of the changes shows a threshold of exactly 1 of a set saved now as `1.0`, where a row an earlier release wrote shows `1`.', $page);
@@ -2765,8 +2765,8 @@ class DocumentationTest extends TestCase
         $this->assertSame(1.0, $this->rawSettings(Flow::bySlug('copy'))->budget->day);
 
         // The cases are printed and exported the same way.
-        $this->assertStringContainsString('It prints an empty `judge.options` and an empty output in an example\'s `earlier` list as `{}` and a number written `1.0` as `1`; a file that holds `1.0` stores `1.0`.', $console);
-        $this->assertStringContainsString('It writes the empty `judge.options` and the empty outputs of an example\'s `earlier` list of the cases as `{}` as well.', $file);
+        $this->assertStringContainsString('It prints an empty `judge.options`, a turn that gives nothing and an empty output in an example\'s `earlier` list as `{}` and a number written `1.0` as `1`; a file that holds `1.0` stores `1.0`.', $console);
+        $this->assertStringContainsString('It writes the empty `judge.options`, the turns that give nothing and the empty outputs of an example\'s `earlier` list of the cases as `{}` as well.', $file);
         $set = json_decode(file_get_contents(__DIR__.'/../fixtures/decide.cases.json'), true);
         $set['groups']['declining']['threshold'] = 1.0;
         $set['judge'] = ['provider' => 'anthropic', 'model' => 'judge-1', 'instructions' => 'Flag a reply that says what the documents do not.', 'max_tokens' => 900, 'options' => []];
@@ -7860,6 +7860,60 @@ class DocumentationTest extends TestCase
     }
 
     /** The row of $failure in the run records page's table. */
+    // Fails without: the dashboard guide's part on saving a run as a case, with the button, the set's form and the three sentences of a run with no answer
+    public function test_the_dashboard_guide_says_how_a_run_is_saved_as_a_case(): void
+    {
+        $part = $this->between('**Saving a run as a case.**', "\n**", 'docs/guides/dashboard.md');
+        $sources = __DIR__.'/../../resources/dashboard/src/';
+
+        $this->assertStringContainsString('>Save as a case</RouterLink>', file_get_contents($sources.'components/RunActions.vue'));
+        foreach (['"Save as a case"', '`/flows/{slug}/case-set`'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+        $words = file_get_contents($sources.'cases/fromRun.ts');
+        foreach (['failed', 'has not ended', 'was refused'] as $why) {
+            $sentence = " {$why}, so it has no answer to mark. Write both examples.";
+            $this->assertStringContainsString($sentence, $words);
+            $this->assertStringContainsString('`Run 812'.$sentence.'`', $part);
+        }
+    }
+
+    // Fails without: the section on the gates saying what casePlexus now shows and lets a reader get from a run
+    public function test_the_dashboard_guide_says_that_the_cases_gate_reads_a_run(): void
+    {
+        $part = $this->between('### Who may open it', '### Where it lives', 'docs/guides/dashboard.md');
+        $facts = [
+            '"Save as a case"',
+            '`GET api/flows/{slug}/runs/{id}/case`',
+            "the run's input, its answer",
+            'the answers and notes of the people who approved in it or in the runs it called',
+            'its steps with their failures',
+            'how its calls failed',
+            'the earlier turns of its conversation',
+        ];
+        foreach ($facts as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+    }
+
+    // Fails without: the evaluating guide's part on what a case takes from a run and how such a case is played
+    public function test_the_evaluating_guide_says_what_a_case_takes_from_a_run(): void
+    {
+        $part = $this->between('### A case made from a run', "\n### ", 'docs/guides/evaluating.md');
+        $facts = [
+            "The turns are the run's input",
+            'the earlier turns of its conversation',
+            'answered at an approval',
+            'refused or failed',
+            'without `route`, the way the run went',
+            'A call that returned is played for real',
+            'does not end `done` is counted as an error',
+        ];
+        foreach ($facts as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+    }
+
     private function failureRow(string $failure): string
     {
         $this->assertSame(1, preg_match('/^\| `'.$failure.'` \|.*$/m', $this->page('docs/reference/run-records.md'), $found), "The failure table has no row {$failure}.");
@@ -8417,7 +8471,7 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString($label, $fill);
         }
         foreach ([
-            'or an object that is not empty and whose `text`, where it has one, is a string',
+            'or an object whose `text`, where it has one, is a string',
             '`'.TurnsDoNotFit::sentence(1, $version->number).'`',
             '`'.TurnsDoNotFit::sentence(count($misfits), $version->number).'`',
             '`'.$misfits[0].'`',

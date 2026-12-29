@@ -89,7 +89,7 @@ class GoOnEndpointTest extends TestCase
         $response = $this->press($run)->assertOk();
 
         $this->assertSame([$run->getKey(), 'queued'], [$response->json('run.id'), $response->json('run.status')]);
-        $this->assertSame(['approve' => false, 'goOn' => true], $response->json('can'));
+        $this->assertSame(['approve' => false, 'goOn' => true, 'case' => false], $response->json('can'));
         $this->assertSame('dashboard:ada@example.com', Halt::sole()->by);
         Queue::assertPushed(GoOnRun::class, 1);
     }

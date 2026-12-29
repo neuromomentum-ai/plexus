@@ -677,10 +677,11 @@ class CasesWritingEndpointTest extends TestCase
     {
         $this->withInput(Flow::bySlug('decide'), [['name' => 'order', 'type' => 'integer', 'required' => true]]);
         $before = $this->stored();
-        $turns = ['turns' => [['text' => 'How long do 3 steps take?'], ['text' => 'And 4?', 'order' => 'x']]];
+        $turns = ['turns' => [['text' => 'How long do 3 steps take?'], ['text' => 'And 4?', 'order' => 'x'], []]];
         $problems = ['turns' => [
             '0' => ['answering-2: turn 1 does not fit the input of version 2: order is required'],
             '1' => ['answering-2: turn 2 does not fit the input of version 2: order must be a whole number'],
+            '2' => ['answering-2: turn 3 does not fit the input of version 2: order is required'],
         ]];
 
         $this->saveCase('answering-2', ['case' => $this->answering($turns), 'stamp' => $this->stamp()])
@@ -689,6 +690,7 @@ class CasesWritingEndpointTest extends TestCase
             ->assertStatus(422)->assertExactJson(['message' => self::CASE_UNSOUND, 'problems' => ['turns' => [
                 '0' => ['answering-3: turn 1 does not fit the input of version 2: order is required'],
                 '1' => ['answering-3: turn 2 does not fit the input of version 2: order must be a whole number'],
+                '2' => ['answering-3: turn 3 does not fit the input of version 2: order is required'],
             ]]]);
         $this->assertSame($before, $this->stored());
 

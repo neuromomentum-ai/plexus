@@ -41,7 +41,7 @@ const heldCounts = (example: ExampleForm): number[] => [example, ...(Array.isArr
 
 /** The keys stand in one order, however the form was made: forms are compared as JSON. */
 export function keptCase(form: CaseForm): KeptCase {
-  const { id, group, turns, approvals, subflows, checks, good, bad, rest } = form
+  const { id, group, turns, approvals, subflows, checks, good, bad, rest, from } = form
 
   return {
     id,
@@ -53,6 +53,7 @@ export function keptCase(form: CaseForm): KeptCase {
     bad,
     rest,
     turns: turns.map((turn) => keptTurn(turn, form)),
+    ...(from === undefined ? {} : { from }),
   }
 }
 

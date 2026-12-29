@@ -6,6 +6,24 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A run can be saved as a case of its flow, from the run's page.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. If you cache your routes, run `php artisan route:cache` again too. There is no migration.
+
+### Before you update
+
+- `casePlexus` now also shows the button "Save as a case" on a run's page and allows one more read, `GET api/flows/{slug}/runs/{id}/case`. It gives a run's input, its answer, its steps with their failures, the answers and notes of the people who approved in it or in the runs it called, how its calls failed and the earlier turns of its conversation. Check that everyone you gave the gate may read these.
+- If you go back to 0.6.2 later, first give a text to each turn of a case that gives nothing, or take the turn out. 0.6.2 refuses a case set that holds such a turn, and the flow cannot be evaluated until it is changed.
+
+### Added
+
+- A run can be saved as a case from its page. "Save as a case" opens the form of a new case filled from the run, with its answer for you to mark as a good or a bad example. See [A case made from a run](docs/guides/evaluating.md#a-case-made-from-a-run).
+- A turn of a case may be an empty object. It gives the run nothing, as a schedule with no input does. It was refused before.
+
+### Changed
+
+- The dashboard's reads of a case set, `GET api/flows/{slug}/cases` and `GET api/flows/{slug}/case-changes?change=<id>`, answer an empty `judge.options` and an empty output in an example's `earlier` list as `{}`. They answered `[]`. A turn that gives nothing is `{}` there too, and a `stdClass` in the array `Plexus::export()` returns.
+
 ## [0.6.2] - 2026-12-29
 
 Plexus can mail you when a run fails that nobody was watching.

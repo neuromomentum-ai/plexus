@@ -197,6 +197,11 @@ describe('a turn drawn by the fields the newest version names', () => {
     expect(toCase(newCase(['g'], NO_NODES, BY_HAND)).turns).toEqual([{}])
   })
 
+  // Fails without: a stored turn that gives nothing written back with an empty text it never held.
+  it('writes a stored turn that gives nothing back as it was', () => {
+    expect(toCase(toForm({ ...everything(), turns: [{}] })).turns).toEqual([{}])
+  })
+
   // Fails without: a turn read as a string written back as one while it holds only its text.
   it('keeps a turn read as a string a string', () => {
     expect(toCase(toForm(caseOf(['Hi']), NO_NODES, CHAT)).turns).toEqual(['Hi'])

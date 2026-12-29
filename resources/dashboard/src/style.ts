@@ -105,6 +105,9 @@ export const textButtonClass = 'cursor-pointer border-0 bg-transparent p-0 font-
 /** The action at the foot of a form, 38 px high; the colours come with each use. */
 export const actionClass = 'box-border flex h-[38px] cursor-pointer items-center justify-center rounded-lg border border-solid px-3.5 font-semibold max-sm:w-full'
 
+/** The fill of the button that saves a form, with actionClass. */
+export const saveActionClass = 'border-accent bg-accent px-4 text-surface'
+
 /** A cell of a table with close rows, and of one with a little more room. */
 export const tableCellClass = 'px-2 py-[7px]'
 export const listCellClass = 'px-2 py-2.5'

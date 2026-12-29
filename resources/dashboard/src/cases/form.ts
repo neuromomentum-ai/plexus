@@ -7,6 +7,7 @@ import type { CaseData, CaseSetData } from '../types'
 import { approvalsForm, writeApprovals, type ApprovalNode, type ApprovalsForm } from './approvals'
 import { checkForm, writeCheck, type CheckForm } from './checks'
 import { exampleForm, writeExample, type ExampleForm } from './examples'
+import type { RunFill } from './fromRun'
 import { subflowsForm, writeSubflows, type SubflowNode, type SubflowsForm } from './subflows'
 import { has, isObject, isStrings, keyMaker, list, sentence, shownText, textOrStored, typedNumber, without } from '../plain'
 
@@ -190,6 +191,8 @@ export interface CaseForm {
   fields: InputField[] | null
   /** The record, the event, the flow's end or the mailbox the flow starts at, whose name a turn written from the fields is given; null for another trigger. */
   source: StartSource | null
+  /** What the form draws of the run it was filled from; absent in every other form. */
+  from?: RunFill
 }
 
 const CASE_KEYS = ['id', 'group', 'turns', 'approvals', 'subflows', 'checks', 'good', 'bad']

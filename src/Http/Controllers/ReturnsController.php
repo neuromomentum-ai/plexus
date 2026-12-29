@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\Returns;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -14,7 +15,7 @@ class ReturnsController
     {
         $flow = Flow::bySlug($slug);
         if ($flow === null) {
-            return response()->json(['message' => 'Not found.'], 404);
+            return NotFound::answer();
         }
 
         return response()->json($returns->read($flow, InputFields::newest($flow)));

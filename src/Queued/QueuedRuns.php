@@ -6,6 +6,7 @@ use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Arr;
 use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
@@ -28,7 +29,6 @@ use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\Reporting;
-use NeuroMomentum\Plexus\Triggers\Firings;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
@@ -256,7 +256,7 @@ class QueuedRuns
     {
         if ($close($why)) {
             try {
-                $this->ended($run);
+                app(Ending::class)->told($run);
             } catch (\Throwable $listener) {
                 // The exception let out is the queue's, or the host's own at a rollback.
                 report(self::reportable($run, $listener));
@@ -305,7 +305,7 @@ class QueuedRuns
         $held = $this->held($flow, $key);
 
         if ($held !== null && $held->expire()) {
-            $this->ended($held, $flow);
+            app(Ending::class)->told($held, $flow);
         }
 
         return $held;
@@ -332,7 +332,7 @@ class QueuedRuns
             : Run::query()->createOrFirst(['flow_id' => $flow->getKey(), 'request_key' => $key], $attributes);
 
         if ($run->wasRecentlyCreated) {
-            $this->ended($run, $flow, $reporting);
+            app(Ending::class)->told($run, $flow, $reporting);
         }
 
         return $run;
@@ -352,7 +352,7 @@ class QueuedRuns
 
         if (Config::jobExpired($asked)) {
             if ($row->closeUnlessResumed(Run::expiredEnding(), RunStatus::QUEUED)) {
-                $this->ended($row);
+                app(Ending::class)->told($row);
             }
 
             return;
@@ -360,7 +360,7 @@ class QueuedRuns
 
         if (! $row->take()) {
             if ($row->expire()) {
-                $this->ended($row);
+                app(Ending::class)->told($row);
             }
 
             return;
@@ -371,7 +371,7 @@ class QueuedRuns
         $version = $row->version;
         if ($flow === null || $version === null) {
             if ($row->closeUnlessResumed(Run::goneEnding(), RunStatus::RUNNING)) {
-                $this->ended($row);
+                app(Ending::class)->told($row);
             }
 
             return;
@@ -380,25 +380,46 @@ class QueuedRuns
         $refusal = Chain::andFencesAgain($row, $flow, $version);
         if ($refusal !== null) {
             if ($row->closeUnlessResumed(Run::refusal($refusal) + ['finished_at' => now()], RunStatus::RUNNING)) {
-                $this->ended($row);
+                app(Ending::class)->told($row);
             }
 
             return;
         }
 
-        if (app(Interpreter::class)->play($row, self::deadline($flow, $timeout), $flow->setting('budget') !== null)) {
-            app(Breaker::class)->report($flow, $row);
-            $this->ended($row);
-        }
+        self::playAndTell(
+            $row,
+            $timeout,
+            fn (float $deadline, bool $budgeted) => app(Interpreter::class)->play($row, $deadline, $budgeted),
+            fn (Run $run) => app(Ending::class)->told($run),
+        );
+    }
+
+    /**
+     * Plays a run its job has taken by $play, which is given the deadline and whether the flow has a budget, and tells
+     * the breaker and then $ended where this play ended it.
+     *
+     * @internal for the package's own jobs.
+     *
+     * @param  \Closure(float, bool): bool  $play
+     * @param  \Closure(Run): void  $ended
+     */
+    public static function playAndTell(Run $run, int $timeout, \Closure $play, \Closure $ended): void
+    {
+        app(Playing::class)->withEnding(function () use ($run, $timeout, $play, $ended) {
+            /** @var Flow $flow */
+            $flow = $run->flow;
+            if ($play(self::deadline($flow, $timeout), $flow->setting('budget') !== null)) {
+                app(Breaker::class)->report($flow, $run);
+                $ended($run);
+            }
+        });
     }
 
     /**
      * When a play that a job makes now must end: by the flow's limit as it reads now, and never more than the job
      * itself may live, which a limit raised since it was made would outlast.
-     *
-     * @internal for the package's own jobs.
      */
-    public static function deadline(Flow $flow, int $timeout): float
+    private static function deadline(Flow $flow, int $timeout): float
     {
         return microtime(true) + min(self::seconds($flow), $timeout - self::SLACK_SECONDS);
     }
@@ -416,17 +437,7 @@ class QueuedRuns
         // A run taken on after a wait is its ResumeRun's to abandon, one sent on its GoOnRun's: the close is written
         // only over a row whose resumed_at is null, in the close's own statement.
         if ($row->closeUnlessResumed(Run::abandonedEnding(), RunStatus::QUEUED, RunStatus::RUNNING)) {
-            $this->ended($row);
+            app(Ending::class)->told($row);
         }
-    }
-
-    /**
-     * Tells the triggers, then raises the event: a host's listener that throws loses no firing. With $reporting, what it
-     * throws is reported and not let out.
-     */
-    private function ended(Run $run, ?Flow $flow = null, bool $reporting = false): void
-    {
-        app(Firings::class)->ofRun($run, $flow);
-        app(Ending::class)->raise($run, $reporting);
     }
 }

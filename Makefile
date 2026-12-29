@@ -90,17 +90,19 @@ verdict = code=$$?; cat .quality/log/$(1).txt; [ $$code -eq 0 ] || { red=1; echo
 # that a copy gone since is not read as none. $(1) names the list, $(2) the copy.
 at_fork = if git cat-file -e "$$fork:$(1)" 2>/dev/null; then git show "$$fork:$(1)" > $(2); at_fork="$$at_fork $(2)"; fi
 
-# PHP types, sizes with the dashboard's linter, and copies. Every check runs and writes to .quality/log/; one that fails
+# PHP types, sizes with the dashboard's linter, copies, and texts written twice. Every check runs and writes to .quality/log/; one that fails
 # is named in .quality/red, and the target fails. Where a container cannot start, no check runs and none is named. The
 # lists that may only shrink are compared with those at the branch's fork point, where there is one.
 quality:
 	@red=; at_fork=; mkdir -p .quality/log; \
-		rm -f .quality/php.json .quality/ui.json .quality/red .quality/sizes.fork.json .quality/baseline.fork.neon .quality/log/*.txt; \
+		rm -f .quality/php.json .quality/ui.json .quality/red .quality/sizes.fork.json .quality/baseline.fork.neon \
+			.quality/repeats.fork.json .quality/log/*.txt; \
 		$(CHECK) php true && $(CHECK) node true || { echo "make quality: a container did not start, so no check ran." >&2; exit 3; }; \
 		fork=$$($(FORK)); \
 		if [ -n "$$fork" ]; then \
 			$(call at_fork,sizes.json,.quality/sizes.fork.json); \
 			$(call at_fork,phpstan-baseline.neon,.quality/baseline.fork.neon); \
+			$(call at_fork,repeats.json,.quality/repeats.fork.json); \
 		fi; \
 		$(CHECK) php vendor/bin/phpstan analyse --no-progress --memory-limit=1G > .quality/log/types.txt 2>&1; \
 		$(call verdict,types); \
@@ -110,6 +112,8 @@ quality:
 		$(call verdict,sizes); \
 		$(CHECK) node npx --no -- jscpd --config ../../.jscpd.json > .quality/log/copies.txt 2>&1; \
 		$(call verdict,copies); \
+		$(CHECK) -e QUALITY_RAISE -e QUALITY_AT_FORK="$$at_fork" node node repeats.mjs > .quality/log/repeats.txt 2>&1; \
+		$(call verdict,repeats); \
 		[ -z "$$red" ]
 
 shell:

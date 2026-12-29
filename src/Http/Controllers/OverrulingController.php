@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Evaluation\Overruling;
 use NeuroMomentum\Plexus\Exceptions\OverruleRefused;
@@ -34,7 +35,7 @@ class OverrulingController
     {
         $play = $this->play($id, $result);
         if ($play === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $evaluation = $play->evaluation;
@@ -70,10 +71,10 @@ class OverrulingController
     {
         $play = $this->play($id, $result);
         if ($play === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request)) !== null) {
+            return $notJson;
         }
 
         $evaluation = $play->evaluation;
@@ -102,10 +103,10 @@ class OverrulingController
     {
         $play = $this->play($id, $result);
         if ($play === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
-        if ($request->getContent() !== '' && ! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request, orEmpty: true)) !== null) {
+            return $notJson;
         }
 
         $evaluation = $play->evaluation;
@@ -171,10 +172,5 @@ class OverrulingController
     private function refused(string $message): JsonResponse
     {
         return response()->json(['message' => $message], 409);
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

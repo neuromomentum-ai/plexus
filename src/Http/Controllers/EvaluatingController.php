@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Evaluating;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Version;
@@ -26,7 +27,7 @@ class EvaluatingController
     {
         $version = $this->find($id, with: false);
 
-        return $version === null ? $this->missing() : response()->json($this->evaluating->ofVersion($version));
+        return $version === null ? NotFound::answer() : response()->json($this->evaluating->ofVersion($version));
     }
 
     /** What a replay of the evaluation would play and cost: a read, which writes nothing. */
@@ -34,7 +35,7 @@ class EvaluatingController
     {
         $evaluation = $this->evaluation($id);
 
-        return $evaluation === null ? $this->missing() : response()->json($this->evaluating->ofEvaluation($evaluation));
+        return $evaluation === null ? NotFound::answer() : response()->json($this->evaluating->ofEvaluation($evaluation));
     }
 
     /** Starts an evaluation of the version under the limit the body gives, after the estimate the person was shown. */
@@ -63,7 +64,7 @@ class EvaluatingController
     private function acted(Request $request, Version|Evaluation|null $row, \Closure $act): JsonResponse
     {
         if ($row === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $body = $this->body($request);
@@ -77,8 +78,8 @@ class EvaluatingController
      */
     private function body(Request $request): \stdClass|JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request)) !== null) {
+            return $notJson;
         }
 
         $body = json_decode($request->getContent());
@@ -95,10 +96,5 @@ class EvaluatingController
     private function evaluation(string $id): ?Evaluation
     {
         return AddressId::reads($id) ? Evaluation::query()->find((int) $id) : null;
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

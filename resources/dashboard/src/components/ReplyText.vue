@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { foldLines, laidOut } from '../output'
 import { figure } from '../format'
+import { showButtonClass } from '../style'
 
 /**
  * A reply's text. One that is JSON is laid out, its first twenty lines first, and the text as stored is a click away;
@@ -35,7 +36,7 @@ const scrolls = computed(() => all.value && fold.value?.folded === true)
         v-if="fold.folded"
         type="button"
         :aria-expanded="all"
-        class="h-7 cursor-pointer rounded-lg border border-line-strong bg-surface px-2.5 font-medium text-ink"
+        :class="showButtonClass"
         @click="all = !all"
       >
         {{ all ? 'Show less' : `Show all ${figure(fold.total)} lines` }}
@@ -44,7 +45,7 @@ const scrolls = computed(() => all.value && fold.value?.folded === true)
     <p v-else :class="[paragraphClass, 'w-full min-w-0']">{{ text }}</p>
     <button
       type="button"
-      class="h-7 cursor-pointer rounded-lg border border-line-strong bg-surface px-2.5 font-medium text-ink"
+      :class="showButtonClass"
       @click="stored = !stored"
     >
       {{ stored ? 'Show it laid out' : 'Show the text as stored' }}

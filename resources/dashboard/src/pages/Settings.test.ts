@@ -26,6 +26,7 @@ const settings = (stamp: string, values: Partial<Record<SettingKey, SettingShown
     'digest.to': shown([]),
     'waits.to': shown([]),
     'waits.shown_characters': shown(20000),
+    'failures.to': shown([]),
     ...values,
   } as Record<SettingKey, SettingShown>,
   models: [{ model: 'one', provider: 'anthropic', prices: null, from: 'config', under: null, added: false, off: true, default: false, at: null, actor: null, used_by: 0, temperature: null, temperature_here: null, temperature_by_sdk: false } as never],
@@ -37,6 +38,8 @@ const open = opensPage(Settings, {})
 const box = (root: ParentNode, key: SettingKey): HTMLInputElement => root.querySelector(`input[id$="-${key.replaceAll('.', '-')}"]`)!
 const addressBox = (root: ParentNode): HTMLInputElement => root.querySelector('input[inputmode="email"]')!
 const draft = () => read('settings', 'settings')
+const keepingFields = (root: ParentNode): HTMLCollection =>
+  [...root.querySelectorAll('section')].find((one) => one.querySelector('h2')!.textContent === 'Keeping and mail')!.querySelector('h2 + div')!.children
 
 beforeEach(() => {
   get.mockReset().mockResolvedValue(settings('a'))
@@ -123,17 +126,24 @@ describe('the settings', () => {
   })
 
   // Fails without: the key in KEEPING, or its arm of helpOf().
-  it("draws the most a wait's mail shows as the last field of its section, with its help line and the config as its source", async () => {
+  it("draws the most a wait's mail shows, with its help line and the config as its source", async () => {
     const root = await open()
-    const section = [...root.querySelectorAll('section')].find((one) => one.querySelector('h2')!.textContent === 'Keeping and mail')!
-    const field = section.querySelector('h2 + div')!.lastElementChild!
     const input = box(root, 'waits.shown_characters')
+    const field = [...keepingFields(root)].find((one) => one.contains(input))!
 
-    expect(field.contains(input)).toBe(true)
     expect(input.value).toBe('20000')
     expect(root.querySelector(`#${input.getAttribute('aria-describedby')}`)!.textContent).toBe(WORDS.shownHelp)
     expect([...field.querySelectorAll('span')].map((one) => one.textContent!.trim())).toContain('config')
     expect(field.textContent).not.toContain(WORDS.offInConfig)
+  })
+
+  // Fails without: failures.to in KEEPING, or the waits' help drawn for it.
+  it('draws where a failed run is mailed as the last field of its section, with its own label and help', async () => {
+    const root = await open()
+    const field = [...keepingFields(root)].at(-1)!
+
+    expect(field.querySelector('span > span')!.textContent).toBe('A run that fails is mailed to')
+    expect(field.querySelector('[id$="-failures-to-help"]')!.textContent).toBe(WORDS.failuresHelp)
   })
 
   describe('after a save', () => {

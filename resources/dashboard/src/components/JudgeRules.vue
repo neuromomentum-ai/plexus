@@ -4,7 +4,7 @@ import { dataNames, lacksNode, nodesOf } from '../cases/graph'
 import { newRule, sentOf, type Rule } from '../cases/form'
 import { CASES } from '../cases/page'
 import type { Graph } from '../graph/edit'
-import { controlOf, noteClass, rowButtonClass } from './fields/style'
+import { controlOf, noteClass, rowButtonClass, stackedRowBoxClass, controlRowClass } from './fields/style'
 import ValueRows from './fields/ValueRows.vue'
 import NodeSelect from './NodeSelect.vue'
 import { removedAt } from '../plain'
@@ -63,7 +63,7 @@ reportInvalid(() => unfinished.value, (invalid) => emit('invalid', invalid))
 
 <template>
   <div class="flex min-w-0 flex-col gap-3">
-    <fieldset v-for="(rule, place) in rules" :id="linkOf(rule)" :key="rule.key" class="m-0 flex min-w-0 flex-col gap-2 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
+    <fieldset v-for="(rule, place) in rules" :id="linkOf(rule)" :key="rule.key" :class="stackedRowBoxClass">
       <legend class="px-1 text-[13px] font-semibold leading-[18px]">Rule {{ place + 1 }}</legend>
       <div class="flex min-w-0 flex-col gap-1">
         <label :for="`${slot(rule)}-of`" class="text-[12px] font-medium leading-4 text-muted">Outputs whose</label>
@@ -77,7 +77,7 @@ reportInvalid(() => unfinished.value, (invalid) => emit('invalid', invalid))
       <div v-if="rule.of === ENDED" role="group" :aria-labelledby="`${slot(rule)}-is-label`" class="flex min-w-0 flex-col gap-1.5">
         <span :id="`${slot(rule)}-is-label`" class="text-[12px] font-medium leading-4 text-muted">is one of</span>
         <div v-for="(value, at) in rule.values" :key="at" class="flex min-w-0 flex-col gap-1">
-          <div class="flex min-w-0 flex-col items-stretch gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+          <div :class="controlRowClass">
             <div class="min-w-0 sm:w-[200px] sm:flex-none">
               <NodeSelect :id="`${slot(rule)}-node-${at}`" :value="value" :nodes="nodes" none="Choose a node" stored="Stored in this judge" :lacking="CASES.notNodeOf(number)" :aria-label="CASES.ruleNode(at + 1, place + 1)" :aria-describedby="lacksNode(nodes, value) ? `${slot(rule)}-node-${at}-lacks` : undefined" bare @update="setNode(rule, at, $event)" />
             </div>

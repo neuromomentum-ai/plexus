@@ -2,13 +2,12 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { outcomeOfSend, put } from '../api'
-import { canvasPlace, focusDrawn } from '../navigation'
+import { focusDrawn } from '../navigation'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import DeleteKnowledge from '../components/DeleteKnowledge.vue'
+import HolderRows from '../components/HolderRows.vue'
 import PageState from '../components/PageState.vue'
 import WarningNote from '../components/WarningNote.vue'
-import StateBadge from '../components/StateBadge.vue'
-import VersionHash from '../components/VersionHash.vue'
 import UploadFiles from '../components/UploadFiles.vue'
 import { buttonOffClass, buttonOnClass } from '../components/fields/style'
 import { size } from '../format'
@@ -31,10 +30,10 @@ import {
 } from '../knowledge/write'
 import { deletedSentence } from '../writing'
 import { useResource } from '../resource'
-import { holderName, savedLine } from '../skills/words'
+import { savedLine } from '../skills/words'
 import { announceSkill, takeSkillAnnouncement } from '../skills/write'
 import type { BaseAnswer } from '../types'
-import { accentLinkClass, panelClass, panelHeadClass, wrapClass } from '../style'
+import { accentLinkClass, panelClass, panelHeadClass, wrapClass, libraryPageHeadClass, deleteButtonClass } from '../style'
 
 const props = defineProps<{ name: string }>()
 
@@ -149,11 +148,14 @@ async function move(id: number, by: -1 | 1): Promise<void> {
   list.value?.querySelector<HTMLElement>(`[data-move="${id}-${by === -1 ? 'up' : 'down'}"]`)?.focus()
 }
 const saved = computed(() => (base.value === null ? null : savedLine(base.value.saved_at, base.value.author)))
+
+/** A button that moves a document up or down the order. */
+const moveClass = 'h-8 rounded-lg border border-solid border-line-strong px-2.5 font-medium max-sm:px-2'
 </script>
 
 <template>
   <!-- The ways into writing stand at the head's right, within the page's measure; under it when narrow. -->
-  <div class="flex w-full max-w-[1120px] flex-wrap items-start gap-x-6 gap-y-3">
+  <div :class="libraryPageHeadClass">
     <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted">
         <RouterLink to="/knowledge" class="text-muted no-underline">Knowledge</RouterLink>
@@ -172,7 +174,7 @@ const saved = computed(() => (base.value === null ? null : savedLine(base.value.
       <RouterLink :to="{ name: 'knowledge-edit', params: { name } }" class="primary-action h-9 px-3.5 font-semibold">{{ WRITE.edit }}</RouterLink>
       <button
         type="button"
-        class="h-9 cursor-pointer rounded-lg border border-solid border-fail bg-surface px-3.5 font-medium text-fail-ink"
+        :class="deleteButtonClass"
         @click="deleting?.open({ kind: 'base', name: base.name, documents: base.contents.length, versions: base.versions.length, stamp: deleteStamp(base), baseId: base.id })"
       >
         {{ WRITE.delete }}
@@ -223,8 +225,7 @@ const saved = computed(() => (base.value === null ? null : savedLine(base.value.
                   :data-move="`${document.id}-up`"
                   :aria-label="named(ORDER.up, document.name)"
                   :aria-disabled="moving || at === 0 ? 'true' : undefined"
-                  class="h-8 rounded-lg border border-solid border-line-strong px-2.5 font-medium max-sm:px-2"
-                  :class="moving || at === 0 ? buttonOffClass : buttonOnClass"
+                  :class="[moveClass, moving || at === 0 ? buttonOffClass : buttonOnClass]"
                   @click="move(document.id, -1)"
                 >
                   {{ ORDER.up }}
@@ -234,8 +235,7 @@ const saved = computed(() => (base.value === null ? null : savedLine(base.value.
                   :data-move="`${document.id}-down`"
                   :aria-label="named(ORDER.down, document.name)"
                   :aria-disabled="moving || at === base.contents.length - 1 ? 'true' : undefined"
-                  class="h-8 rounded-lg border border-solid border-line-strong px-2.5 font-medium max-sm:px-2"
-                  :class="moving || at === base.contents.length - 1 ? buttonOffClass : buttonOnClass"
+                  :class="[moveClass, moving || at === base.contents.length - 1 ? buttonOffClass : buttonOnClass]"
                   @click="move(document.id, 1)"
                 >
                   {{ ORDER.down }}
@@ -272,16 +272,7 @@ const saved = computed(() => (base.value === null ? null : savedLine(base.value.
           <p class="m-0 text-muted">{{ BASE_PAGE.holdersLead }}</p>
         </div>
         <p v-if="base.versions.length === 0" class="m-0 px-6 py-3 text-muted">{{ BASE_PAGE.noHolder }}</p>
-        <ul v-else role="list" class="m-0 list-none p-0">
-          <li v-for="version in base.versions" :key="version.id" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-6 py-3 last:border-b-0">
-            <RouterLink :to="canvasPlace(version.flow.slug, version.number)" class="font-semibold text-ink no-underline hover:text-accent" :class="wrapClass">
-              {{ holderName(version) }}
-            </RouterLink>
-            <VersionHash :hash="version.hash ?? null" />
-            <StateBadge :state="version.state" />
-            <span class="min-w-0 flex-[1_1_200px]" :class="holderWords(version).warn ? 'text-warn-ink' : 'text-muted'">{{ holderWords(version).text }}</span>
-          </li>
-        </ul>
+        <HolderRows v-else :holders="base.versions" :words="holderWords" />
       </section>
     </div>
   </PageState>

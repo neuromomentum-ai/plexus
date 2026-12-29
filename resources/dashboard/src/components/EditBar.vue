@@ -283,6 +283,8 @@ const lineClass = computed(() =>
 )
 
 const button = `inline-flex h-8 items-center gap-1.5 rounded-lg border border-solid px-3 font-medium ${borderedOnClass} ${inertClass}`
+/** The key of a button, as its tooltip shows it. */
+const keyClass = 'self-start rounded border border-solid border-surface/40 px-1.5 font-mono text-xs'
 </script>
 
 <template>
@@ -316,7 +318,7 @@ const button = `inline-flex h-8 items-center gap-1.5 rounded-lg border border-so
             :style="tipStyle"
           >
             <span class="font-medium">{{ tips[way].what }}</span>
-            <kbd v-if="tips[way].reach !== null" class="self-start rounded border border-solid border-surface/40 px-1.5 font-mono text-xs">{{ drawn[way] }}</kbd>
+            <kbd v-if="tips[way].reach !== null" :class="keyClass">{{ drawn[way] }}</kbd>
             <span v-if="tips[way].reach !== null">{{ tips[way].reach }}</span>
           </div>
         </div>
@@ -356,7 +358,7 @@ const button = `inline-flex h-8 items-center gap-1.5 rounded-lg border border-so
             :style="tipStyle"
           >
             <span class="font-medium">{{ entry.tip }}</span>
-            <kbd v-if="entry.can" class="self-start rounded border border-solid border-surface/40 px-1.5 font-mono text-xs">{{ entry.key }}</kbd>
+            <kbd v-if="entry.can" :class="keyClass">{{ entry.key }}</kbd>
           </div>
         </div>
       </template>

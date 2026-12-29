@@ -27,7 +27,7 @@ import DialogAlert from './DialogAlert.vue'
 import ModalDialog from './ModalDialog.vue'
 import { ariaDescribedBy, ariaInvalid, pathId } from './fields/ids'
 import { clone, newest, same, sentence as filled, withoutSaid } from '../plain'
-import { codeClass, helpClass, wrapClass } from '../style'
+import { codeClass, helpClass, wrapClass, bareSetOf } from '../style'
 
 /**
  * The form of a time, for one flow or, with `flows`, for the one chosen first. A save sends the flow's whole list from its
@@ -702,7 +702,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           </div>
         </div>
 
-        <fieldset v-if="picked.repeats === 'week'" ref="daysBox" class="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" :aria-describedby="ariaDescribedBy(rowLines.length > 0 ? idOf('row-error') : '')">
+        <fieldset v-if="picked.repeats === 'week'" ref="daysBox" :class="bareSetOf('gap-1.5')" :aria-describedby="ariaDescribedBy(rowLines.length > 0 ? idOf('row-error') : '')">
           <legend :class="[roomyLabelClass, 'p-0']">{{ TIME.on }}</legend>
           <div class="flex flex-wrap gap-x-3.5 gap-y-1.5">
             <label v-for="(label, i) in TIME.days" :key="label" class="flex min-h-7 cursor-pointer items-center gap-1.5">

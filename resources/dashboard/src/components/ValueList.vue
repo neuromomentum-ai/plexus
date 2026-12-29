@@ -7,7 +7,7 @@ import type { Offered, Source } from '../values/offered'
 import { fits } from '../values/given'
 import { typeName, type InputField } from './fields/inputFields'
 import { borderOf, buttonOffClass, buttonOnClass, controlClass, noteClass, groupHeadingClass } from './fields/style'
-import { wrapClass } from '../style'
+import { wrapClass, menuSearchClass } from '../style'
 
 /**
  * The list a value is chosen from: a box that finds, then rows for each source, placed by `at` in its positioned parent, or in
@@ -193,7 +193,7 @@ const button = 'h-8 flex-none rounded-md border border-solid border-line-strong 
     @focusout="left"
     @mousedown="pressed"
   >
-    <div class="flex flex-none flex-col gap-1.5 px-2 pb-1.5 pt-2">
+    <div :class="menuSearchClass">
       <p :id="`${id}-heading`" class="sr-only">Choose a value</p>
       <input
         ref="search"

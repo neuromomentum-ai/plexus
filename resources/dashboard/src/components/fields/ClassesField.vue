@@ -5,7 +5,7 @@ import type { Field } from '../../types'
 import { faults, holdsKeyBesideLabels, listed, moved, soundClass, soundName, storedNames, written, type ClassRow } from './classes'
 import { useFaults } from './faults'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, labelClass, noteClass, wideButtonClass } from './style'
+import { borderOf, controlClass, labelClass, noteClass, wideButtonClass, rowBoxClass, rowNameLegendClass } from './style'
 import { keyMaker, patched } from '../../plain'
 import { focusAfter, typedValue } from '../../navigation'
 import { useStored } from './stored'
@@ -247,8 +247,8 @@ const helpId = `${props.id}-help`
   <div v-else :id="id" role="group" :aria-labelledby="headingId" :aria-describedby="describedBy || undefined" class="flex min-w-0 flex-col gap-2.5">
     <span :id="headingId" :class="labelClass">{{ field.label }}</span>
     <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
-    <fieldset v-for="(row, index) in rows" :id="classId(row)" :key="row.key" data-inner class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
-      <legend class="max-w-full px-1 text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">{{ row.name === '' ? `Class ${index + 1}` : row.name }}</legend>
+    <fieldset v-for="(row, index) in rows" :id="classId(row)" :key="row.key" data-inner :class="rowBoxClass">
+      <legend :class="rowNameLegendClass">{{ row.name === '' ? `Class ${index + 1}` : row.name }}</legend>
       <div class="flex min-w-0 flex-col gap-3">
         <div class="flex min-w-0 flex-col gap-1">
           <label :for="`${classId(row)}-name`" :class="labelClass">Name</label>

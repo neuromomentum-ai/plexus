@@ -7,42 +7,6 @@ parameters:
 			path: src/Agents/LaravelAiCaller.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$number\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Console/ActivateVersion.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:activate\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Console/ActivateVersion.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:passedBy\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Console/ActivateVersion.php
-
-		-
-			message: '#^Parameter \#1 \$version of method NeuroMomentum\\Plexus\\Console\\ActivateVersion\:\:reconciled\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 3
-			path: src/Console/ActivateVersion.php
-
-		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Triggers\\Trigger\:\:of\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Console/ActivateVersion.php
-
-		-
-			message: '#^Parameter \#2 \$version of static method NeuroMomentum\\Plexus\\Triggers\\Mode\:\:comesOn\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Console/ActivateVersion.php
-
-		-
 			message: '#^Offset ''cases'' does not exist on string\.$#'
 			identifier: offsetAccess.notFound
 			count: 2
@@ -547,18 +511,6 @@ parameters:
 			path: src/Dashboard/Resources/CaseResource.php
 
 		-
-			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Dashboard/Resources/ChainResource.php
-
-		-
-			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Dashboard/Resources/ChainResource.php
-
-		-
 			message: '#^Parameter \#1 \$flow of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\ChainResource\:\:flow\(\) expects NeuroMomentum\\Plexus\\Models\\Flow\|null, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
 			identifier: argument.type
 			count: 1
@@ -799,18 +751,6 @@ parameters:
 			path: src/Dashboard/Resources/GoOnResource.php
 
 		-
-			message: '#^Cannot call method isPast\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/Dashboard/Resources/GoOnResource.php
-
-		-
-			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Dashboard/Resources/GoOnResource.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$number\.$#'
 			identifier: property.notFound
 			count: 3
@@ -955,15 +895,9 @@ parameters:
 			path: src/Dashboard/Resources/RunResource.php
 
 		-
-			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Dashboard/Resources/RunResource.php
-
-		-
 			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string\|null given\.$#'
 			identifier: argument.type
-			count: 5
+			count: 3
 			path: src/Dashboard/Resources/RunResource.php
 
 		-
@@ -1077,12 +1011,6 @@ parameters:
 		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:startsAt\(\)\.$#'
 			identifier: method.notFound
-			count: 1
-			path: src/Dashboard/Resources/StartsResource.php
-
-		-
-			message: '#^Parameter \#1 \$at of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\StartsResource\:\:start\(\) expects Carbon\\CarbonInterface\|null, string given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Dashboard/Resources/StartsResource.php
 
@@ -1309,15 +1237,9 @@ parameters:
 			path: src/Dashboard/Resources/WaitResource.php
 
 		-
-			message: '#^Cannot call method getTimestamp\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/Dashboard/Resources/WaitResource.php
-
-		-
 			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string\|null given\.$#'
 			identifier: argument.type
-			count: 5
+			count: 3
 			path: src/Dashboard/Resources/WaitResource.php
 
 		-
@@ -1514,12 +1436,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#1 \$date of static method Carbon\\CarbonImmutable\:\:instance\(\) expects DateTimeInterface, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Engine/Interpreter.php
-
-		-
-			message: '#^Parameter \#1 \$date of static method Carbon\\CarbonImmutable\:\:instance\(\) expects DateTimeInterface, string\|null given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Engine/Interpreter.php
@@ -2245,32 +2161,8 @@ parameters:
 			path: src/Http/Controllers/VersionsController.php
 
 		-
-			message: '#^Offset ''cases_hash'' on string\|null on left side of \?\? does not exist\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: src/Http/Controllers/VersionsController.php
-
-		-
 			message: '#^Offset string on array\{\} in isset\(\) does not exist\.$#'
 			identifier: isset.offset
-			count: 1
-			path: src/Http/Controllers/VersionsController.php
-
-		-
-			message: '#^Result of && is always false\.$#'
-			identifier: booleanAnd.alwaysFalse
-			count: 1
-			path: src/Http/Controllers/VersionsController.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between \*NEVER\* and string\|null will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: src/Http/Controllers/VersionsController.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between null and null will always evaluate to false\.$#'
-			identifier: notIdentical.alwaysFalse
 			count: 1
 			path: src/Http/Controllers/VersionsController.php
 
@@ -2335,12 +2227,6 @@ parameters:
 			path: src/Mail/Digest.php
 
 		-
-			message: '#^Cannot call method copy\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/Mail/Digest.php
-
-		-
 			message: '#^Negated boolean expression is always true\.$#'
 			identifier: booleanNot.alwaysTrue
 			count: 1
@@ -2361,12 +2247,6 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
 			identifier: property.notFound
-			count: 1
-			path: src/Mail/WaitMail.php
-
-		-
-			message: '#^Cannot call method copy\(\) on string\.$#'
-			identifier: method.nonObject
 			count: 1
 			path: src/Mail/WaitMail.php
 
@@ -2515,27 +2395,9 @@ parameters:
 			path: src/Models/Run.php
 
 		-
-			message: '#^Method NeuroMomentum\\Plexus\\Models\\Run\:\:askedAt\(\) should return Carbon\\CarbonInterface\|null but returns string\.$#'
-			identifier: return.type
-			count: 1
-			path: src/Models/Run.php
-
-		-
-			message: '#^Method NeuroMomentum\\Plexus\\Models\\Run\:\:clockFrom\(\) should return Carbon\\CarbonInterface\|null but returns string\.$#'
-			identifier: return.type
-			count: 1
-			path: src/Models/Run.php
-
-		-
 			message: '#^Method NeuroMomentum\\Plexus\\Models\\Run\:\:openStep\(\) should return NeuroMomentum\\Plexus\\Models\\Step but returns Illuminate\\Database\\Eloquent\\Model\.$#'
 			identifier: return.type
 			count: 1
-			path: src/Models/Run.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and null will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
 			path: src/Models/Run.php
 
 		-
@@ -3019,12 +2881,6 @@ parameters:
 			path: src/Queued/HaltedRuns.php
 
 		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:setting\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Queued/HaltedRuns.php
-
-		-
 			message: '#^Method NeuroMomentum\\Plexus\\Queued\\HaltedRuns\:\:playedAfter\(\) should return Illuminate\\Support\\Collection\<int, list\<string\>\> but returns Illuminate\\Support\\Collection\<\(int\|string\), array\<int, mixed\>\>\.$#'
 			identifier: return.type
 			count: 1
@@ -3043,19 +2899,7 @@ parameters:
 			path: src/Queued/HaltedRuns.php
 
 		-
-			message: '#^Parameter \#1 \$flow of method NeuroMomentum\\Plexus\\Fences\\Breaker\:\:report\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/HaltedRuns.php
-
-		-
 			message: '#^Parameter \#1 \$flow of method NeuroMomentum\\Plexus\\Fences\\Fences\:\:admit\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/HaltedRuns.php
-
-		-
-			message: '#^Parameter \#1 \$flow of static method NeuroMomentum\\Plexus\\Queued\\QueuedRuns\:\:deadline\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Queued/HaltedRuns.php
@@ -3101,24 +2945,6 @@ parameters:
 			identifier: booleanAnd.alwaysFalse
 			count: 1
 			path: src/Queued/HaltedRuns.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:setting\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Queued/QueuedRuns.php
-
-		-
-			message: '#^Parameter \#1 \$flow of method NeuroMomentum\\Plexus\\Fences\\Breaker\:\:report\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/QueuedRuns.php
-
-		-
-			message: '#^Parameter \#1 \$flow of static method NeuroMomentum\\Plexus\\Queued\\QueuedRuns\:\:deadline\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/QueuedRuns.php
 
 		-
 			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Graph\\InputFields\:\:check\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
@@ -3169,37 +2995,13 @@ parameters:
 			path: src/Queued/Schedules.php
 
 		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:setting\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Queued/WaitingRuns.php
-
-		-
 			message: '#^Call to function is_array\(\) with string\|null will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
 			path: src/Queued/WaitingRuns.php
 
 		-
-			message: '#^Cannot call method lte\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/Queued/WaitingRuns.php
-
-		-
-			message: '#^Parameter \#1 \$flow of method NeuroMomentum\\Plexus\\Fences\\Breaker\:\:report\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/WaitingRuns.php
-
-		-
 			message: '#^Parameter \#1 \$flow of method NeuroMomentum\\Plexus\\Fences\\Fences\:\:again\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/WaitingRuns.php
-
-		-
-			message: '#^Parameter \#1 \$flow of static method NeuroMomentum\\Plexus\\Queued\\QueuedRuns\:\:deadline\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Queued/WaitingRuns.php
@@ -3263,18 +3065,6 @@ parameters:
 			identifier: property.notFound
 			count: 2
 			path: src/Support/SaveTime.php
-
-		-
-			message: '#^Cannot call method toIso8601String\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/Support/ThreadRecord.php
-
-		-
-			message: '#^Using nullsafe method call on non\-nullable type string\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: src/Support/ThreadRecord.php
 
 		-
 			message: '#^Match expression does not handle remaining value\: string$#'

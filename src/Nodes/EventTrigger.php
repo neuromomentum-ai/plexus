@@ -12,11 +12,13 @@ use NeuroMomentum\Plexus\Triggers\Trigger;
 /** Starts a run when a Laravel event an application registered is raised. */
 class EventTrigger extends TriggerNode
 {
+    public const string TYPE = 'trigger.event';
+
     public function __construct(private readonly Registry $registry) {}
 
     public function type(): string
     {
-        return 'trigger.event';
+        return self::TYPE;
     }
 
     public function uses(array $config): array
@@ -45,7 +47,7 @@ class EventTrigger extends TriggerNode
     {
         return [
             ['key' => 'event', 'label' => 'Event', 'kind' => 'choice', 'help' => 'One of the events your application registered in its code.', 'options' => 'events'],
-            ['key' => 'when', 'label' => 'Conditions', 'kind' => 'conditions', 'help' => 'At most ten, all of which must hold. With none, every event counts.'],
+            self::conditionsField('event'),
             ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events with one subject within them make one run, with the fields of the latest. It gathers only when your application\'s code gives the event a subject. Left empty, each event makes a run.'],
         ];
     }

@@ -7,11 +7,13 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use NeuroMomentum\Plexus\Dashboard\Difference;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\CallersResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\VersionResource;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
@@ -29,7 +31,7 @@ class VersionsController
         $version = $this->find($id);
 
         return $version === null
-            ? response()->json(['message' => 'Not found.'], 404)
+            ? NotFound::answer()
             : response()->json(['version' => $resource->detail($version, $request)]);
     }
 
@@ -43,7 +45,7 @@ class VersionsController
         $to = $this->find($id, with: false);
         $from = $this->find($other, with: false);
         if ($to === null || $from === null) {
-            return response()->json(['message' => 'Not found.'], 404);
+            return NotFound::answer();
         }
         if ($to->flow_id !== $from->flow_id) {
             return $this->refuse('The two versions are of different flows.');
@@ -72,7 +74,7 @@ class VersionsController
     {
         $version = $this->find($id);
         if ($version === null) {
-            return response()->json(['message' => 'Not found.'], 404);
+            return NotFound::answer();
         }
 
         try {
@@ -108,12 +110,12 @@ class VersionsController
     {
         $version = $this->find($id, with: false);
         if ($version === null) {
-            return response()->json(['message' => 'Not found.'], 404);
+            return NotFound::answer();
         }
 
         // The dashboard sends JSON; a body sent as anything else is not read as JSON whatever it holds.
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request)) !== null) {
+            return $notJson;
         }
 
         $given = $this->given($request->getContent());
@@ -194,10 +196,9 @@ class VersionsController
         $was = $before === null || (int) $before === (int) $version->getKey() ? null : Version::query()->find($before);
 
         $notes = $this->settled($version);
-        // Said, not refused: cases are in no hash, so whether to rely on a pass of the old set is the person's call.
-        $played = $version->evaluation['cases_hash'] ?? null;
-        if ($played !== null && $played !== $flow->cases_hash) {
-            $notes[] = 'The flow\'s case set has been replaced since the evaluation that passed this version.';
+        $replaced = Evaluation::replacedSetLine($version, $flow->cases_hash);
+        if ($replaced !== null) {
+            $notes[] = $replaced;
         }
         $overruled = $version->passedBy()?->overruledLine();
         if ($overruled !== null) {

@@ -40,7 +40,7 @@ import PortLeads from './PortLeads.vue'
 import StartedLine from './StartedLine.vue'
 import TakenFields from './TakenFields.vue'
 import { compare, isObject, isStrings, strings } from '../plain'
-import { noteCodeClass, subheadClass, wrapClass } from '../style'
+import { noteCodeClass, subheadClass, wrapClass, sidePanelClass, sidePanelHeadClass, sidePanelBodyClass, plainListOf, pairLineClass } from '../style'
 import WarnLine from './WarnLine.vue'
 import { groupHeadingClass } from './fields/style'
 
@@ -229,13 +229,13 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
 </script>
 
 <template>
-  <aside :aria-labelledby="`${ids}-heading`" :tabindex="scrolls ? 0 : undefined" @focusout="focusedOut" @close.capture="emit('leave')" class="relative flex min-w-0 flex-col border-0 border-t border-solid border-line bg-surface lg:border-t-0 lg:border-l">
-    <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-b border-line px-4 py-3.5">
+  <aside :aria-labelledby="`${ids}-heading`" :tabindex="scrolls ? 0 : undefined" @focusout="focusedOut" @close.capture="emit('leave')" :class="sidePanelClass">
+    <div :class="sidePanelHeadClass">
       <h2 :id="`${ids}-heading`" ref="heading" tabindex="-1" class="m-0 break-all font-mono text-[15px] font-medium leading-[22px]">{{ shown.id }}</h2>
       <span class="ml-auto text-muted">{{ kind }}</span>
     </div>
 
-    <div class="flex flex-col gap-4 px-4 pb-4 pt-3.5">
+    <div :class="sidePanelBodyClass">
       <template v-if="editing && rename">
         <p v-if="origin !== null" class="m-0 text-[13px] leading-[18px] text-muted" :class="wrapClass">{{ origin }}</p>
         <NodeId :key="`${node.id}-${epoch ?? 0}`" ref="identity" :id="node.id" :rename="rename" />
@@ -253,7 +253,7 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
 
       <div v-if="editing ? rows.length > 0 : lines.length > 0" class="flex flex-col gap-1">
         <h3 :class="subheadClass">Ports</h3>
-        <ul v-if="editing" role="list" class="m-0 flex list-none flex-col gap-2.5 p-0">
+        <ul v-if="editing" role="list" :class="plainListOf('gap-2.5')">
           <li v-for="(row, i) in rows" :key="row.port" class="min-w-0">
             <PortChoice :port="row.port" :value="row.to" :targets="portTargets(order, row.to, triggers)" :described-by="`${ids}-choosing`" :name-id="`${ids}-port-${i}`" @change="chosen(row.port, $event)" />
             <button
@@ -316,7 +316,7 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
               <dt :class="groupHeadingClass">Model</dt>
               <dd class="m-0 min-w-0">
                 <dl class="m-0 flex flex-col gap-0.5 rounded-lg border border-solid border-line bg-ground px-3 py-2">
-                  <div v-for="line in card" :key="line.key" class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <div v-for="line in card" :key="line.key" :class="pairLineClass">
                     <dt class="font-mono text-[13px] leading-5 text-ink" :class="wrapClass">{{ line.key }}</dt>
                     <dd :class="[wrapClass, 'm-0 whitespace-pre-wrap text-muted', line.json ? 'font-mono text-[12px] leading-5' : 'text-[13px] leading-5']">{{ line.text }}</dd>
                     <dd v-if="line.note !== undefined" class="m-0 basis-full text-[13px] leading-[18px] text-muted [overflow-wrap:anywhere]">{{ line.note }}</dd>
@@ -365,7 +365,7 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
                 <p v-else class="m-0 text-muted">{{ EMPTY_LIST }}</p>
               </dd>
               <dd v-else-if="setting.as === 'words'" class="m-0 min-w-0">
-                <ul v-if="setting.items!.length > 0" role="list" :aria-labelledby="`${ids}-key-${i}`" class="m-0 flex list-none flex-col gap-2 p-0">
+                <ul v-if="setting.items!.length > 0" role="list" :aria-labelledby="`${ids}-key-${i}`" :class="plainListOf('gap-2')">
                   <li v-for="(item, n) in setting.items" :key="n" class="min-w-0">
                     <!-- An item that is no object is shown as stored; a key no field names is its own row, written as a key is. -->
                     <JsonBlock v-if="item.words === null" :value="item.value" />
@@ -451,7 +451,7 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
                   v-if="storedUnder(setting.key) !== null && storedUnder(setting.key)!.rows.length > 0"
                   role="list"
                   :aria-label="storedUnder(setting.key)!.label"
-                  class="m-0 flex list-none flex-col gap-2 p-0"
+                  :class="plainListOf('gap-2')"
                 >
                   <li v-for="held in storedUnder(setting.key)!.rows" :key="held.name" class="flex min-w-0 flex-col gap-0.5">
                     <span :class="wrapClass">

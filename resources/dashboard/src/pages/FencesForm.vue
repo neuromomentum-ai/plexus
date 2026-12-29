@@ -20,7 +20,7 @@ import { useResource } from '../resource'
 import { clone, withoutSaidAt } from '../plain'
 import type { Fences, FlowShown } from '../types'
 import { ariaDescribedBy, faultAria, pathId } from '../components/fields/ids'
-import { accentButton38Class, formButtonClass, formLabelClass, helpClass, inputClass } from '../style'
+import { accentButton38Class, formButtonClass, formLabelClass, helpClass, inputClass, formColumnClass } from '../style'
 
 /**
  * The form of a flow's fences, at `/flows/:slug/fences`: its limits as rows, its budgets, its breaker and time, and its
@@ -216,7 +216,7 @@ const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px
 
 <template>
   <!-- The form keeps to the 960 px measure from the frame's left edge, as the skills' form keeps to its own. -->
-  <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
+  <div :class="formColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :current="FENCES.breadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ FENCES.formHeading(name) }}</h1>

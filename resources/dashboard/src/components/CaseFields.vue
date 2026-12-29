@@ -25,7 +25,7 @@ import LineParts from './LineParts.vue'
 import NothingNamed from './NothingNamed.vue'
 import OutputParts from './OutputParts.vue'
 import StoredOnly from './fields/StoredOnly.vue'
-import { borderOf, checkClass } from './fields/style'
+import { borderOf, checkClass, stackedRowBoxClass } from './fields/style'
 import { keyMaker, removedAt, same, without } from '../plain'
 import { faultAria } from './fields/ids'
 import { boxedAreaClass, formButtonClass, formLabelClass, helpClass, inputClass, linkButtonClass } from '../style'
@@ -235,7 +235,8 @@ function removeEarlier(kind: 'good' | 'bad', at: number, place: number): void {
 
 const triedOf = (kind: 'good' | 'bad', at: number) => props.tried?.examples[`${kind}.${at}`] ?? null
 
-const rowClass = 'm-0 flex min-w-0 flex-col gap-2 rounded-lg border border-solid border-line px-3 pb-3 pt-1'
+/** The ticks of an example, in a line that wraps. */
+const ticksClass = 'flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2'
 const legendClass = 'px-1 text-[13px] font-semibold leading-[18px]'
 const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2 text-[13px] font-normal ${does ? 'border-pass text-pass-ink' : 'border-fail text-fail'}`
 </script>
@@ -355,7 +356,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
   <CaseSubflows v-if="form.subflows.nodes.length > 0" :form="form.subflows" :faults="faults" :id-of="idOf" @typed="(path) => emit('typed', path)" @moved="(prefix) => emit('moved', prefix)" />
 
   <FormSection :id="`${ids}-checks`" :heading="CASES.checks" :lead="CASES.checksHelp">
-    <fieldset v-for="(check, at) in form.checks" :key="rowKey(check)" :class="rowClass">
+    <fieldset v-for="(check, at) in form.checks" :key="rowKey(check)" :class="stackedRowBoxClass">
       <legend :class="legendClass">{{ CASES.check(at + 1) }}</legend>
       <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] items-start gap-x-3 gap-y-2.5">
         <div class="flex min-w-0 flex-col gap-1">
@@ -393,7 +394,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
     </div>
 
     <template v-for="kind in (['good', 'bad'] as const)" :key="kind">
-      <fieldset v-for="(example, at) in form[kind]" :key="`${kind}-${at}`" :class="rowClass">
+      <fieldset v-for="(example, at) in form[kind]" :key="`${kind}-${at}`" :class="stackedRowBoxClass">
         <legend :class="legendClass">
           {{ CASES.example(kind, at + 1) }}
           <span v-if="triedOf(kind, at) !== null" :class="markClass(triedOf(kind, at)!.does)">{{ triedOf(kind, at)!.legend }}</span>
@@ -410,7 +411,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
         ></textarea>
         <p v-if="triedOf(kind, at)?.why" :id="`${ids}-${kind}-${at}-why`" :class="[helpClass, triedOf(kind, at)!.does ? '' : 'text-fail-ink']">{{ triedOf(kind, at)!.why }}</p>
         <FieldFaults :id="errorId(`${kind}.${at}`)" :lines="errorsOf(`${kind}.${at}`)" />
-        <div class="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
+        <div :class="ticksClass">
           <label class="flex min-h-7 cursor-pointer items-center gap-2">
             <input v-model="example.fixed" type="checkbox" :class="checkClass" @change="emit('typed', `${kind}.${at}`)" />
             <span>{{ CASES.fixed }}</span>
@@ -421,7 +422,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
         <div v-else-if="showsEarlier(example)" role="group" :aria-labelledby="`${ids}-${kind}-${at}-earlier-heading`" class="flex min-w-0 flex-col gap-2">
           <span :id="`${ids}-${kind}-${at}-earlier-heading`" :class="formLabelClass">{{ CASES.earlier }}</span>
           <p :class="helpClass">{{ CASES.earlierHelp }}</p>
-          <fieldset v-for="(output, place) in example.earlier" :key="place" :class="rowClass">
+          <fieldset v-for="(output, place) in example.earlier" :key="place" :class="stackedRowBoxClass">
             <legend :class="legendClass">{{ CASES.earlierN(place + 1) }}</legend>
             <label :for="`${ids}-${kind}-${at}-earlier-${place}-text`" :class="formLabelClass">{{ CASES.text }}</label>
             <textarea
@@ -431,7 +432,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
               :class="[boxedAreaClass, borderOf(false)]"
               @input="changeEarlier(kind, at, place, { text: ($event.target as HTMLTextAreaElement).value })"
             ></textarea>
-            <div class="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
+            <div :class="ticksClass">
               <label class="flex min-h-7 cursor-pointer items-center gap-2">
                 <input type="checkbox" :checked="output.fixed" :class="checkClass" @change="changeEarlier(kind, at, place, { fixed: ($event.target as HTMLInputElement).checked })" />
                 <span>{{ CASES.fixed }}</span>

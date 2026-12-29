@@ -21,9 +21,9 @@ import ConnectNote from './ConnectNote.vue'
 import NodeCard from './NodeCard.vue'
 import StartedLine from './StartedLine.vue'
 import TriangleMark from './TriangleMark.vue'
+import ViewBar from './ViewBar.vue'
 import WaitMark from './WaitMark.vue'
 import { has } from '../plain'
-import { walkToolbar } from '../navigation'
 
 const props = defineProps<{
   graph: { nodes: GraphNode[]; edges: GraphEdge[] }
@@ -1208,7 +1208,6 @@ watch(
 )
 
 const root = ref<HTMLElement | null>(null)
-const toolbar = ref<HTMLElement | null>(null)
 let observer: ResizeObserver | null = null
 /** The drawing's size when it was last seen, so a change of it can keep what was in the middle in the middle. */
 let seen: { width: number; height: number } | null = null
@@ -1258,8 +1257,6 @@ onBeforeUnmount(() => {
 
   document.removeEventListener('click', clickPast, { capture: true })
 })
-
-const arrows = (event: KeyboardEvent): void => walkToolbar(toolbar.value, event)
 </script>
 
 <template>
@@ -1424,33 +1421,9 @@ const arrows = (event: KeyboardEvent): void => walkToolbar(toolbar.value, event)
     </div>
 
     <!-- After the drawing in the page, so Tab reaches the list of options first and the view's buttons next. -->
-    <div
-      v-if="canvas"
-      ref="toolbar"
-      role="toolbar"
-      aria-label="View"
-      class="absolute bottom-4 left-4 z-10 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-1 rounded-[10px] border border-line bg-surface p-1 shadow-card @min-[640px]/drawing:max-w-[calc(100%-264px)]"
-      @keydown="arrows"
-    >
-      <button type="button" aria-label="Zoom out" class="h-[30px] w-[30px] cursor-pointer rounded-md border-0 bg-surface text-ink" @click="zoomOut()">
-        <span aria-hidden="true">&minus;</span>
-      </button>
-      <button
-        type="button"
-        :aria-label="`${percent}%, zoom to 100%`"
-        class="h-[30px] min-w-11 cursor-pointer rounded-md border-0 bg-surface px-1 text-center text-[13px] text-ink"
-        @click="zoomTo(1)"
-      >
-        {{ percent }}%
-      </button>
-      <button type="button" aria-label="Zoom in" class="h-[30px] w-[30px] cursor-pointer rounded-md border-0 bg-surface text-ink" @click="zoomIn()">
-        <span aria-hidden="true">+</span>
-      </button>
-      <button type="button" class="h-[30px] cursor-pointer border-0 border-l border-solid border-line bg-surface px-2.5 text-[13px] text-ink" @click="fit()">
-        Fit to view
-      </button>
+    <ViewBar v-if="canvas" :percent="percent" @zoom-out="zoomOut()" @whole="zoomTo(1)" @zoom-in="zoomIn()" @fit="fit()">
       <slot name="toolbar" />
-    </div>
+    </ViewBar>
 
     <!-- Last, over the drawing and its toolbar, inside the drawing's own box. -->
     <ConnectNote v-if="pointed !== null" :drop="pointed.drop" :already="pointed.already" :port="pointed.port" :to="pointed.to" :by="pointed.by" :pointer="pointer" :room="dimensions" />

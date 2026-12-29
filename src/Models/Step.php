@@ -41,6 +41,16 @@ class Step extends Model
         return ['failure' => $failure, 'finished_at' => now()] + ($ms === null ? [] : ['duration_ms' => $ms]);
     }
 
+    /**
+     * The cost of steps together: null where none was priced, else the sum.
+     *
+     * @param  list<float>  $costs
+     */
+    public static function costOf(array $costs): ?float
+    {
+        return $costs === [] ? null : array_sum($costs);
+    }
+
     protected function casts(): array
     {
         return [

@@ -8,7 +8,7 @@ import { queryPage } from '../plain'
 import { useResource } from '../resource'
 import { changeSubject, changeWords, historyFooter, savesOf, SETTINGS } from '../settings/page'
 import type { PlexusSettingChanges } from '../types'
-import { cellClass, monoClass } from '../style'
+import { cellClass, monoClass, pageColumnClass, crumbsClass } from '../style'
 
 /**
  * The changes of the application's settings, at `/settings/changes`: every save, newest first, fifty changes to a
@@ -29,9 +29,9 @@ const footer = computed(() => historyFooter(data.value !== null && data.value.ne
 </script>
 
 <template>
-  <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
+  <div :class="pageColumnClass">
     <div class="flex flex-col gap-1.5">
-      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
+      <nav aria-label="Breadcrumb" :class="crumbsClass">
         <RouterLink :to="{ name: 'settings' }" class="text-muted no-underline">{{ SETTINGS.heading }}</RouterLink>
         <CrumbSlash />
         <span class="text-ink">{{ SETTINGS.changes }}</span>

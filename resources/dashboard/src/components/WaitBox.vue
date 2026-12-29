@@ -12,7 +12,7 @@ import { ariaDescribedBy } from './fields/ids'
 import FaultLine from './FaultLine.vue'
 import WaitMark from './WaitMark.vue'
 import WarningNote from './WarningNote.vue'
-import { wrapClass } from '../style'
+import { wrapClass, boldIconClass } from '../style'
 
 /**
  * What a run waits for, answered or stopped here; keyed by the wait's id, so that nothing typed outlives its wait. `awaitedBy`
@@ -301,7 +301,7 @@ defineExpose({ focus: focusHeading })
 
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2.5 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2.5">
               <button type="button" :aria-disabled="inert ? 'true' : undefined" class="primary-action" :class="answerClass" @click="answer(true)">
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" class="flex-none fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg>
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" :class="boldIconClass"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg>
                 {{ WAIT.yes }}
               </button>
               <button type="button" :aria-disabled="inert ? 'true' : undefined" class="inline-flex border border-solid border-ink bg-surface text-ink" :class="answerClass" @click="answer(false)">

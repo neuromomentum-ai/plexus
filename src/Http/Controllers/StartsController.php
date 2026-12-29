@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\StartsResource;
 use NeuroMomentum\Plexus\Models\Flow;
 
@@ -22,7 +23,7 @@ class StartsController
 
         $flow = Flow::bySlug($slug);
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         return response()->json(['starts' => $starts->of($flow)]);
@@ -33,14 +34,9 @@ class StartsController
     {
         $flow = Flow::bySlug($slug);
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         return response()->json(['fields' => $starts->eventFields($flow, $name)]);
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

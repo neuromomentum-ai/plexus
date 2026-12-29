@@ -246,7 +246,7 @@ class KnowledgeLibrary
     public function describe(string $name, ?string $description, ?int $stamp, ?string $author, ?int $id = null): KnowledgeBase
     {
         return $this->write(function () use ($name, $description, $stamp, $author, $id) {
-            $base = $this->lockedBase($name) ?? throw self::missing('base');
+            $base = $this->lockedBase($name) ?? throw KnowledgeRefused::missing('base');
             $problems = self::byField(self::problemsOfBase(['name' => $name, 'description' => $description]));
             if ($problems !== []) {
                 throw $this->unsound($problems);
@@ -273,7 +273,7 @@ class KnowledgeLibrary
     public function deleteBase(string $name, int|false|null $stamp = false, ?int $id = null): void
     {
         $this->write(function () use ($name, $stamp, $id) {
-            $base = $this->lockedBase($name) ?? throw self::missing('base');
+            $base = $this->lockedBase($name) ?? throw KnowledgeRefused::missing('base');
             if (! self::sameBase($base, $id) || ($stamp !== false && $stamp !== $this->latestLocked($base))) {
                 throw new KnowledgeRefused('stale', [], self::STALE_BASE_DELETE);
             }
@@ -293,7 +293,7 @@ class KnowledgeLibrary
     public function renameBase(int $id, string $name, ?int $stamp, ?string $author): KnowledgeBase
     {
         return $this->write(function () use ($id, $name, $stamp, $author) {
-            $row = $this->lockedRow($id) ?? throw self::missing('base');
+            $row = $this->lockedRow($id) ?? throw KnowledgeRefused::missing('base');
             $this->refuseAKeptName($row);
             $problems = self::byField(self::problemsOfBase(['name' => $name]));
             if ($problems !== []) {
@@ -331,7 +331,7 @@ class KnowledgeLibrary
     public function deleteBaseById(int $id, int|false|null $stamp = false): void
     {
         $this->write(function () use ($id, $stamp) {
-            $base = $this->lockedRow($id) ?? throw self::missing('base');
+            $base = $this->lockedRow($id) ?? throw KnowledgeRefused::missing('base');
             $this->refuseAKeptName($base);
             if ($stamp !== false && $stamp !== $this->latestLocked($base)) {
                 throw new KnowledgeRefused('stale', [], self::STALE_BASE_DELETE);
@@ -372,7 +372,7 @@ class KnowledgeLibrary
     public function addDocuments(string $base, array $documents, ?string $author): array
     {
         return $this->write(function () use ($base, $documents, $author) {
-            $row = $this->lockedBase($base) ?? throw self::missing('base');
+            $row = $this->lockedBase($base) ?? throw KnowledgeRefused::missing('base');
 
             $problems = [];
             foreach (array_values($documents) as $place => $document) {
@@ -492,7 +492,7 @@ class KnowledgeLibrary
     public function order(string $base, array $ids, ?int $stamp, ?string $author, ?int $baseId = null): KnowledgeBase
     {
         return $this->write(function () use ($base, $ids, $stamp, $author, $baseId) {
-            $row = $this->lockedBase($base) ?? throw self::missing('base');
+            $row = $this->lockedBase($base) ?? throw KnowledgeRefused::missing('base');
             if ($stamp !== self::stamp($row) || ! self::sameBase($row, $baseId)) {
                 throw new KnowledgeRefused('stale', [], self::STALE_BASE);
             }
@@ -659,23 +659,18 @@ class KnowledgeLibrary
      */
     private function lockedDocumentOf(int $id, ?string $base): array
     {
-        [$document, $row] = $this->lockedDocument($id) ?? throw self::missing($base !== null && $this->lockedBase($base) === null ? 'base' : 'document');
+        [$document, $row] = $this->lockedDocument($id)
+            ?? throw KnowledgeRefused::missing($base !== null && $this->lockedBase($base) === null ? 'base' : 'document');
         if ($base !== null && $row->name !== $base) {
-            throw self::missing($this->lockedBase($base) === null ? 'base' : 'document');
+            throw KnowledgeRefused::missing($this->lockedBase($base) === null ? 'base' : 'document');
         }
 
         return [$document, $row];
     }
 
-    /** @param  ?string  $gone  what is not there: 'base' or 'document'; none says nothing of it */
-    private static function missing(?string $gone = null): KnowledgeRefused
-    {
-        return new KnowledgeRefused('missing', $gone === null ? [] : ['gone' => $gone], 'Not found.');
-    }
-
     private function unsound(array $problems): KnowledgeRefused
     {
-        return new KnowledgeRefused('unsound', $problems, 'The knowledge has problems.');
+        return new KnowledgeRefused('unsound', $problems, KnowledgeRefused::UNSOUND);
     }
 
     /**

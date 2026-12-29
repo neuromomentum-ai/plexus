@@ -3,7 +3,6 @@
 namespace NeuroMomentum\Plexus\Mail;
 
 use Illuminate\Mail\Mailable;
-use Illuminate\Support\Facades\Route;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Support\Options;
@@ -16,22 +15,20 @@ class WaitMail extends Mailable
     public function build(): static
     {
         $flow = $this->run->flow;
-        $due = $this->wait->due_at?->copy()->setTimezone(config('app.timezone'));
+        $due = $this->wait->due_at === null ? null : LocalTime::of($this->wait->due_at);
 
         $text = is_string($this->wait->shown) && trim($this->wait->shown) !== '' ? $this->wait->shown : null;
-        $limit = app(Options::class)->shownCharacters();
-        $length = mb_strlen($text ?? '');
-        $cut = $length > $limit ? ['shown' => $limit, 'of' => $length] : null;
+        [$shown, $cut] = Cut::at($text, app(Options::class)->shownCharacters());
 
         $subject = "Approval needed: {$flow->name}".($due === null ? '' : ', answer by '.$due->format('j M H:i T'));
 
         return $this->subject($subject)->view('plexus::waiting', [
             'question' => $this->wait->question(),
-            'shown' => $cut === null ? $text : mb_substr($text, 0, $limit),
+            'shown' => $shown,
             'cut' => $cut,
-            'due' => $due?->format('Y-m-d H:i T'),
+            'due' => $due?->format(LocalTime::FULL),
             'round' => $this->wait->round,
-            'link' => Route::has('plexus.shell') ? route('plexus.shell', ['view' => 'runs/'.$this->run->getKey()]) : null,
+            'link' => Pages::run($this->run->getKey()),
             'run' => $this->run->getKey(),
             'flow' => $flow->slug,
             'flow_name' => $flow->name,

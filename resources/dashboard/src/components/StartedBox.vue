@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { secondaryButton30Class, secondaryButtonClass, headingClass, wrapClass } from '../style'
+import { secondaryButton30Class, secondaryButtonClass, headingClass, wrapClass, flowBoxClass, wrapLineClass } from '../style'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { copyText } from '../clipboard'
 import StartedListener from './StartedListener.vue'
@@ -57,7 +57,7 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
 
 <template>
   <!-- Told in words, never by colour or a mark alone. "Run now" is the one button, for one who may run: its refusal stands in its place. -->
-  <section :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
+  <section :aria-labelledby="headingId" :class="flowBoxClass">
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <h2 :id="headingId" :class="headingClass">{{ heading.text }} <code v-if="heading.code" class="font-mono text-[13px] font-normal">{{ heading.code }}</code></h2>
       <template v-if="can.run && runNow !== null">
@@ -102,7 +102,7 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
       <div v-else-if="trigger.hooks.address" class="flex min-w-0 flex-col gap-1.5">
         <p class="m-0 font-semibold">The address</p>
         <code class="block max-w-full whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [overflow-wrap:anywhere]">POST <span ref="addressBlock">{{ trigger.hooks.address }}</span></code>
-        <p class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p :class="wrapLineClass">
           <button type="button" :class="secondaryButton30Class" @click="copyAddress">{{ TOKEN.copyAddress }}</button>
           <span role="status" class="text-[13px]" :class="wrapClass">{{ addressSaid }}</span>
         </p>

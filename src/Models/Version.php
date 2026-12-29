@@ -22,6 +22,7 @@ use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Nodes\AgentNode;
+use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Sources;
@@ -135,9 +136,8 @@ class Version extends Model
         if (! is_array($base) || ($base['library'] ?? null) !== true) {
             return false;
         }
-        $source = $base['source'] ?? null;
 
-        return ! (is_string($source) && $source !== '');
+        return ! is_string($base['source'] ?? null) || $base['source'] === '';
     }
 
     /**
@@ -280,7 +280,7 @@ class Version extends Model
     /** @param  list<array<string, mixed>>  $nodes */
     private static function startsAtChat(array $nodes): bool
     {
-        return in_array('trigger.chat', array_column($nodes, 'type'), true);
+        return in_array(ChatTrigger::TYPE, array_column($nodes, 'type'), true);
     }
 
     /**

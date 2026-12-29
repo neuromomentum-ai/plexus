@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use NeuroMomentum\Plexus\Evaluation\Overruling;
@@ -15,6 +16,8 @@ use NeuroMomentum\Plexus\Support\RememberedTables;
  * One wait of a run at a node: what it waits for (`kind`, a WaitKind), until when (`due_at`), and once closed the
  * answer it was closed with (`answer`, a WaitAnswer) and by whom. A node that waits again in the same run makes a new
  * row, its `round` one more.
+ *
+ * @property ?CarbonInterface $due_at
  */
 class Wait extends Model
 {

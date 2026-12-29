@@ -720,7 +720,7 @@ class SchemaTest extends TestCase
         $source = file_get_contents($path);
         $mine = ['plexus_options', 'plexus_catalog_models', 'plexus_option_changes'];
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && ! in_array($name, $mine, true))->sort()->values()->all();
-        $this->assertCount(22, $others);
+        $this->assertCount(23, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -987,7 +987,7 @@ class SchemaTest extends TestCase
         $migration = require $path;
         $source = file_get_contents($path);
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_version_copies')->sort()->values()->all();
-        $this->assertCount(24, $others);
+        $this->assertCount(25, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 

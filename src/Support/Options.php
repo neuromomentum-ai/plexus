@@ -16,7 +16,10 @@ use Throwable;
 final class Options
 {
     /** The keys under config('plexus') that may be set here. */
-    public const OVERRIDABLE = ['max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd', 'retention_days', 'abandoned_minutes', 'digest.to', 'waits.to', 'waits.shown_characters'];
+    public const OVERRIDABLE = [
+        'max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd', 'retention_days', 'abandoned_minutes',
+        'digest.to', 'waits.to', 'waits.shown_characters', 'failures.to',
+    ];
 
     /** The minutes after which a run, or an evaluation, with no ending is abandoned when the setting is not a positive whole number. */
     public const int ABANDONED_MINUTES = 15;
@@ -46,8 +49,8 @@ final class Options
     }
 
     /**
-     * The addresses of an address setting (digest.to, waits.to) as get() reads it: a string parted by commas or a list of
-     * strings, each trimmed, the empty dropped. Any other value is none.
+     * The addresses of an address setting (digest.to, waits.to, failures.to) as get() reads it: a string parted by
+     * commas or a list of strings, each trimmed, the empty dropped. Any other value is none.
      *
      * @return list<string>
      */

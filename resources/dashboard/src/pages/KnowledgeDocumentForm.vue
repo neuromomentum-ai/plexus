@@ -12,7 +12,7 @@ import { borderOf } from '../components/fields/style'
 import { useKeptForm } from '../drafts/form'
 import { useSaveState } from '../saveState'
 import { focusDrawn, focusFirstProblem } from '../navigation'
-import { boxed, FILE_REFUSALS, type FileRefusal, readFile } from '../knowledge/files'
+import { ACCEPT, boxed, FILE_REFUSALS, type FileRefusal, readFile } from '../knowledge/files'
 import { basePageRoute } from '../knowledge/library'
 import {
   DOCUMENT,
@@ -367,7 +367,7 @@ function cancel(): void {
           ref="fileInput"
           type="file"
           hidden
-          accept=".txt,.md,text/plain,text/markdown"
+          :accept="ACCEPT"
           :aria-label="DOCUMENT.fill"
           tabindex="-1"
           @change="chosen"

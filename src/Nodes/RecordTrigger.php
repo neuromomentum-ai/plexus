@@ -12,6 +12,8 @@ use NeuroMomentum\Plexus\Triggers\Trigger;
 /** Starts a run at an event of a record an application registered. */
 class RecordTrigger extends TriggerNode
 {
+    public const string TYPE = 'trigger.record';
+
     /** The record events a trigger may listen to. */
     public const EVENTS = ['created', 'updated', 'deleted'];
 
@@ -19,7 +21,7 @@ class RecordTrigger extends TriggerNode
 
     public function type(): string
     {
-        return 'trigger.record';
+        return self::TYPE;
     }
 
     public function uses(array $config): array
@@ -58,8 +60,8 @@ class RecordTrigger extends TriggerNode
     {
         return [
             ['key' => 'record', 'label' => 'Record', 'kind' => 'choice', 'help' => 'One of the records your application registered in its code.', 'options' => 'records'],
-            ['key' => 'on', 'label' => 'Events', 'kind' => 'names', 'help' => 'At least one.', 'options' => ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted']],
-            ['key' => 'when', 'label' => 'Conditions', 'kind' => 'conditions', 'help' => 'At most ten, all of which must hold. With none, every event counts.'],
+            ['key' => 'on', 'label' => 'Events', 'kind' => 'names', 'help' => self::NAMES_HELP, 'options' => ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted']],
+            self::conditionsField('event'),
             ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events of one record within them make one run, with the fields of the latest. Left empty, each event makes a run.'],
         ];
     }

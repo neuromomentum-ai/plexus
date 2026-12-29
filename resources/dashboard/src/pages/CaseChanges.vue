@@ -16,7 +16,7 @@ import { queryPage, sentence } from '../plain'
 import { useFlowTitle } from '../flowTitle'
 import { useResource } from '../resource'
 import type { CaseBefore, CaseChangesPage, CasesAnswer, FlowShown } from '../types'
-import { cellClass, headingClass, sectionClass } from '../style'
+import { cellClass, headingClass, sectionClass, pageColumnClass } from '../style'
 
 /**
  * The changes of a flow's cases, at `/flows/:slug/case-changes`: every save, newest first, fifty to a page, with the
@@ -52,7 +52,7 @@ const changes = computed(() => (data.value?.data ?? []).map((one) => ({ id: one.
 </script>
 
 <template>
-  <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
+  <div :class="pageColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :section="{ route: 'cases', text: CASES.breadcrumb }" :current="CASES.historyBreadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CASES.historyHeading(name) }}</h1>

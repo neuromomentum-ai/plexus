@@ -29,7 +29,7 @@ import { usePoll } from '../poll'
 import { sentence } from '../plain'
 import { useResource } from '../resource'
 import type { CaseSummary, EvaluationDetail, PlayDetail } from '../types'
-import { subheadClass, headingClass, wrapClass } from '../style'
+import { subheadClass, headingClass, wrapClass, plainListOf, evaluationBoxClass } from '../style'
 
 const props = defineProps<{ id: string; result?: string }>()
 
@@ -513,7 +513,6 @@ const noPlay = computed(() =>
 
 // On a wide screen the panel stays in view beside a long table, and scrolls on its own when it is the taller.
 const panel = 'flex min-w-0 flex-[1_1_400px] flex-col gap-3.5 rounded-xl border-2 border-accent bg-surface px-[18px] pb-[18px] pt-3.5 @min-[1040px]/cases:max-w-[560px] lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto'
-const section = 'flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-[18px] pb-4 pt-3.5'
 const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 font-medium text-ink no-underline'
 </script>
 
@@ -571,7 +570,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
         </p>
 
         <div class="flex min-w-0 flex-[1_1_340px] flex-col gap-5 @min-[980px]/gate:max-w-[560px]">
-          <section :class="section">
+          <section :class="evaluationBoxClass">
             <h2 :class="headingClass">Against the active version</h2>
             <p v-if="words.empty" class="m-0 text-muted">{{ words.empty }}</p>
             <template v-else-if="words.compared">
@@ -597,7 +596,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
 
           <AgainstEvaluation :evaluation="evaluation" />
 
-          <section :class="section">
+          <section :class="evaluationBoxClass">
             <h2 :class="headingClass">What was played</h2>
             <dl class="m-0 flex flex-col gap-1.5">
               <div class="flex justify-between gap-3">
@@ -739,7 +738,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
                     <p v-else class="m-0 text-muted">{{ none }}</p>
                   </li>
                 </ol>
-                <ul v-if="beyond.length > 0" class="m-0 flex list-none flex-col gap-1 p-0">
+                <ul v-if="beyond.length > 0" :class="plainListOf('gap-1')">
                   <li v-for="run in beyond" :key="run.id">
                     <RouterLink :to="`/runs/${run.id}`" class="text-ink underline">{{ runWords(run) }}</RouterLink>
                   </li>

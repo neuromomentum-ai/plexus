@@ -48,7 +48,7 @@ import TriangleMark from './TriangleMark.vue'
 import TakenFields from './TakenFields.vue'
 import GuardOptions from './GuardOptions.vue'
 import AlsoStored from './fields/AlsoStored.vue'
-import { fieldsFrom } from './fields/inputFields'
+import { CHAT_TRIGGER, fieldsFrom } from './fields/inputFields'
 import { casesFrom } from '../values/cases'
 import { conditionsFrom } from '../values/conditions'
 import { labelClass } from './fields/style'
@@ -86,7 +86,7 @@ import {
 import { has, isObject, strings } from '../plain'
 import KeptTexts from './KeptTexts.vue'
 import WarnLine from './WarnLine.vue'
-import { noteCodeClass, wrapClass } from '../style'
+import { noteCodeClass, wrapClass, boldIconClass } from '../style'
 
 /**
  * A node's settings as a form: the node's problems, one field for each of its type's settings (a guard's options under
@@ -504,7 +504,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
   <div class="@container flex min-w-0 flex-col gap-4">
     <section v-if="problems.length > 0" :aria-labelledby="`${ids}-problems`" class="flex flex-col gap-1.5 rounded-lg border border-fail-line bg-fail-tint px-3 py-2.5">
       <h3 :id="`${ids}-problems`" class="m-0 flex items-center gap-1.5 text-[13px] font-semibold leading-[18px] text-fail-ink">
-        <TriangleMark :size="14" :drawing="14" split class="flex-none fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" />
+        <TriangleMark :size="14" :drawing="14" split :class="boldIconClass" />
         {{ count(problems.length, 'problem') }}
       </h3>
       <ul role="list" class="m-0 flex list-none flex-col gap-1 p-0 text-[13px] leading-[18px] text-fail-ink">
@@ -629,7 +629,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
             :node-id="node.id"
             :help="helpOf(field)"
             :changed="slots.get(field)!.line"
-            :chat="node.type === 'trigger.chat'"
+            :chat="node.type === CHAT_TRIGGER"
             :sentences="problems.filter((problem) => problem.startsWith(`${field.key} `) || problem.startsWith(`${field.key}.`))"
             @update="set(field, $event)"
             @invalid="flag(field.key, $event)"

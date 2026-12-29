@@ -15,4 +15,7 @@ final class Lengths
 
     /** The longest key a varchar(191) column keeps (a request's, a record's): 191 characters. */
     public const int KEY = 191;
+
+    /** The most characters of a text a mail holds where no setting says more: 2000. */
+    public const int MAILED = 2000;
 }

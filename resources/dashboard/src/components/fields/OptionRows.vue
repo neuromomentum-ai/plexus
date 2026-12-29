@@ -17,7 +17,7 @@ import { focusAfter, typedValue } from '../../navigation'
 import ErrorLine from '../ErrorLine.vue'
 import { heldFrom, heldText, provideRowPlaces, rowsWith, useUnsent } from './unsent'
 import WarnLine from '../WarnLine.vue'
-import { wrapClass } from '../../style'
+import { wrapClass, codeBlockClass } from '../../style'
 
 /**
  * The options of a guard or a check that no field describes, a row each, asked as one of four kinds, drawn again only from
@@ -245,7 +245,7 @@ const unsaidIn = computed(() => (props.described === true ? null : (sections.val
           </div>
           <div v-if="row.kind === null" class="flex min-w-0 flex-col gap-1">
             <span :id="`${rowId(row)}-value-label`" :class="labelClass">Value</span>
-            <pre :aria-labelledby="`${rowId(row)}-value-label`" :aria-describedby="describedOf(row) || undefined" class="m-0 w-full whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 font-mono text-[13px] leading-5">{{ prettyJson(row.value) }}</pre>
+            <pre :aria-labelledby="`${rowId(row)}-value-label`" :aria-describedby="describedOf(row) || undefined" :class="codeBlockClass">{{ prettyJson(row.value) }}</pre>
           </div>
           <NumberField
             v-else-if="row.kind === 'Number'"

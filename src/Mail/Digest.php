@@ -6,12 +6,13 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\Log;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Support\Lengths;
 
 /** One mail of the digest. Every value in it came from a run's input or a model, so the HTML view escapes all of it. */
 class Digest extends Mailable
 {
     /** The most characters of one text that the mail shows. */
-    public const CUT = 2000;
+    public const CUT = Lengths::MAILED;
 
     /** @param  Collection<int, Run>  $runs  with their flow loaded */
     public function __construct(private Collection $runs, private int $part = 1, private int $of = 1) {}
@@ -22,7 +23,7 @@ class Digest extends Mailable
 
         return $this->subject($subject)->view('plexus::digest', [
             'rows' => $this->runs->each(self::reportOddData(...))->map(fn (Run $run) => [
-                'time' => $run->started_at->copy()->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s T'),
+                'time' => LocalTime::of($run->started_at)->format('Y-m-d H:i:s T'),
                 'flow' => $run->flow->slug,
                 'flow_name' => $run->flow->name,
                 'input' => self::shown($run->input),
@@ -54,10 +55,8 @@ class Digest extends Mailable
             return '-';
         }
 
-        $length = mb_strlen($text);
+        [$shown, $cut] = Cut::at($text, self::CUT);
 
-        return $length <= self::CUT
-            ? $text
-            : mb_substr($text, 0, self::CUT).' [cut: '.self::CUT." of {$length} characters shown]";
+        return $shown.($cut === null ? '' : " [cut: {$cut['shown']} of {$cut['of']} characters shown]");
     }
 }

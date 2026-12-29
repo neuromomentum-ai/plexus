@@ -6,7 +6,11 @@ use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Nodes\MailTrigger;
+use NeuroMomentum\Plexus\Nodes\ManualTrigger;
+use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
+use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Json;
@@ -20,7 +24,7 @@ use NeuroMomentum\Plexus\Triggers\Trigger;
  */
 final class InputFields
 {
-    public const TRIGGERS = ['trigger.manual', 'trigger.chat', 'trigger.webhook', 'trigger.schedule'];
+    public const TRIGGERS = [ManualTrigger::TYPE, ChatTrigger::TYPE, WebhookTrigger::TYPE, ScheduleTrigger::TYPE];
 
     public const TYPES = ['string', 'number', 'integer', 'boolean', 'group'];
 
@@ -57,7 +61,7 @@ final class InputFields
             if (in_array($type, self::TRIGGERS, true)) {
                 $config = is_array($node['config'] ?? null) ? $node['config'] : [];
 
-                return self::read($config['input'] ?? null, $type === 'trigger.chat');
+                return self::read($config['input'] ?? null, $type === ChatTrigger::TYPE);
             }
         }
 

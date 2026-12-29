@@ -8,7 +8,9 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Finite;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\NewFlow;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\CallersResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\CaseResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\FenceResource;
@@ -25,6 +27,7 @@ use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
@@ -57,7 +60,7 @@ class FlowsController
         $flow = Flow::bySlug($slug);
 
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         // Each asked once: a host's resolver or gate may look something up, and one that throws is reported once.
@@ -87,7 +90,7 @@ class FlowsController
         $flow = Flow::bySlug($slug);
 
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         return ListParameters::paged($request, fn (int $page): array => $fences->page($flow, $page));
@@ -98,7 +101,7 @@ class FlowsController
         $flow = Flow::bySlug($slug);
 
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $versions = $flow->versions()->orderByDesc('number')->get();
@@ -128,7 +131,7 @@ class FlowsController
     {
         $flow = Flow::bySlug($slug);
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $read = $this->readGraphBody($request);
@@ -205,7 +208,7 @@ class FlowsController
      */
     public function import(Request $request, Plexus $plexus, Registry $registry): JsonResponse
     {
-        if (($notJson = $this->refuseUnlessJson($request)) !== null) {
+        if (($notJson = JsonBody::unlessJson($request)) !== null) {
             return $notJson;
         }
 
@@ -281,7 +284,7 @@ class FlowsController
         try {
             $version = PlexusConfig::db()->transaction(function () use ($body, $registry, $request) {
                 $flow = Flow::create(['slug' => $body->slug, 'name' => $body->name]);
-                $graph = ['schema' => 1, 'nodes' => [['id' => 'start', 'type' => 'trigger.chat']], 'edges' => []];
+                $graph = ['schema' => 1, 'nodes' => [['id' => 'start', 'type' => ChatTrigger::TYPE]], 'edges' => []];
                 $version = Version::draft($flow, Graph::fromArray($graph, $registry), [], null, Actor::of($request));
                 $this->arrange($version, ['start' => ['x' => 0, 'y' => 80]]);
 
@@ -352,10 +355,5 @@ class FlowsController
     {
         // An object whatever the ids are: a PHP array of the keys 0 and 1, or of none, would be encoded as a list.
         return response()->json(['message' => 'The graph has problems.', 'problems' => $graph, 'nodes' => (object) $nodes], 422);
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

@@ -1,6 +1,6 @@
 /** The classes the form's fields share, so that every control looks and sizes alike: as wide as its column, never wider. */
 
-import { wrapClass } from '../../style'
+import { plainListOf, wrapClass } from '../../style'
 
 /** The heading of a group of fields, the size of a field's label wherever it stands. */
 export const groupHeadingClass = 'text-[13px] font-medium leading-[18px] text-ink'
@@ -69,3 +69,18 @@ export const roomyNoteClass = `m-0 ${wrapClass}`
 
 /** The box of a group or an item. Narrower at the sides under 640 px, so an item's three buttons keep to one line inside two boxes at 375 px. */
 export const groupBoxClass = 'm-0 min-w-0 rounded-lg border border-solid border-line px-2 pb-3 pt-1 sm:px-3'
+
+/** The box of one row of a field's rows: a case, a class, a condition, a field of an input. */
+export const rowBoxClass = 'm-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1'
+/** The same, its parts one under another and a gap apart. */
+export const stackedRowBoxClass = 'm-0 flex min-w-0 flex-col gap-2 rounded-lg border border-solid border-line px-3 pb-3 pt-1'
+/** The legend of a row; of a row a person names, whose long name breaks; and of a row named in code. */
+export const rowLegendClass = 'max-w-full px-1 text-[13px] font-semibold leading-[18px] text-ink'
+export const rowNameLegendClass = `${rowLegendClass} [overflow-wrap:anywhere]`
+export const rowCodeLegendClass = 'max-w-full px-1 font-mono text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]'
+/** The label of a checkbox in a row, the checkbox before its words. */
+export const checkLabelClass = 'flex min-w-0 cursor-pointer items-start gap-2 py-0.5 text-[13px] font-medium leading-[18px] text-ink'
+/** The rows of a field as a reader sees them, in the form's size. */
+export const readRowsClass = `${plainListOf('gap-2')} text-[13px] leading-[18px]`
+/** A control and the buttons beside it; under 640 px one under another. */
+export const controlRowClass = 'flex min-w-0 flex-col items-stretch gap-1.5 sm:flex-row sm:items-center sm:gap-2'

@@ -5,7 +5,8 @@ import { barLabel, chainLine, FENCES, restingWords, spentOf, whenWho } from '../
 import { fenceSentences, limitTag, recentLine, tagShown } from '../fences/words'
 import type { FlowFences } from '../types'
 import { isObject, jsonOf, list } from '../plain'
-import { smallHeadingClass, headingClass, wrapClass } from '../style'
+import { smallHeadingClass, wrapClass, wayInClass, plainListOf } from '../style'
+import FlowBoxHead from './FlowBoxHead.vue'
 import SpentSum from './SpentSum.vue'
 import StrongLine from './StrongLine.vue'
 
@@ -66,16 +67,12 @@ const bars = computed(() => {
 
 <template>
   <section :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface px-[18px] py-4">
-    <div class="flex flex-wrap items-center gap-3">
-      <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1">
-        <h2 :id="headingId" :class="headingClass">{{ FENCES.heading }}</h2>
-        <p class="m-0 max-w-[80ch] text-muted">{{ lead }}</p>
-      </div>
+    <FlowBoxHead :heading-id="headingId" :heading="FENCES.heading" :line="lead" quiet>
       <!-- The way into the form, a filled button; under 640 px a row of its own, as wide as the box. -->
-      <RouterLink v-if="can" :to="{ name: 'fences', params: { slug } }" class="primary-action h-9 justify-center px-3.5 font-semibold max-sm:w-full">
+      <RouterLink v-if="can" :to="{ name: 'fences', params: { slug } }" :class="wayInClass">
         {{ FENCES.edit }}
       </RouterLink>
-    </div>
+    </FlowBoxHead>
 
     <!-- Settings that do not validate here: each fault in a line, and where they are set right. -->
     <div v-if="fences.problems.length > 0" class="flex min-w-0 flex-col gap-1 text-warn-ink">
@@ -171,7 +168,7 @@ const bars = computed(() => {
         <RouterLink :to="{ name: 'settings-changes', params: { slug } }" class="text-ink underline">{{ FENCES.all }}</RouterLink>
       </div>
       <p v-if="fences.changes.length === 0" class="m-0 text-muted">{{ FENCES.noChange }}</p>
-      <ul v-else :aria-labelledby="lastId" role="list" class="m-0 flex list-none flex-col gap-1.5 p-0">
+      <ul v-else :aria-labelledby="lastId" role="list" :class="plainListOf('gap-1.5')">
         <li v-for="change in fences.changes" :key="change.id" :class="wrapClass">
           <span class="text-muted">{{ whenWho(change) }}</span> {{ recentLine(change, currency) }}
         </li>

@@ -6,11 +6,13 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\CaseWriting;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\PageStamp;
 use NeuroMomentum\Plexus\Dashboard\Resources\CaseChanges;
 use NeuroMomentum\Plexus\Dashboard\Resources\CaseResource;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Exceptions\CheckThrew;
+use NeuroMomentum\Plexus\Http\FlowBody;
 use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
@@ -47,7 +49,7 @@ class CasesController
                 }
                 $found = $flow->caseChanges()->whereKey($id)->first();
 
-                return $found === null ? $this->missing() : response()->json($history->before($found));
+                return $found === null ? NotFound::answer() : response()->json($history->before($found));
             }
 
             return ListParameters::paged($request, fn (int $page): array => $history->page($flow, $page));
@@ -156,7 +158,7 @@ class CasesController
 
         $flow = Flow::bySlug($slug);
 
-        return $flow === null ? $this->missing() : $read($flow, $may);
+        return $flow === null ? NotFound::answer() : $read($flow, $may);
     }
 
     /**
@@ -167,15 +169,11 @@ class CasesController
      */
     private function written(Request $request, string $slug, string $unsound, \Closure $write): JsonResponse
     {
-        $flow = Flow::bySlug($slug);
-        if ($flow === null) {
-            return $this->missing();
+        $read = FlowBody::read($request, $slug);
+        if ($read instanceof JsonResponse) {
+            return $read;
         }
-
-        $body = JsonBody::object($request);
-        if ($body instanceof JsonResponse) {
-            return $body;
-        }
+        ['flow' => $flow, 'body' => $body] = $read;
 
         $stamp = $body['stamp'] ?? null;
         if (! array_key_exists('stamp', $body) || ($stamp !== null && ! PageStamp::reads($stamp))) {
@@ -185,10 +183,5 @@ class CasesController
         [$status, $answer] = $write($flow, $body, $stamp);
 
         return response()->json($answer, $status);
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

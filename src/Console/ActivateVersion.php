@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Console;
 use Illuminate\Console\Command;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
+use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
@@ -25,6 +26,7 @@ class ActivateVersion extends Command
             return self::FAILURE;
         }
 
+        /** @var ?Version $version */
         $version = $flow->versions()->where('number', (int) $this->argument('version'))->first();
         if ($version === null) {
             $this->error("The flow {$flow->slug} has no version {$this->argument('version')}.");
@@ -52,10 +54,9 @@ class ActivateVersion extends Command
 
         $this->reconciled($version);
 
-        // Said, not refused: cases are in no hash, so whether a pass on the old set still counts is the person's call.
-        $played = $version->evaluation['cases_hash'] ?? null;
-        if ($played !== null && $played !== $flow->fresh()->cases_hash) {
-            $this->line('The flow\'s case set has been replaced since the evaluation that passed this version.');
+        $replaced = Evaluation::replacedSetLine($version, $flow->fresh()?->cases_hash);
+        if ($replaced !== null) {
+            $this->line($replaced);
         }
 
         $this->line("{$flow->slug} version {$version->number} is active.");

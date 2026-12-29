@@ -6,7 +6,7 @@ import { againstHeading, againstNotes, comparable, countedOverruled, legendOf, o
 import { EVALUATION_STATUS } from '../evaluations/names'
 import { useResource } from '../resource'
 import type { EvaluationComparison, EvaluationDetail } from '../types'
-import { subheadClass, headingClass } from '../style'
+import { subheadClass, headingClass, evaluationBoxClass } from '../style'
 import ReadingMark from './ReadingMark.vue'
 
 /**
@@ -145,7 +145,7 @@ const tones = { heading: 'm-0 font-semibold break-words', muted: 'm-0 text-muted
     ref="panel"
     :aria-labelledby="`${ids}-heading`"
     :style="held > 0 ? { minHeight: `${held}px` } : undefined"
-    class="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-[18px] pb-4 pt-3.5"
+    :class="evaluationBoxClass"
   >
     <h2 :id="`${ids}-heading`" :class="headingClass">Against another evaluation</h2>
 

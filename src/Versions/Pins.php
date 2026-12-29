@@ -10,6 +10,7 @@ use NeuroMomentum\Plexus\Graph\Returns;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
@@ -60,7 +61,7 @@ final class Pins
     {
         $calls = [];
         foreach (Graph::stored($graph) as ['id' => $id, 'type' => $type, 'config' => $config]) {
-            if ($type === 'subflow') {
+            if ($type === SubflowNode::TYPE) {
                 $calls[] = ['node' => $id, 'flow' => is_string($config['flow'] ?? null) ? $config['flow'] : null, 'input' => $config['input'] ?? []];
             }
         }

@@ -60,7 +60,7 @@ final class RunContext
 
     /**
      * Writes a dot path, making the levels on the way; a node keeps its own state under `visits`, `feedback`, `asked`,
-     * `loaded`, `noes` and `calls`, and the interpreter counts the waits of each node under `waits`.
+     * `loaded`, `noes` and `calls`, and waited() counts the waits of each node under `waits`.
      */
     public function set(string $path, mixed $value): void
     {
@@ -72,6 +72,15 @@ final class RunContext
             $target = &$target[$segment];
         }
         $target = $value;
+    }
+
+    /** Counts one more wait of the node and answers its round: how many times it has waited in this run. */
+    public function waited(string $node): int
+    {
+        $round = (int) $this->get("waits.{$node}", 0) + 1;
+        $this->set("waits.{$node}", $round);
+
+        return $round;
     }
 
     public function forget(string $path): void

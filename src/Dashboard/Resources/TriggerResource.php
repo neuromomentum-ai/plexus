@@ -16,6 +16,14 @@ use NeuroMomentum\Plexus\Models\HookToken;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\ChatTrigger;
+use NeuroMomentum\Plexus\Nodes\EventTrigger;
+use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\MailTrigger;
+use NeuroMomentum\Plexus\Nodes\ManualTrigger;
+use NeuroMomentum\Plexus\Nodes\RecordTrigger;
+use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
+use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\NextTimes;
 use NeuroMomentum\Plexus\Queued\Schedules;
@@ -40,9 +48,13 @@ final class TriggerResource
     private const QUOTED = 64;
 
     private const BY = [
-        'trigger.chat' => 'a chat', 'trigger.manual' => 'hand', 'trigger.schedule' => 'a schedule',
-        'trigger.record' => "a record's event", 'trigger.event' => 'an event', 'trigger.flow' => "the end of a flow's run",
-        'trigger.mail' => 'a mail',
+        ChatTrigger::TYPE => StartedBy::WORDS[StartedBy::CHAT],
+        ManualTrigger::TYPE => StartedBy::WORDS[StartedBy::MANUAL],
+        ScheduleTrigger::TYPE => StartedBy::WORDS[StartedBy::SCHEDULE],
+        RecordTrigger::TYPE => StartedBy::WORDS[StartedBy::RECORD],
+        EventTrigger::TYPE => StartedBy::WORDS[StartedBy::EVENT],
+        FlowTrigger::TYPE => StartedBy::WORDS[StartedBy::FLOW],
+        MailTrigger::TYPE => StartedBy::WORDS[StartedBy::MAIL],
     ];
 
     public function __construct(
@@ -420,7 +432,7 @@ final class TriggerResource
     {
         $sentence = $this->timesAsleep($kind, $number, $times);
         $asleep = $sentence === null ? [] : [$sentence];
-        if ($tokens > 0 && $kind !== 'trigger.webhook') {
+        if ($tokens > 0 && $kind !== WebhookTrigger::TYPE) {
             $asleep[] = 'This flow holds '.$tokens.($tokens === 1 ? ' token' : ' tokens').', and its address answers nobody: '
                 .$this->why($kind, $number);
         }
@@ -454,7 +466,7 @@ final class TriggerResource
     {
         return match (true) {
             $kind === Schedules::TRIGGER => $this->scheduleQueue(),
-            $kind === 'trigger.webhook' => Worker::works(RunQueued::class) ? null : 'The address cannot start a run on this host: its queue would play the run inside the request.',
+            $kind === WebhookTrigger::TYPE => Worker::works(RunQueued::class) ? null : 'The address cannot start a run on this host: its queue would play the run inside the request.',
             isset(Trigger::KINDS[$kind ?? '']) => Mode::noRuns(Trigger::KINDS[$kind]['word']),
             default => null,
         };

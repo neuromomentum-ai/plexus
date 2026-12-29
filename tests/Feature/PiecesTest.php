@@ -654,6 +654,17 @@ class PiecesTest extends TestCase
         $this->assertSame(['last.text' => Pieces::UNSAID], $first['states']['start']);
     }
 
+    // Fails without: an edge that names no port left out of the walk back from a step, as Graph::storedEdges() does.
+    public function test_an_edge_with_no_port_leads_nowhere(): void
+    {
+        $reading = fn (array ...$edges) => $this->pieces(
+            [$this->manual(), $this->agent('sort'), $this->reader(['last.text'])],
+            $edges,
+        )['states'];
+
+        $this->assertSame($reading(), $reading(['from' => 'sort', 'to' => 'end']));
+    }
+
     // Fails without: the paths of a run's other parts, and of any other first part, not said.
     public function test_a_path_of_any_other_first_part_is_not_said()
     {

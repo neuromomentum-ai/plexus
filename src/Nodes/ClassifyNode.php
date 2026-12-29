@@ -118,9 +118,9 @@ class ClassifyNode extends Node
             ['key' => 'input', 'label' => 'Input', 'kind' => 'long_text', 'help' => 'The message to classify, a template that is {{ input.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_INPUT],
             ['key' => 'instructions', 'label' => 'Instructions', 'kind' => 'long_text', 'help' => 'Your own instructions, placed before the ones Plexus writes from the classes.'],
             ...ModelFields::form(),
-            ['key' => 'knowledge', 'label' => 'Knowledge', 'kind' => 'names', 'help' => 'Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library\'s others. A base of the library is copied into the version when it is saved, and left out again when no node names it.', 'options' => 'knowledge'],
+            ModelFields::knowledgeField(),
             ['key' => 'history', 'label' => 'History', 'kind' => 'choice', 'help' => 'None for no history, thread for every message of the run\'s thread, or a registered history builder; none when left empty.', 'options' => 'histories', 'also' => ['none' => 'None']],
-            ['key' => 'stops', 'label' => 'Leave by a port of its own when', 'kind' => 'names', 'help' => 'The ports a refusal and a reply cut short at the token limit leave by, each listed.', 'options' => ['refused' => 'the model refuses', 'cut' => 'the reply is cut short']],
+            ModelFields::stopsField(),
         ];
     }
 

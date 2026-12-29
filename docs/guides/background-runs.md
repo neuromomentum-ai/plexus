@@ -1,6 +1,6 @@
 # Background runs
 
-This page describes how a flow runs in the background: `Plexus::queue()` and the queued run it stores, the console command that asks for one, and the queue worker that plays that run and the evaluations started in the dashboard. It is for the developer who deploys an application that uses Plexus.
+This page describes how a flow runs in the background: `Plexus::queue()` and the queued run it stores, the console command that asks for one, the mail when a run fails, and the queue worker that plays that run and the evaluations started in the dashboard. It is for the developer who deploys an application that uses Plexus.
 
 ## Running a flow in the background
 
@@ -94,8 +94,44 @@ The job is `NeuroMomentum\Plexus\Jobs\ResumeRun`, with one try, on the connectio
 
 **From the console.** `php artisan plexus:run <flow> --queue` asks for a queued run of the flow's active version, with the input `['text' => <input>]`, and prints its id (with `--json`, a JSON object holding `id` and `status`). It takes no version number: a queued run plays the active version, and giving one fails with "A queued run plays the active version: give no version with --queue." A run a fence refuses prints `The run was refused (<reason>)` and the words the settings give, stores nothing and fails. An input that does not fit the fields the flow's trigger names prints `The input does not fit what the flow takes.` with its problems, stores nothing and fails. The command gives a text alone, so a flow that requires another field cannot be asked for from it. With a driver that plays at once, the run has ended when the id is printed.
 
-What it does not do: it asks for no run on a thread, does not try a run again by itself (a job has one try, and a run that failed stays failed until somebody sends it on), does not start or watch a worker, and does not tell anyone that a run ended except through the event.
+What it does not do: it asks for no run on a thread, does not try a run again by itself (a job has one try, and a run that failed stays failed until somebody sends it on), does not start or watch a worker, and tells nobody that a run ended except through the event and, for a run that failed, by the mail below.
 
+### A mail when a run fails
+
+Plexus mails the addresses of `failures.to` when a run that nobody was watching fails. Set them with `PLEXUS_FAILURES_TO` in the environment, one address or several with commas between them, or on the [Settings](settings.md) page, whose value is used instead. While there is no address, nobody is mailed. The mail needs the migration `2026_12_30_000001_create_plexus_failure_mails` (see [Installing](../reference/installation.md#installing)).
+
+**Which runs are mailed.** A run that ended `failed` is mailed when it was asked for in one of these ways:
+
+- By a schedule, a webhook, a record, an event, the end of a flow's run or a mail. Its `triggered_by` is then `schedule`, `webhook`, `record`, `event`, `flow` or `mail`.
+- By your application's code with `Plexus::queue()`, or on the console with `php artisan plexus:run <flow> --queue`.
+
+A run that failed after it waited is mailed too, whoever started it, so a run of `Plexus::run()` and one started with "Run now" are among them (see [Waiting for a person or a time](waiting.md)). By then the call has returned a run that waits, and the person may have left the page.
+
+A run that another flow called (`subflow`) is mailed when the run at the top of the calls was asked for in one of these ways or has waited. When a called run fails and the run that called it then fails too, each is mailed as a run of its own flow.
+
+A chat turn and a run of an evaluation are never mailed, since someone is there to see them fail. A run started with "Run now" and a run of `Plexus::run()` are not mailed when they fail without having waited: the person sees the failure on the page, and the call hands your code the failed run. No mail goes out for a refused run, for a run that a person stopped, or for a run that went on by the port `error` and ended `done`. A mailed run that is sent on and fails again counts as a new failure.
+
+**One mail an hour for each flow.** The first failure of a flow is mailed at once. The runs of the flow that fail in the hour after that mail are held, and one mail lists them when the hour has ended. The next failure after the hour is mailed at once again. The hour is not a setting.
+
+`php artisan plexus:schedule` sends the mail of the held runs, so a host with an address in `failures.to` runs `plexus:schedule` every minute even when it has no schedule (see [Housekeeping](../reference/housekeeping.md)). On a host that does not run it, the held runs are mailed when a run of the same flow next fails after the hour, and stay unmailed if none does. A held run that is no longer failed by then, since it was sent on, is left out, and no mail goes out when none is left.
+
+A run that fails while `failures.to` is empty is not noted, so it is not mailed later either. Runs that were held before the address was taken away stay held, and the first `plexus:schedule` after an address is set again mails them.
+
+**What the mails hold.** The mail of one run has a subject such as `Run failed: Morning news, at the step answer`, or `Run failed again:` for a run that had failed before and was sent on. It gives the flow's name, when the run failed, the step, the failure, how many times the step was tried when that is more than once, what started the run, the run's id and its error. For a run started with "Run now" it says who pressed the button, by the name `Plexus::actor()` gives. Where your application registers no such name, that is the email, name or key of the signed-in user. When nobody is named, the mail says only that "Run now" started the run. The mail of the held runs has a subject such as `3 more runs of Morning news failed`. It is a table of the run, the step, the failure and the time of each, with at most `digest.per_mail` rows, and holds no error. Both have a plain-text part.
+
+The error may hold personal data, such as what a provider or a tool of yours answered, so give `failures.to` only the addresses of people who may read it. With `plexus.redact_steps` on, the error is masked first, and a mail whose error could not be masked goes out without it. It is cut at 2,000 characters, and a sentence under it says how many are shown.
+
+A button opens the run's page, or the flow's failed runs on the Runs page. Where the run can go on, the mail says `Nothing in this mail sends the run on. You press "Go on" on its page.` (see [A run that goes on](dashboard.md#a-run-that-goes-on)). The link's host is found as it is for the mail about a wait (see [Telling someone](waiting.md#telling-someone)). With the dashboard turned off, the mail says `This application's Plexus dashboard is off, so this mail has no link.`
+
+**When it is sent.** The mail goes out after the write that ended the run is committed, in the process that made it: a worker, a command or a request. Where `RunEnded` is raised for the run, the event comes first. If a listener sends the run on at once, the run is no longer failed when its mail would go, so that failure is not mailed.
+
+A job that plays a run also plays the runs it calls. The mails about the called runs go out when the job has played its run to the end or to a wait, and has raised `RunEnded` if the run ended. The time they take does not count towards the run's time limit. When the queue stops a job at its timeout while the run is still being played, they are sent before the worker is killed. A worker killed at any other moment loses the mails it has not sent, the one about its own run too.
+
+A slow mail server still holds the process, so give your mailer a short `timeout`. A mail that cannot be sent is reported to your exception handler and is not tried again, and the run stays as it ended. A run that no job came for, or whose process died, has not failed until something closes it. Most often that is `plexus:prune`, so its mail can come as late as the next prune. A called run whose process died is not mailed, unless it had waited or been sent on before; the run at the top of the calls is.
+
+**A look of your own.** To change how the mails look, put a file of your own in place of the package's: `resources/views/vendor/plexus/failed.blade.php` for the mail of one run and `resources/views/vendor/plexus/failures.blade.php` for that of the held runs, with their plain-text parts `resources/views/vendor/plexus/failed_text.blade.php` and `resources/views/vendor/plexus/failures_text.blade.php`. Begin each as a copy of the package's file of that name under `vendor/neuromomentum/plexus/resources/views/`, since `php artisan vendor:publish --tag=plexus-views` copies the digest's view alone. An HTML view of your own has to escape what it shows, since the error came from a run.
+
+To tell people some other way, or of runs this mail leaves out, listen to `RunEnded` as above.
 
 ### A failed run goes on
 

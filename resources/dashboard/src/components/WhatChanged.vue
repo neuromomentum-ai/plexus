@@ -10,7 +10,7 @@ import { apart, componentLine, documentLine, formStatus, mapLine, marked, pair, 
 import ChangedValues from './ChangedValues.vue'
 import GraphMap from './GraphMap.vue'
 import PageState from './PageState.vue'
-import { subheadClass } from '../style'
+import { subheadClass, plainListOf } from '../style'
 
 /** `scrolls`: the panel scrolls on its own (on a wide screen), so it is a tab stop a keyboard can scroll it by. */
 const props = defineProps<{ slug: string; versions: ListedVersion[]; scrolls: boolean }>()
@@ -146,7 +146,7 @@ function openCanvas(number: number): void {
 const ids = useId()
 
 const control = 'h-8 rounded-lg border border-line-strong bg-surface px-2 text-ink'
-const list = 'm-0 flex list-none flex-col gap-1 p-0'
+const list = plainListOf('gap-1')
 </script>
 
 <template>
@@ -246,7 +246,7 @@ const list = 'm-0 flex list-none flex-col gap-1 p-0'
         <!-- Each skill whose held copy differs, a line each; a changed text is shown as a changed prompt is, both sides. -->
         <div v-if="skillChanges.length > 0" class="flex flex-col gap-1.5">
           <h3 :id="`${ids}-skills`" :class="subheadClass">Skills</h3>
-          <ul role="list" :aria-labelledby="`${ids}-skills`" class="m-0 flex list-none flex-col gap-2 p-0">
+          <ul role="list" :aria-labelledby="`${ids}-skills`" :class="plainListOf('gap-2')">
             <li v-for="skill in skillChanges" :key="skill.name" class="flex min-w-0 flex-col gap-2">
               <p class="m-0 break-words">{{ skillLine(skill) }}</p>
               <div v-if="skill.before !== null && skill.after !== null" class="overflow-hidden rounded-[10px] border border-line">

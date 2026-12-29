@@ -18,6 +18,7 @@ use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
+use NeuroMomentum\Plexus\Models\FailureMail;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Message;
@@ -29,6 +30,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
+use NeuroMomentum\Plexus\Tests\Support\WithoutFailureMailsMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutQueuedMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutThreadEntriesMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -38,6 +40,7 @@ class PruneTest extends TestCase
 {
     use RefreshDatabase;
     use WithoutChainMigration;
+    use WithoutFailureMailsMigration;
     use WithoutQueuedMigration;
     use WithoutThreadEntriesMigration;
 
@@ -1360,5 +1363,37 @@ class PruneTest extends TestCase
 
         $this->assertTrue($sent);
         $this->assertSame([1, 1, 1, 1], [Run::count(), Step::count(), Halt::count(), Message::count()]);
+    }
+
+    // Fails without: FailureMail::forget() asked by plexus:prune, whatever the retention, and only where its table is
+    public function test_the_failure_mails_row_of_a_flow_that_is_gone_is_removed(): void
+    {
+        config(['plexus.retention_days' => null]);
+        $gone = $this->version->flow_id + 1;
+        FailureMail::query()->insert([['flow_id' => $this->version->flow_id], ['flow_id' => $gone]]);
+
+        $this->artisan('plexus:prune')->assertExitCode(0);
+
+        $this->assertSame([$this->version->flow_id], FailureMail::query()->pluck('flow_id')->all());
+        $this->withoutFailureMailsMigration(fn () => $this->artisan('plexus:prune')->assertExitCode(0)->run());
+    }
+
+    // Fails without: what FailureMail::forget() throws caught by plexus:prune
+    public function test_a_failure_mails_table_that_cannot_be_read_keeps_no_run_from_being_deleted(): void
+    {
+        config(['plexus.retention_days' => 30, 'plexus.failures.to' => null]);
+        Exceptions::fake();
+        $this->app->instance(FailureMail::MIGRATED, true);
+        $old = $this->ran('done', now()->subDays(31));
+        // Thrown before the statement is sent: one that fails on Postgres would end the test's own transaction.
+        $gone = new \PDOException('no such table: plexus_failure_mails');
+        DB::connection()->beforeExecuting(
+            fn (string $sql) => str_contains($sql, 'plexus_failure_mails') ? throw $gone : null,
+        );
+
+        $this->artisan('plexus:prune')->assertExitCode(0);
+
+        $this->assertNull(Run::find($old->getKey()));
+        $this->assertSame([$gone], Exceptions::reported());
     }
 }

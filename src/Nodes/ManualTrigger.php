@@ -4,8 +4,10 @@ namespace NeuroMomentum\Plexus\Nodes;
 
 class ManualTrigger extends InputTrigger
 {
+    public const string TYPE = 'trigger.manual';
+
     public function type(): string
     {
-        return 'trigger.manual';
+        return self::TYPE;
     }
 }

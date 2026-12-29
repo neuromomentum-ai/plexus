@@ -11,6 +11,7 @@ import { removedAt } from '../plain'
 import { focusAfter } from '../navigation'
 import { reportInvalid } from './fields/faults'
 import { ariaDescribedBy } from './fields/ids'
+import { foldingRowClass } from '../style'
 
 /**
  * The steps a run took, a row each: the node, and the port it left by where the node has ports. A step whose node has
@@ -59,7 +60,7 @@ reportInvalid(() => waiting.value.length > 0, (invalid) => emit('invalid', inval
 <template>
   <div class="flex min-w-0 flex-col gap-2">
     <div v-for="(step, at) in steps" :key="at" role="group" :aria-label="`Step ${at + 1}`" class="flex min-w-0 flex-col gap-1">
-      <div class="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+      <div :class="foldingRowClass">
         <div class="min-w-0 sm:w-[140px] sm:flex-none">
           <NodeSelect
             :id="`${id}-${at}-node`"

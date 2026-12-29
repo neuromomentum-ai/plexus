@@ -22,11 +22,13 @@ use NeuroMomentum\Plexus\Versions\Pins;
  */
 class SubflowNode extends Node implements Waits
 {
+    public const string TYPE = 'subflow';
+
     public function __construct(private readonly Registry $registry) {}
 
     public function type(): string
     {
-        return 'subflow';
+        return self::TYPE;
     }
 
     public function canFail(): bool
@@ -141,7 +143,7 @@ class SubflowNode extends Node implements Waits
         $row = Trigger::KINDS[$taken['trigger'] ?? ''] ?? null;
         $source = $row === null || $taken['source'] === null ? [] : [$row['key'] => $taken['source']];
         // A chat flow that names fields takes its own text though it is empty.
-        $kept = $taken['trigger'] === 'trigger.chat' && $taken['fields'] !== null ? 'text' : null;
+        $kept = $taken['trigger'] === ChatTrigger::TYPE && $taken['fields'] !== null ? 'text' : null;
 
         return $source + self::built($entries, '', $this->types($taken, $row['word'] ?? null, $source), $kept, $context);
     }

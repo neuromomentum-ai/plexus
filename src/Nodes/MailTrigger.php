@@ -13,6 +13,8 @@ use NeuroMomentum\Plexus\Triggers\Trigger;
 /** Starts a run when an application hands over a mail for a mailbox it registered. */
 class MailTrigger extends TriggerNode
 {
+    public const string TYPE = 'trigger.mail';
+
     /** The texts a mail holds, under `fields`. */
     public const FIELDS = ['from', 'to', 'subject', 'text'];
 
@@ -26,7 +28,7 @@ class MailTrigger extends TriggerNode
 
     public function type(): string
     {
-        return 'trigger.mail';
+        return self::TYPE;
     }
 
     public function uses(array $config): array
@@ -51,7 +53,7 @@ class MailTrigger extends TriggerNode
     {
         return [
             ['key' => 'mailbox', 'label' => 'Mailbox', 'kind' => 'choice', 'help' => 'One of the mailboxes your application registered in its code.', 'options' => 'mailboxes'],
-            ['key' => 'when', 'label' => 'Conditions', 'kind' => 'conditions', 'help' => 'At most ten, all of which must hold. With none, every mail counts.'],
+            self::conditionsField('mail'),
         ];
     }
 

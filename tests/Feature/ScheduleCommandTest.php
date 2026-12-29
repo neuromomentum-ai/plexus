@@ -10,9 +10,12 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
+use NeuroMomentum\Plexus\Mail\FailuresMail;
+use NeuroMomentum\Plexus\Models\FailureMail;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
@@ -21,11 +24,14 @@ use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\Schedules;
+use NeuroMomentum\Plexus\Support\Options;
+use NeuroMomentum\Plexus\Tests\Support\FailingTransport;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
+use NeuroMomentum\Plexus\Tests\Support\WithoutFailureMailsMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutWaitsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -37,6 +43,7 @@ class ScheduleCommandTest extends TestCase
     use ScheduledFlow;
     use TakesInput;
     use WithoutChainMigration;
+    use WithoutFailureMailsMigration;
     use WithoutWaitsMigration;
 
     /** The stored graph's trigger node, `start`, made another type, written past the model. */
@@ -111,10 +118,12 @@ class ScheduleCommandTest extends TestCase
         $before = Flow::query()->orderBy('id')->get()->map->getAttributes()->all();
         // A host that has seen the tables: the cache remembers them. Each tick is a process of its own, so what each
         // migrated() answered is forgotten before each, and the cache is read again (with the `database` cache store,
-        // three selects on `cache` a tick more; the suite's `array` store asks no statement).
+        // five selects on `cache` a tick more; the suite's `array` store asks no statement).
         Wait::migrated();
         Tick::migrated();
         Listener::migrated();
+        FailureMail::migrated();
+        $this->app->make(Options::class)->get('failures.to');
         $statements = [];
         DB::listen(function (QueryExecuted $query) use (&$statements) {
             $statements[] = strtolower($query->sql);
@@ -124,13 +133,16 @@ class ScheduleCommandTest extends TestCase
             $this->app->forgetInstance(Wait::MIGRATED);
             $this->app->forgetInstance(Tick::MIGRATED);
             $this->app->forgetInstance(Listener::MIGRATED);
+            $this->app->forgetInstance(FailureMail::MIGRATED);
+            $this->app->forgetInstance(Options::class);
             $this->assertSame([0, ['No schedule was due.']], $this->tick($instant));
         }
 
         $flows = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_flows'));
         $waits = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_waits'));
         $ticks = array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_ticks'));
-        $this->assertCount(12, $statements, 'Four statements a tick.');
+        $this->assertCount(15, $statements, 'Five statements a tick, the last the settings that hold failures.to.');
+        $this->assertSame([], array_filter($statements, fn (string $sql) => str_contains($sql, 'plexus_failure_mails')), 'With no address the held mails are not asked for.');
         $this->assertCount(3, $ticks, 'One statement of the ticks a tick, the write.');
         $this->assertCount(3, $flows, 'One statement of the flows a tick.');
         $this->assertCount(3, $waits, 'One statement of the waits a tick.');
@@ -724,5 +736,81 @@ class ScheduleCommandTest extends TestCase
 
         $this->assertSame([], $asked);
         Exceptions::assertNothingReported();
+    }
+
+    /** Two runs of a flow that failed at 08:00, the second of them held for the mail of the hour. */
+    private function twoFailures(): void
+    {
+        config(['plexus.failures.to' => 'editor@example.com']);
+        $flow = $this->scheduled([]);
+        $at = Carbon::parse('2026-12-13 08:00:00');
+        foreach ([1, 2] as $turn) {
+            $run = Run::create([
+                'flow_id' => $flow->getKey(), 'version_id' => $flow->active_version_id, 'triggered_by' => 'schedule',
+                'status' => 'failed', 'failure' => 'node', 'input' => [], 'started_at' => $at, 'finished_at' => $at,
+            ]);
+            FailureMail::note($flow->getKey(), $run->getKey(), $at, $at);
+        }
+    }
+
+    // Fails without: the sweep of the held mails, and its line where one was sent
+    public function test_the_tick_sends_the_mail_of_an_hour_that_has_ended_and_says_so(): void
+    {
+        Mail::fake();
+        $this->twoFailures();
+
+        $this->assertSame([0, ['No schedule was due.']], $this->tick('2026-12-13 08:59:59'));
+        $this->assertSame(
+            [0, ['No schedule was due.', 'Sent 1 mail(s) of failures held for an hour.']],
+            $this->tick('2026-12-13 09:00:00'),
+        );
+        $this->assertSame([0, ['No schedule was due.']], $this->tick('2026-12-13 09:01:00'));
+        Mail::assertSentCount(1);
+        Mail::assertSent(FailuresMail::class);
+    }
+
+    // Fails without: the sweep's fault said once and failing the tick
+    public function test_a_held_mail_that_cannot_be_sent_is_said_and_fails_the_tick(): void
+    {
+        Exceptions::fake();
+        $this->twoFailures();
+        $this->app->make('mail.manager')->extend('failing', fn () => new FailingTransport(failOn: 1));
+        config(['mail.default' => 'failing', 'mail.mailers.failing' => ['transport' => 'failing']]);
+
+        $this->assertSame([1, [
+            'No schedule was due.',
+            'The held mails of failures could not be sent: RuntimeException: The mail server is down.',
+        ]], $this->tick('2026-12-13 09:00:00'));
+        Exceptions::assertReportedCount(1);
+    }
+
+    // Fails without: the sweep of the held mails in a try of its own, and what it threw reported
+    public function test_held_mails_that_cannot_be_read_are_reported_said_and_fail_the_tick(): void
+    {
+        Exceptions::fake();
+        config(['plexus.failures.to' => 'editor@example.com']);
+        FailureMail::migrated();
+        DB::beforeExecuting(function (string $sql) {
+            if (str_contains($sql, 'plexus_failure_mails')) {
+                throw new \RuntimeException('The database went away.');
+            }
+        });
+
+        $this->assertSame([1, [
+            'No schedule was due.',
+            'The held mails of failures could not be sent: RuntimeException: The database went away.',
+        ]], $this->tick());
+        Exceptions::assertReportedCount(1);
+    }
+
+    // Fails without: FailureMail::migrated() asked before the held mails are
+    public function test_the_tick_does_as_before_on_a_host_that_has_not_run_the_failure_mails_migration(): void
+    {
+        config(['plexus.failures.to' => 'editor@example.com']);
+
+        $this->assertSame(
+            [0, ['No schedule was due.']],
+            $this->withoutFailureMailsMigration(fn () => $this->tick()),
+        );
     }
 }

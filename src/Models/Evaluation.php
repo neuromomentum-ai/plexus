@@ -377,6 +377,19 @@ class Evaluation extends Model
     }
 
     /**
+     * The sentence an activation says when the version's evaluation played another case set than the one of $casesHash.
+     * Said and never refused: cases are in no hash, so whether a pass on the old set still counts is the person's call.
+     */
+    public static function replacedSetLine(Version $version, ?string $casesHash): ?string
+    {
+        $played = data_get($version->evaluation, 'cases_hash');
+
+        return $played === null || $played === $casesHash
+            ? null
+            : 'The flow\'s case set has been replaced since the evaluation that passed this version.';
+    }
+
+    /**
      * The sentence an activation says when the evaluation its pass rests on passed with plays overruled: how many and
      * by whom, the names in the order first met and each once; null with no overrule. An imported evaluation says the
      * overrules were made elsewhere. Null too unless the evaluation is passed now, as the line says it passed.

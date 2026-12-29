@@ -5,7 +5,7 @@ import { keepsFocus, ROW } from '../rows'
 import type { Gate } from '../types'
 import GateBar from './GateBar.vue'
 import GateResult from './GateResult.vue'
-import { captionClass, monoNameClass, wrapClass } from '../style'
+import { captionClass, monoNameClass, wrapClass, ruledRowClass } from '../style'
 
 const props = defineProps<{ gate: Gate }>()
 
@@ -97,7 +97,7 @@ const cell = 'px-2 py-[9px]'
         </li>
       </ul>
     </div>
-    <div v-if="counts.length > 0" class="flex flex-col gap-0.5 border-t border-line px-[18px] py-3">
+    <div v-if="counts.length > 0" :class="ruledRowClass">
       <p v-for="sentence in counts" :key="sentence" class="m-0">{{ sentence }}</p>
     </div>
   </section>

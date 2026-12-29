@@ -12,7 +12,7 @@ import FieldGroup from './FieldGroup.vue'
 import { typeName } from './inputFields'
 import { useKeyedRows, type KeyedRow } from './keyedRows'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, fieldSubheadClass, noteClass, rowButtonClass, rowButtonOffClass } from './style'
+import { borderOf, controlClass, fieldSubheadClass, noteClass, rowButtonClass, rowButtonOffClass, readRowsClass, rowBoxClass, rowCodeLegendClass } from './style'
 import ValueChoice from './ValueChoice.vue'
 import { swapped } from '../../plain'
 import { focusAfter } from '../../navigation'
@@ -133,7 +133,7 @@ function comparedWords(one: Row): { value: string; kind: string | null }[] {
 <template>
   <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problems.filter((problem) => /^cases? /.test(problem))" @restart="restart" />
 
-  <ol v-else-if="readOnly" role="list" :aria-label="field.label" class="m-0 flex list-none flex-col gap-2 p-0 text-[13px] leading-[18px]">
+  <ol v-else-if="readOnly" role="list" :aria-label="field.label" :class="readRowsClass">
     <li v-for="one in read" :key="one.key" class="flex min-w-0 flex-col gap-0.5 rounded-lg border border-solid border-line px-3 py-2">
       <span :class="wrapClass"><span class="text-muted">Leaves by</span> <span class="font-mono">{{ one.row.port }}</span></span>
       <!-- A space between the lines, which their layout does not draw, so the case reads as words as one text. -->
@@ -150,8 +150,8 @@ function comparedWords(one: Row): { value: string; kind: string | null }[] {
   </ol>
 
   <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
-    <fieldset v-for="(one, index) in rows" :key="one.key" class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
-      <legend class="max-w-full px-1 font-mono text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">
+    <fieldset v-for="(one, index) in rows" :key="one.key" :class="rowBoxClass">
+      <legend :class="rowCodeLegendClass">
         <template v-if="one.row.port !== ''">{{ one.row.port }}</template><span v-else class="font-sans">New case</span>
       </legend>
       <div class="flex min-w-0 flex-col gap-2">

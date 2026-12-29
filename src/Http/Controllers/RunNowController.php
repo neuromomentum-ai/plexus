@@ -6,8 +6,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\RunNow;
+use NeuroMomentum\Plexus\Http\FlowBody;
 use NeuroMomentum\Plexus\Http\IdempotencyKey;
-use NeuroMomentum\Plexus\Models\Flow;
 
 /**
  * "Run now": the flow's active version run once, on the queue, with the input in the body. The body's bounds are the
@@ -19,15 +19,11 @@ class RunNowController
 
     public function __invoke(Request $request, string $slug, RunNow $runNow): JsonResponse
     {
-        $flow = Flow::bySlug($slug);
-        if ($flow === null) {
-            return response()->json(['message' => 'Not found.'], 404);
+        $read = FlowBody::read($request, $slug, self::MAX_BYTES);
+        if ($read instanceof JsonResponse) {
+            return $read;
         }
-
-        $body = JsonBody::object($request, self::MAX_BYTES);
-        if ($body instanceof JsonResponse) {
-            return $body;
-        }
+        ['flow' => $flow, 'body' => $body] = $read;
 
         // The input is an object too: read to objects, `{}` is one and `[]` is not, and an object whose keys read as a
         // list is one still.

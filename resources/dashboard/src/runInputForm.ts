@@ -1,4 +1,4 @@
-import { fieldsFrom, type InputField } from './components/fields/inputFields'
+import { CHAT_TRIGGER, fieldsFrom, type InputField } from './components/fields/inputFields'
 import { namesInCode, type LinePart } from './lineParts'
 import { has, isObject, list, removedAt, same, strings, swapped, typedNumber, without } from './plain'
 
@@ -411,5 +411,5 @@ export function formFieldsOf(takes: { fields: unknown[] | null; trigger?: string
     return null
   }
 
-  return takes!.trigger === 'trigger.chat' && fields[0]!.name === 'text' ? [{ ...fields[0]!, chatText: true }, ...fields.slice(1)] : fields
+  return takes!.trigger === CHAT_TRIGGER && fields[0]!.name === 'text' ? [{ ...fields[0]!, chatText: true }, ...fields.slice(1)] : fields
 }

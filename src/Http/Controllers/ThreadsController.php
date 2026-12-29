@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\ThreadResource;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Http\ListParameters;
@@ -21,7 +22,7 @@ class ThreadsController
         $flow = Flow::bySlug($slug);
 
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $threads = $resource->listed($flow);
@@ -58,7 +59,7 @@ class ThreadsController
         $flow = $thread?->flow;
 
         if ($thread === null || $flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $answer = null;
@@ -113,10 +114,5 @@ class ThreadsController
             'refused' => 'refused must be 1.',
             default => ListParameters::sentence($name),
         };
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

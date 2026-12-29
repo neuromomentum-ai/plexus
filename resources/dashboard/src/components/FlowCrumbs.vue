@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CrumbSlash from './CrumbSlash.vue'
-import { wrapClass } from '../style'
+import { wrapClass, crumbsClass } from '../style'
 
 /**
  * The breadcrumb of a flow's page: Flows, the flow, maybe its section; `current` is the current crumb, `wrap` lets a
@@ -16,7 +16,7 @@ defineProps<{
 </script>
 
 <template>
-  <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
+  <nav aria-label="Breadcrumb" :class="crumbsClass">
     <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
     <CrumbSlash />
     <RouterLink :to="{ name: 'versions', params: { slug } }" class="text-muted no-underline" :class="wrapClass">{{ name }}</RouterLink>

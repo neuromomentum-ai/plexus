@@ -24,7 +24,7 @@ import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import { ariaInvalid } from './fields/ids'
 import { withoutSaidAt } from '../plain'
-import { accentButton38Class, formLabelClass } from '../style'
+import { accentButton38Class, formLabelClass, bareSetOf } from '../style'
 import ErrorLine from './ErrorLine.vue'
 
 /**
@@ -196,7 +196,7 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
         />
       </div>
 
-      <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" :aria-describedby="`${ids}-prices-help`">
+      <fieldset :class="bareSetOf('gap-2')" :aria-describedby="`${ids}-prices-help`">
         <legend class="mb-1 p-0 font-semibold">{{ SETTINGS.pricesLegend }}</legend>
         <div class="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2.5">
           <div v-for="key in PRICE_KEYS" :key="key" class="flex min-w-0 flex-col gap-1">

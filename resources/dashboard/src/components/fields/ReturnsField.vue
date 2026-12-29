@@ -3,7 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { controlIn } from '../../navigation'
 import { NOTHING_SAID, pathsToStore, REFUSED_HOLDS, returnedRows, RETURNS, returnsIn, silentLines, versionWords, type ReturnedRow, type ReturnsRead } from '../../returns'
 import { UNREAD } from '../../startFields'
-import { noteCodeClass } from '../../style'
+import { noteCodeClass, bareSetOf } from '../../style'
 import type { Field } from '../../types'
 import LineParts from '../LineParts.vue'
 import WarnLine from '../WarnLine.vue'
@@ -102,7 +102,7 @@ function readAgain(): void {
     <button v-if="unread" type="button" :class="[rowButtonClass, 'self-start']" @click="readAgain">{{ RETURNS.again }}</button>
   </div>
 
-  <fieldset v-else :id="id" ref="frame" tabindex="-1" :aria-describedby="describedBy || undefined" class="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
+  <fieldset v-else :id="id" ref="frame" tabindex="-1" :aria-describedby="describedBy || undefined" :class="bareSetOf('gap-1.5')">
     <legend :class="[labelClass, 'mb-1 p-0']">{{ field.label }}</legend>
     <div v-if="rows.length > 0" class="@container flex min-w-0 flex-col rounded-lg border border-line bg-ground px-3 py-1">
       <div v-for="(row, at) in rows" :key="row.path" data-returned class="flex min-w-0 items-start gap-2 py-1" :style="row.depth > 0 ? { marginLeft: `${row.depth * 24}px` } : undefined">

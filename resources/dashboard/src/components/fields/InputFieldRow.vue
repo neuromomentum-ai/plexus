@@ -3,7 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { ANSWER } from './answer'
 import { typeChoice, type InputField } from './inputFields'
 import Note from './Note.vue'
-import { borderOf, controlClass, fieldSubheadClass, rowButtonClass, rowButtonOffClass } from './style'
+import { borderOf, controlClass, fieldSubheadClass, rowButtonClass, rowButtonOffClass, rowBoxClass, rowNameLegendClass, checkLabelClass } from './style'
 import ValueRows from './ValueRows.vue'
 import { rowControlId } from './ids'
 import type { Keyed } from './keyedRows'
@@ -48,8 +48,8 @@ function setValues(values: string[]): void {
 </script>
 
 <template>
-  <fieldset class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
-    <legend class="max-w-full px-1 text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">{{ row.name === '' ? 'New field' : row.name }}</legend>
+  <fieldset :class="rowBoxClass">
+    <legend :class="rowNameLegendClass">{{ row.name === '' ? 'New field' : row.name }}</legend>
     <div class="@container flex min-w-0 flex-col gap-2">
       <div class="grid grid-cols-1 gap-2 @min-[20rem]:grid-cols-2">
         <div class="flex min-w-0 flex-col gap-1">
@@ -75,7 +75,7 @@ function setValues(values: string[]): void {
         </div>
       </div>
 
-      <label :for="controlId('required')" class="flex min-w-0 cursor-pointer items-start gap-2 py-0.5 text-[13px] font-medium leading-[18px] text-ink">
+      <label :for="controlId('required')" :class="checkLabelClass">
         <input
           :id="controlId('required')"
           type="checkbox"

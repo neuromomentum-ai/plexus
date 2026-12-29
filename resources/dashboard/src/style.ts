@@ -15,6 +15,13 @@ export const sectionClass = 'flex min-w-0 flex-col gap-3 rounded-xl border borde
 export const panelClass = 'flex min-w-0 flex-col rounded-xl border border-line bg-surface'
 export const panelHeadClass = 'flex flex-col gap-1 border-b border-line px-6 py-4'
 
+/** A list with no marks and no room of its own, its items the gap given apart. */
+export const plainListOf = (gap: string): string => `m-0 flex list-none flex-col ${gap} p-0`
+/** The same list as rows, shown only under the width the class given hides it from. */
+export const narrowRowsOf = (hide: string): string => `m-0 flex list-none flex-col p-0 ${hide}`
+/** A set of fields with no frame and no room of its own, its parts the gap given apart. */
+export const bareSetOf = (gap: string): string => `m-0 flex min-w-0 flex-col ${gap} border-0 p-0`
+
 /** A box that may shrink in a row and breaks a long word. */
 export const wrapClass = 'min-w-0 [overflow-wrap:anywhere]'
 /** A line of help under a heading or a control. */
@@ -107,3 +114,84 @@ export const looseCellClass = 'px-3 py-[9px] align-top [overflow-wrap:anywhere] 
 
 /** A control of a list's filter. */
 export const filterControlClass = 'h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-ink'
+
+/** The panel beside the canvas: under the drawing on a narrow screen, at its right from 1024 px. */
+export const sidePanelClass = 'relative flex min-w-0 flex-col border-0 border-t border-solid border-line bg-surface lg:border-t-0 lg:border-l'
+/** The head of that panel, with a rule under it. */
+export const sidePanelHeadClass = 'flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-b border-line px-4 py-3.5'
+/** What the panel holds under its head. */
+export const sidePanelBodyClass = 'flex flex-col gap-4 px-4 pb-4 pt-3.5'
+/** A box of a flow's page. */
+export const flowBoxClass = 'flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4'
+/** The way into a page, a filled button; under 640 px as wide as what holds it. */
+export const wayInClass = 'primary-action h-9 justify-center px-3.5 font-semibold max-sm:w-full'
+/** A button of words in the canvas's view bar, a rule at its left. */
+export const canvasToolClass = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line bg-surface px-2.5 text-[13px] text-ink'
+
+/** The column a page stands in, as wide as the width given at most. */
+const columnOf = (width: string): string => `flex w-full ${width} min-w-0 flex-col gap-5`
+/** The column of a page of lists and tables, and the narrower one of a form or of a page read as one column. */
+export const pageColumnClass = columnOf('max-w-[1120px]')
+export const formColumnClass = columnOf('max-w-[960px]')
+/** The breadcrumb over a page's heading. */
+export const crumbsClass = 'flex min-w-0 flex-wrap items-center gap-2 text-muted'
+/** A page's title that is a size smaller under 640 px. */
+export const pageTitleClass = 'm-0 text-2xl font-bold leading-8 max-sm:text-xl max-sm:leading-7'
+/** The box that says why a page has nothing to list yet. */
+export const noticeBoxClass = 'flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-5 py-4'
+/** The buttons at the end of a form page; under 640 px one under another, each as wide as the form. */
+export const formActionsClass = 'flex min-w-0 flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch'
+
+/** The head of a library's list page: the title and its lead, with the button that makes a new one at the right. */
+export const libraryHeadClass = 'flex w-full max-w-[1120px] flex-wrap items-center gap-3'
+/** The cards of a library's list, one a row, kept to the page's measure. */
+export const libraryListClass = 'm-0 flex w-full max-w-[1120px] list-none flex-col gap-3 p-0'
+/** The upper part of such a card: the name and what is said of it, with the card's button at the right. */
+export const libraryCardHeadClass = 'flex flex-wrap items-start gap-x-6 gap-y-3 px-6 py-[18px]'
+/** The head of the page of one skill or one base: what it is, with the ways into writing at the right. */
+export const libraryPageHeadClass = 'flex w-full max-w-[1120px] flex-wrap items-start gap-x-6 gap-y-3'
+/** The badge that says where a skill comes from. */
+export const originBadgeClass = 'rounded-md bg-badge px-2 py-px text-xs font-medium leading-4'
+/** The Delete button of the page of one skill or one base, in the failing ink. */
+export const deleteButtonClass = 'h-9 cursor-pointer rounded-lg border border-solid border-fail bg-surface px-3.5 font-medium text-fail-ink'
+
+/** The label over a choice of a list's filter. */
+export const filterLabelClass = 'flex flex-col gap-1 text-[13px] font-semibold text-muted'
+/** A link that reads as a secondary button, of the height given. */
+export const secondaryLinkOf = (height: string): string => `flex ${height} items-center rounded-lg border border-line-strong px-3 font-medium text-ink no-underline`
+/** The small button under a long text that shows all of it, or shows it another way. */
+export const showButtonClass = 'h-7 cursor-pointer rounded-lg border border-line-strong bg-surface px-2.5 font-medium text-ink'
+/** The shape of a button that acts on a version; its colours say whether it can be pressed. */
+export const versionButtonClass = 'h-8 rounded-lg border border-solid px-3 font-medium'
+/** A button at the right with the reason it is off before it; they wrap when they must. */
+export const endRowClass = 'flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1'
+
+/** The lines of a refusal said as an alert in a dialog. */
+export const alertLinesClass = 'flex min-w-0 flex-col gap-1 text-[13px] text-fail-ink'
+/** A name and what is held under it on one line, which wraps when it must. */
+export const pairLineClass = 'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5'
+/** A block of stored text or JSON, shown as it is stored. */
+export const codeBlockClass = 'm-0 w-full whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 font-mono text-[13px] leading-5'
+/** A row of lines one under another, with a rule over it. */
+export const ruledRowClass = 'flex flex-col gap-0.5 border-t border-line px-[18px] py-3'
+/** The box that says what failed. */
+export const failBoxClass = 'flex flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink'
+/** A box of an evaluation's page. */
+export const evaluationBoxClass = 'flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-[18px] pb-4 pt-3.5'
+/** A card that keeps its width in a row; where it may shrink, panelClass is the one to use. */
+export const cardClass = 'flex flex-col rounded-xl border border-line bg-surface'
+/** The search box at the head of a menu of choices. */
+export const menuSearchClass = 'flex flex-none flex-col gap-1.5 px-2 pb-1.5 pt-2'
+/** A row whose two ends stand apart and wrap when they must, the gap given between its lines. */
+export const spreadRowOf = (gap: string): string => `flex flex-wrap items-center justify-between gap-x-4 ${gap}`
+/** The card of one flow's time or trigger where the table does not fit. */
+export const itemCardClass = 'flex min-w-0 flex-col gap-1.5 rounded-xl border border-line bg-surface px-4 py-3.5'
+/** A row of controls that stand one under another under 640 px. */
+export const foldingRowClass = 'flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center'
+/** A mark drawn with a rounded stroke of two. */
+export const boldIconClass = 'flex-none fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]'
+/** A line of words and a button or a link, which wraps when it must. */
+export const wrapLineClass = 'm-0 flex flex-wrap items-center gap-x-3 gap-y-1'
+/** A paragraph of a reply, as the run's page shows it. */
+export const replyParagraphClass = 'm-0 max-w-[70ch] whitespace-pre-wrap break-words text-[15px] leading-[22px]'
+

@@ -6,7 +6,7 @@ import { reportInvalid } from './fields/faults'
 import { stateOfText, textOfState } from './fields/givenText'
 import type { InputField } from './fields/inputFields'
 import { useUnsent } from './fields/unsent'
-import { borderOf, controlClass, groupBoxClass, lineAreaClass, noteClass, rowButtonClass, rowButtonOffClass } from './fields/style'
+import { borderOf, controlClass, groupBoxClass, lineAreaClass, noteClass, rowButtonClass, rowButtonOffClass, rowLegendClass } from './fields/style'
 import ValueRows from './fields/ValueRows.vue'
 import { focusAfter } from '../navigation'
 import { ariaDescribedBy, ariaInvalid } from './fields/ids'
@@ -173,7 +173,7 @@ const vGrow: Directive<HTMLTextAreaElement> = {
   <div v-else-if="kind === 'items'" class="flex min-w-0 flex-col gap-2">
     <p v-if="list.items.length === 0 && !saidRequired" :class="[noteClass, 'text-muted']">No item. The run is given none.</p>
     <fieldset v-for="(item, at) in list.items" :key="at" :class="groupBoxClass">
-      <legend class="max-w-full px-1 text-[13px] font-semibold leading-[18px] text-ink">Item {{ at + 1 }}</legend>
+      <legend :class="rowLegendClass">Item {{ at + 1 }}</legend>
       <div class="flex min-w-0 flex-col gap-2">
         <ErrorLine v-if="itemProblems(at).length > 0" role="alert" bare>{{ itemProblems(at).join(' ') }}</ErrorLine>
         <InputForm :id="itemId(at)" :fields="field.fields" :model-value="item" :problems="said" :path="[...path, String(at)]" @update:model-value="setItem(at, $event)" />

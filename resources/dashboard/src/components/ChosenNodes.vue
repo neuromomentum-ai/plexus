@@ -5,6 +5,7 @@ import type { Reader } from '../graph/menus'
 import { typeWords } from '../graph/shape'
 import type { GraphNode } from '../types'
 import TypeIcon from './TypeIcon.vue'
+import { sidePanelClass, sidePanelHeadClass, sidePanelBodyClass } from '../style'
 
 /**
  * The panel when several nodes are chosen; it stands where the node's panel stands. It says how many, lists them in the
@@ -25,12 +26,12 @@ const button = 'h-8 cursor-pointer self-start rounded-lg border border-solid bor
 </script>
 
 <template>
-  <aside aria-label="Chosen nodes" :tabindex="scrolls ? 0 : undefined" class="relative flex min-w-0 flex-col border-0 border-t border-solid border-line bg-surface lg:border-t-0 lg:border-l">
-    <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-b border-line px-4 py-3.5">
+  <aside aria-label="Chosen nodes" :tabindex="scrolls ? 0 : undefined" :class="sidePanelClass">
+    <div :class="sidePanelHeadClass">
       <h2 ref="heading" tabindex="-1" class="m-0 text-[15px] font-medium leading-[22px]">{{ count }} nodes chosen</h2>
     </div>
 
-    <div class="flex flex-col gap-4 px-4 pb-4 pt-3.5">
+    <div :class="sidePanelBodyClass">
       <ul role="list" class="m-0 flex list-none flex-col overflow-hidden rounded-lg border border-solid border-line p-0">
         <li v-for="node in nodes" :key="node.id" class="border-0 border-b border-solid border-line last:border-b-0">
           <button

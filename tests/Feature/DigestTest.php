@@ -299,6 +299,17 @@ class DigestTest extends TestCase
         $this->assertStringContainsString('[cut: 2000 of 2004 characters shown]', $this->body());
     }
 
+    // Fails without: a text of exactly the limit shown whole, with no mark.
+    public function test_a_text_as_long_as_the_limit_has_no_mark(): void
+    {
+        $this->ran(['output' => ['text' => str_repeat('a', 1999).'z', 'fixed' => false]]);
+
+        $this->artisan('plexus:digest')->assertExitCode(0);
+
+        $this->assertStringContainsString(str_repeat('a', 1999).'z', $this->body());
+        $this->assertStringNotContainsString('[cut:', $this->body());
+    }
+
     public function test_a_users_text_arrives_escaped()
     {
         $this->ran(['input' => ['text' => '<script>alert(1)</script>'], 'output' => ['text' => '<b>bold</b>', 'fixed' => false]]);

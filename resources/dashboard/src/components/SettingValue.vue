@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { FOLD, folded, showAll } from '../versions/changes'
 import JsonBlock from './JsonBlock.vue'
+import { showButtonClass } from '../style'
 
 /**
  * One stored value: a side of a changed setting, or a field of an output or an input. `label` names the block a long
@@ -67,7 +68,7 @@ const mark = computed(() => ({ was: 'line-through', now: 'font-medium', plain: '
     <button
       type="button"
       :aria-expanded="open"
-      class="h-7 cursor-pointer rounded-lg border border-line-strong bg-surface px-2.5 font-medium text-ink"
+      :class="showButtonClass"
       @click="open = !open"
     >
       {{ open ? 'Show less' : showAll(text) }}

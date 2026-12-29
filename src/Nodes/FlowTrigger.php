@@ -10,6 +10,8 @@ use NeuroMomentum\Plexus\Triggers\Trigger;
 /** Starts a run when a run of another flow ends. */
 class FlowTrigger extends TriggerNode
 {
+    public const string TYPE = 'trigger.flow';
+
     /** The ways a run ends that a trigger may listen to. */
     public const ENDINGS = [RunStatus::DONE, RunStatus::FAILED, RunStatus::REFUSED];
 
@@ -25,7 +27,7 @@ class FlowTrigger extends TriggerNode
 
     public function type(): string
     {
-        return 'trigger.flow';
+        return self::TYPE;
     }
 
     public function problems(array $config): array
@@ -57,9 +59,9 @@ class FlowTrigger extends TriggerNode
     {
         return [
             ['key' => 'flow', 'label' => 'Flow', 'kind' => 'choice', 'help' => 'One of the flows here. A run of it that an evaluation plays starts nothing.', 'options' => 'flows'],
-            ['key' => 'on', 'label' => 'When its run ends', 'kind' => 'names', 'help' => 'At least one.', 'options' => [RunStatus::DONE => 'Done', RunStatus::FAILED => 'Failed', RunStatus::REFUSED => 'Refused']],
+            ['key' => 'on', 'label' => 'When its run ends', 'kind' => 'names', 'help' => self::NAMES_HELP, 'options' => [RunStatus::DONE => 'Done', RunStatus::FAILED => 'Failed', RunStatus::REFUSED => 'Refused']],
             ['key' => 'fields', 'label' => 'Fields of its output that may go', 'kind' => 'returns', 'of' => 'flow', 'help' => 'A run is given the ended run\'s flow, run, status and failure, and the ticked fields under fields. Nothing else of its output goes into a run. At most 20.'],
-            ['key' => 'when', 'label' => 'Conditions', 'kind' => 'conditions', 'help' => 'At most ten, all of which must hold. With none, every ending counts.'],
+            self::conditionsField('ending'),
         ];
     }
 

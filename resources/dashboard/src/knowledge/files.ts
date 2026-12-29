@@ -61,6 +61,9 @@ export const FILE_REFUSALS: Record<FileRefusal, string> = {
 
 const KIND = /\.(txt|md)$/i
 
+/** What a file picker offers: the endings `KIND` takes, and their types for a system that knows a file by its type. */
+export const ACCEPT = '.txt,.md,text/plain,text/markdown'
+
 /**
  * Why a file alone is refused, in the order the page weighs it, or null. `text` is the file as stored, null when unread (too
  * large, or not UTF-8). A file over `2 * MAX_BYTES + 3` cannot fit whatever its line endings (each `\r\n` pair is one stored byte, a mark is three), so its size refuses it unread.

@@ -18,6 +18,10 @@ use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\RememberedTables;
 
+/**
+ * @property ?CarbonInterface $started_at
+ * @property ?CarbonInterface $finished_at
+ */
 class Run extends Model
 {
     use KeepsJson;
@@ -35,6 +39,9 @@ class Run extends Model
 
     /** What a run says that was taken to play, or taken on after a wait, when its flow or its version was gone. */
     public const GONE = 'The flow or the version of the run no longer exists.';
+
+    /** What a person is told of a failed run that keeps no error. */
+    public const NO_ERROR = 'No error was recorded.';
 
     /** What a run says that was asked for and could not be handed to the queue; the queue's own message is never stored. */
     public const NOT_HANDED = 'The run could not be handed to the queue.';
@@ -450,7 +457,7 @@ class Run extends Model
     /** The run's `error` as a person is told it: a failed run with none says that none was recorded. */
     public function errorSaid(): ?string
     {
-        return $this->status === RunStatus::FAILED && ($this->error ?? '') === '' ? 'No error was recorded.' : $this->error;
+        return $this->status === RunStatus::FAILED && ($this->error ?? '') === '' ? self::NO_ERROR : $this->error;
     }
 
     /** The run whose sub-flow step called this one; null where none did. */

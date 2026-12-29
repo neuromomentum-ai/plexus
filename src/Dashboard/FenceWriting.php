@@ -41,7 +41,7 @@ final class FenceWriting
         return (new Flow)->getConnection()->transaction(function () use ($flow, $fences, $stamp) {
             $row = Flow::query()->whereKey($flow->getKey())->lockForUpdate()->first();
             if ($row === null) {
-                return [404, ['message' => 'Not found.']];
+                return NotFound::pair();
             }
 
             if (! hash_equals(self::stamp($row), $stamp)) {

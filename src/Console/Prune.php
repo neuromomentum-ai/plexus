@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
+use NeuroMomentum\Plexus\Models\FailureMail;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Halt;
@@ -30,7 +31,7 @@ use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\PositiveInt;
-use NeuroMomentum\Plexus\Triggers\Firings;
+use NeuroMomentum\Plexus\Support\Reporting;
 
 class Prune extends Command
 {
@@ -48,6 +49,7 @@ class Prune extends Command
         $this->closeAbandonedRuns($queued);
         $this->expireWaitingRuns($queued);
         $this->closeAbandonedEvaluations();
+        $this->forgetFailureMails();
 
         $line = $this->retentionLine();
         if ($line === null) {
@@ -69,6 +71,20 @@ class Prune extends Command
         $this->deleteThreads($line, $entried);
 
         return self::SUCCESS;
+    }
+
+    /** Removes the mails' rows of flows that are gone. A fault is reported: the retention does not wait for this table. */
+    private function forgetFailureMails(): void
+    {
+        if (! FailureMail::migrated()) {
+            return;
+        }
+
+        try {
+            FailureMail::forget();
+        } catch (\Throwable $failure) {
+            Reporting::quietly($failure);
+        }
     }
 
     /** Closes the runs left running, and says how many. */
@@ -391,12 +407,7 @@ class Prune extends Command
                     continue;
                 }
                 $written++;
-                app(Firings::class)->ofRun($run);
-                try {
-                    app(Ending::class)->raise($run);
-                } catch (\Throwable $error) {
-                    report($error);
-                }
+                app(Ending::class)->told($run, reporting: true);
             }
         } while ($rows->count() === self::CHUNK);
 

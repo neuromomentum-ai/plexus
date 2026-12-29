@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import { EMPTY_PANEL } from '../graph/editWords'
+import { sidePanelClass, sidePanelHeadClass } from '../style'
 
 /**
  * The panel when no node is chosen; it stands where the node's panel stands, so the drawing keeps its width. `reach`:
@@ -16,8 +17,8 @@ defineExpose({ focus: () => heading.value?.focus() })
 </script>
 
 <template>
-  <aside :aria-labelledby="`${ids}-heading`" :tabindex="scrolls ? 0 : undefined" class="relative flex min-w-0 flex-col border-0 border-t border-solid border-line bg-surface lg:border-t-0 lg:border-l">
-    <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-b border-line px-4 py-3.5">
+  <aside :aria-labelledby="`${ids}-heading`" :tabindex="scrolls ? 0 : undefined" :class="sidePanelClass">
+    <div :class="sidePanelHeadClass">
       <h2 :id="`${ids}-heading`" ref="heading" tabindex="-1" class="m-0 text-[15px] font-medium leading-[22px]">{{ EMPTY_PANEL.heading }}</h2>
     </div>
 

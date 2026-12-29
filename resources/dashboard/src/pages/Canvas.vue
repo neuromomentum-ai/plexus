@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
-import { secondaryButtonClass, textButtonClass } from '../style'
+import { canvasToolClass, secondaryButtonClass, textButtonClass, crumbsClass, endRowClass, versionButtonClass } from '../style'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
@@ -1532,15 +1532,13 @@ const sentenceValid = computed(() =>
 /** What is said beside the graph's state when a node of the drawn graph waits. */
 const waitsNote = computed(() => waitsHint(shownGraph.value.nodes))
 const troubled = computed(() => layoutTroubled(layout.state.value))
-
-const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line bg-surface px-2.5 text-[13px] text-ink'
 </script>
 
 <template>
   <!-- The page's one bar: the breadcrumb and heading, the version picker with its state, where the
        flow stands, and at the right what saving says and its buttons; it wraps when it must. -->
   <div class="flex flex-none flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-line bg-surface px-gutter py-2.5 lg:px-5">
-    <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
+    <nav aria-label="Breadcrumb" :class="crumbsClass">
       <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
       <CrumbSlash />
       <RouterLink :to="versionsPath" class="min-w-0 break-words text-muted no-underline">{{ flowName }}</RouterLink>
@@ -1604,7 +1602,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
       </button>
       <!-- Saving: for one who may edit a version this application can run. The button is never `disabled` (a disabled
            button cannot be reached by keyboard and cannot say why): it says it cannot save, and the line beside it why. -->
-      <div v-if="mayEdit" class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      <div v-if="mayEdit" :class="endRowClass">
         <button v-if="isEdited && !noteOpen" type="button" class="h-8 cursor-pointer border-0 bg-transparent px-1 font-medium text-ink underline underline-offset-2" @click="openNote">
           Add a note
         </button>
@@ -1613,8 +1611,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
           type="button"
           :aria-disabled="reason !== null ? 'true' : undefined"
           :aria-describedby="reason !== null ? reasonId : undefined"
-          class="h-8 rounded-lg border border-solid px-3 font-medium"
-          :class="reason === null ? primaryOnClass : borderedOffClass"
+          :class="[versionButtonClass, reason === null ? primaryOnClass : borderedOffClass]"
           @click="saveNow"
         >
           Save as version {{ nextN }}
@@ -1746,8 +1743,8 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
               @drop-type="addAt"
             >
               <template #toolbar>
-                <button v-if="canChange" type="button" :class="tool" @click="tidyUp">Tidy up</button>
-                <button ref="toList" type="button" :class="tool" @click="show(true)">Show as a list</button>
+                <button v-if="canChange" type="button" :class="canvasToolClass" @click="tidyUp">Tidy up</button>
+                <button ref="toList" type="button" :class="canvasToolClass" @click="show(true)">Show as a list</button>
               </template>
             </GraphCanvas>
           </div>

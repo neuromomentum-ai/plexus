@@ -6,6 +6,25 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+Plexus can mail you when a run fails that nobody was watching.
+
+After updating, run `php artisan migrate`, which adds one new table, `plexus_failure_mails`, and changes no stored row. Then run `php artisan plexus:install` to copy the dashboard's new files, and restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. No mail goes out until you set an address in `PLEXUS_FAILURES_TO` or on the Settings page. See [Updating to 0.6.2](docs/reference/installation.md#updating-to-062).
+
+### Before you update
+
+- Once you set an address in `failures.to`, the mail about a failed run holds the run's error, which may hold personal data. Give only the addresses of people who may read it. With `plexus.redact_steps` on, the error is masked first.
+- With an address in `failures.to`, `plexus:schedule` has to run every minute, also on an application with no schedules, since it sends the mail of the failed runs that were held for an hour.
+- With nothing due, `plexus:schedule` makes one database statement more than before, and one more again once `failures.to` holds an address. With the `database` cache store it makes two reads of the cache more.
+- The built-in trigger classes and `SubflowNode` hold the name of their type in the constant `TYPE`, and `TriggerNode` has two new protected members, `NAMES_HELP` and `conditionsField()`. If a class of yours extends one of them and declares a member of the same name, rename yours.
+- If you go back to 0.6.1 later, run `php artisan view:clear` afterwards, or the mail about a waiting run can fail. See [Going back to 0.6.1](docs/reference/installation.md#going-back-to-061).
+- If your application erases a run's data itself, delete the run's rows in `plexus_halts` as well, a table 0.6.1 brought. They hold what the run held, unmasked. See [Housekeeping](docs/reference/housekeeping.md#housekeeping).
+
+### Added
+
+- A mail when a run fails that nobody was watching: one asked for by a schedule, a webhook, a record, an event, the end of a flow's run or a mail, or by your code with `Plexus::queue()`. A run that failed after it waited is mailed whoever started it, a run of `Plexus::run()` or "Run now" too. It names the flow, the step and what started the run, holds the error, and has a button to the run's page, where you press "Go on". The first failure of a flow is mailed at once, and the runs of that flow that fail in the hour after it come in one mail. See [A mail when a run fails](docs/guides/background-runs.md#a-mail-when-a-run-fails).
+- The setting `failures.to` (`PLEXUS_FAILURES_TO`), with the field "A run that fails is mailed to" on the Settings page. It takes one address or several with commas between them.
+- Two lines of `plexus:schedule`, `Sent N mail(s) of failures held for an hour.` and `The held mails of failures could not be sent: <error>`. After the second it exits 1.
+
 ## [0.6.1] - 2026-12-29
 
 A run that failed, or was stopped while it waited, can be sent on from where it ended.

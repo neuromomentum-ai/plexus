@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Exceptions\HookTokenRefused;
 use NeuroMomentum\Plexus\Hooks\Config;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Registry;
 
 class HookTokens extends Command
@@ -102,7 +103,7 @@ class HookTokens extends Command
             $this->line('Hooks are off on this host: '.(Config::fault() ?? 'no address answers until plexus.hooks.path names a path.'));
         }
 
-        if ($flow->activeVersion?->startsAt($registry) !== 'trigger.webhook') {
+        if ($flow->activeVersion?->startsAt($registry) !== WebhookTrigger::TYPE) {
             $this->line("The hook of {$flow->slug} answers 409 until its active version starts at a webhook trigger.");
         }
     }

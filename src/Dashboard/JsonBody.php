@@ -33,11 +33,17 @@ final class JsonBody
         return response()->json(['message' => self::NOT_JSON], 415);
     }
 
+    /** The answer to a body not sent as JSON; null for one that was and, with `$orEmpty`, for an empty one. */
+    public static function unlessJson(Request $request, bool $orEmpty = false): ?JsonResponse
+    {
+        return $request->isJson() || ($orEmpty && $request->getContent() === '') ? null : self::notJson();
+    }
+
     /** The answer to a body not sent as JSON or over the bound; null for one that may be read. */
     public static function refused(Request $request, int $maxBytes = self::MAX_BYTES): ?JsonResponse
     {
-        if (! $request->isJson()) {
-            return self::notJson();
+        if (($notJson = self::unlessJson($request)) !== null) {
+            return $notJson;
         }
 
         return strlen($request->getContent()) > $maxBytes

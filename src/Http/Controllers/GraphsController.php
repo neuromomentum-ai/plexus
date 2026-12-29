@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\CallsResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\GraphResource;
 use NeuroMomentum\Plexus\Graph\FieldChecks;
@@ -40,7 +41,7 @@ class GraphsController
             }
             $from = $this->find($id, with: false);
             if ($from === null) {
-                return response()->json(['message' => 'Not found.'], 404);
+                return NotFound::answer();
             }
         }
 

@@ -178,6 +178,14 @@ class HookTokensEndpointTest extends TestCase
         $this->assertTrue(HookToken::query()->whereKey($mine->getKey())->exists());
     }
 
+    // Fails without: a delete let past the check of the body's type when it sends no body.
+    public function test_a_delete_with_no_body_deletes_the_token(): void
+    {
+        $id = $this->make(['name' => 'crm'])->json('made.id');
+
+        $this->delete('/plexus/api/flows/decide/hook-tokens/'.$id)->assertOk()->assertExactJson(['deleted' => true]);
+    }
+
     // Fails without: an id with a leading zero is no token's, and the token it would name is kept.
     public function test_an_id_with_a_leading_zero_deletes_nothing(): void
     {

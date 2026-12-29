@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ariaDescribedBy } from './fields/ids'
-import { accentButtonClass, helpClass, wrapClass } from '../style'
+import { accentButtonClass, helpClass, wrapClass, alertLinesClass } from '../style'
 import { computed, ref, useId } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { failureOf, get, post, UnreadAnswer } from '../api'
@@ -382,7 +382,7 @@ defineExpose({ open, close })
         </div>
       </template>
 
-      <div v-if="notice !== null" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 text-[13px] text-fail-ink">
+      <div v-if="notice !== null" ref="alertBox" role="alert" tabindex="-1" :class="alertLinesClass">
         <p class="m-0" :class="wrapClass">{{ notice.message }}</p>
         <RouterLink v-if="notice.open !== null" :to="notice.open.to" class="self-start font-medium text-ink underline" @click="followed">
           {{ notice.open.says }}

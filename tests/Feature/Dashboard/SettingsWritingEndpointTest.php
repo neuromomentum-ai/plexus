@@ -216,6 +216,19 @@ class SettingsWritingEndpointTest extends TestCase
         $this->assertSame(['waits.to' => 'a@x.io, b@x.io'], $this->stored());
     }
 
+    // Fails without: failures.to in Options::OVERRIDABLE, in SettingsWriting::LABELS and in SettingsWriting::ADDRESSED.
+    public function test_a_failed_run_is_mailed_to_one_or_more_e_mail_addresses_parted_by_commas(): void
+    {
+        $sentence = 'A run that fails is mailed to must be one or more e-mail addresses, parted by commas.';
+        $this->saveValues(['failures.to' => 'not-an-address'])->assertStatus(422)
+            ->assertJsonPath('problems', ['failures.to' => [$sentence]]);
+
+        $this->saveValues(['failures.to' => ' a@x.io ,b@x.io'])->assertOk();
+
+        $this->assertSame(['failures.to' => 'a@x.io, b@x.io'], $this->stored());
+        $this->assertSame('here', $this->getJson('/plexus/api/settings')->json('values')['failures.to']['from']);
+    }
+
     // Fails without: 'waits.shown_characters' in Options::OVERRIDABLE.
     public function test_the_most_a_waits_mail_shows_is_saved_and_read_back()
     {

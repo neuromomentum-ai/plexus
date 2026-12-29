@@ -8,6 +8,9 @@ use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\ManualTrigger;
+use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
+use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Triggers\Trigger;
@@ -22,7 +25,7 @@ final class StartsResource
     private const NEWEST = 20;
 
     /** The triggers whose flows answer the runs started by hand, at a time, by a webhook or by a call. */
-    private const BY_HAND = ['trigger.manual', 'trigger.schedule', 'trigger.webhook'];
+    private const BY_HAND = [ManualTrigger::TYPE, ScheduleTrigger::TYPE, WebhookTrigger::TYPE];
 
     /** A value's PHP type to the type a field is given; a float is a number. */
     private const TYPES = ['string' => 'string', 'integer' => 'integer', 'double' => 'number', 'boolean' => 'boolean'];

@@ -67,6 +67,7 @@ const values = (given: Partial<Record<SettingKey, SettingShown>> = {}): Record<S
   'digest.to': value({ value: 'owner@example.com', config: 'owner@example.com' }),
   'waits.to': value({ value: null, config: null }),
   'waits.shown_characters': value({ value: 20000, config: 20000 }),
+  'failures.to': value({ value: null, config: null }),
   ...given,
 })
 
@@ -310,6 +311,7 @@ describe('toForm and valuesToSend', () => {
       'digest.to': 'owner@example.com',
       'waits.to': '',
       'waits.shown_characters': '20000',
+      'failures.to': '',
     })
   })
 
@@ -507,9 +509,17 @@ describe('historyFooter', () => {
 describe('the address settings', () => {
   // Fails without: waits.to missing from KEEPING, or its label or help not the mockup's.
   it('puts waits.to after the digest in Keeping and mail, with its label and help', () => {
-    expect(KEEPING).toEqual(['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to', 'waits.shown_characters'])
+    expect(KEEPING).toEqual(['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to', 'waits.shown_characters', 'failures.to'])
     expect(LABELS['waits.to']).toBe('A wait for a person is mailed to')
     expect(SETTINGS.waitsHelp).toBe('The mail holds the text the person is asked about. To send none, set it in config/plexus.php.')
+  })
+})
+
+describe("the failed run's address", () => {
+  // Fails without: failures.to in LABELS, or its help line.
+  it('names where a failed run is mailed, with its label and help line', () => {
+    expect(LABELS['failures.to']).toBe('A run that fails is mailed to')
+    expect(SETTINGS.failuresHelp).toBe("The mail holds the run's error. To send none, set it in config/plexus.php.")
   })
 })
 

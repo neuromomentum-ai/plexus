@@ -1,6 +1,6 @@
 # Installation
 
-This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, the steps that install it, and what the updates to 0.5.0, 0.4.1 and 0.4.0 ask of you. Read it before you install Plexus in an application, and again before you update it.
+This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, the steps that install it, and what the updates to 0.6.2, 0.6.0, 0.5.0, 0.4.1 and 0.4.0 ask of you. Read it before you install Plexus in an application, and again before you update it.
 
 ## Requirements and install
 
@@ -22,7 +22,7 @@ php artisan migrate
 
 `plexus:install` publishes `config/plexus.php` and copies the dashboard's built files to `public/vendor/plexus`; run it again after each update of the package (see [Where it lives](../guides/dashboard.md#where-it-lives)). To work on Plexus itself, install it from a checkout: see [Installing from a checkout](../../CONTRIBUTING.md#installing-from-a-checkout).
 
-The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty-five tables, all prefixed `plexus_`. They are twenty, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
+The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty-six tables, all prefixed `plexus_`. They are twenty-one, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
 
 - `2026_11_27_000001_create_plexus_tables` makes the eight tables `plexus_flows`, `plexus_versions`, `plexus_threads`, `plexus_runs`, `plexus_messages`, `plexus_steps`, `plexus_evaluations` and `plexus_evaluation_results`.
 - `2026_12_01_000001_add_limit_reason_and_turn_to_plexus_evaluations` adds the columns `limit_usd`, `ended_because` and `turn` to `plexus_evaluations`.
@@ -44,10 +44,27 @@ The service provider and the `Plexus` facade are discovered automatically. The m
 - `2026_12_20_000001_add_temperature_to_plexus_catalog_models` adds one nullable column, `temperature`, to `plexus_catalog_models`, for the highest temperature a model takes as set on the Settings page. It changes no column and no row that exists. Until it has run, a model's highest temperature is what `config/plexus.php` and the SDK say of it. Models are still added and changed on the Settings page, and one given a highest temperature there is refused with "A model's temperature cannot be set here yet: run the migrations." Once seen, the column is remembered in the cache under `plexus:catalog-temperature`. After rolling the migration back, or restoring a database from before it, run `php artisan cache:forget plexus:catalog-temperature`: until you do, adding or changing a model on the Settings page fails as the database fails it.
 - `2026_12_28_000001_add_failed_steps_to_plexus_runs` adds one column, `failed_steps`, with a default of 0, to `plexus_runs`, for how many steps of a run failed and were left by their port `error`. It changes no column and no row that exists, and a run stored before it reads 0. Until it has run, a step still leaves by `error` and its run goes on, and nothing counts it. Once seen, the column is remembered in the cache under `plexus:runs-failed-steps`. After rolling the migration back, or restoring a database from before it, run `php artisan cache:forget plexus:runs-failed-steps`: until you do, a run whose step leaves by `error` fails as the database fails it.
 - `2026_12_29_000001_create_plexus_halts` makes the table `plexus_halts`, with what a run that failed or was stopped needs to go on (see [What a run records](run-records.md#what-a-run-records)). It changes no column and no row that exists. Until it has run, no such state is kept, and `plexus:prune` deletes old runs without it. The table has two foreign keys, one to `plexus_runs` and one to `plexus_flows`, which wait for transactions that are open on the two tables, as [The migration and its locks](#the-migration-and-its-locks) says of those of `plexus_waits`, so run it at a quiet hour where those tables are busy. Once seen, the table is remembered in the cache under `plexus:halts-table`. After rolling the migration back, or restoring a database from before it, run `php artisan cache:forget plexus:halts-table`: until you do, `plexus:prune`, the dashboard's list of runs, a run's page and a start of a flow with a budget fail as the database fails them.
+- `2026_12_30_000001_create_plexus_failure_mails` makes the table `plexus_failure_mails`, one row for each flow whose failed run was mailed, with the runs of that flow that failed in the hour after it. It changes no column and no row that exists, and has no foreign key. Until it has run, no failed run is mailed. Once seen, the table is remembered in the cache under `plexus:failure-mails-table`. After rolling the migration back, or restoring a database from before it, run `php artisan cache:forget plexus:failure-mails-table`.
 
 A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or that the model would see under the name `LoadSkill`, is refused wherever an agent's tools are made, before any model is asked, with "The tool "loader" is laravel/ai's skill loader: Plexus gives an agent its skills itself, so it cannot be registered as a tool." or "The tool "loader" is named LoadSkill, as the tool that loads a skill is: give it another name." (see [Running](../guides/skills.md#running)). The models, the facade and the console commands are the surface of the package, and the dashboard (see [The dashboard](../guides/dashboard.md)) is the one thing it routes by default: the address `plexus` and what lies beneath it. Where a host names a path for hooks it routes one address more, the webhook's (see [Webhooks](../guides/webhooks.md)). A second publish tag, `plexus-views`, copies the view of the digest mail into your application (see [Housekeeping](housekeeping.md#housekeeping)).
 
 Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that package describes. The dashboard's Settings page says of each provider named there whether it has a key, and never shows, stores or takes one (see [Settings](../guides/settings.md)). An agent node that names no provider and no model uses the SDK's defaults. A flow that holds no agent, judge or classify node needs no provider at all. The breaker and the digest use the application's cache store, and the digest its mailer: for the breaker to rest a flow for every process, the store must be one the processes share (the `array` store is not).
+
+## Updating to 0.6.2
+
+With 0.6.2 Plexus can mail you when a run fails that nobody was watching (see [A mail when a run fails](../guides/background-runs.md#a-mail-when-a-run-fails)). If you come from 0.5, read [Updating to 0.6.0](#updating-to-060) first. After updating, run:
+
+```bash
+php artisan migrate
+php artisan plexus:install
+php artisan queue:restart
+```
+
+The first makes one table, `plexus_failure_mails`, and changes no column and no row that exists. The second copies the dashboard's new files, which have the field for the address. The third is there because a worker keeps the code it started with, and a worker of the old code mails nothing.
+
+After the update `failures.to` is empty, and no mail goes out until you set an address: `PLEXUS_FAILURES_TO` in the environment, or "A run that fails is mailed to" on the Settings page. If your application caches its configuration, run `php artisan config:cache` again after a change in the environment. The mail holds the run's error, so give only the addresses of people who may read it. With an address set, schedule `plexus:schedule` every minute if you do not yet, since it sends the mail of the runs that were held for an hour (see [Housekeeping](housekeeping.md)).
+
+If a listener of your own mails when a run fails, a run that Plexus mails too is told of twice.
 
 ## Updating to 0.6.0
 
@@ -89,6 +106,14 @@ An active version is not the only one that can run. An older version is still us
 4. Only then take the old name out of your code and update the package.
 
 After the update, do not activate one of the older versions again.
+
+## Going back to 0.6.1
+
+After you go back, run `php artisan view:clear`, `php artisan plexus:install` and `php artisan queue:restart`. The views that Blade compiled from 0.6.2 are newer than the files of 0.6.1, so Blade goes on using them. Those of the mail about a waiting run include views that 0.6.1 does not have, and call `Pages::openRun()` and `Pages::offFor()` of `NeuroMomentum\Plexus\Mail\Pages`, a class it does not have either, so that mail can fail until you clear them. The run waits all the same, and the failure is reported to your exception handler.
+
+If you have a `waiting.blade.php` or a `waiting_text.blade.php` of your own that you began as a copy of the file of 0.6.2, put back the one you had with 0.6.1.
+
+0.6.1 mails nobody about a failed run. An address of `failures.to` saved on the Settings page stays stored, and 0.6.1 does not read it. The table `plexus_failure_mails` may stay. The failed runs held in it are not mailed by 0.6.1. If you update again and an address is set, the next `plexus:schedule` mails those that are still failed.
 
 ## Going back to 0.6.0
 

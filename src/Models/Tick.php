@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Support\RememberedTables;
+use NeuroMomentum\Plexus\Support\UtcSeconds;
 
 /** When a command last started, one row for each command by its `name`. */
 class Tick extends Model
@@ -47,8 +48,8 @@ class Tick extends Model
     /** Sets when this command last started, in one upsert on its name, so two writes at once leave one row. */
     public static function record(string $name, \DateTimeInterface $at): void
     {
-        // A stored time keeps no zone: it is kept in UTC, which has no repeated or missing hour, and read back as UTC.
-        $moment = CarbonImmutable::instance($at)->setTimezone('UTC');
+        // In UTC, which has no repeated or missing hour.
+        $moment = UtcSeconds::stored(CarbonImmutable::instance($at));
 
         // In a savepoint when a transaction is open: on PostgreSQL a failed statement aborts the whole transaction.
         static::query()->withSavepointIfNeeded(fn () => static::query()->upsert([['name' => $name, 'ran_at' => $moment]], ['name'], ['ran_at']));

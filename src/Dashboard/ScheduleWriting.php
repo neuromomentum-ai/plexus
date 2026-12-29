@@ -32,7 +32,7 @@ final class ScheduleWriting
         return (new Flow)->getConnection()->transaction(function () use ($flow, $schedules, $stamp) {
             $row = Flow::query()->whereKey($flow->getKey())->lockForUpdate()->first();
             if ($row === null) {
-                return [404, ['message' => 'Not found.']];
+                return NotFound::pair();
             }
 
             if (! hash_equals(TriggerResource::stamp($row), $stamp)) {

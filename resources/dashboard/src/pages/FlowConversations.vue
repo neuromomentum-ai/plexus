@@ -11,7 +11,7 @@ import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
 import type { FlowShown, ThreadsAnswer } from '../types'
 import { figure } from '../format'
-import { looseCellClass, formLabelClass, headingClass, sectionClass, wrapClass } from '../style'
+import { looseCellClass, formLabelClass, headingClass, sectionClass, wrapClass, narrowRowsOf, pageColumnClass } from '../style'
 
 /**
  * A flow's conversations, at `/flows/:slug/conversations`: each thread of the flow, newest first by its last turn,
@@ -77,7 +77,7 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
 </script>
 
 <template>
-  <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
+  <div :class="pageColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :current="CONVERSATIONS.breadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CONVERSATIONS.pageHeading(name) }}</h1>
@@ -146,7 +146,7 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
                 </tbody>
               </table>
             </div>
-            <ul :aria-labelledby="`${ids}-list`" role="list" class="m-0 flex list-none flex-col p-0 sm:hidden">
+            <ul :aria-labelledby="`${ids}-list`" role="list" :class="narrowRowsOf('sm:hidden')">
               <li v-for="row in data.threads" :key="row.id" class="flex flex-col gap-0.5 py-3 not-first:border-t not-first:border-line" :class="wrapClass">
                 <RouterLink :to="{ name: 'conversation', params: { id: row.id } }" :class="[keyClass, 'self-start']">{{ keyShown(row.key, row.id) }}</RouterLink>
                 <span class="text-muted">{{ rowMeta(row) }}</span>

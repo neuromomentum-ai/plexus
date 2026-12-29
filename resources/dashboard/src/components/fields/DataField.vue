@@ -5,7 +5,7 @@ import type { GraphFieldProps } from './fieldProps'
 import FieldGroup from './FieldGroup.vue'
 import NamedTextsRead from './NamedTextsRead.vue'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, fieldSubheadClass, wideButtonClass } from './style'
+import { borderOf, controlClass, fieldSubheadClass, wideButtonClass, rowBoxClass, rowCodeLegendClass } from './style'
 import { namedMap, namedTexts } from './values'
 import ValueText from './ValueText.vue'
 import { keyMaker, patched } from '../../plain'
@@ -95,8 +95,8 @@ const valueField = (row: Row): Field => ({
   <NamedTextsRead v-else-if="readOnly" :label="field.label" :rows="read" :node="node" />
 
   <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
-    <fieldset v-for="(row, index) in rows" :key="row.key" class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
-      <legend class="max-w-full px-1 font-mono text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">
+    <fieldset v-for="(row, index) in rows" :key="row.key" :class="rowBoxClass">
+      <legend :class="rowCodeLegendClass">
         <template v-if="row.name !== ''">{{ row.name }}</template><span v-else class="font-sans">New value</span>
       </legend>
       <div class="flex min-w-0 flex-col gap-2">

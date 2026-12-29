@@ -16,9 +16,11 @@ use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
+use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Queued\Config;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
+use NeuroMomentum\Plexus\Runs\Tries;
 use NeuroMomentum\Plexus\Skills\Loads;
 
 /**
@@ -278,7 +280,7 @@ final class RunResource
             'running_ms' => $played && $step->finished_at === null ? self::since($step->started_at) : null,
             'called' => $called,
             // The case gave the call its result, and no run was called.
-            'said' => $step->type === 'subflow' && is_array($step->output) && ($step->output['run'] ?? null) === null && ($step->output['error'] ?? null) === CaseAnswers::SAID,
+            'said' => $step->type === SubflowNode::TYPE && is_array($step->output) && ($step->output['run'] ?? null) === null && ($step->output['error'] ?? null) === CaseAnswers::SAID,
         ];
     }
 
@@ -293,7 +295,7 @@ final class RunResource
     {
         $waited = $waits->keyBy('step');
         $calls = [];
-        foreach ($run->steps->where('type', 'subflow') as $step) {
+        foreach ($run->steps->where('type', SubflowNode::TYPE) as $step) {
             $called = is_array($step->output) ? ($step->output['run'] ?? null) : null;
             $called ??= $waited->get((int) $step->sequence)?->awaited();
             if (is_int($called)) {
@@ -320,8 +322,8 @@ final class RunResource
     }
 
     /**
-     * The try that followed each failed row of a step that was tried again, by the id of the failed row. Such a row
-     * was left by no port, and the next row is of the same node, with no going on between them.
+     * The try that followed each failed row of a step that was tried again, by the id of the failed row, as Tries
+     * numbers it.
      *
      * @param  EloquentCollection<int, Step>  $steps  in the order of the run
      * @param  list<int>  $ends  the last step's number at each ending the run went on from
@@ -330,19 +332,14 @@ final class RunResource
     private static function triedAgain(EloquentCollection $steps, mixed $graph, array $ends): array
     {
         $configs = array_column(Graph::stored($graph), 'config', 'id');
+        $numbers = Tries::numbers($steps, $ends);
         $again = [];
-        $try = 1;
         $before = null;
         foreach ($steps as $step) {
-            if ($before !== null && $before->node_id === $step->node_id && $before->failure !== null && $before->port === null
-                && ! array_filter($ends, fn (int $end) => $before->sequence <= $end && $end < $step->sequence)) {
-                $try++;
-                $asked = FailureSettings::asked($configs[$step->node_id] ?? []);
-                if ($asked > 0) {
-                    $again[$before->getKey()] = ['number' => $try, 'of' => $asked + 1];
-                }
-            } else {
-                $try = 1;
+            $try = $numbers[$step->getKey()];
+            $asked = $try > 1 ? FailureSettings::asked($configs[$step->node_id] ?? []) : 0;
+            if ($asked > 0) {
+                $again[$before->getKey()] = ['number' => $try, 'of' => $asked + 1];
             }
             $before = $step;
         }

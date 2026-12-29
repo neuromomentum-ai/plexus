@@ -1421,6 +1421,12 @@ class ListenerEndpointTest extends TestCase
         $this->put('/plexus/api/flows/follow-up/trigger', ['mode' => 'on'])->assertStatus(415)->assertExactJson(['message' => 'The body must be JSON.']);
     }
 
+    // Fails without: the flow looked for before the body is read (ListenerController::save)
+    public function test_an_unknown_flow_with_a_body_that_is_not_json_is_a_404(): void
+    {
+        $this->put('/plexus/api/flows/nope/trigger', ['mode' => 'on'])->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+    }
+
     // Fails without: the migration asked for ahead of the save's transaction, which PostgreSQL would abort at a fault.
     public function test_the_migration_is_asked_for_before_the_saves_transaction(): void
     {

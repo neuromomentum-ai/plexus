@@ -3,7 +3,8 @@ import { computed, useId } from 'vue'
 import { CONVERSATIONS } from '../conversations/page'
 import { boxLine, keyShown, NO_CONVERSATION, quoted, rowMeta } from '../conversations/words'
 import type { ThreadsBox } from '../types'
-import { headingClass, wrapClass } from '../style'
+import { wrapClass, flowBoxClass, wayInClass } from '../style'
+import FlowBoxHead from './FlowBoxHead.vue'
 
 /**
  * "Its conversations" on a flow's page, after its cases: how many threads, how many had a turn refused,
@@ -17,17 +18,13 @@ const none = computed(() => props.box.count === 0)
 </script>
 
 <template>
-  <section :aria-labelledby="headingId" class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface px-[18px] py-4">
-    <div class="flex flex-wrap items-center gap-3">
-      <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1">
-        <h2 :id="headingId" :class="headingClass">{{ CONVERSATIONS.heading }}</h2>
-        <p class="m-0 max-w-[80ch]">{{ none ? NO_CONVERSATION : boxLine(box) }}</p>
-      </div>
+  <section :aria-labelledby="headingId" :class="flowBoxClass">
+    <FlowBoxHead :heading-id="headingId" :heading="CONVERSATIONS.heading" :line="none ? NO_CONVERSATION : boxLine(box)">
       <!-- The way in, a filled button; under 640 px a row of its own, as wide as the box. -->
-      <RouterLink v-if="!none" :to="{ name: 'conversations', params: { slug } }" class="primary-action h-9 justify-center px-3.5 font-semibold max-sm:w-full">
+      <RouterLink v-if="!none" :to="{ name: 'conversations', params: { slug } }" :class="wayInClass">
         {{ CONVERSATIONS.open }}
       </RouterLink>
-    </div>
+    </FlowBoxHead>
     <ul v-if="!none && box.latest.length > 0" :aria-labelledby="headingId" role="list" class="m-0 flex list-none flex-col p-0">
       <li v-for="row in box.latest" :key="row.id" class="flex flex-wrap gap-x-4 gap-y-1 border-t border-line py-2.5" :class="wrapClass">
         <RouterLink :to="{ name: 'conversation', params: { id: row.id } }" class="min-w-0 font-mono text-[13px] font-medium text-ink">{{ keyShown(row.key, row.id) }}</RouterLink>

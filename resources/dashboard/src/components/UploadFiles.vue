@@ -4,7 +4,7 @@ import { secondaryButton36Class, helpClass, wrapClass } from '../style'
 import { borderedOffClass, primaryOnClass } from './fields/style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { outcomeOfSend, post } from '../api'
-import { boxed, FILE_REFUSALS, type FileRefusal, readFile, refusalsOfFiles, storedBytes } from '../knowledge/files'
+import { ACCEPT, boxed, FILE_REFUSALS, type FileRefusal, readFile, refusalsOfFiles, storedBytes } from '../knowledge/files'
 import { ADD_UNREAD, addOutcome, brokenFile, named, UPLOAD, uploadWords, useSay, WRITE } from '../knowledge/write'
 import { size } from '../format'
 import { useModal } from './modal'
@@ -203,7 +203,7 @@ defineExpose({ open })
       <h2 :id="`${ids}-heading`" class="m-0 text-xl font-bold leading-7 [overflow-wrap:anywhere]">{{ UPLOAD.heading(base.name) }}</h2>
       <p :id="`${ids}-lead`" :class="helpClass">{{ UPLOAD.lead }}</p>
       <!-- Kept out of sight: "Choose files" presses it, so the page's own button is the one that is seen and named. -->
-      <input ref="picker" type="file" hidden multiple accept=".txt,.md,text/plain,text/markdown" :aria-label="UPLOAD.choose" @change="chosen" />
+      <input ref="picker" type="file" hidden multiple :accept="ACCEPT" :aria-label="UPLOAD.choose" @change="chosen" />
 
       <ul v-if="files.length > 0" ref="list" role="list" class="m-0 flex list-none flex-col rounded-lg border border-solid border-line p-0">
         <li v-for="(file, at) in files" :key="file.key" class="flex min-w-0 flex-col gap-0.5 border-t border-line px-3 py-2.5 first:border-t-0">

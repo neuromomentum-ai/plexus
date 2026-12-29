@@ -2,7 +2,7 @@
 import { computed, useId } from 'vue'
 import { has, isObject } from '../../plain'
 import { ownOf, YES_OR_NO } from '../../runInputForm'
-import { wrapClass } from '../../style'
+import { wrapClass, plainListOf } from '../../style'
 import type { GraphNode } from '../../types'
 import { entryForm } from '../../values/entry'
 import { givenState, notTaken } from '../../values/given'
@@ -114,7 +114,7 @@ const lines = computed(() => {
       </dt>
       <dd class="m-0 min-w-0" :class="wrapClass">
         <GivenRead v-if="line.read.as === 'group'" :fields="line.field?.fields ?? null" :entries="line.read.entries" :node="node" :refusal="line.field === undefined ? null : refusal" :raw="line.read.raw" />
-        <ul v-else-if="line.read.as === 'items'" role="list" :aria-labelledby="`${ids}-name-${i}`" class="m-0 flex list-none flex-col gap-2 p-0">
+        <ul v-else-if="line.read.as === 'items'" role="list" :aria-labelledby="`${ids}-name-${i}`" :class="plainListOf('gap-2')">
           <li v-for="(item, at) in line.read.items" :key="at" class="flex min-w-0 flex-col gap-1">
             <span class="text-[13px] font-semibold leading-[18px]">Item {{ at + 1 }}</span>
             <GivenRead :fields="line.field?.fields ?? null" :entries="item" :node="node" :refusal="null" raw />

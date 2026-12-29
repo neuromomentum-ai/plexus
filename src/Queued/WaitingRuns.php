@@ -12,7 +12,6 @@ use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Exceptions\WaitAnswered;
-use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Jobs\ResumeRun;
@@ -27,7 +26,6 @@ use NeuroMomentum\Plexus\Runs\WaitAnswer;
 use NeuroMomentum\Plexus\Runs\WaitKind;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\Reporting;
-use NeuroMomentum\Plexus\Triggers\Firings;
 
 /**
  * The taking on of runs that wait. A conditional write on the wait and one on its run make one taker the only one,
@@ -474,10 +472,13 @@ class WaitingRuns
             return;
         }
 
-        if (app(Interpreter::class)->resume($row, $waitRow, QueuedRuns::deadline($flow, $timeout), $flow->setting('budget') !== null)) {
-            app(Breaker::class)->report($flow, $row);
-            $this->ended($row);
-        }
+        QueuedRuns::playAndTell(
+            $row,
+            $timeout,
+            fn (float $deadline, bool $budgeted) => app(Interpreter::class)
+                ->resume($row, $waitRow, $deadline, $budgeted),
+            fn (Run $run) => $this->ended($run),
+        );
     }
 
     /**
@@ -576,14 +577,6 @@ class WaitingRuns
      */
     public function ended(Run $run, bool $reporting = false): void
     {
-        // Outside the closure: whether triggers are heard is asked now, and the firing waits for the commit itself.
-        app(Firings::class)->ofRun($run);
-        DB::connection($run->getConnectionName())->afterCommit(function () use ($run, $reporting) {
-            try {
-                app(Ending::class)->raise($run, $reporting);
-            } finally {
-                $this->wake($run);
-            }
-        });
+        app(Ending::class)->toldOnceCommitted($run, $reporting, fn () => $this->wake($run));
     }
 }

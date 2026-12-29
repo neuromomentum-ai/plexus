@@ -17,7 +17,7 @@ import { focusDrawn, focusDrawnId, focusFell, focusFirstInvalid, focusHeading } 
 import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
 import {
-  ADDRESS_KEYS,
+  ADDRESS_HELP,
   backLabel,
   bytesWords,
   CEILING,
@@ -62,7 +62,7 @@ const { data, state, reload } = useResource<PlexusSettings>(() => 'settings')
 
 const mayChange = computed(() => data.value !== null && data.value.can.configure && data.value.migrated)
 
-const blank: ValuesForm = { max_prompt_bytes: '', max_steps: '', 'evaluations.monthly_limit_usd': '', retention_days: '', abandoned_minutes: '', 'digest.to': '', 'waits.to': '', 'waits.shown_characters': '' }
+const blank: ValuesForm = { max_prompt_bytes: '', max_steps: '', 'evaluations.monthly_limit_usd': '', retention_days: '', abandoned_minutes: '', 'digest.to': '', 'waits.to': '', 'waits.shown_characters': '', 'failures.to': '' }
 const opened = ref<ValuesForm>({ ...blank })
 const form = ref<ValuesForm>({ ...blank })
 const back = ref<Partial<Record<SettingKey, boolean>>>({})
@@ -164,8 +164,8 @@ const helpOf = (key: SettingKey): string => {
         ? [shown.spent === undefined ? '' : spentWords(shown.spent), SETTINGS.ceilingHelp]
         : key === 'retention_days'
           ? [SETTINGS.retentionHelp]
-          : ADDRESS_KEYS.includes(key)
-            ? [key === 'digest.to' ? SETTINGS.digestHelp : SETTINGS.waitsHelp]
+          : key in ADDRESS_HELP
+            ? [ADDRESS_HELP[key]!]
             : key === 'waits.shown_characters'
               ? [SETTINGS.shownHelp]
               : []
@@ -501,14 +501,14 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
             <h2 :id="`${ids}-${part.id}`" :class="headingClass">{{ part.title }}</h2>
             <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-x-6 gap-y-4">
               <div v-for="key in part.keys" :key="key" class="flex min-w-0 flex-col gap-1">
-                <span v-if="ADDRESS_KEYS.includes(key)" class="flex flex-wrap items-center gap-2">
+                <span v-if="key in ADDRESS_HELP" class="flex flex-wrap items-center gap-2">
                   <span :class="formLabelClass">{{ LABELS[key] }}</span>
                   <SettingsSource :source="sourceOf(key)" :back="backWords(key)" @back="goBack(key)" />
                 </span>
                 <label v-else :for="idOf(key)" :class="formLabelClass">{{ LABELS[key] }}</label>
                 <div class="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
                   <AddressRows
-                    v-if="ADDRESS_KEYS.includes(key)"
+                    v-if="key in ADDRESS_HELP"
                     :key="kept.drawn.value"
                     :id="idOf(key)"
                     :label="LABELS[key]"
@@ -533,7 +533,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                     :class="[inputClass, borderOf(errorsOf(key).length > 0), 'sm:w-40', editable ? 'bg-surface' : 'bg-badge']"
                     @input="typed(key)"
                   />
-                  <SettingsSource v-if="!ADDRESS_KEYS.includes(key)" :source="sourceOf(key)" :back="backWords(key)" @back="goBack(key)" />
+                  <SettingsSource v-if="!(key in ADDRESS_HELP)" :source="sourceOf(key)" :back="backWords(key)" @back="goBack(key)" />
                 </div>
                 <p v-if="helpOf(key) !== ''" :id="`${idOf(key)}-help`" class="m-0 max-w-[80ch] text-muted [overflow-wrap:anywhere]">{{ helpOf(key) }}</p>
                 <FieldFaults :id="`${idOf(key)}-error`" :lines="errorsOf(key)" />

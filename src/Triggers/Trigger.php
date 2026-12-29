@@ -5,7 +5,10 @@ namespace NeuroMomentum\Plexus\Triggers;
 use Illuminate\Support\Arr;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\EventTrigger;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\MailTrigger;
+use NeuroMomentum\Plexus\Nodes\RecordTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Canonical;
@@ -20,10 +23,10 @@ final class Trigger
      * what the trigger hears.
      */
     public const KINDS = [
-        'trigger.record' => ['word' => StartedBy::RECORD, 'key' => 'record', 'prefix' => 'record', 'lists' => true],
-        'trigger.event' => ['word' => StartedBy::EVENT, 'key' => 'event', 'prefix' => 'event', 'lists' => false],
-        'trigger.flow' => ['word' => StartedBy::FLOW, 'key' => 'flow', 'prefix' => 'flow', 'lists' => true],
-        'trigger.mail' => ['word' => StartedBy::MAIL, 'key' => 'mailbox', 'prefix' => 'mailbox', 'lists' => false],
+        RecordTrigger::TYPE => ['word' => StartedBy::RECORD, 'key' => 'record', 'prefix' => 'record', 'lists' => true],
+        EventTrigger::TYPE => ['word' => StartedBy::EVENT, 'key' => 'event', 'prefix' => 'event', 'lists' => false],
+        FlowTrigger::TYPE => ['word' => StartedBy::FLOW, 'key' => 'flow', 'prefix' => 'flow', 'lists' => true],
+        MailTrigger::TYPE => ['word' => StartedBy::MAIL, 'key' => 'mailbox', 'prefix' => 'mailbox', 'lists' => false],
     ];
 
     /** The fewest and the most seconds whose events a trigger may make one run of. */

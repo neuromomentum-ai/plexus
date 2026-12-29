@@ -37,7 +37,7 @@ import { formOfTakes, useKept as useKeptStart } from '../startFields'
 import type { CasesAnswer, FlowShown, Registry } from '../types'
 import { clone, same } from '../plain'
 import { faultAria, pathId } from '../components/fields/ids'
-import { actionClass, boxedAreaClass, formLabelClass, helpClass, inputClass } from '../style'
+import { actionClass, boxedAreaClass, formLabelClass, helpClass, inputClass, formColumnClass, formActionsClass } from '../style'
 
 /**
  * The runs, groups and judge of a flow's case set, at `/flows/:slug/case-set`, saved together with the stamp the page
@@ -361,7 +361,7 @@ function judgeStoredRemoved(path: string[]): void {
 </script>
 
 <template>
-  <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
+  <div :class="formColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :section="{ route: 'cases', text: CASES.breadcrumb }" :current="CASES.setBreadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CASES.setHeading(name) }}</h1>
@@ -524,7 +524,7 @@ function judgeStoredRemoved(path: string[]): void {
             </div>
 
             <template #foot>
-              <div class="flex min-w-0 flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
+              <div :class="formActionsClass">
                 <button v-if="form.first !== null" type="button" :disabled="kept.waits.value" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink', offClass]" @click="tryFirst">
                   {{ busy === 'try' ? CASES.trying : CASES.try }}
                 </button>

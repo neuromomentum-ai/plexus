@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { filterControlClass } from '../style'
+import { filterControlClass, filterLabelClass } from '../style'
 
 /** The flow choice of a list's filter: any flow, or one of the flows named. */
 defineProps<{ options: { slug: string; name: string }[] }>()
@@ -7,7 +7,7 @@ const model = defineModel<string>()
 </script>
 
 <template>
-  <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
+  <label :class="filterLabelClass">
     Flow
     <select v-model="model" :class="filterControlClass" class="min-w-[160px] text-sm font-normal">
       <option value="">Any flow</option>

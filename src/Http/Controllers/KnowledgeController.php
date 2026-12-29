@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\PageStamp;
 use NeuroMomentum\Plexus\Dashboard\Resources\KnowledgeResource;
 use NeuroMomentum\Plexus\Exceptions\KnowledgeRefused;
@@ -56,7 +57,7 @@ class KnowledgeController
         $base = $this->named($name) ? (new KnowledgeResource(new KnowledgeLibrary))->detail($name) : null;
 
         return $base === null
-            ? $this->missing()
+            ? NotFound::answer()
             : response()->json(['base' => $base, 'can' => $this->can($request), 'actor' => Actor::shown($request)]);
     }
 
@@ -67,15 +68,15 @@ class KnowledgeController
     public function document(Request $request, string $name, string $id): JsonResponse
     {
         if (! $this->named($name) || ! AddressId::strict($id)) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $read = (new KnowledgeLibrary)->document($name, (int) $id);
         if ($read === null) {
-            return $this->missing('base');
+            return NotFound::answer('base');
         }
         if ($read['document'] === null) {
-            return $this->missing('document');
+            return NotFound::answer('document');
         }
 
         return response()->json(['document' => $read['document'], 'base' => $read['base'], 'can' => $this->can($request), 'actor' => Actor::shown($request)]);
@@ -141,7 +142,10 @@ class KnowledgeController
 
         $documents = $this->body($request)['documents'] ?? null;
         if (! is_array($documents) || $documents === [] || ! array_is_list($documents)) {
-            return $this->unsound(['documents' => ['documents must be a list of at least one document']], 'The knowledge has problems.');
+            return $this->unsound(
+                ['documents' => ['documents must be a list of at least one document']],
+                KnowledgeRefused::UNSOUND,
+            );
         }
 
         try {
@@ -246,11 +250,7 @@ class KnowledgeController
     /** What a write with a body is refused with before it is read; `$addressed` is whether the address can name a row. */
     private function refusedWrite(Request $request, bool $addressed = true): ?JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-
-        return $addressed ? $this->undecodable($request) : $this->missing();
+        return JsonBody::unlessJson($request) ?? ($addressed ? $this->undecodable($request) : NotFound::answer());
     }
 
     /**
@@ -283,11 +283,11 @@ class KnowledgeController
      */
     private function deleting(Request $request, bool $addressed, \Closure $delete): ?JsonResponse
     {
-        if ($request->getContent() !== '' && ! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request, orEmpty: true)) !== null) {
+            return $notJson;
         }
         if (! $addressed) {
-            return $this->missing();
+            return NotFound::answer();
         }
         if (($notObject = $this->deleteBodyRefused($request)) !== null) {
             return $notObject;
@@ -425,7 +425,7 @@ class KnowledgeController
         $head = (new KnowledgeLibrary)->head($name);
 
         return $head === null
-            ? $this->missing('base')
+            ? NotFound::answer('base')
             : response()->json(['written' => $head, ...$more], $status);
     }
 
@@ -445,7 +445,7 @@ class KnowledgeController
     private function refused(KnowledgeRefused $refusal, bool $stamped = true): JsonResponse
     {
         if (! $stamped && in_array($refusal->reason, ['unsound', 'stale'], true)) {
-            return $this->unsound([...$refusal->problems, 'stamp' => [PageStamp::REFUSED]], 'The knowledge has problems.');
+            return $this->unsound([...$refusal->problems, 'stamp' => [PageStamp::REFUSED]], KnowledgeRefused::UNSOUND);
         }
 
         return match ($refusal->reason) {
@@ -453,7 +453,7 @@ class KnowledgeController
             'taken' => $refusal->problems !== []
                 ? $this->unsound($refusal->problems, $refusal->getMessage())
                 : response()->json(['message' => $refusal->getMessage()], 409),
-            'missing' => $this->missing($refusal->problems['gone'] ?? null),
+            'missing' => NotFound::answer($refusal->problems['gone'] ?? null),
             default => response()->json(['message' => $refusal->getMessage()], 409),
         };
     }
@@ -467,11 +467,5 @@ class KnowledgeController
     private function unsound(array $problems, string $message): JsonResponse
     {
         return response()->json(['message' => $message, 'problems' => (object) $problems], 422);
-    }
-
-    /** @param  ?string  $gone  'base' or 'document' when the library says which is not there; none says nothing of it */
-    private function missing(?string $gone = null): JsonResponse
-    {
-        return response()->json($gone === null ? ['message' => 'Not found.'] : ['message' => 'Not found.', 'gone' => $gone], 404);
     }
 }

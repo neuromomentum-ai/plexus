@@ -11,6 +11,7 @@ import { editsReason } from '../evaluations/evaluate'
 import { VERSION_STATE } from '../evaluations/names'
 import type { Callers, VersionDetail } from '../types'
 import { canvasPlace, evaluationPlace } from '../navigation'
+import { versionButtonClass, endRowClass } from '../style'
 
 /**
  * The canvas's actions on the version it shows: Evaluate, Activate, the buttons that draft it anew, the status line
@@ -140,20 +141,18 @@ function draftNow(kind: DraftKind): Promise<void> {
         type="button"
         :aria-disabled="isEdited ? 'true' : undefined"
         :aria-describedby="isEdited ? editsReasonId : undefined"
-        class="h-8 rounded-lg border border-solid px-3 font-medium"
-        :class="isEdited ? borderedOffClass : borderedOnClass"
+        :class="[versionButtonClass, isEdited ? borderedOffClass : borderedOnClass]"
         @click="evaluateNow"
       >
         Evaluate
       </button>
-      <div v-if="mayActivate" class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      <div v-if="mayActivate" :class="endRowClass">
         <p v-if="ownWhy !== null" :id="activateReasonId" class="m-0 min-w-0 break-words text-[13px] text-muted">{{ ownWhy }}</p>
         <button
           type="button"
           :aria-disabled="activateWhy !== null ? 'true' : undefined"
           :aria-describedby="editsWhy !== null ? editsReasonId : ownWhy !== null ? activateReasonId : undefined"
-          class="h-8 rounded-lg border border-solid px-3 font-medium"
-          :class="activateWhy === null ? borderedOnClass : borderedOffClass"
+          :class="[versionButtonClass, activateWhy === null ? borderedOnClass : borderedOffClass]"
           @click="activateNow"
         >
           Activate
@@ -164,15 +163,14 @@ function draftNow(kind: DraftKind): Promise<void> {
          as Activate has: inert while edits are not saved. What a press that made nothing says stands after them, a
          refusal as an alert. -->
     <!-- Kept while the page says what the press answered, even once its button is gone. -->
-    <div v-if="drafts.length > 0 || draftSaid !== null" class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+    <div v-if="drafts.length > 0 || draftSaid !== null" :class="endRowClass">
       <template v-for="kind in drafts" :key="kind">
         <p v-if="isEdited" :id="`${draftReasonId}-${kind}`" class="m-0 min-w-0 break-words text-[13px] text-muted">{{ draftEditsReason(DRAFTS[kind].button) }}</p>
         <button
           type="button"
           :aria-disabled="isEdited || drafting !== null ? 'true' : undefined"
           :aria-describedby="isEdited ? `${draftReasonId}-${kind}` : undefined"
-          class="h-8 rounded-lg border border-solid px-3 font-medium"
-          :class="!isEdited && drafting === null ? borderedOnClass : borderedOffClass"
+          :class="[versionButtonClass, !isEdited && drafting === null ? borderedOnClass : borderedOffClass]"
           @click="draftNow(kind)"
         >
           {{ version !== null && isDrafting(version.id, kind) ? 'Drafting…' : DRAFTS[kind].button }}

@@ -7,6 +7,7 @@ import { wrappedStep } from '../plain'
 import type { Registry } from '../types'
 import ContextMenu from './ContextMenu.vue'
 import TypeEntry from './TypeEntry.vue'
+import { menuSearchClass } from '../style'
 
 /**
  * The canvas's menu, at `at` in the window: for one who may edit, the search "Add a node here" (a `combobox` over a
@@ -79,7 +80,7 @@ function walk(event: KeyboardEvent): void {
 <template>
   <ContextMenu :name="menuName('canvas')" :items="items" :at="at" @choose="emit('choose', $event as CanvasAction)" @close="emit('close', $event)">
     <template v-if="reader === 'edit'" #before>
-      <div class="flex flex-none flex-col gap-1.5 px-2 pb-1.5 pt-2">
+      <div :class="menuSearchClass">
         <label :for="`${ids}-search`" class="text-[13px] font-semibold leading-[18px]">Add a node here</label>
         <input
           :id="`${ids}-search`"

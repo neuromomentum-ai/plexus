@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boxed, decoded, FILE_REFUSALS, MAX_BYTES, readFile, refusalOfFile, refusalsOfFiles, storedBytes, storedText } from './files'
+import { ACCEPT, boxed, decoded, FILE_REFUSALS, MAX_BYTES, readFile, refusalOfFile, refusalsOfFiles, storedBytes, storedText } from './files'
 
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text)
 const BOM = [0xef, 0xbb, 0xbf]
@@ -140,6 +140,14 @@ describe('the refusals', () => {
 })
 
 describe('refusalOfFile', () => {
+  // Fails without: an ending the picker offers and the reading then refuses.
+  it('takes every kind the picker offers', () => {
+    const endings = ACCEPT.split(',').filter((kind) => kind.startsWith('.'))
+
+    expect(endings).not.toEqual([])
+    expect(endings.map((ending) => refusalOfFile({ name: `notes${ending}`, size: 1 }, 'text'))).toEqual(endings.map(() => null))
+  })
+
   it('lets a sound file through, whatever the case of its ending', () => {
     expect(refusalOfFile({ name: 'Parking.md', size: 10 }, 'text')).toBeNull()
     expect(refusalOfFile({ name: 'NOTES.TXT', size: 10 }, 'text')).toBeNull()

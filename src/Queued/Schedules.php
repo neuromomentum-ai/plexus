@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 
@@ -16,7 +17,7 @@ use NeuroMomentum\Plexus\Runs\StartedBy;
  */
 class Schedules
 {
-    public const TRIGGER = 'trigger.schedule';
+    public const TRIGGER = ScheduleTrigger::TYPE;
 
     /** Who a schedule's runs are counted for, as the fences count a caller. */
     public static function caller(string $name): string

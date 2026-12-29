@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { accentLinkClass, monoClass, panelClass, wrapClass } from '../style'
+import { accentLinkClass, monoClass, panelClass, wrapClass, libraryHeadClass, libraryListClass, libraryCardHeadClass, originBadgeClass } from '../style'
 import { computed, nextTick, ref } from 'vue'
 import DeleteSkill from '../components/DeleteSkill.vue'
 import LineParts from '../components/LineParts.vue'
@@ -11,7 +11,7 @@ import { EMPTY_LIBRARY, filesNote, heldWords, HIDDEN, LIBRARY_LEAD, originWord, 
 import { heldByRow, hiddenDeleteLabel, takeSkillAnnouncement, WRITE } from '../skills/write'
 import { deletedSentence, hasPage } from '../writing'
 import type { LibrarySkill, SkillsAnswer } from '../types'
-import { fieldSubheadClass } from '../components/fields/style'
+import CardTerms from '../components/CardTerms.vue'
 
 const { data, state, reload } = useResource<SkillsAnswer>(() => 'skills')
 
@@ -82,7 +82,7 @@ async function deleted(name: string): Promise<void> {
 
 <template>
   <!-- "New skill" stands at the head's right, within the list's measure; under the lead when narrow. -->
-  <div class="flex w-full max-w-[1120px] flex-wrap items-center gap-3">
+  <div :class="libraryHeadClass">
     <div class="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
       <h1 class="m-0 text-2xl font-bold leading-8">Skills</h1>
       <p class="m-0 max-w-[70ch] text-muted">{{ LIBRARY_LEAD }}</p>
@@ -102,16 +102,16 @@ async function deleted(name: string): Promise<void> {
 
     <!-- One card a row, kept to the 1120 px measure from the frame's left edge, as the heading starts there:
          a wider card would stand sparse across a wide screen. Each is as high as its own content. -->
-    <ul v-if="rows.length > 0" role="list" class="m-0 flex w-full max-w-[1120px] list-none flex-col gap-3 p-0">
+    <ul v-if="rows.length > 0" role="list" :class="libraryListClass">
       <li v-for="{ skill, key, terms, opens: openable } in rows" :key="key" :class="panelClass">
-        <div class="flex flex-wrap items-start gap-x-6 gap-y-3 px-6 py-[18px]">
+        <div :class="libraryCardHeadClass">
           <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
               <h2 class="m-0 font-mono text-[17px] font-medium leading-[26px]" :class="wrapClass">
                 <RouterLink v-if="openable" :to="pageOf(skill)" class="text-ink no-underline hover:text-accent">{{ skill.name }}</RouterLink>
                 <template v-else>{{ skill.name }}</template>
               </h2>
-              <span class="rounded-md bg-badge px-2 py-px text-xs font-medium leading-4">{{ originWord(skill.origin) }}</span>
+              <span :class="originBadgeClass">{{ originWord(skill.origin) }}</span>
             </div>
             <WarningNote v-if="skill.problem !== null" max="70ch">{{ problemWords(skill.problem) }}</WarningNote>
             <!-- A row a file hides reads as quieter: why first, then its line in the muted ink. -->
@@ -132,14 +132,7 @@ async function deleted(name: string): Promise<void> {
             {{ WRITE.delete }}
           </button>
         </div>
-        <!-- Each term has a rule at its left, and the list hides the one at its own left edge: whether the terms stand
-             in a row or one under another, a rule stands only between two side by side. -->
-        <dl v-if="terms.length > 0" class="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] border-t border-line [clip-path:inset(0_0_0_1px)]">
-          <div v-for="term in terms" :key="term.term" class="flex min-w-0 flex-col gap-1 border-l border-line px-6 py-3">
-            <dt :class="fieldSubheadClass">{{ term.term }}</dt>
-            <dd class="m-0 [overflow-wrap:anywhere]" :class="[term.code ? 'font-mono text-[13px]' : '', term.quiet ? 'text-muted' : '']">{{ term.value }}</dd>
-          </div>
-        </dl>
+        <CardTerms v-if="terms.length > 0" :terms="terms" />
       </li>
     </ul>
 

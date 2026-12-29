@@ -47,6 +47,7 @@ export const SETTINGS = {
   retentionHelp: 'plexus:prune removes older runs, their steps and what they were given.',
   digestHelp: 'To send none, set it in config/plexus.php.',
   waitsHelp: 'The mail holds the text the person is asked about. To send none, set it in config/plexus.php.',
+  failuresHelp: "The mail holds the run's error. To send none, set it in config/plexus.php.",
   shownHelp: "A longer text is cut in the mail and stays whole on the run's page.",
   backOnSave: 'Goes back to config when the settings are saved.',
   save: 'Save the settings',
@@ -106,10 +107,10 @@ export const SETTINGS = {
 
 /** The keys of each section, in the order the page shows them. */
 export const LIMITS: SettingKey[] = ['max_prompt_bytes', 'max_steps', 'evaluations.monthly_limit_usd']
-export const KEEPING: SettingKey[] = ['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to', 'waits.shown_characters']
+export const KEEPING: SettingKey[] = ['retention_days', 'abandoned_minutes', 'digest.to', 'waits.to', 'waits.shown_characters', 'failures.to']
 
-/** The settings that hold addresses, as text. */
-export const ADDRESS_KEYS: SettingKey[] = ['digest.to', 'waits.to']
+/** The settings that hold addresses, as text, each with its field's help. */
+export const ADDRESS_HELP: Partial<Record<SettingKey, string>> = { 'digest.to': SETTINGS.digestHelp, 'waits.to': SETTINGS.waitsHelp, 'failures.to': SETTINGS.failuresHelp }
 
 /** The addresses of a stored list: parted at commas, each trimmed, none empty. */
 export const addressesOf = (text: string): string[] => text.split(',').map((address) => address.trim()).filter((address) => address !== '')
@@ -128,6 +129,7 @@ export const LABELS: Record<SettingKey, string> = {
   'digest.to': 'The weekly digest goes to',
   'waits.to': 'A wait for a person is mailed to',
   'waits.shown_characters': "The most a wait's mail shows, in characters",
+  'failures.to': 'A run that fails is mailed to',
 }
 
 export const CEILING: SettingKey = 'evaluations.monthly_limit_usd'
@@ -333,7 +335,7 @@ export function valuesToSend(values: Record<SettingKey, SettingShown>, form: Val
     if (back[key] === true) {
       sent[key] = null
     } else if (form[key] !== opened[key]) {
-      sent[key] = ADDRESS_KEYS.includes(key) ? form[key] : typedNumber(form[key], false)
+      sent[key] = key in ADDRESS_HELP ? form[key] : typedNumber(form[key], false)
     }
   }
 

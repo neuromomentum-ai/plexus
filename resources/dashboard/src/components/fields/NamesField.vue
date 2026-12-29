@@ -107,6 +107,9 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   fonts?.removeEventListener('loadingdone', measureAll)
 })
+
+/** A name to tick: its checkbox, then its words. */
+const nameRowClass = 'flex min-w-0 cursor-pointer items-start gap-2 py-1'
 </script>
 
 <template>
@@ -115,7 +118,7 @@ onBeforeUnmount(() => {
     <Note v-if="note !== null" :id="noteId" :text="note" />
     <p v-if="rows.length === 0" :id="noneId" class="m-0 text-muted">{{ none ?? 'There are no names to choose from.' }}</p>
     <template v-if="lines === undefined">
-      <label v-for="(row, i) in rows" :key="row.value" :for="`${id}-${i}`" class="flex min-w-0 cursor-pointer items-start gap-2 py-1">
+      <label v-for="(row, i) in rows" :key="row.value" :for="`${id}-${i}`" :class="nameRowClass">
         <input
           :id="`${id}-${i}`"
           type="checkbox"
@@ -135,7 +138,7 @@ onBeforeUnmount(() => {
     <!-- Each option with what is said under it, the lines in from the box's edge to where its name begins. -->
     <template v-else>
       <div v-for="(row, i) in rows" :key="row.value" class="flex min-w-0 flex-col gap-0.5 pb-1.5">
-        <label :for="`${id}-${i}`" class="flex min-w-0 cursor-pointer items-start gap-2 py-1">
+        <label :for="`${id}-${i}`" :class="nameRowClass">
           <input
             :id="`${id}-${i}`"
             type="checkbox"

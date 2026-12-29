@@ -189,7 +189,7 @@ final class CaseWriting
     private static function refusal(?Flow $row, ?string $stamp): ?array
     {
         if ($row === null) {
-            return [404, ['message' => 'Not found.']];
+            return NotFound::pair();
         }
         $stored = $row->cases_hash;
 

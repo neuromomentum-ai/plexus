@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
 use NeuroMomentum\Plexus\Dashboard\RunNow;
 use NeuroMomentum\Plexus\Fences\Refusal;
@@ -34,7 +35,7 @@ class GoOnController
 
         $run = Halt::migrated() && AddressId::reads($id) ? Run::query()->useWritePdo()->find((int) $id) : null;
         if ($run === null) {
-            return response()->json(['message' => 'Not found.'], 404);
+            return NotFound::answer();
         }
 
         // A run no longer failed is read by its last ending, so a second press is answered as the first was allowed.

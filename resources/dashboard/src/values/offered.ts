@@ -1,4 +1,5 @@
 /** What can be chosen at a node: the run's input, each node that can have run before it and the step before, by the graph alone. */
+import { CHAT_TRIGGER } from '../components/fields/inputFields'
 import { ON_FAILURE } from '../components/fields/values'
 import { FAILURE_PORT } from '../graph/shape'
 import type { Graph } from '../graph/edit'
@@ -168,7 +169,7 @@ function inputOf(trigger: GraphNode, kept: readonly TypedName[]): Source {
   const given = givenOf(trigger)
 
   if (given === null) {
-    const text: Given[] = trigger.type === 'trigger.chat' ? [{ path: 'text', type: 'string' }] : []
+    const text: Given[] = trigger.type === CHAT_TRIGGER ? [{ path: 'text', type: 'string' }] : []
 
     return { ...source, rows: rowsOf(text, 'input.'), byHand: { sentence: NAMES_NO_FIELD, prefix: 'input.' } }
   }

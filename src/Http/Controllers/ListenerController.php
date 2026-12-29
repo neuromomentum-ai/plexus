@@ -4,10 +4,11 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\ListenerResource;
 use NeuroMomentum\Plexus\Dashboard\TriggerModeWriting;
 use NeuroMomentum\Plexus\Http\AddressId;
+use NeuroMomentum\Plexus\Http\FlowBody;
 use NeuroMomentum\Plexus\Models\Flow;
 
 /**
@@ -21,7 +22,7 @@ class ListenerController
     {
         $flow = Flow::bySlug($slug);
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $before = $request->query('before');
@@ -35,23 +36,14 @@ class ListenerController
     /** Sets the mode from the stamp the page read. The `plexus.credits` middleware, not this method, credits it. */
     public function save(Request $request, string $slug, TriggerModeWriting $writing): JsonResponse
     {
-        $flow = Flow::bySlug($slug);
-        if ($flow === null) {
-            return $this->missing();
+        $read = FlowBody::read($request, $slug);
+        if ($read instanceof JsonResponse) {
+            return $read;
         }
-
-        $body = JsonBody::object($request);
-        if ($body instanceof JsonResponse) {
-            return $body;
-        }
+        ['flow' => $flow, 'body' => $body] = $read;
 
         [$status, $answer] = $writing->save($flow, $body['mode'] ?? null, $body['stamp'] ?? null);
 
         return response()->json($answer, $status);
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

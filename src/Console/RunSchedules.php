@@ -6,6 +6,8 @@ use Illuminate\Console\Command;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
+use NeuroMomentum\Plexus\Mail\MailFailures;
+use NeuroMomentum\Plexus\Models\FailureMail;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Tick;
@@ -21,10 +23,15 @@ class RunSchedules extends Command
 {
     protected $signature = 'plexus:schedule';
 
-    protected $description = 'Ask for the queued run of each schedule that is due in this minute and of the events a trigger has gathered, and wake the runs whose wait has ended';
+    protected $description = 'Ask for the queued run of each schedule that is due in this minute and of the events a trigger has gathered, wake the runs whose wait has ended, and mail the failed runs that were held for an hour';
 
-    public function handle(Schedules $schedules, Registry $registry, WaitingRuns $waitingRuns, Pending $pending): int
-    {
+    public function handle(
+        Schedules $schedules,
+        Registry $registry,
+        WaitingRuns $waitingRuns,
+        Pending $pending,
+        MailFailures $mails,
+    ): int {
         // One instant for the whole tick, so every flow is asked about the same minute however long the tick takes.
         $now = now()->toDateTimeImmutable();
 
@@ -115,67 +122,78 @@ class RunSchedules extends Command
             $this->line('No schedule was due.');
         }
 
-        // After the schedules, and only on a database the waits' migration has reached: a host that has not migrated
-        // is told nothing more.
-        if (Wait::migrated()) {
+        $swept = [$this->wakeWaits($waitingRuns), $this->askForFirings($pending), $this->sendHeldMails($mails)];
+
+        return $failed || in_array(false, $swept, true) ? self::FAILURE : self::SUCCESS;
+    }
+
+    /** The waits, after the schedules; a host that has not run their migration is told nothing more. */
+    private function wakeWaits(WaitingRuns $waitingRuns): bool
+    {
+        return ! Wait::migrated() || $this->swept($waitingRuns->sweep(...), fn (array $swept) => [
+            'closed' => "Closed {$swept['closed']} wait(s) whose time had passed.",
+            'sent' => "Handed {$swept['sent']} wait(s) to the queue again.",
+            'held' => "Left {$swept['held']} wait(s) unsent: the queue would play a run inside the scheduler. Set a queue connection a worker plays.",
+        ], fn (\Throwable $error) => "The waits could not be swept: {$this->brief($error)}");
+    }
+
+    /** The firings that waited their window out, only on a database the triggers' migration has reached. */
+    private function askForFirings(Pending $pending): bool
+    {
+        $sweep = function () use ($pending): array {
             try {
-                $swept = $waitingRuns->sweep();
-                if ($swept['closed'] !== 0) {
-                    $this->line("Closed {$swept['closed']} wait(s) whose time had passed.");
-                }
-                if ($swept['sent'] !== 0) {
-                    $this->line("Handed {$swept['sent']} wait(s) to the queue again.");
-                }
-                if ($swept['held'] !== 0) {
-                    $failed = true;
-                    $this->line("Left {$swept['held']} wait(s) unsent: the queue would play a run inside the scheduler. Set a queue connection a worker plays.");
-                }
-                // What a wait threw, reported by the sweep, said once.
-                if ($swept['fault'] !== null) {
-                    $failed = true;
-                    $this->line("The waits could not be swept: {$this->brief($swept['fault'])}");
-                }
+                return $pending->sweep();
             } catch (\Throwable $error) {
-                $failed = true;
-                $this->line("The waits could not be swept: {$this->brief($error)}");
-                report($error);
+                throw Reporting::withoutValues($error);
             }
+        };
+
+        return ! Listener::migrated() || $this->swept($sweep, fn (array $asked) => [
+            'started' => "Asked for {$asked['started']} run(s) whose events had waited their time.",
+            'refused' => "Stored {$asked['refused']} run(s) as refused for events that had waited their time.",
+            'recorded' => "Recorded {$asked['recorded']} firing(s) of a trigger that only watches.",
+            'dropped' => "Dropped {$asked['dropped']} firing(s) whose trigger is off or no longer listens.",
+            'held' => "Left {$asked['held']} firing(s) waiting: the queue would play a run inside the scheduler. Set a queue connection a worker plays.",
+        ], fn (\Throwable $error) => "The waiting firings could not be swept: {$this->brief($error)}");
+    }
+
+    /** The mails of failures whose hour has ended, only on a database their migration has reached. */
+    private function sendHeldMails(MailFailures $mails): bool
+    {
+        return ! FailureMail::migrated() || $this->swept($mails->sweep(...), fn (array $swept) => [
+            'sent' => "Sent {$swept['sent']} mail(s) of failures held for an hour.",
+        ], fn (\Throwable $error) => "The held mails of failures could not be sent: {$this->brief($error)}");
+    }
+
+    /**
+     * Does a sweep and says what became of it: the line of each count above nothing, and its fault, which the sweep has
+     * reported. False where it held something back or had a fault, which fails the command.
+     *
+     * @param  \Closure(): array<string, mixed>  $sweep
+     * @param  \Closure(array<string, mixed>): array<string, string>  $lines  by the name of the count
+     * @param  \Closure(\Throwable): string  $failed
+     */
+    private function swept(\Closure $sweep, \Closure $lines, \Closure $failed): bool
+    {
+        try {
+            $swept = $sweep();
+        } catch (\Throwable $error) {
+            $this->line($failed($error));
+            report($error);
+
+            return false;
         }
 
-        // After them, the firings that waited their window out, only on a database the triggers' migration has reached.
-        if (Listener::migrated()) {
-            try {
-                $asked = $pending->sweep();
-                if ($asked['started'] !== 0) {
-                    $this->line("Asked for {$asked['started']} run(s) whose events had waited their time.");
-                }
-                if ($asked['refused'] !== 0) {
-                    $this->line("Stored {$asked['refused']} run(s) as refused for events that had waited their time.");
-                }
-                if ($asked['recorded'] !== 0) {
-                    $this->line("Recorded {$asked['recorded']} firing(s) of a trigger that only watches.");
-                }
-                if ($asked['dropped'] !== 0) {
-                    $this->line("Dropped {$asked['dropped']} firing(s) whose trigger is off or no longer listens.");
-                }
-                if ($asked['held'] !== 0) {
-                    $failed = true;
-                    $this->line("Left {$asked['held']} firing(s) waiting: the queue would play a run inside the scheduler. Set a queue connection a worker plays.");
-                }
-                // What a firing threw, reported by the sweep, said once.
-                if ($asked['fault'] !== null) {
-                    $failed = true;
-                    $this->line("The waiting firings could not be swept: {$this->brief($asked['fault'])}");
-                }
-            } catch (\Throwable $error) {
-                $failed = true;
-                $error = Reporting::withoutValues($error);
-                $this->line("The waiting firings could not be swept: {$this->brief($error)}");
-                report($error);
+        foreach ($lines($swept) as $count => $line) {
+            if ($swept[$count] !== 0) {
+                $this->line($line);
             }
         }
+        if ($swept['fault'] !== null) {
+            $this->line($failed($swept['fault']));
+        }
 
-        return $failed ? self::FAILURE : self::SUCCESS;
+        return ($swept['held'] ?? 0) === 0 && $swept['fault'] === null;
     }
 
     /** The class of an exception and the first line of its message, cut at 200 characters, as plexus:digest words one. */

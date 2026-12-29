@@ -8,7 +8,7 @@ import { keepsFocus } from '../rows'
 import { rowMissedWords, rowNextWords, type Row } from '../schedules/page'
 import { TIME } from '../schedules/write'
 import { switchWords } from '../triggerWrite'
-import { codeClass, listButtonClass, listCellClass, captionClass, wrapClass } from '../style'
+import { codeClass, listButtonClass, listCellClass, captionClass, wrapClass, itemCardClass } from '../style'
 import WarningLine from './WarningLine.vue'
 
 // `labels`: what each flow is called, by its slug. `plays`: whether the queue lets the times run, as rowsOf takes it.
@@ -137,7 +137,7 @@ const nameClass = `${codeClass} font-medium`
     </div>
 
     <ul role="list" :aria-label="CAPTION" class="m-0 grid list-none grid-cols-1 gap-3.5 p-0 @min-[640px]/times:grid-cols-2 @min-[900px]/times:hidden">
-      <li v-for="{ id, key, flow, called, entry, page, state, warnings, next, last, actions } in items" :key="key" :data-time="id" class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line bg-surface px-4 py-3.5">
+      <li v-for="{ id, key, flow, called, entry, page, state, warnings, next, last, actions } in items" :key="key" :data-time="id" :class="itemCardClass">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
           <RouterLink :to="page" class="font-semibold text-ink underline" :class="wrapClass">{{ called }}</RouterLink>
           <span :class="[wrapClass, nameClass]">{{ entry.name }}</span>

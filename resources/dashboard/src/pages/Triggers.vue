@@ -16,7 +16,7 @@ import { foundMade, useTimeChanges } from '../schedules/change'
 import { REREAD_MS } from '../schedules/page'
 import { askOf, countsWords, emptyWords, NOT_MIGRATED, NOTE, NOTHING, QUEUE_NEXT, readerWords, saidOf, toldApart } from '../triggers/page'
 import type { FlowListener, TriggersRead } from '../types'
-import { codeClass, lineIconLowClass, wrapClass } from '../style'
+import { codeClass, lineIconLowClass, wrapClass, pageTitleClass, noticeBoxClass } from '../style'
 import TriangleMark from '../components/TriangleMark.vue'
 
 const { data, state, message, readAt, quietFailedAt, reload } = useResource<TriggersRead>(() => 'triggers')
@@ -151,7 +151,7 @@ async function set(slug: string, mode: FlowListener['mode']): Promise<void> {
 </script>
 
 <template>
-  <h1 class="m-0 text-2xl font-bold leading-8 max-sm:text-xl max-sm:leading-7">Triggers</h1>
+  <h1 :class="pageTitleClass">Triggers</h1>
 
   <DoneAndRefused v-model:box="alertBox" :said="said" :alert="alert" :of="refusedOf" />
 
@@ -184,7 +184,7 @@ async function set(slug: string, mode: FlowListener['mode']): Promise<void> {
         <p class="m-0 max-w-[90ch]">{{ NOTE }}</p>
       </div>
     </template>
-    <div v-else-if="sign !== 'tables'" class="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-5 py-4">
+    <div v-else-if="sign !== 'tables'" :class="noticeBoxClass">
       <p class="m-0 font-semibold">{{ NOTHING.strong }}</p>
       <p class="m-0 max-w-[70ch] text-muted">{{ NOTHING.how }}</p>
       <p class="m-0 max-w-[70ch] text-muted [overflow-wrap:anywhere]"><LineParts :parts="(registered ?? NOTHING.none).parts" /></p>

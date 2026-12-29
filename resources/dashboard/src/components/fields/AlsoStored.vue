@@ -4,7 +4,7 @@ import { computed, nextTick, ref } from 'vue'
 import { pathWords } from '../../format'
 import { labelClass, noteClass, wideButtonClass } from './style'
 import type { StoredEntry } from './values'
-import { wrapClass } from '../../style'
+import { wrapClass, plainListOf, pairLineClass } from '../../style'
 
 /**
  * What is stored that no field draws, read only: each entry a card of its path and its value as JSON on one line, why
@@ -42,9 +42,9 @@ function remove(entry: StoredEntry, event: MouseEvent): void {
     <div class="flex min-w-0 flex-col gap-3">
       <div v-for="(group, g) in groups" :key="g" class="flex min-w-0 flex-col gap-2">
         <p v-if="group.help !== null" :id="`${id}--group-${g}-help`" :class="[noteClass, 'text-muted']">{{ group.help }}</p>
-        <ul role="list" class="m-0 flex list-none flex-col gap-2 p-0">
+        <ul role="list" :class="plainListOf('gap-2')">
           <li v-for="(entry, at) in group.entries" :key="at" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-solid border-line bg-ground px-2.5 py-2">
-            <span v-if="entry.typed?.text !== null" class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span v-if="entry.typed?.text !== null" :class="pairLineClass">
               <code v-if="entry.typed === undefined" class="font-mono text-[13px] leading-5 text-ink" :class="wrapClass">{{ pathWords(entry.path) }}</code>
               <!-- Text, never markup: the value as JSON on one line, or a text as typed, wrapping where it is long. -->
               <code class="whitespace-pre-wrap font-mono text-[12px] leading-5 text-muted" :class="wrapClass">{{ entry.typed?.text ?? JSON.stringify(entry.value) }}</code>

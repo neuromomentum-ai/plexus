@@ -25,6 +25,7 @@ use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Nodes\WaitFor;
 use NeuroMomentum\Plexus\Nodes\Waits;
 use NeuroMomentum\Plexus\Queued\WaitingRuns;
+use NeuroMomentum\Plexus\Redaction\Masked;
 use NeuroMomentum\Plexus\Redaction\PatternRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Registry;
@@ -489,7 +490,7 @@ class Interpreter
                 $written = $this->end($run, [
                     'status' => RunStatus::DONE,
                     'output' => $output,
-                    'cost_usd' => $costs === [] ? null : array_sum($costs),
+                    'cost_usd' => Step::costOf($costs),
                     'finished_at' => now(),
                     'duration_ms' => self::since($started),
                 ], $stored);
@@ -563,9 +564,7 @@ class Interpreter
 
         $given = $context->taken();
         $spent = $this->spent($outcome->usage, $costs);
-        // The round: how many times this node has waited in this run, this time included.
-        $round = (int) $context->get("waits.{$step->node_id}", 0) + 1;
-        $context->set("waits.{$step->node_id}", $round);
+        $round = $context->waited($step->node_id);
         $played = self::since($started);
         $snapshot = [
             'data' => $context->all(),
@@ -586,7 +585,7 @@ class Interpreter
             // foreign key reads a row this transaction already holds.
             $written = $run->close([
                 'status' => RunStatus::WAITING,
-                'cost_usd' => $costs === [] ? null : array_sum($costs),
+                'cost_usd' => Step::costOf($costs),
                 'duration_ms' => $played,
             ], RunStatus::RUNNING);
 
@@ -700,8 +699,7 @@ class Interpreter
             return $failed(CaseAnswers::noneLeft($step->node_id));
         }
 
-        $round = (int) $context->get("waits.{$step->node_id}", 0) + 1;
-        $context->set("waits.{$step->node_id}", $round);
+        $round = $context->waited($step->node_id);
 
         $answer = new Answer($answer['answer'], $answer['note'], null, CarbonImmutable::now(), $round, $outcome->wait->until);
         // No evaluation is played under a budget.
@@ -808,7 +806,7 @@ class Interpreter
     {
         $played = self::since($started);
         $ending = Run::failedEnding($failure, $error) + [
-            'cost_usd' => $costs === [] ? null : array_sum($costs),
+            'cost_usd' => Step::costOf($costs),
             'duration_ms' => $played,
         ];
 
@@ -1039,21 +1037,12 @@ class Interpreter
             return ['input' => $input] + $errorColumn($error);
         }
 
-        try {
-            $redactor = app(Redactor::class);
-
-            return ['input' => $input === null ? null : self::redacted($input, $redactor)] + $errorColumn($error === null ? null : $redactor->redact($error));
-        } catch (\Throwable $failure) {
-            Reporting::quietly($failure);
-        }
-
-        try {
-            return ['input' => null] + $errorColumn($error === null ? null : (new PatternRedactor)->redact($error));
-        } catch (\Throwable $failure) {
-            Reporting::quietly($failure);
-
-            return ['input' => null] + $errorColumn(null);
-        }
+        return Masked::orByPattern(
+            fn (Redactor $redactor) => ['input' => $input === null ? null : self::redacted($input, $redactor)]
+                + $errorColumn($error === null ? null : $redactor->redact($error)),
+            fn (PatternRedactor $patterns) => ['input' => null]
+                + $errorColumn($error === null ? null : $patterns->redact($error)),
+        ) ?? ['input' => null] + $errorColumn(null);
     }
 
     /** What Plexus writes itself into a message it records: never a person's text, and read back by the run page. */

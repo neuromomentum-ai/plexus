@@ -653,6 +653,17 @@ class CasesWritingEndpointTest extends TestCase
         $this->setFields(['runs' => 3, 'groups' => [], 'stamp' => null], 'nowhere')->assertNotFound();
     }
 
+    // Fails without: the flow looked for before the body is read, on each write of cases (CasesController::written)
+    public function test_an_unknown_flow_with_a_body_that_is_not_json_is_a_404(): void
+    {
+        $uri = '/plexus/api/flows/nowhere/cases';
+
+        foreach ([['PUT', $uri.'/answering-2'], ['POST', $uri], ['DELETE', $uri.'/answering-2'], ['PUT', $uri.'-set']] as [$method, $address]) {
+            $this->call($method, $address, [], [], [], ['CONTENT_TYPE' => 'text/plain', 'HTTP_ACCEPT' => 'application/json'], 'x=1')
+                ->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+        }
+    }
+
     private function file(array $set): string
     {
         $path = tempnam(sys_get_temp_dir(), 'cases');

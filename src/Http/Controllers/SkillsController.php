@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
 use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Registry;
@@ -73,7 +74,7 @@ class SkillsController
         $skill = strlen($name) <= SkillResource::LONGEST ? (new SkillResource($registry, $container, new Library))->detail($name) : null;
 
         return $skill === null
-            ? $this->missing()
+            ? NotFound::answer()
             : response()->json(['skill' => $skill, 'can' => $this->can($request), 'actor' => Actor::shown($request)]);
     }
 
@@ -84,8 +85,8 @@ class SkillsController
      */
     public function store(Request $request, Registry $registry, Container $container): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request)) !== null) {
+            return $notJson;
         }
         if (! $this->migrated()) {
             return $this->refused(self::NO_TABLE);
@@ -131,11 +132,11 @@ class SkillsController
      */
     public function update(Request $request, Registry $registry, Container $container, string $name): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request)) !== null) {
+            return $notJson;
         }
         if (strlen($name) > SkillResource::LONGEST) {
-            return $this->missing();
+            return NotFound::answer();
         }
         if (! $this->migrated()) {
             return $this->refused(self::NO_TABLE);
@@ -151,7 +152,7 @@ class SkillsController
                 return $this->refused($row === null ? self::FILES_SKILL : self::HIDDEN_ROW);
             }
             if ($row === null) {
-                return $this->missing();
+                return NotFound::answer();
             }
             // A name that breaks the rule (only a host's own code stores one) is never mended by an edit, since a name is
             // fixed: the row is not edited, whatever the body, and can only be deleted.
@@ -188,8 +189,8 @@ class SkillsController
      */
     public function destroy(Request $request, string $name): JsonResponse
     {
-        if ($request->getContent() !== '' && ! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request, orEmpty: true)) !== null) {
+            return $notJson;
         }
         if (trim($request->getContent(), " \t\n\r") !== '') {
             json_decode($request->getContent(), false, self::DEPTH);
@@ -198,7 +199,7 @@ class SkillsController
             }
         }
         if (strlen($name) > SkillResource::LONGEST) {
-            return $this->missing();
+            return NotFound::answer();
         }
         if (! $this->migrated()) {
             return $this->refused(self::NO_TABLE);
@@ -209,7 +210,9 @@ class SkillsController
         return (new Skill)->getConnection()->transaction(function () use ($name, $body) {
             $row = $this->locked($name);
             if ($row === null) {
-                return isset($this->origins(new Library, $name)['files']) ? $this->refused(self::FILES_SKILL) : $this->missing();
+                return isset($this->origins(new Library, $name)['files'])
+                    ? $this->refused(self::FILES_SKILL)
+                    : NotFound::answer();
             }
             if (! $this->sameRow($body, $row)) {
                 return $this->refused(self::STALE);
@@ -386,10 +389,5 @@ class SkillsController
     private function refused(string $message): JsonResponse
     {
         return response()->json(['message' => $message], 409);
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

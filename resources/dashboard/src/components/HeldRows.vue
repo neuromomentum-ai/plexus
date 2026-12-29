@@ -6,6 +6,7 @@ import { CASES } from '../cases/page'
 import { borderOf, controlClass, noteClass, rowButtonClass } from './fields/style'
 import { focusAfter } from '../navigation'
 import { reportInvalid } from './fields/faults'
+import { foldingRowClass } from '../style'
 
 /**
  * The keys of the application an output holds, a row each: its name chosen from `names`, its value a text. A value with
@@ -40,7 +41,7 @@ reportInvalid(() => waiting.value.length > 0, (invalid) => emit('invalid', inval
 <template>
   <div class="flex min-w-0 flex-col gap-2">
     <div v-for="(row, at) in held" :key="row.key" role="group" :aria-label="`Value ${at + 1}`" class="flex min-w-0 flex-col gap-1">
-      <div class="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+      <div :class="foldingRowClass">
         <select
           :id="`${id}-${at}-name`"
           :aria-label="CASES.valueName(at + 1)"

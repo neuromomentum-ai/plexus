@@ -74,4 +74,15 @@ class RunContextTest extends TestCase
         $this->assertSame($before, $context->all());
         $this->assertSame(['ask', 5.0], [$context->nodeId, $context->deadline]);
     }
+
+    // Fails without: each wait of a node counted on top of those the run's data already holds, node by node.
+    public function test_a_node_that_waits_again_is_in_its_next_round(): void
+    {
+        $context = new RunContext([]);
+
+        $this->assertSame(1, $context->waited('a'));
+        $this->assertSame(2, $context->waited('a'));
+        $this->assertSame(1, $context->waited('b'));
+        $this->assertSame(3, RunContext::restore($context->all())->waited('a'));
+    }
 }

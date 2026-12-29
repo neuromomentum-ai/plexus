@@ -32,15 +32,35 @@ final class RunNow
     /** What is said where asking for a run failed of a fault, whose own words are not the answer's. */
     public const string NOT_ASKED = 'The run could not be asked for.';
 
+    /** The refusal where the flow has no version that runs; the address of a flow answers with it too. */
+    public const string INACTIVE = 'The flow has no active version.';
+
     /** `plexus_runs.caller` is a varchar(191). */
     private const CALLER = 191;
+
+    /** What the caller of every run asked for on the dashboard is, or begins with before a colon. */
+    private const string DASHBOARD = 'dashboard';
 
     public function __construct(private readonly Registry $registry) {}
 
     /** Who a run is credited to: `dashboard:` and the name, cut to the column; `dashboard` alone for nobody. */
     public static function caller(?string $actor): string
     {
-        return $actor === null ? 'dashboard' : mb_substr('dashboard:'.$actor, 0, self::CALLER);
+        return $actor === null ? self::DASHBOARD : mb_substr(self::DASHBOARD.':'.$actor, 0, self::CALLER);
+    }
+
+    /** Whether $caller is one caller() wrote, so that the run was asked for on the dashboard. */
+    public static function askedBy(?string $caller): bool
+    {
+        return $caller === self::DASHBOARD || str_starts_with((string) $caller, self::DASHBOARD.':');
+    }
+
+    /** The name in a caller that caller() wrote, or null where it holds none. */
+    public static function nameIn(?string $caller): ?string
+    {
+        $name = self::askedBy($caller) ? mb_substr((string) $caller, mb_strlen(self::DASHBOARD.':')) : '';
+
+        return $name === '' ? null : $name;
     }
 
     /**
@@ -70,7 +90,7 @@ final class RunNow
     {
         $version = $flow->activeVersion;
         if ($version === null) {
-            return ['message' => 'The flow has no active version.', 'reason' => 'inactive', 'status' => 409];
+            return ['message' => self::INACTIVE, 'reason' => 'inactive', 'status' => 409];
         }
 
         if (! Worker::works(RunQueued::class)) {

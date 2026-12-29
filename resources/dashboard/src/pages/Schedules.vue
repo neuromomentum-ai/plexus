@@ -18,6 +18,7 @@ import { useHeld } from '../schedules/held'
 import { countsWords, labelsOf, noteWords, notOfferedWords, offered, REREAD_MS, rowsOf, signOf, unread, wasRead } from '../schedules/page'
 import { type Entry, entriesOf, savedWords, TIME } from '../schedules/write'
 import type { SchedulesFlow, SchedulesRead } from '../types'
+import { pageTitleClass, noticeBoxClass } from '../style'
 
 /** The longest time counted on from a read. A newer one is due by then: past it the page is late, not the scheduler. */
 const COUNTED_MS = REREAD_MS + QUIET_READ_LIMIT_MS
@@ -225,7 +226,7 @@ const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h
 
 <template>
   <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-    <h1 class="m-0 text-2xl font-bold leading-8 max-sm:text-xl max-sm:leading-7">Schedules</h1>
+    <h1 :class="pageTitleClass">Schedules</h1>
     <button v-if="mayAdd && empty !== 'no time'" ref="addButton" type="button" :aria-disabled="busy ? 'true' : undefined" :class="addClass" class="max-sm:w-full" @click="addTime">{{ TIME.add }}</button>
   </div>
 
@@ -262,7 +263,7 @@ const addClass = 'primary-action justify-center px-4 font-semibold h-10 max-sm:h
       <p class="m-0 max-w-[70ch] text-muted">A flow can be given a time once its active version starts at a schedule trigger. Then it runs by the clock, on the queue.</p>
       <button v-if="mayAdd" ref="addButton" type="button" :aria-disabled="busy ? 'true' : undefined" :class="addClass" @click="addTime">{{ TIME.add }}</button>
     </div>
-    <div v-else-if="empty === 'no flow'" class="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-5 py-4">
+    <div v-else-if="empty === 'no flow'" :class="noticeBoxClass">
       <p class="m-0 font-semibold">No flow can be given a time yet.</p>
       <p class="m-0 max-w-[70ch] text-muted">
         A time belongs to a flow whose active version starts at a schedule trigger, and no flow has one. Give a flow such a version on its canvas and activate it{{ may ? '; "Add a time" appears here then.' : '.' }}

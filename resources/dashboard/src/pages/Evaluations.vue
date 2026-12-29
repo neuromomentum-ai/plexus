@@ -2,6 +2,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import EvaluationResult from '../components/EvaluationResult.vue'
+import FilterBar from '../components/FilterBar.vue'
 import FlowFilter from '../components/FlowFilter.vue'
 import FlowVersion from '../components/FlowVersion.vue'
 import PageState from '../components/PageState.vue'
@@ -14,7 +15,7 @@ import { useResource } from '../resource'
 import { given } from '../plain'
 import { flowChoices, keepsFocus, ROW } from '../rows'
 import type { EvaluationSummary, FlowSummary } from '../types'
-import { captionClass, monoClass, tableCellClass, wrapClass } from '../style'
+import { captionClass, monoClass, tableCellClass, wrapClass, ruledRowClass } from '../style'
 
 const route = useRoute()
 const router = useRouter()
@@ -60,15 +61,9 @@ const evaluationLink = 'font-medium text-ink underline'
 <template>
   <h1 class="m-0 text-2xl font-bold leading-8">Evaluations</h1>
 
-  <form class="flex flex-wrap items-end gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-[18px] py-4" @submit.prevent="show">
+  <FilterBar clear="/evaluations" @show="show">
     <FlowFilter v-model="flow" :options="flowOptions" />
-    <div class="flex gap-2">
-      <button type="submit" class="primary-action h-9 px-4">Show</button>
-      <RouterLink to="/evaluations" class="flex h-9 items-center rounded-lg border border-line-strong px-3 font-medium text-ink no-underline">
-        Clear
-      </RouterLink>
-    </div>
-  </form>
+  </FilterBar>
 
   <PageState :state="state" :message="message">
     <p v-if="data && data.evaluations.length === 0" class="m-0 text-muted">
@@ -110,7 +105,7 @@ const evaluationLink = 'font-medium text-ink underline'
       <div class="md:hidden">
         <h2 :id="`${ids}-rows`" :class="captionClass" class="m-0">{{ caption }}</h2>
         <ul role="list" :aria-labelledby="`${ids}-rows`" class="m-0 flex list-none flex-col p-0">
-          <li v-for="{ evaluation, result, note: why } in rows" :key="evaluation.id" class="flex flex-col gap-0.5 border-t border-line px-[18px] py-3" :class="wrapClass">
+          <li v-for="{ evaluation, result, note: why } in rows" :key="evaluation.id" :class="[ruledRowClass, wrapClass]">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
               <RouterLink :to="`/evaluations/${evaluation.id}`" :class="evaluationLink">Evaluation {{ evaluation.id }}</RouterLink>
               <EvaluationResult :result="result" class="ml-auto" />

@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use NeuroMomentum\Plexus\Events\RunWaiting;
+use NeuroMomentum\Plexus\Mail\Pages;
 use NeuroMomentum\Plexus\Mail\WaitMail;
 use NeuroMomentum\Plexus\Models\Option;
 use NeuroMomentum\Plexus\Models\Run;
@@ -459,6 +460,16 @@ class WaitMailTest extends TestCase
         $this->newsRun();
 
         Mail::assertSent(WaitMail::class, fn (WaitMail $mail) => $mail->hasTo('ops@example.com') && ! $mail->hasTo('editor@example.com'));
+    }
+
+    // Fails without: an address of a flow's failed runs, and none for either page with the dashboard off.
+    public function test_the_pages_a_mail_links_to_are_named_and_there_are_none_with_the_dashboard_off(): void
+    {
+        $this->assertStringEndsWith('runs?flow=morning-news&status=failed', Pages::failedRuns('morning-news'));
+
+        Route::setRoutes(new RouteCollection);
+
+        $this->assertSame([null, null], [Pages::run(7), Pages::failedRuns('morning-news')]);
     }
 
     // Fails without: the view's escaping of what a run wrote and of the application's name.

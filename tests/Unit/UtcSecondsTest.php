@@ -32,4 +32,13 @@ class UtcSecondsTest extends TestCase
     {
         $this->assertNull(UtcSeconds::of(null));
     }
+
+    // Fails without: UtcSeconds::stored(), which spells a copy of the instant turned to UTC as a column keeps it.
+    public function test_an_instant_is_spelled_for_a_column_without_its_zone_and_fraction(): void
+    {
+        $at = Carbon::parse('2026-03-01 01:30:05.400', 'Europe/Vilnius');
+
+        $this->assertSame('2026-02-28 23:30:05', UtcSeconds::stored($at));
+        $this->assertSame('Europe/Vilnius', $at->timezoneName);
+    }
 }

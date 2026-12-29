@@ -11,6 +11,7 @@ import KeptPage from './KeptPage.vue'
 import LibraryBack from './LibraryBack.vue'
 import SaveFoot from './SaveFoot.vue'
 import StaleRow from './StaleRow.vue'
+import { crumbsClass } from '../style'
 
 /** A page of one writing form: its head, the form in a card under the line of kept edits, and what a save says. */
 defineProps<{
@@ -41,7 +42,7 @@ defineExpose({ alertElement: (): HTMLElement | null => alertBox.value?.$el ?? nu
   <!-- The page of a writing form is at most 880 px wide, from the frame's left edge. -->
   <div class="flex w-full max-w-[880px] min-w-0 flex-col gap-5">
     <div class="flex flex-col gap-1.5">
-      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
+      <nav aria-label="Breadcrumb" :class="crumbsClass">
         <slot name="crumbs" />
       </nav>
       <h1 class="m-0 text-2xl font-bold leading-8">{{ heading }}</h1>

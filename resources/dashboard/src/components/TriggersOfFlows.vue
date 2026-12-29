@@ -10,7 +10,7 @@ import { focusOne, focusRow, useRowMenu } from '../rowMenu'
 import { keepsFocus } from '../rows'
 import { actionsOf, dayWords, listensWords, menuName, openLabel, TRIGGERS, underWords } from '../triggers/page'
 import type { FlowListener, TriggersFlow } from '../types'
-import { listButtonClass, listCellClass, captionClass, wrapClass } from '../style'
+import { listButtonClass, listCellClass, captionClass, wrapClass, itemCardClass } from '../style'
 
 // `queue`: the read's sentence of why this host cannot start a run; while it stands no button is filled but a mail trigger's.
 const props = defineProps<{ flows: TriggersFlow[]; may: boolean; queue: string | null; busy?: boolean }>()
@@ -127,7 +127,7 @@ const buttonClass = (filled: boolean): string => (filled ? 'primary-action justi
     </div>
 
     <ul role="list" :aria-label="TRIGGERS.caption" class="m-0 grid list-none grid-cols-1 gap-3.5 p-0 @min-[640px]/triggers:grid-cols-2 @min-[900px]/triggers:hidden">
-      <li v-for="{ key, name, page, mode, listens, facts, note, fixed, under, last, day, actions } in items" :key="key" :data-trigger="key" class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line bg-surface px-4 py-3.5">
+      <li v-for="{ key, name, page, mode, listens, facts, note, fixed, under, last, day, actions } in items" :key="key" :data-trigger="key" :class="itemCardClass">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
           <RouterLink :to="page" class="font-semibold text-ink underline" :class="wrapClass">{{ name }}</RouterLink>
           <ModePill :mode="mode" />

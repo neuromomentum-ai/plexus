@@ -87,8 +87,11 @@ use NeuroMomentum\Plexus\Jobs\GoOnRun;
 use NeuroMomentum\Plexus\Jobs\ResumeRun;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Mail\Digest;
+use NeuroMomentum\Plexus\Mail\FailedMail;
+use NeuroMomentum\Plexus\Mail\Pages;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
+use NeuroMomentum\Plexus\Models\FailureMail;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
@@ -210,7 +213,7 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: what the housekeeping page says of a kept state's end and of its masking.
+    // Fails without: what the housekeeping page says of a kept state's end, its masking and a host that erases it.
     public function test_the_housekeeping_page_says_the_kept_states_go_with_their_runs_and_are_not_masked(): void
     {
         $part = $this->between('**The kept states.**', "\n\n", 'docs/reference/housekeeping.md');
@@ -218,6 +221,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('`plexus_halts`', $part);
         $this->assertStringContainsString('with their runs', $part);
         $this->assertStringContainsString('not masked', $part);
+        $this->assertStringContainsString('erases a run', $part);
     }
 
     // Fails without: the part "Going back to 0.6.0" of the installation page, with what 0.6.0 does not know.
@@ -1127,8 +1131,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_config_table_says_what_the_queued_key_holds_and_the_count_of_keys_is_right()
     {
-        $this->assertCount(25, config('plexus'));
-        $this->assertStringContainsString('`config/plexus.php` holds twenty-five keys:', $this->page('docs/reference/configuration.md'));
+        $this->assertCount(26, config('plexus'));
+        $this->assertStringContainsString('`config/plexus.php` holds twenty-six keys:', $this->page('docs/reference/configuration.md'));
 
         preg_match('/^\| `queued` \| `([^|]*)` \| `([^|]*)` \| (.+) \|$/m', $this->page('docs/reference/configuration.md'), $row);
         $this->assertNotEmpty($row, 'The config table has no row for queued.');
@@ -1343,15 +1347,16 @@ class DocumentationTest extends TestCase
         $this->assertSame("Run {$failed->getKey()} (schedule:nightly) ended failed (limit): The run did not end in time.", $bodies[1]);
     }
 
-    public function test_the_schedules_page_tells_how_to_tell_someone_and_still_says_it_sends_no_mail()
+    public function test_the_schedules_page_tells_how_to_tell_someone_and_that_a_refused_run_has_no_mail()
     {
-        // Fails without: the paragraph "Telling someone of a run that did not end well." in docs/guides/schedules.md.
+        // Fails without: "Telling someone of a run that did not end well." in schedules.md, with the mail of a failed run.
         $part = $this->between('**Telling someone of a run that did not end well.**', 'What it does not do', 'docs/guides/schedules.md');
 
         $this->assertStringContainsString("Plexus raises `RunEnded` at each ending of a scheduled run's row (see [The event](background-runs.md)).", $part);
         $this->assertStringContainsString("A webhook's run is told the same way, with `'webhook'` for `'schedule'`.", $part);
         $this->assertStringContainsString('how many runs a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail asked for did not end well in the last seven days', $part);
-        $this->assertStringContainsString('sends no mail when a scheduled run fails (see the sample above)', $this->page('docs/guides/schedules.md'));
+        $this->assertStringContainsString('(background-runs.md#a-mail-when-a-run-fails)', $part);
+        $this->assertStringContainsString('sends no mail about a scheduled run that was refused (see the sample above)', $this->page('docs/guides/schedules.md'));
     }
 
     public function test_the_sentences_the_queue_part_quotes_are_the_ones_the_code_writes()
@@ -1423,7 +1428,7 @@ class DocumentationTest extends TestCase
     public function test_the_schedule_commands_row_quotes_what_it_says_of_the_events_a_trigger_gathered()
     {
         $tick = (string) file_get_contents(__DIR__.'/../../src/Console/RunSchedules.php');
-        preg_match_all('/line\("([^"]*(?:\{\$asked\[\'\w+\'\]\} |The waiting firings )[^"]*)"\)/', $tick, $said);
+        preg_match_all('/"([^"]*(?:\{\$asked\[\'\w+\'\]\} |The waiting firings )[^"]*)"/', $tick, $said);
         $lines = array_unique(preg_replace(['/\{\$asked\[\'\w+\'\]\}/', '/\{\$this->brief\(.+\)\}/'], ['N', '<error>'], $said[1]));
         $this->assertCount(6, $lines);
 
@@ -1435,6 +1440,51 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('At most '.Pending::A_TICK.' are asked for in one minute', $row);
         $this->assertStringContainsString('is kept as `failed` with the reason `'.RunFailure::QUEUE.'`, and one that was refused stays refused, also when a listener of yours threw as it was told. Neither is asked for again', $row);
         $this->assertStringContainsString('A host whose flows wait schedules it even when it has no schedule, and so does one whose triggers gather events for a time', $this->between('## Housekeeping', "\n## ", 'docs/reference/housekeeping.md'));
+    }
+
+    // Fails without: the section on the mail of a failed run, with the runs it is about, its hour and its words
+    public function test_the_background_page_says_which_failed_runs_are_mailed_and_when(): void
+    {
+        $part = $this->between('### A mail when a run fails', "\n### ", 'docs/guides/background-runs.md');
+
+        foreach ([
+            ...StartedBy::UNATTENDED, 'failures.to', 'PLEXUS_FAILURES_TO', 'Plexus::queue()',
+            'php artisan plexus:schedule', FailedMail::GO_ON, Pages::OFF,
+        ] as $said) {
+            $this->assertStringContainsString("`{$said}`", $part);
+        }
+        $this->assertStringContainsString('--queue`', $part);
+        $this->assertSame(60, FailureMail::HOUR_MINUTES);
+        $this->assertStringContainsString('in the hour after', $part);
+        $this->assertStringContainsString(number_format(Lengths::MAILED).' characters', $part);
+    }
+
+    // Fails without: the two lines of the held mails in plexus:schedule's row and on the housekeeping page
+    public function test_the_pages_quote_what_the_schedule_command_says_of_the_held_mails(): void
+    {
+        $tick = (string) file_get_contents(__DIR__.'/../../src/Console/RunSchedules.php');
+        preg_match_all('/"((?:Sent|The held mails of failures) [^"]*)"/', $tick, $said);
+        $lines = preg_replace(['/\{\$swept\[\'\w+\'\]\}/', '/\{\$this->brief\(.+\)\}/'], ['N', '<error>'], $said[1]);
+        $this->assertCount(2, $lines);
+
+        $row = $this->between('| `php artisan plexus:schedule` |', "\n", 'docs/reference/console.md');
+        $housekeeping = $this->between('## Housekeeping', "\n## ", 'docs/reference/housekeeping.md');
+        foreach ($lines as $line) {
+            $this->assertStringContainsString("`{$line}`", $row);
+            $this->assertStringContainsString("`{$line}`", $housekeeping);
+        }
+    }
+
+    // Fails without: who has to schedule the tick for the held mails, and what prune does for the mails of failed runs
+    public function test_the_housekeeping_page_says_who_sends_the_mails_of_failed_runs(): void
+    {
+        $leftOut = $this->between('The tick needs no `withoutOverlapping()`', "\n", 'docs/reference/housekeeping.md');
+        $this->assertStringContainsString('`failures.to`', $leftOut);
+
+        $prune = $this->between('First, prune marks', 'How long a run that waits', 'docs/reference/housekeeping.md');
+        foreach (['`failures.to`', '(../guides/background-runs.md#a-mail-when-a-run-fails)', '`plexus_failure_mails`'] as $said) {
+            $this->assertStringContainsString($said, $prune);
+        }
     }
 
     // Fails without: the key of a gathered run on each page that says a trigger's run has none, and who asks for such a run
@@ -2884,9 +2934,9 @@ class DocumentationTest extends TestCase
     public function test_the_documentation_counts_the_tables_and_names_every_migration_with_what_it_makes()
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
-        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four', 25 => 'twenty-five'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty'];
-        $this->assertCount(25, $tables);
+        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four', 25 => 'twenty-five', 26 => 'twenty-six'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one'];
+        $this->assertCount(26, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
         $this->assertContains('plexus_case_changes', $tables);
@@ -2901,6 +2951,7 @@ class DocumentationTest extends TestCase
         $this->assertContains('plexus_listeners', $tables);
         $this->assertContains('plexus_firings', $tables);
         $this->assertContains('plexus_halts', $tables);
+        $this->assertContains('plexus_failure_mails', $tables);
 
         $install = $this->page('docs/reference/installation.md');
         $this->assertStringContainsString("The migrations create {$words[count($tables)]} tables, all prefixed `plexus_`.", $install);
@@ -2912,7 +2963,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(20, $migrations);
+        $this->assertCount(21, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -2931,6 +2982,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('the table `plexus_ticks`', $install);
         $this->assertStringContainsString('the tables `plexus_listeners` and `plexus_firings`', $install);
         $this->assertStringContainsString('the table `plexus_halts`', $install);
+        $this->assertStringContainsString('the table `plexus_failure_mails`', $install);
 
         // The sentences the code answers with where a migration has not run, quoted as the code holds them.
         $this->assertStringContainsString('"'.Overruling::UNMIGRATED.'"', $install);
@@ -3908,7 +3960,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('`Edit the drawing`', $canvas);
         $graph = file_get_contents($src.'components/GraphCanvas.vue');
         $this->assertStringContainsString("'The drawing'", $graph);
-        $this->assertStringContainsString('aria-label="View"', $graph);
+        $this->assertStringContainsString('aria-label="View"', file_get_contents($src.'components/ViewBar.vue'));
         $this->assertStringContainsString('"The drawing"', $canvas);
         $this->assertStringContainsString('`View`', $canvas);
         $this->assertStringContainsString('export const BOUND = 100', file_get_contents($src.'graph/history.ts'));
@@ -4713,8 +4765,8 @@ class DocumentationTest extends TestCase
 
         $keys = array_map(fn (string $key) => "`{$key}`", Options::OVERRIDABLE);
         $last = array_pop($keys);
-        $this->assertCount(8, Options::OVERRIDABLE);
-        $this->assertStringContainsString("Eight of these values can also be set on the dashboard's Settings page (see [Settings](../guides/settings.md)): ".implode(', ', $keys)." and {$last}.", $config);
+        $this->assertCount(9, Options::OVERRIDABLE);
+        $this->assertStringContainsString("Nine of these values can also be set on the dashboard's Settings page (see [Settings](../guides/settings.md)): ".implode(', ', $keys)." and {$last}.", $config);
 
         foreach ([
             '"config" on that page means this file, the application\'s own `config/plexus.php`',
@@ -6341,8 +6393,8 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString($said, $housekeeping);
             $this->assertStringContainsString($said, $console);
         }
-        $this->assertStringContainsString('and wake the runs whose wait has ended', $tick);
-        $this->assertStringContainsString('and wakes the runs whose wait has ended', $console);
+        $this->assertStringContainsString('wake the runs whose wait has ended', $tick);
+        $this->assertStringContainsString('wakes the runs whose wait has ended', $console);
 
         // What prune does with a run that waits, and with one taken on after a wait.
         $this->assertStringContainsString('A run that waits at a node (`waiting`) is neither closed as abandoned nor deleted, at any age', $housekeeping);
@@ -6415,8 +6467,9 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString($type, $unreleased);
         }
         // Fails without: what a tick costs a host each minute, the record of its start among it, as ScheduleCommandTest counts it.
-        $this->assertStringContainsString('A tick with nothing due makes four statements. It records in `plexus_ticks` when it started,', $housekeeping);
-        $this->assertStringContainsString('With the `database` cache store it makes three statements more', $housekeeping);
+        $this->assertStringContainsString('A tick with nothing due makes five statements. It records in `plexus_ticks` when it started,', $housekeeping);
+        $this->assertStringContainsString('With the `database` cache store it makes five statements more', $housekeeping);
+        $this->assertStringContainsString('`plexus:failure-mails-table`', $housekeeping);
 
         // The interface a node type waits by, where a host reads how to write one and in the changelog.
         foreach ([$this->page('docs/reference/extending.md'), $unreleased] as $text) {
@@ -6534,6 +6587,9 @@ class DocumentationTest extends TestCase
     {
         foreach ([
             'docs/guides/waiting.md' => ['waiting.blade.php', 'waiting_text.blade.php', 'mail/layout.blade.php'],
+            'docs/guides/background-runs.md' => [
+                'failed.blade.php', 'failed_text.blade.php', 'failures.blade.php', 'failures_text.blade.php',
+            ],
             'docs/reference/housekeeping.md' => ['digest_text.blade.php'],
         ] as $page => $views) {
             $text = $this->page($page);
@@ -7731,7 +7787,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('`There is no such thing here.`', $updating);
         $this->assertStringContainsString("missing: 'There is no such thing here.'", file_get_contents(__DIR__.'/../../resources/dashboard/src/components/PageState.vue'));
         $this->assertStringContainsString("'plexus:ticks-table'", file_get_contents(__DIR__.'/../../src/Models/Tick.php'));
-        $this->assertStringContainsString('what the updates to 0.5.0, 0.4.1 and 0.4.0 ask of you', $page);
+        $this->assertStringContainsString('what the updates to 0.6.2, 0.6.0, 0.5.0, 0.4.1 and 0.4.0 ask of you', $page);
     }
 
     // Fails without: the part on updating to 0.5.0: the constraint, the commands in their order, the old routes' sentence and what starts paid runs
@@ -7879,6 +7935,35 @@ class DocumentationTest extends TestCase
         $part = $this->between('**The keys of a failed step.**', "\n\n", 'docs/reference/extending.md');
         foreach ([...FailureSettings::KEYS, 'canFail()', 'canTryAgain()'] as $said) {
             $this->assertStringContainsString($said, $part);
+        }
+    }
+
+    // Fails without: the part "Updating to 0.6.2" of the installation page, with its commands and that no address is set
+    public function test_the_installation_page_says_what_the_update_to_0_6_2_asks(): void
+    {
+        $part = $this->between('## Updating to 0.6.2', "\n## ", 'docs/reference/installation.md');
+
+        $commands = "php artisan migrate\nphp artisan plexus:install\nphp artisan queue:restart";
+        $this->assertStringContainsString("```bash\n{$commands}\n```", $part);
+        foreach (['`plexus_failure_mails`', '`failures.to`', '`PLEXUS_FAILURES_TO`'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+        $this->assertNull(config('plexus.failures.to'));
+        $this->assertStringContainsString('no mail goes out until you set an address', $part);
+    }
+
+    // Fails without: the part "Going back to 0.6.1" of the installation page, with the views that 0.6.1 cannot show
+    public function test_the_installation_page_says_what_to_clear_after_going_back_to_0_6_1(): void
+    {
+        $part = $this->between('## Going back to 0.6.1', "\n## ", 'docs/reference/installation.md');
+
+        foreach (['`php artisan view:clear`', '`plexus_failure_mails`', '`failures.to`'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+        // The two views it names are the ones that call the class 0.6.1 does not have.
+        foreach (['waiting.blade.php', 'waiting_text.blade.php'] as $view) {
+            $this->assertStringContainsString("`{$view}`", $part);
+            $this->assertStringContainsString(Pages::class, (string) file_get_contents(__DIR__."/../../resources/views/{$view}"));
         }
     }
 
@@ -9121,11 +9206,35 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('The mail trigger uses the tables of the other triggers, so there is no migration.', $this->page('CHANGELOG.md'));
     }
 
+    // Fails without: the server's words of a failure kept the same as the dashboard's
+    public function test_the_server_says_a_failure_in_the_dashboards_words(): void
+    {
+        $this->assertEquals($this->dashboardFailureWords(), RunFailure::WORDS);
+    }
+
     /** The words the dashboard says of a failure, as resources/dashboard/src/runs/failures.ts has them. */
     private function failureWordsOf(string $failure): string
     {
-        $this->assertSame(1, preg_match("/^  {$failure}: '([^']+)',$/m", file_get_contents(__DIR__.'/../../resources/dashboard/src/runs/failures.ts'), $found));
+        $words = $this->dashboardFailureWords();
+        $this->assertArrayHasKey($failure, $words);
 
-        return $found[1];
+        return $words[$failure];
+    }
+
+    /** @return array<string, string> the object WORDS of failures.ts, by code */
+    private function dashboardFailureWords(): array
+    {
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/runs/failures.ts');
+        $this->assertSame(1, preg_match('/^const WORDS\b[^\n]*\n(.*?)^\}\)$/ms', $source, $block));
+        $this->assertSame(1, preg_match("/^export const STOPPED = '(\w+)'$/m", $source, $stopped));
+        preg_match_all('/^  (\w+|\[STOPPED\]): ([\'"])(.*)\2,$/m', $block[1], $entries, PREG_SET_ORDER);
+        // A line the pattern cannot read would drop out of the comparison unseen.
+        $this->assertCount(substr_count($block[1], "\n"), $entries);
+        $words = [];
+        foreach ($entries as [, $code, , $said]) {
+            $words[$code === '[STOPPED]' ? $stopped[1] : $code] = $said;
+        }
+
+        return $words;
     }
 }

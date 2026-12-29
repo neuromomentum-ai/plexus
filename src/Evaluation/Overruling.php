@@ -38,6 +38,8 @@ final class Overruling
 
     private const STAYS_AN_ERROR = 'The evaluation ended in an error and stays one.';
 
+    private const RUNNING = 'The evaluation is still running; wait until it has finished.';
+
     public function __construct(private readonly Registry $registry) {}
 
     /**
@@ -70,7 +72,7 @@ final class Overruling
     private function asked(Evaluation $evaluation, EvaluationResult $result): array
     {
         $refusal = match (true) {
-            $evaluation->status === EvaluationStatus::RUNNING => 'The evaluation is still running; wait until it has finished.',
+            $evaluation->status === EvaluationStatus::RUNNING => self::RUNNING,
             $result->overruled_at !== null => 'That result is already overruled.',
             $result->result === PlayResult::ERROR => 'That result is an error, and an error is never overruled.',
             $result->result === PlayResult::PASS => 'That result passed; there is nothing to overrule.',
@@ -138,7 +140,7 @@ final class Overruling
     {
         $refusal = match (true) {
             $result->overruled_at === null => 'That result is not overruled; there is nothing to withdraw.',
-            $evaluation->status === EvaluationStatus::RUNNING => 'The evaluation is still running; wait until it has finished.',
+            $evaluation->status === EvaluationStatus::RUNNING => self::RUNNING,
             // Its overrules are part of what was imported, and so of what the file said of the version.
             $evaluation->imported => 'This evaluation was played elsewhere: its overrules came with it and are not withdrawn here.',
             // Asked last, so a withdrawal another rule refuses asks nothing of the schema.

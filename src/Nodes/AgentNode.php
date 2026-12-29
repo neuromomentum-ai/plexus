@@ -256,13 +256,13 @@ class AgentNode extends Node
             ['key' => 'instructions', 'label' => 'Instructions', 'kind' => 'long_text', 'help' => 'The system instructions the model is given, to which the documents of the knowledge are appended. Required.'],
             ['key' => 'prompt', 'label' => 'Prompt', 'kind' => 'long_text', 'help' => 'The message the model is asked, a template that is {{ input.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_PROMPT],
             ...ModelFields::form(),
-            ['key' => 'knowledge', 'label' => 'Knowledge', 'kind' => 'names', 'help' => 'Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library\'s others. A base of the library is copied into the version when it is saved, and left out again when no node names it.', 'options' => 'knowledge'],
+            ModelFields::knowledgeField(),
             ['key' => 'tools', 'label' => 'Tools', 'kind' => 'names', 'help' => 'Names of registered tools the model may call.', 'options' => 'tools'],
             ['key' => 'skills', 'label' => 'Skills', 'kind' => 'names', 'help' => 'Skills of the library this agent may load when a task calls for one. Each brings its own tools. Loading takes a turn: count one to load, one for each tool call and one to answer in Max steps, unless the skill is given at once (below).', 'options' => 'skills'],
             ['key' => 'preload', 'label' => 'Given at once', 'kind' => 'names', 'help' => 'Of the skills ticked above, those whose instructions the agent is given with its own on every call. Nothing is loaded and no turn is spent on them.', 'options' => 'skills'],
             ['key' => 'history', 'label' => 'History', 'kind' => 'choice', 'help' => 'Thread for every message of the run\'s thread, a registered history builder, or none; thread when left empty.', 'options' => 'histories', 'also' => ['none' => 'None']],
             ['key' => 'max_steps', 'label' => 'Max steps', 'kind' => 'number', 'help' => 'How many model turns the SDK may take, from 1 to 20; 1 when left empty.'],
-            ['key' => 'stops', 'label' => 'Leave by a port of its own when', 'kind' => 'names', 'help' => 'The ports a refusal and a reply cut short at the token limit leave by, each listed.', 'options' => ['refused' => 'the model refuses', 'cut' => 'the reply is cut short']],
+            ModelFields::stopsField(),
             ['key' => 'output', 'label' => 'Structured answer', 'kind' => 'schema', 'help' => 'What the model must answer, as named fields. A condition and a text after this node can read each of them.'],
         ];
     }

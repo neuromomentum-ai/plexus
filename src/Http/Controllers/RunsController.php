@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\ChainResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\GoOnResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
@@ -69,7 +70,7 @@ class RunsController
             : null;
 
         return $run === null
-            ? response()->json(['message' => 'Not found.'], 404)
+            ? NotFound::answer()
             : response()->json([
                 'run' => $resource->detail($run, $request),
                 'can' => $resource->can($request),

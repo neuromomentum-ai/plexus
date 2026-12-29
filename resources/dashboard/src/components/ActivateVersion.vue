@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { focusDrawn } from '../navigation'
-import { accentButtonClass, monoClass, wrapClass } from '../style'
+import { accentButtonClass, monoClass, wrapClass, alertLinesClass } from '../style'
 import { computed, ref, useId } from 'vue'
 import { failureOf, post, UnreadAnswer } from '../api'
 import { activateQuestion, documentsParagraph, isActivation, misfitParts, overruleLines, refusalLines, timesMisfitLines, triggerOnParagraph } from '../versions/activate'
@@ -136,7 +136,7 @@ defineExpose({ open })
         <p class="m-0" :class="wrapClass">{{ list.after }}</p>
       </div>
 
-      <div v-if="lines.length > 0" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 text-[13px] text-fail-ink">
+      <div v-if="lines.length > 0" ref="alertBox" role="alert" tabindex="-1" :class="alertLinesClass">
         <p v-for="(line, index) in lines" :key="index" class="m-0" :class="wrapClass">{{ line }}</p>
       </div>
 

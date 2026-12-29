@@ -126,6 +126,26 @@ trait EndedRuns
         return $this->play($this->flow(['send' => self::fails()]));
     }
 
+    /** Makes the type of `send` one that always fails and may be tried again. */
+    private function sendCanTryAgain(): void
+    {
+        $this->app->make(Registry::class)->node(new class('does-send', self::fails()) extends ClosureNode
+        {
+            public function canTryAgain(): bool
+            {
+                return true;
+            }
+        });
+    }
+
+    private function failsThreeTimes(): Run
+    {
+        $version = $this->flow(['send' => [null, ['try_again' => 2]]]);
+        $this->sendCanTryAgain();
+
+        return $this->play($version);
+    }
+
     private function aWaitingRun(): Run
     {
         $this->waits();

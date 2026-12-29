@@ -28,7 +28,7 @@ import { computed, nextTick, ref } from 'vue'
 import { ANSWER, added, moved, typesAt, valueFault, withType, type FieldType } from './answer'
 import { FIELD_FAULTS } from './inputFields'
 import Note from './Note.vue'
-import { borderOf, controlClass, labelClass, lineAreaClass, rowButtonClass, rowButtonOffClass } from './style'
+import { borderOf, controlClass, labelClass, lineAreaClass, rowButtonClass, rowButtonOffClass, rowBoxClass, rowNameLegendClass, checkLabelClass } from './style'
 import ValueRows from './ValueRows.vue'
 import { removedAt } from '../../plain'
 import { focusAfter } from '../../navigation'
@@ -152,8 +152,8 @@ function addField(): void {
 </script>
 
 <template>
-  <fieldset data-inner class="m-0 min-w-0 rounded-lg border border-solid border-line px-3 pb-3 pt-1">
-    <legend class="max-w-full px-1 text-[13px] font-semibold leading-[18px] text-ink [overflow-wrap:anywhere]">{{ field.name === '' ? ANSWER.newField : field.name }}</legend>
+  <fieldset data-inner :class="rowBoxClass">
+    <legend :class="rowNameLegendClass">{{ field.name === '' ? ANSWER.newField : field.name }}</legend>
     <div class="@container flex min-w-0 flex-col gap-2">
       <div class="grid grid-cols-1 gap-2 @min-[20rem]:grid-cols-2">
         <div class="flex min-w-0 flex-col gap-1">
@@ -181,7 +181,7 @@ function addField(): void {
       </div>
       <ErrorLine v-if="own.length > 0" :id="errorId">{{ own.join(' ') }}</ErrorLine>
 
-      <label :for="controlId('required')" class="flex min-w-0 cursor-pointer items-start gap-2 py-0.5 text-[13px] font-medium leading-[18px] text-ink">
+      <label :for="controlId('required')" :class="checkLabelClass">
         <input
           :id="controlId('required')"
           type="checkbox"

@@ -44,7 +44,7 @@ final class TriggerModeWriting
         return (new Flow)->getConnection()->transaction(function () use ($flow, $mode, $stamp) {
             $row = Flow::query()->whereKey($flow->getKey())->lockForUpdate()->first();
             if ($row === null) {
-                return [404, ['message' => 'Not found.']];
+                return NotFound::pair();
             }
 
             $trigger = ListenerResource::trigger($row);

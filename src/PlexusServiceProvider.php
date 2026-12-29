@@ -37,6 +37,7 @@ use NeuroMomentum\Plexus\Hooks\Config;
 use NeuroMomentum\Plexus\Http\Middleware\Authorize;
 use NeuroMomentum\Plexus\Http\Middleware\CreditsSettings;
 use NeuroMomentum\Plexus\Mail\MailWaits;
+use NeuroMomentum\Plexus\Models\FailureMail;
 use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Tick;
@@ -105,11 +106,10 @@ class PlexusServiceProvider extends ServiceProvider
         // Scoped: what the versions call is read once a request and once a queued job.
         $this->app->scoped(Pins::class);
         $this->app->scoped(Reach::class);
-        // Scoped: whether the waits' migration has run is asked at most once a request and once a queued job.
-        $this->app->scoped(Wait::MIGRATED, fn () => Wait::tableThere());
-        $this->app->scoped(Halt::MIGRATED, fn () => Halt::tableThere());
-        $this->app->scoped(Tick::MIGRATED, fn () => Tick::tableThere());
-        $this->app->scoped(Listener::MIGRATED, fn () => Listener::tableThere());
+        // Scoped: whether the migration of each has run is asked at most once a request and once a queued job.
+        foreach ([Wait::class, Halt::class, Tick::class, Listener::class, FailureMail::class] as $model) {
+            $this->app->scoped($model::MIGRATED, fn () => $model::tableThere());
+        }
         Event::listen(RunWaiting::class, [MailWaits::class, 'handle']);
         Event::listen(StepCompleted::class, FlowAgent::turnEnded(...));
         $this->app->singleton(Assets::class, fn () => new Assets(__DIR__.'/../dist', public_path('vendor/plexus')));

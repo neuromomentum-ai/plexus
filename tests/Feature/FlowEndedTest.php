@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use Closure;
 use ErrorException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -9,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
+use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Events\RunWaiting;
@@ -252,7 +254,7 @@ class FlowEndedTest extends TestCase
         return array_map(fn (string $start) => [$start], array_combine($starts = ['run', 'thread', 'queue', 'schedule', 'webhook', 'wait'], $starts));
     }
 
-    // Fails without: the call in Plexus::run(), in QueuedRuns::ended() and in WaitingRuns::ended()
+    // Fails without: the call in Plexus::run(), and Ending telling the triggers for QueuedRuns and WaitingRuns
     #[DataProvider('starts')]
     public function test_it_fires_however_the_run_was_started(string $start): void
     {
@@ -292,7 +294,7 @@ class FlowEndedTest extends TestCase
         );
     }
 
-    // Fails without: the call in QueuedRuns::ended(), in Prune::sweep() and in WaitingRuns::ended()
+    // Fails without: Ending telling the triggers for QueuedRuns, Prune and WaitingRuns
     public function test_an_expired_and_a_stopped_run_fire_failed(): void
     {
         $this->first();
@@ -769,14 +771,31 @@ class FlowEndedTest extends TestCase
         return ['a queued run' => ['queue'], 'a run that waited' => ['wait'], 'a run prune closes' => ['prune']];
     }
 
-    // Fails without: ofRun() called before RunEnded in QueuedRuns and WaitingRuns, and called at all in Prune, whose sweep catches the throw
+    /**
+     * A run that one of raisers() is yet to end, and a flow that listens to its end.
+     *
+     * @return array{0: Flow, 1: Closure(): mixed} the flow that listens, and what ends the run
+     */
+    private function yetToEnd(string $raiser): array
+    {
+        $flow = $raiser === 'wait' ? $this->waits()->flow : $this->first();
+        $after = $this->listeningToFlow($flow->slug, ['done', 'failed']);
+        $run = $raiser === 'wait' ? $this->plexus()->run('waits', []) : $this->plexus()->queue('first', []);
+
+        return [$after, fn () => match ($raiser) {
+            'queue' => $this->play($run),
+            'wait' => $this->approved($run),
+            'prune' => $this->travel(2)->days() ?? $this->artisan('plexus:prune')->assertSuccessful()->run(),
+        }];
+    }
+
+    // Fails without: Ending telling the triggers before it raises RunEnded for QueuedRuns and WaitingRuns, and at all
+    // for Prune, which reports the throw
     #[DataProvider('raisers')]
     public function test_a_hosts_listener_of_run_ended_that_throws_does_not_lose_the_firing(string $raiser): void
     {
         Exceptions::fake();
-        $flow = $raiser === 'wait' ? $this->waits()->flow : $this->first();
-        $after = $this->listeningToFlow($flow->slug, ['done', 'failed']);
-        $run = $raiser === 'wait' ? $this->plexus()->run('waits', []) : $this->plexus()->queue('first', []);
+        [$after, $end] = $this->yetToEnd($raiser);
         $heard = 0;
         Event::listen(RunEnded::class, function () use (&$heard) {
             $heard++;
@@ -785,15 +804,68 @@ class FlowEndedTest extends TestCase
         });
 
         try {
-            match ($raiser) {
-                'queue' => $this->play($run),
-                'wait' => $this->approved($run),
-                'prune' => $this->travel(2)->days() ?? $this->artisan('plexus:prune')->assertSuccessful()->run(),
-            };
+            $end();
         } catch (RuntimeException) {
         }
 
         $this->assertSame([1, 1], [$heard, count($this->runs($after))]);
+    }
+
+    // Fails without: the triggers told before RunEnded is raised, however the run was ended
+    #[DataProvider('raisers')]
+    public function test_a_listener_of_run_ended_finds_the_run_the_trigger_asked_for(string $raiser): void
+    {
+        [$after, $end] = $this->yetToEnd($raiser);
+        $found = [];
+        Event::listen(RunEnded::class, function () use ($after, &$found) {
+            $found[] = count($this->runs($after));
+        });
+
+        $end();
+
+        $this->assertSame([1], $found);
+    }
+
+    // Fails without: told() telling the triggers and then raising RunEnded
+    public function test_ending_tells_the_triggers_before_the_event(): void
+    {
+        $this->flowThat('first', fn () => throw new RuntimeException('No such order.'));
+        $failed = $this->plexus()->run('first', []);
+        $this->listeningToFlow(on: ['failed']);
+        $told = [];
+        Run::created(function () use (&$told) {
+            $told[] = 'trigger';
+        });
+        Event::listen(RunEnded::class, function () use (&$told) {
+            $told[] = 'event';
+        });
+
+        $this->app->make(Ending::class)->told($failed);
+
+        $this->assertSame(['trigger', 'event'], $told);
+    }
+
+    // Fails without: toldOnceCommitted() doing $then after the event, also where a listener throws
+    public function test_what_follows_an_ending_is_done_after_the_event_though_a_listener_throws(): void
+    {
+        $this->first();
+        $told = [];
+        Event::listen(RunEnded::class, function () use (&$told) {
+            $told[] = 'event';
+
+            throw new RuntimeException('The host cannot be told.');
+        });
+
+        try {
+            $run = $this->plexus()->run('first', []);
+            $this->app->make(Ending::class)->toldOnceCommitted($run, false, function () use (&$told) {
+                $told[] = 'then';
+            });
+        } catch (RuntimeException $thrown) {
+            $told[] = $thrown->getMessage();
+        }
+
+        $this->assertSame(['event', 'then', 'The host cannot be told.'], $told);
     }
 
     // Fails without: Listener::migrated() asked before the listeners are read

@@ -2,9 +2,14 @@
 
 namespace NeuroMomentum\Plexus\Graph;
 
+use NeuroMomentum\Plexus\Nodes\ChatTrigger;
+use NeuroMomentum\Plexus\Nodes\EventTrigger;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
+use NeuroMomentum\Plexus\Nodes\RecordTrigger;
+use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Registry;
 
 /**
@@ -62,7 +67,7 @@ final class Pieces
         $trigger = null;
         foreach ($held as $id => $node) {
             $given = self::given($node['node'], $node['config']);
-            $own[$id] = $node['type'] === 'subflow' ? $this->opened($given, $node['config']) : $given;
+            $own[$id] = $node['type'] === SubflowNode::TYPE ? $this->opened($given, $node['config']) : $given;
             $gives[$id] = $own[$id];
             if ($this->leaves($node)) {
                 $leaving[$id] = true;
@@ -72,7 +77,11 @@ final class Pieces
                 $trigger = $id;
             }
         }
-        $before = self::before(is_array($graph) ? ($graph['edges'] ?? null) : null);
+        // The node and port each node's edges come from, by the node they lead to.
+        $before = [];
+        foreach (Graph::storedEdges($graph) as ['from' => $from, 'port' => $port, 'to' => $to]) {
+            $before[$to][] = [$from, $port];
+        }
 
         $states = [];
         $gone = [];
@@ -152,7 +161,7 @@ final class Pieces
         $first = explode('.', $key, 2)[0];
 
         if (in_array($type, InputFields::TRIGGERS, true)) {
-            if ($type === 'trigger.chat' && $key === 'text') {
+            if ($type === ChatTrigger::TYPE && $key === 'text') {
                 return [self::KNOWN, null];
             }
 
@@ -160,13 +169,15 @@ final class Pieces
         }
 
         $judged = match ($type) {
-            'trigger.record' => in_array($first, self::FIRING, true),
-            'trigger.event' => in_array($first, ['event', 'fields'], true),
-            'trigger.mail' => in_array($first, ['mailbox', 'fields'], true),
-            'trigger.flow' => isset(FlowTrigger::GIVEN[$first]),
+            RecordTrigger::TYPE => in_array($first, self::FIRING, true),
+            EventTrigger::TYPE => in_array($first, ['event', 'fields'], true),
+            MailTrigger::TYPE => in_array($first, ['mailbox', 'fields'], true),
+            FlowTrigger::TYPE => isset(FlowTrigger::GIVEN[$first]),
             default => false,
         };
-        $record = $type === 'trigger.record' && is_string($trigger['config']['record'] ?? null) ? $trigger['config']['record'] : null;
+        $record = $type === RecordTrigger::TYPE && is_string($trigger['config']['record'] ?? null)
+            ? $trigger['config']['record']
+            : null;
 
         return $judged ? self::against($path, $id, $key, $given, $record) : [self::UNSAID, null];
     }
@@ -241,23 +252,6 @@ final class Pieces
         }
 
         return $stops === [] ? self::UNSAID : self::KNOWN;
-    }
-
-    /**
-     * The node and port each node's edges come from, by the node they lead to.
-     *
-     * @return array<string, list<array{string, string}>>
-     */
-    private static function before(mixed $edges): array
-    {
-        $before = [];
-        foreach (is_array($edges) ? $edges : [] as $edge) {
-            if (is_array($edge) && is_string($edge['from'] ?? null) && is_string($edge['to'] ?? null)) {
-                $before[$edge['to']][] = [$edge['from'], is_string($edge['port'] ?? null) ? $edge['port'] : ''];
-            }
-        }
-
-        return $before;
     }
 
     /**

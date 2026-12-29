@@ -35,4 +35,14 @@ final class StartedBy
 
     /** The kinds no one was watching. */
     public const array UNATTENDED = [self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT, self::FLOW, self::SUBFLOW, self::MAIL];
+
+    /**
+     * A kind of start in words, after "started by". `subflow` has none, since a call is named by the flow that made
+     * it, and `evaluation` has none, since the failure of an evaluation's run is not mailed.
+     */
+    public const array WORDS = [
+        self::CHAT => 'a chat', self::MANUAL => 'hand', self::SCHEDULE => 'a schedule', self::WEBHOOK => 'a webhook',
+        self::RECORD => "a record's event", self::EVENT => 'an event', self::FLOW => "the end of a flow's run",
+        self::MAIL => 'a mail',
+    ];
 }

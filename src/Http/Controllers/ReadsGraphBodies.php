@@ -32,7 +32,7 @@ trait ReadsGraphBodies
      */
     private function readGraphBody(Request $request): JsonResponse|array
     {
-        if (($notJson = $this->refuseUnlessJson($request)) !== null) {
+        if (($notJson = JsonBody::unlessJson($request)) !== null) {
             return $notJson;
         }
 
@@ -56,7 +56,7 @@ trait ReadsGraphBodies
      */
     private function readObjectBody(Request $request, string $sentence): JsonResponse|\stdClass
     {
-        if (($notJson = $this->refuseUnlessJson($request)) !== null) {
+        if (($notJson = JsonBody::unlessJson($request)) !== null) {
             return $notJson;
         }
 
@@ -102,11 +102,5 @@ trait ReadsGraphBodies
         }
 
         return $found;
-    }
-
-    /** The dashboard sends JSON; a body sent as anything else is not read as JSON whatever it holds. */
-    private function refuseUnlessJson(Request $request): ?JsonResponse
-    {
-        return $request->isJson() ? null : JsonBody::notJson();
     }
 }

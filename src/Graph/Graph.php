@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Graph;
 
+use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\NodeType;
@@ -252,7 +253,7 @@ final class Graph
             $config = $raw['config'] ?? [];
             $config = Json::isObject($config) ? $config : [];
 
-            $sentences = InputFields::problems($config['input'] ?? null, $type === 'trigger.chat');
+            $sentences = InputFields::problems($config['input'] ?? null, $type === ChatTrigger::TYPE);
             if ($sentences !== []) {
                 $problems[$id] = $sentences;
             }
@@ -366,7 +367,7 @@ final class Graph
             }
         }
 
-        $chatTrigger = array_filter($nodes, fn (array $node) => $node['type'] === 'trigger.chat') !== [];
+        $chatTrigger = array_filter($nodes, fn (array $node) => $node['type'] === ChatTrigger::TYPE) !== [];
         foreach ($chatTrigger ? $nodes : [] as $id => $node) {
             if (is_string($node['type']) && $registry->has($node['type']) && $registry->waits($node['type'])) {
                 $problems[] = [(string) $id, self::CHAT_CANNOT_WAIT];

@@ -229,8 +229,11 @@ export function fieldProblems(fields: readonly InputField[], chat: boolean): str
   return [...new Set([...twice, ...(unnamed ? [FIELD_FAULTS.unnamed] : []), ...grammar, ...empty, ...chatText])]
 }
 
+/** The trigger whose run is given a message's text before any field its `input` names. */
+export const CHAT_TRIGGER = 'trigger.chat'
+
 /** The four triggers whose `input` setting names the fields a run is given. */
-export const INPUT_TRIGGERS: readonly string[] = ['trigger.manual', 'trigger.chat', 'trigger.webhook', 'trigger.schedule']
+export const INPUT_TRIGGERS: readonly string[] = ['trigger.manual', CHAT_TRIGGER, 'trigger.webhook', 'trigger.schedule']
 
 /**
  * The fields a stored trigger's `input` names, a chat trigger's text first; null for another type, for no field and
@@ -243,5 +246,5 @@ export function takenOf(type: string, config: Record<string, unknown>): InputFie
     return null
   }
 
-  return type === 'trigger.chat' ? [{ ...newField(), name: 'text', required: true }, ...fields] : fields
+  return type === CHAT_TRIGGER ? [{ ...newField(), name: 'text', required: true }, ...fields] : fields
 }

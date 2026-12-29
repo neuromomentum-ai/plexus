@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
@@ -79,7 +80,7 @@ class WaitsController
     {
         $wait = Wait::migrated() && AddressId::reads($id) ? Wait::query()->useWritePdo()->find((int) $id) : null;
         if ($wait === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $body = JsonBody::object($request);
@@ -114,7 +115,7 @@ class WaitsController
     {
         $run = AddressId::reads($id) ? Run::query()->useWritePdo()->find((int) $id) : null;
         if ($run === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $body = [];
@@ -139,7 +140,7 @@ class WaitsController
             }
             $named = Wait::migrated() ? Wait::query()->useWritePdo()->where('run_id', $run->getKey())->find($body['wait']) : null;
             if ($named === null) {
-                return $this->missing();
+                return NotFound::answer();
             }
         }
         $by = Actor::of($request);
@@ -178,11 +179,6 @@ class WaitsController
         }
 
         return response()->json($resource->answered($run, $request));
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 
     /**

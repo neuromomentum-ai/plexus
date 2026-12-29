@@ -15,6 +15,7 @@ use NeuroMomentum\Plexus\Http\IdempotencyKey;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -99,9 +100,9 @@ class HookController
             // Asleep.
             $version = $flow->activeVersion;
             if ($version === null) {
-                return $this->answer(['message' => 'The flow has no active version.'], 409);
+                return $this->answer(['message' => RunNow::INACTIVE], 409);
             }
-            if ($version->startsAt(app(Registry::class)) !== 'trigger.webhook') {
+            if ($version->startsAt(app(Registry::class)) !== WebhookTrigger::TYPE) {
                 return $this->answer(['message' => "The flow's active version does not start at a webhook trigger."], 409);
             }
 

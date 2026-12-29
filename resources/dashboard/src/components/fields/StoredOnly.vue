@@ -11,6 +11,7 @@ import { computed } from 'vue'
 import { labelClass, noteClass, wideButtonClass } from './style'
 import { prettyJson } from '../../json'
 import ErrorLine from '../ErrorLine.vue'
+import { codeBlockClass } from '../../style'
 
 /**
  * A stored setting that rows cannot draw: shown as it is stored, never typed over; `restart` asks for it emptied.
@@ -29,7 +30,7 @@ const noteId = `${props.id}-stored-note`
 <template>
   <div :id="id" role="group" :aria-labelledby="labelId" :aria-describedby="noteId" class="flex min-w-0 flex-col gap-2">
     <span :id="labelId" :class="labelClass"><slot>{{ label }}</slot></span>
-    <pre class="m-0 w-full whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 font-mono text-[13px] leading-5">{{ text }}</pre>
+    <pre :class="codeBlockClass">{{ text }}</pre>
     <p :id="noteId" :class="[noteClass, 'text-muted']">{{ sentence ?? STORED_ONLY }}{{ why === undefined ? '' : ` ${why}` }}</p>
     <ErrorLine v-for="(problem, at) in problems" :key="at">{{ problem }}</ErrorLine>
     <div>

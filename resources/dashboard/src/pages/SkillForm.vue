@@ -36,7 +36,7 @@ import { sentence, withoutSaid } from '../plain'
 import { brokenNamed, keptName, nameRefusal, OPEN_WIDE, savedSentence, whoseName } from '../writing'
 import type { Registry, SkillAnswer, SkillsAnswer } from '../types'
 import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
-import { formLabelClass, helpClass, wrapClass } from '../style'
+import { formLabelClass, helpClass, wrapClass, bareSetOf } from '../style'
 import FieldFaults from '../components/FieldFaults.vue'
 import WarnDot from '../components/WarnDot.vue'
 import NameInput from '../components/NameInput.vue'
@@ -374,7 +374,7 @@ function cancel(): void {
       />
     </div>
 
-    <fieldset ref="toolSet" class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" :aria-describedby="described('tools')">
+    <fieldset ref="toolSet" :class="bareSetOf('gap-2')" :aria-describedby="described('tools')">
       <legend class="mb-1 p-0 font-semibold">{{ WRITE.toolsLegend }}</legend>
       <!-- Each tool is a target of at least 44 px; the box is named by the tool, and described by what it does. -->
       <label

@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Events\RunEnded;
@@ -397,5 +398,89 @@ class PlayingTest extends TestCase
 
         $this->assertSame(0, $statements);
         $this->assertOriginIs($run, $origin);
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function plays(): array
+    {
+        return ['a play that ends' => [false], 'a play that throws' => [true]];
+    }
+
+    // Fails without: what is put off done in the finally of the outermost play, in the order given
+    #[DataProvider('plays')]
+    public function test_what_is_put_off_is_done_once_the_outermost_play_has_ended(bool $throws): void
+    {
+        $done = [];
+        $adds = function (string $what) use (&$done) {
+            $this->playing()->afterPlay(function () use ($what, &$done) {
+                $done[] = [$what, $this->playing()->origin()?->run];
+            });
+        };
+
+        try {
+            $this->playing()->during(new Run, function () use ($adds, $throws, &$done) {
+                $this->playing()->during(new Run, fn () => $adds('inner'));
+                $adds('outer');
+                $this->assertSame([], $done);
+
+                return $throws ? throw new \LogicException('The play broke off.') : null;
+            });
+        } catch (\LogicException) {
+        }
+        $this->assertSame([['inner', null], ['outer', null]], $done);
+
+        $adds('none played');
+        $this->assertSame(['none played', null], $done[2] ?? null);
+    }
+
+    // Fails without: withEnding() holding back what a play inside it put off, and doing it however its own work ends
+    #[DataProvider('plays')]
+    public function test_what_is_put_off_waits_for_what_follows_the_play_too(bool $throws): void
+    {
+        $done = [];
+
+        try {
+            $this->playing()->withEnding(function () use ($throws, &$done) {
+                $this->playing()->during(new Run, function () use (&$done) {
+                    $this->playing()->afterPlay(function () use (&$done) {
+                        $done[] = 'put off';
+                    });
+                });
+                $done[] = 'told';
+
+                return $throws ? throw new \LogicException('A listener failed.') : null;
+            });
+        } catch (\LogicException) {
+        }
+
+        $this->assertSame(['told', 'put off'], $done);
+    }
+
+    // Fails without: each piece taken off the list before it is done, by one loop alone, and its throw caught
+    public function test_work_that_puts_off_more_or_throws_costs_no_other_work(): void
+    {
+        Exceptions::fake();
+        $done = [];
+        $broken = new \RuntimeException('The mail server is down.');
+
+        $answer = $this->playing()->during(new Run, function () use (&$done, $broken) {
+            $this->playing()->afterPlay(function () use (&$done) {
+                $this->playing()->during(new Run, function () use (&$done) {
+                    $this->playing()->afterPlay(function () use (&$done) {
+                        $done[] = 'third';
+                    });
+                });
+                $done[] = 'first';
+            });
+            $this->playing()->afterPlay(fn () => throw $broken);
+            $this->playing()->afterPlay(function () use (&$done) {
+                $done[] = 'second';
+            });
+
+            return 'answered';
+        });
+
+        $this->assertSame(['answered', ['first', 'second', 'third']], [$answer, $done]);
+        $this->assertSame([$broken], Exceptions::reported());
     }
 }

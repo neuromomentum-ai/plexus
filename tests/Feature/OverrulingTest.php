@@ -1103,6 +1103,19 @@ class OverrulingTest extends TestCase
         }
     }
 
+    // Fails without: the sentence said only where the version's evaluation played another set than the flow holds.
+    public function test_a_version_says_when_its_pass_was_on_another_case_set(): void
+    {
+        $this->assertNull(Evaluation::replacedSetLine(new Version, 'this set'));
+
+        $version = (new Version)->forceFill(['evaluation' => ['cases_hash' => 'this set']]);
+        $this->assertNull(Evaluation::replacedSetLine($version, 'this set'));
+        $this->assertSame(
+            "The flow's case set has been replaced since the evaluation that passed this version.",
+            Evaluation::replacedSetLine($version, 'another set'),
+        );
+    }
+
     // Fails without: overrules() loads every column of each overruled result (select *)
     public function test_overrules_asks_the_database_only_for_the_columns_it_gives()
     {

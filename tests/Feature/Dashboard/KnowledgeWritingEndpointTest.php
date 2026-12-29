@@ -620,7 +620,7 @@ class KnowledgeWritingEndpointTest extends TestCase
 
     public function test_a_404_of_a_write_says_what_is_gone_and_a_malformed_address_says_nothing_more(): void
     {
-        // Fails without: `'gone' => $gone` in KnowledgeController::missing() and its use in refused().
+        // Fails without: `'gone' => $gone` in NotFound::body() and what is gone handed to it in KnowledgeController::refused().
         $this->base('faq', [['a.txt', 'one']]);
         $this->base('prices');
         $id = $this->idOf('a.txt');

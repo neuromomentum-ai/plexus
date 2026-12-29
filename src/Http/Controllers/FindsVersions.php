@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Models\Version;
 
@@ -23,11 +24,7 @@ trait FindsVersions
     /** The version a write with a JSON body is for, or what it is refused with: the body's type first, then a 404. */
     private function versionToWrite(Request $request, string $id): Version|JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-
-        return $this->find($id, with: false) ?? response()->json(['message' => 'Not found.'], 404);
+        return JsonBody::unlessJson($request) ?? $this->find($id, with: false) ?? NotFound::answer();
     }
 
     private function refuse(string $message): JsonResponse

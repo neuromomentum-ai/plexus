@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ariaDescribedBy } from './fields/ids'
-import { accentButtonClass, wrapClass } from '../style'
+import { accentButtonClass, wrapClass, alertLinesClass } from '../style'
 import { canvasPlace, focusDrawn } from '../navigation'
 import { computed, nextTick, ref, useId } from 'vue'
 import { postRaw, UnreadAnswer } from '../api'
@@ -141,7 +141,7 @@ defineExpose({ open })
           <ErrorLine v-if="missing" :id="`${ids}-missing`">Choose a flow file.</ErrorLine>
         </div>
 
-        <div v-if="refusal !== null" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 text-[13px] text-fail-ink">
+        <div v-if="refusal !== null" ref="alertBox" role="alert" tabindex="-1" :class="alertLinesClass">
           <p class="m-0" :class="wrapClass">{{ refusal.message }}</p>
           <!-- A long list scrolls on its own, about ten lines high, and is reached by keyboard. -->
           <ul

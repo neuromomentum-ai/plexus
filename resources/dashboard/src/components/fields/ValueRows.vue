@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { borderOf, controlClass, rowButtonClass, rowButtonOffClass } from './style'
+import { borderOf, controlClass, rowButtonClass, rowButtonOffClass, controlRowClass } from './style'
 import { keyMaker } from '../../plain'
 import { focusAfter, removeRow } from '../../navigation'
 import ErrorLine from '../ErrorLine.vue'
@@ -73,7 +73,7 @@ function remove(index: number): void {
 <template>
   <div :id="id" role="group" :aria-label="label" class="flex min-w-0 flex-col gap-2">
     <div v-for="(row, index) in rows" :key="row.key" class="flex min-w-0 flex-col gap-1">
-      <div class="flex min-w-0 flex-col items-stretch gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+      <div :class="controlRowClass">
         <input
           :id="boxId(row)"
           type="text"

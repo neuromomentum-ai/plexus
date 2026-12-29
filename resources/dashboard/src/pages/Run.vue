@@ -40,7 +40,7 @@ import { abandonedWords, atWorkWords, expiredWords, playingWords, pollMs, readsA
 import { keptWords, loadedWords } from '../skills/words'
 import { turnsWords } from '../turns'
 import type { RunAnswer, RunStep, RunWait, VersionDetail } from '../types'
-import { lineIconLowClass, nameLink, subheadClass, headingClass, wrapClass } from '../style'
+import { lineIconLowClass, nameLink, subheadClass, headingClass, wrapClass, plainListOf, cardClass, failBoxClass, replyParagraphClass, spreadRowOf } from '../style'
 import TriangleMark from '../components/TriangleMark.vue'
 
 const props = defineProps<{ id: string }>()
@@ -579,8 +579,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
 
       <section
         :aria-label="waiting ? WAIT.sectionLabel : 'What was asked and what was answered'"
-        class="flex flex-col rounded-xl border border-line bg-surface"
-        :class="(run.waits ?? []).length > 0 ? 'gap-3.5 px-[18px] pb-[18px] pt-4 max-sm:gap-3 max-sm:px-3 max-sm:pb-3.5 max-sm:pt-3' : 'gap-2.5 px-[18px] py-4'"
+        :class="[cardClass, (run.waits ?? []).length > 0 ? 'gap-3.5 px-[18px] pb-[18px] pt-4 max-sm:gap-3 max-sm:px-3 max-sm:pb-3.5 max-sm:pt-3' : 'gap-2.5 px-[18px] py-4']"
       >
         <div class="flex flex-col gap-0.5">
           <h2 :class="subheadClass">Asked</h2>
@@ -627,7 +626,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
         </template>
 
         <template v-else-if="run.status === RUN_STATUS.failed">
-          <div class="flex flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">
+          <div :class="failBoxClass">
             <h2 class="m-0 text-[13px] font-semibold leading-[18px]">
               Failed<template v-if="run.failure">: {{ failureWords(run.failure) }}</template
               ><template v-if="bracketedCode(run.failure) !== null"> (<span class="font-mono font-medium text-muted">{{ bracketedCode(run.failure) }}</span>)</template>
@@ -648,7 +647,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           <h2 :class="subheadClass">
             Refused<template v-if="run.failure">: {{ failureWords(run.failure) }} (<span class="font-mono font-medium text-muted">{{ run.failure }}</span>)</template>
           </h2>
-          <p v-if="reply.text !== null" class="m-0 max-w-[70ch] whitespace-pre-wrap break-words text-[15px] leading-[22px]">{{ reply.text }}</p>
+          <p v-if="reply.text !== null" :class="replyParagraphClass">{{ reply.text }}</p>
           <p v-else-if="run.failure !== 'overlap'" class="m-0 text-muted">{{ refusalWords() }}</p>
           <p v-if="refusedAskedWords(run) !== ''" class="m-0 text-muted">{{ refusedAskedWords(run) }}</p>
         </div>
@@ -660,7 +659,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
             </h2>
             <p v-if="holds(reply) && replyHeading(run.fixed, run.called_model)" class="m-0 text-[13px] text-muted">{{ replyHeading(run.fixed, run.called_model) }}</p>
           </div>
-          <ReplyText v-if="reply.text !== null" :text="reply.text" paragraph-class="m-0 max-w-[70ch] whitespace-pre-wrap break-words text-[15px] leading-[22px]" />
+          <ReplyText v-if="reply.text !== null" :text="reply.text" :paragraph-class="replyParagraphClass" />
           <p v-else-if="reply.said" class="m-0 text-muted">{{ reply.said }}</p>
           <JsonBlock v-if="reply.whole !== null" :value="reply.whole" />
           <OutputFields :fields="reply.fields" />
@@ -670,7 +669,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
 
         <section v-if="rounds.length > 0" aria-labelledby="rounds-heading" class="flex min-w-0 flex-col gap-1.5">
           <h2 id="rounds-heading" :class="subheadClass">{{ WAIT.earlier }}</h2>
-          <ol class="m-0 flex list-none flex-col gap-2 p-0">
+          <ol :class="plainListOf('gap-2')">
             <li v-for="(round, at) in rounds" :key="at" class="flex flex-col gap-0.5 border-t border-line pt-2" :class="wrapClass">
               <span>{{ round.said }}</span>
               <span v-if="round.note !== null" class="max-w-[80ch] whitespace-pre-wrap text-muted">"{{ round.note }}"</span>
@@ -702,7 +701,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
         />
         <!-- What waits is a sentence of the line; on a phone, where the map's names are too small to read, it stands
              apart, first. -->
-        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1" :class="nowWaiting !== null ? 'max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5' : ''">
+        <div :class="[spreadRowOf('gap-y-1'), nowWaiting !== null ? 'max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5' : '']">
           <p v-if="nowWaiting !== null" class="m-0 min-w-0 text-muted max-sm:flex max-sm:flex-col-reverse max-sm:gap-2.5">
             <span v-if="routeWords !== ''">{{ routeWords }}</span>
             {{ ' ' }}
@@ -833,7 +832,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
             </p>
           </div>
 
-          <div v-if="selected.error || selected.failure" class="flex flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">
+          <div v-if="selected.error || selected.failure" :class="failBoxClass">
             <p v-if="selected.failure" class="m-0 font-semibold">Failed: {{ failureWords(selected.failure) }}</p>
             <p v-if="selected.error" class="m-0 whitespace-pre-wrap break-words">{{ selected.error }}</p>
           </div>

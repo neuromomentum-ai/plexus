@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Exceptions\HookTokenRefused;
 use NeuroMomentum\Plexus\Hooks\Tokens;
@@ -25,10 +26,10 @@ class HookTokensController
     {
         $flow = Flow::bySlug($slug);
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request)) !== null) {
+            return $notJson;
         }
 
         // A body that is no object is one of no fields: its name is then the empty one, which the rule refuses.
@@ -57,27 +58,22 @@ class HookTokensController
     /** Deletes the flow's token of this id, by its stored name; another flow's token is not found, and is kept. */
     public function destroy(Request $request, string $slug, string $id, Tokens $tokens): JsonResponse
     {
-        if ($request->getContent() !== '' && ! $request->isJson()) {
-            return JsonBody::notJson();
+        if (($notJson = JsonBody::unlessJson($request, orEmpty: true)) !== null) {
+            return $notJson;
         }
         if (! AddressId::strict($id)) {
-            return $this->missing();
+            return NotFound::answer();
         }
         $flow = Flow::bySlug($slug);
         if ($flow === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         $row = HookToken::query()->where('flow_id', $flow->getKey())->whereKey((int) $id)->first();
         if ($row === null || ! $tokens->revoke($flow, (string) $row->name)) {
-            return $this->missing();
+            return NotFound::answer();
         }
 
         return response()->json(['deleted' => true]);
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

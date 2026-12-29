@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { secondaryButton30Class, secondaryButtonClass, wrapClass } from '../style'
+import { secondaryButton30Class, secondaryButtonClass, wrapClass, spreadRowOf } from '../style'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import CrumbSlash from '../components/CrumbSlash.vue'
@@ -400,7 +400,7 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+  <div :class="spreadRowOf('gap-y-3')">
     <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-muted">
       <RouterLink to="/flows" class="text-muted no-underline">Flows</RouterLink>
       <CrumbSlash />

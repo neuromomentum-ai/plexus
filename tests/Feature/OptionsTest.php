@@ -31,6 +31,7 @@ class OptionsTest extends TestCase
         'digest.to' => 'ops@example.com',
         'waits.to' => 'editor@example.com',
         'waits.shown_characters' => 500,
+        'failures.to' => 'oncall@example.com',
     ];
 
     // Fails without: return $row === null ? config("plexus.{$key}") : $row->value; (Options::get, the config's side)

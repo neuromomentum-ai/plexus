@@ -15,7 +15,7 @@ import { useResource } from '../resource'
 import type { CasesAnswer, FlowShown } from '../types'
 import { plural } from '../format'
 import { isObject } from '../plain'
-import { headingClass, sectionClass, wrapClass } from '../style'
+import { headingClass, sectionClass, wrapClass, wayInClass, plainListOf, pageColumnClass } from '../style'
 
 /**
  * The cases of a flow, at `/flows/:slug/cases`, for one who may read them: the lead, which warns that a change makes
@@ -61,7 +61,7 @@ function filter(event: Event): void {
 </script>
 
 <template>
-  <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
+  <div :class="pageColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :current="CASES.breadcrumb" />
       <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -70,7 +70,7 @@ function filter(event: Event): void {
           <p class="m-0 max-w-[80ch] text-muted">{{ lead(set?.runs ?? null) }}</p>
         </div>
         <div v-if="changing" class="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col">
-          <RouterLink :to="addTo" class="primary-action h-9 justify-center px-3.5 font-semibold max-sm:w-full">{{ CASES.add }}</RouterLink>
+          <RouterLink :to="addTo" :class="wayInClass">{{ CASES.add }}</RouterLink>
           <RouterLink
             :to="{ name: 'case-set', params: { slug } }"
             class="box-border flex h-9 items-center justify-center rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink no-underline max-sm:w-full"
@@ -115,7 +115,7 @@ function filter(event: Event): void {
             <RouterLink :to="{ name: 'case-changes', params: { slug } }" class="text-ink underline">{{ CASES.all }}</RouterLink>
           </div>
           <p v-if="data.changes.length === 0" class="m-0 text-muted">{{ CASES.noChange }}</p>
-          <ul v-else :aria-labelledby="`${ids}-last`" role="list" class="m-0 flex list-none flex-col gap-1.5 p-0">
+          <ul v-else :aria-labelledby="`${ids}-last`" role="list" :class="plainListOf('gap-1.5')">
             <li v-for="change in data.changes" :key="change.id" :class="wrapClass">
               <span class="text-muted">{{ recentParts(change).who }}</span> {{ recentParts(change).said }}
             </li>

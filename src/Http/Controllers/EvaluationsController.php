@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\EvaluationComparison;
+use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Http\AddressId;
@@ -49,7 +50,7 @@ class EvaluationsController
         $evaluation = $this->find($id);
 
         return $evaluation === null
-            ? $this->missing()
+            ? NotFound::answer()
             : response()->json(['evaluation' => $resource->detail($evaluation, $request)]);
     }
 
@@ -60,7 +61,7 @@ class EvaluationsController
         $base = $this->find($other, false);
 
         if ($evaluation === null || $base === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
         if ($evaluation->is($base)) {
             return $this->refused('Choose another evaluation.');
@@ -83,7 +84,7 @@ class EvaluationsController
             : $evaluation->results()->find((int) $result);
 
         if ($play === null) {
-            return $this->missing();
+            return NotFound::answer();
         }
         $play->setRelation('evaluation', $evaluation->load('flow'));
 
@@ -104,10 +105,5 @@ class EvaluationsController
     private function refused(string $message): JsonResponse
     {
         return response()->json(['message' => $message], 422);
-    }
-
-    private function missing(): JsonResponse
-    {
-        return response()->json(['message' => 'Not found.'], 404);
     }
 }

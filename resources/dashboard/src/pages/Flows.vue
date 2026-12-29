@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { lineIconClass, secondaryButton36Class, subheadClass, wrapClass } from '../style'
+import { lineIconClass, secondaryButton36Class, subheadClass, wrapClass, secondaryLinkOf, spreadRowOf, cardClass } from '../style'
 import { canvasPlace } from '../navigation'
 import { computed, ref } from 'vue'
 import PageState from '../components/PageState.vue'
@@ -64,10 +64,15 @@ const bands: Record<Verdict['tone'], string> = {
   error: 'bg-ground text-ink',
   none: 'bg-ground text-muted',
 }
+
+/** A cell of a flow's card that says one of its versions, a rule at its right. */
+const versionCellClass = 'flex flex-col gap-1.5 border-r border-line px-6 py-4'
+/** The line of that cell that names the version. */
+const versionLineClass = 'flex items-center gap-2 text-base font-semibold leading-6'
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+  <div :class="spreadRowOf('gap-y-3')">
     <h1 class="m-0 text-2xl font-bold leading-8">Flows</h1>
     <div v-if="canEdit" class="flex flex-wrap items-center gap-2">
       <button
@@ -101,7 +106,7 @@ const bands: Record<Verdict['tone'], string> = {
       <article
         v-for="{ flow, band, last, warning, behind } in rows"
         :key="flow.slug"
-        class="flex flex-col rounded-xl border border-line bg-surface"
+        :class="cardClass"
       >
         <div class="flex flex-wrap items-start gap-x-6 gap-y-3 px-6 py-5">
           <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
@@ -129,13 +134,13 @@ const bands: Record<Verdict['tone'], string> = {
             </RouterLink>
             <RouterLink
               :to="versionsPath(flow)"
-              class="flex h-[34px] items-center rounded-lg border border-line-strong px-3 font-medium text-ink no-underline"
+              :class="secondaryLinkOf('h-[34px]')"
             >
               Versions
             </RouterLink>
             <RouterLink
               :to="{ path: '/runs', query: { flow: flow.slug } }"
-              class="flex h-[34px] items-center rounded-lg border border-line-strong px-3 font-medium text-ink no-underline"
+              :class="secondaryLinkOf('h-[34px]')"
             >
               Runs
             </RouterLink>
@@ -144,10 +149,10 @@ const bands: Record<Verdict['tone'], string> = {
 
         <!-- It takes the height a taller card beside it gives, so the evaluation's band sits at the foot of every card. -->
         <div class="grid flex-1 grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] border-t border-line">
-          <section class="flex flex-col gap-1.5 border-r border-line px-6 py-4">
+          <section :class="versionCellClass">
             <h3 :class="subheadClass">Active version</h3>
             <template v-if="flow.active_version">
-              <div class="flex items-center gap-2 text-base font-semibold leading-6">
+              <div :class="versionLineClass">
                 <svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" class="fill-pass" /></svg>
                 <span>Version {{ flow.active_version.number }}</span>
                 <VersionHash :hash="flow.active_version.hash" />
@@ -164,7 +169,7 @@ const bands: Record<Verdict['tone'], string> = {
               </template>
             </template>
             <template v-else>
-              <div class="flex items-center gap-2 text-base font-semibold leading-6">
+              <div :class="versionLineClass">
                 <EvaluationMark tone="none" />
                 <span>None yet</span>
               </div>
@@ -172,11 +177,11 @@ const bands: Record<Verdict['tone'], string> = {
             </template>
           </section>
 
-          <section class="flex flex-col gap-1.5 border-r border-line px-6 py-4">
+          <section :class="versionCellClass">
             <h3 :class="subheadClass">Latest version</h3>
             <div v-if="!flow.latest_version" class="text-base font-semibold leading-6">None yet</div>
             <template v-else>
-              <div class="flex items-center gap-2 text-base font-semibold leading-6">
+              <div :class="versionLineClass">
                 <span>Version {{ flow.latest_version.number }}</span>
                 <VersionHash :hash="flow.latest_version.hash" />
                 <StateBadge :state="flow.latest_version.state" />

@@ -27,7 +27,7 @@ import { clone, sentence } from '../plain'
 import { formOfTakes, useKept as useKeptStart } from '../startFields'
 import type { CasesAnswer, FlowShown } from '../types'
 import { pathId } from '../components/fields/ids'
-import { actionClass } from '../style'
+import { actionClass, formColumnClass, formActionsClass } from '../style'
 
 /**
  * A case of a flow at `/flows/:slug/cases/:id`, or the form of a new one at `/flows/:slug/cases/new`. `casePlexus` allows
@@ -315,7 +315,7 @@ async function readAgain(): Promise<void> {
 
 <template>
   <!-- The form keeps to 960 px from the frame's left edge, as the fences' form keeps to a measure of its own. -->
-  <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
+  <div :class="formColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :section="{ route: 'cases', text: CASES.breadcrumb }" :current="id ?? CASES.newBreadcrumb" wrap />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ id === undefined ? CASES.newHeading : CASES.caseHeading(id) }}</h1>
@@ -354,7 +354,7 @@ async function readAgain(): Promise<void> {
             @moved="moved"
           />
 
-          <div class="flex min-w-0 flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
+          <div :class="formActionsClass">
             <button type="button" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="tryChecks">
               {{ busy === 'try' ? CASES.trying : CASES.try }}
             </button>

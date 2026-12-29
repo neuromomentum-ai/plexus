@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Evaluation\Worker;
-use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
@@ -24,6 +23,7 @@ use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Runs\WaitKind;
+use NeuroMomentum\Plexus\Support\LockedRow;
 use NeuroMomentum\Plexus\Support\Options;
 
 /** The runs that ended failed or were stopped: whether each can go on, and the going on itself. */
@@ -227,11 +227,13 @@ class HaltedRuns
             return;
         }
 
-        $flow = $run->flow;
-        if (app(Interpreter::class)->goOn($run, $from, $run->thread, QueuedRuns::deadline($flow, $timeout), $flow->setting('budget') !== null)) {
-            app(Breaker::class)->report($flow, $run);
-            app(WaitingRuns::class)->ended($run);
-        }
+        QueuedRuns::playAndTell(
+            $run,
+            $timeout,
+            fn (float $deadline, bool $budgeted) => app(Interpreter::class)
+                ->goOn($run, $from, $run->thread, $deadline, $budgeted),
+            fn (Run $run) => app(WaitingRuns::class)->ended($run),
+        );
     }
 
     /**
@@ -401,16 +403,10 @@ class HaltedRuns
         return Halt::query()->useWritePdo()->findOrFail($read->getKey());
     }
 
-    /**
-     * The state's row, locked, while it is at $turn; null where it is not. It writes first: SQLite refuses at once a
-     * transaction that reads before it writes where another process commits in between.
-     */
+    /** The state's row, locked, while it is at $turn; null where it is not. */
     private function held(int $halt, int $turn): ?Halt
     {
-        $row = fn () => Halt::query()->whereKey($halt)->where('turn', $turn);
-        $row()->update(['turn' => $turn]);
-
-        return $row()->useWritePdo()->lockForUpdate()->first();
+        return LockedRow::first(Halt::query()->whereKey($halt)->where('turn', $turn), ['turn' => $turn]);
     }
 
     /** Writes a failed run over to $status, with nothing of its ending left; ALREADY where it is not failed. */

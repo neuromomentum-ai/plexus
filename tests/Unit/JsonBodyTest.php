@@ -41,4 +41,20 @@ class JsonBodyTest extends TestCase
         $this->assertSame(['a' => 1], $said('{"a":1}', 'application/json', 7));
         $this->assertSame([413, ['message' => 'The body is larger than 262144 bytes.']], $said(str_repeat('x', 262145), 'application/json'));
     }
+
+    // Fails without: the type of a body asked in one place, and an empty body let past only where it may be left out.
+    public function test_a_body_not_sent_as_json_is_refused_unless_it_is_empty_and_may_be(): void
+    {
+        $status = fn (string $content, ?string $type, bool ...$orEmpty): ?int => JsonBody::unlessJson(
+            Request::create('/', 'GET', [], [], [], $type === null ? [] : ['CONTENT_TYPE' => $type], $content),
+            ...$orEmpty,
+        )?->getStatusCode();
+
+        foreach ([false, true] as $orEmpty) {
+            $this->assertNull($status('{}', 'application/json', $orEmpty));
+            $this->assertSame(415, $status('{}', 'text/plain', $orEmpty));
+        }
+        $this->assertSame(415, $status('', null));
+        $this->assertNull($status('', null, true));
+    }
 }

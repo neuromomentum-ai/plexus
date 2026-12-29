@@ -8,9 +8,9 @@ import { PATH } from './editable'
 // The application's settings: the page, the dialog of a model, the changes
 // and the page at the width of a phone. They read the demo (workbench/app/Providers/DemoServiceProvider.php),
 // which has no row in the settings' tables when it is seeded: every value is config/plexus.php's (runs kept 90 days, a
-// run abandoned after 15 minutes, no ceiling for evaluations, no digest and nobody mailed of a wait), the catalog is the three models the demo
-// prices in plexus.prices (demo-agent, demo-judge and demo-model, listed by id) beside the models Plexus brings, and
-// the providers are those of laravel/ai's
+// run abandoned after 15 minutes, no ceiling for evaluations, no digest and nobody mailed of a wait or a failed run),
+// the catalog is the three models the demo prices in plexus.prices (demo-agent, demo-judge and demo-model, listed by id)
+// beside the models Plexus brings, and the providers are those of laravel/ai's
 // config/ai.php, none with a key. The demo allows configurePlexus unless a request carries the viewer's header below.
 //
 // This file writes: it sets the runs kept to 120 days and goes back to config, and adds the model e2e-model, edits it and
@@ -186,8 +186,8 @@ test.describe('the page', () => {
     await expect(field(page, 'The most a model call may send, in bytes')).toHaveAccessibleDescription(/^1 MiB\. /)
     await expect(field(page, 'Evaluations may spend a month, USD')).toHaveValue('')
     await expect(besideField(page, 'Evaluations may spend a month, USD').getByText('Off in config/plexus.php', { exact: true })).toBeVisible()
-    // The two lists of addresses are rows: with nothing set there is no row, only "Add an address".
-    for (const name of ['The weekly digest goes to', WAITS]) {
+    // Each list of addresses is rows: with nothing set there is no row, only "Add an address".
+    for (const name of ['The weekly digest goes to', WAITS, 'A run that fails is mailed to']) {
       await expect(groupOf(page, name), name).toBeVisible()
       await expect(groupOf(page, name).getByRole('textbox'), name).toHaveCount(0)
       await expect(groupOf(page, name).getByRole('button', { name: 'Add an address', exact: true }), name).toBeVisible()

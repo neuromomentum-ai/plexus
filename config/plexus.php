@@ -67,6 +67,12 @@ return [
         'shown_characters' => 20000,
     ],
 
+    // Who is mailed when a run that no one was watching fails: `to` is one address or a comma-separated list, null mails
+    // nobody. The mail names the flow, the step and the error, and links to the run's page when the dashboard is on.
+    'failures' => [
+        'to' => env('PLEXUS_FAILURES_TO'),
+    ],
+
     // The URL prefix of the dashboard; null turns the dashboard off.
     'path' => env('PLEXUS_PATH', 'plexus'),
 

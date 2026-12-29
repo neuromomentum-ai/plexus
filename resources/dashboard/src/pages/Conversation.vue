@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { focusDrawn } from '../navigation'
-import { formButtonClass, wrapClass } from '../style'
+import { formButtonClass, wrapClass, plainListOf, formColumnClass } from '../style'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
@@ -92,7 +92,7 @@ const smallClass = 'm-0 text-[13px] leading-5'
 </script>
 
 <template>
-  <div class="flex w-full max-w-[960px] min-w-0 flex-col gap-5">
+  <div :class="formColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs v-if="thread" :slug="thread.flow.slug" :name="thread.flow.name" :section="{ route: 'conversations', text: CONVERSATIONS.breadcrumb }" :current="shownKey" wrap />
       <div class="flex flex-wrap items-start gap-x-6 gap-y-3">
@@ -135,7 +135,7 @@ const smallClass = 'm-0 text-[13px] leading-5'
           <p role="status" :class="earlierState === 'failed' ? 'm-0 text-fail' : 'sr-only'">{{ earlierState === 'failed' ? CONVERSATIONS.earlierUnread : '' }}</p>
         </div>
         <p v-if="drawn.length === 0" class="m-0 text-muted">{{ CONVERSATIONS.noTurn }}</p>
-        <ol v-else ref="list" role="list" class="m-0 flex list-none flex-col gap-2.5 p-0">
+        <ol v-else ref="list" role="list" :class="plainListOf('gap-2.5')">
           <li v-for="(bubble, at) in drawn" :key="bubble.key" :tabindex="at === 0 ? -1 : undefined" :class="[bubbleClass, LOOKS[bubble.look]]">
             <p :class="[smallClass, bubble.look === 'refused' ? 'font-medium text-warn-ink' : 'text-muted']">{{ bubble.head }}</p>
             <p v-for="(text, place) in bubble.texts" :key="place" :class="['m-0 whitespace-pre-line', bubble.look === 'failed' ? 'text-fail-ink' : '']">{{ text }}</p>

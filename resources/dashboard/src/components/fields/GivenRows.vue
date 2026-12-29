@@ -24,7 +24,7 @@ import { computed } from 'vue'
 import { focusAfter, focusControlAfter } from '../../navigation'
 import { without } from '../../plain'
 import { kindOf, ownOf, type FieldState } from '../../runInputForm'
-import { wrapClass } from '../../style'
+import { wrapClass, pairLineClass } from '../../style'
 import { changedRow, emptyRow, isPlainText, type GivenLevel, type GivenRow, type GivenState } from '../../values/given'
 import { goneLines } from '../../values/path'
 import ErrorLine from '../ErrorLine.vue'
@@ -234,7 +234,7 @@ const setFixed = (one: Drawn, fixed: FieldState): void => set(one, { fixed })
     </template>
 
     <div v-for="(entry, name) in others" :key="`others-${name}`" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-2">
-      <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <span :class="pairLineClass">
         <code class="font-mono text-[13px] leading-5" :class="wrapClass">{{ name }}</code>{{ ' ' }}<GivenEntryRead :entry="entry" :node="place.node" />
       </span>
       <p v-if="place.refusal !== null" :class="[noteClass, 'text-muted']">{{ place.refusal }}</p>

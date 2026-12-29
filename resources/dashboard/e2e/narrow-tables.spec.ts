@@ -12,6 +12,14 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
+/** Gives a box once it is drawn in its own fonts: one that comes late breaks the lines anew, between two measures too. */
+async function drawn(box: Locator): Promise<Locator> {
+  await expect(box).toBeVisible()
+  await box.evaluate(() => document.fonts.ready)
+
+  return box
+}
+
 /** Has the list of runs or of evaluations answered with its first rows changed as given. */
 async function answered(page: Page, list: 'runs' | 'evaluations', changes: Row[]): Promise<void> {
   await page.route(new RegExp(`/plexus/api/${list}(\\?[^/]*)?$`), (route) =>
@@ -72,10 +80,8 @@ const WIDEST: Row[] = [
 async function runs(page: Page, changes: Row[]): Promise<Locator> {
   await answered(page, 'runs', changes)
   await page.goto('/plexus/runs')
-  const box = page.getByRole('region', { name: 'The runs' })
-  await expect(box).toBeVisible()
 
-  return box
+  return drawn(page.getByRole('region', { name: 'The runs' }))
 }
 
 /** What a row says in place of the table's words: of no cost, and of an empty cell, which a row has none of. */
@@ -214,10 +220,8 @@ const EVALUATIONS: Row[] = [
 async function evaluations(page: Page, changes: Row[]): Promise<Locator> {
   await answered(page, 'evaluations', changes)
   await page.goto('/plexus/evaluations')
-  const box = page.getByRole('region', { name: 'The evaluations' })
-  await expect(box).toBeVisible()
 
-  return box
+  return drawn(page.getByRole('region', { name: 'The evaluations' }))
 }
 
 // Fails without: the rows of the evaluations under the table's width and the table from it, one of them shown and read out, and every line of both kept inside the box.
@@ -268,10 +272,8 @@ async function gate(page: Page, groups: Row[]): Promise<Locator> {
     }),
   )
   await page.goto('/plexus/evaluations/1')
-  const box = page.getByRole('region', { name: 'The gate' })
-  await expect(box).toBeVisible()
 
-  return box
+  return drawn(page.getByRole('region', { name: 'The gate' }))
 }
 
 /** The width of the gate's own box, inside its border, from which it shows its table. */
@@ -364,7 +366,7 @@ async function latestRuns(page: Page, changes: Row[]): Promise<Locator> {
   const box = page.getByRole('region', { name: 'Its latest runs' })
   await expect(box.getByRole('link', { name: RUN }).first()).toBeVisible()
 
-  return box
+  return drawn(box)
 }
 
 // Fails without: the rows of a flow's latest runs under the table's width and the table from it, one of them shown and read out, and every line of both kept inside the box.
@@ -418,19 +420,15 @@ async function comparison(page: Page, settings: Row[]): Promise<Locator> {
     }),
   )
   await page.goto('/plexus/flows/revised/versions')
-  const box = page.getByRole('region', { name: 'Settings of loud' })
-  await expect(box).toBeVisible()
 
-  return box
+  return drawn(page.getByRole('region', { name: 'Settings of loud' }))
 }
 
 /** Opens a page and gives the box of its list. */
 async function boxOn(page: Page, path: string, role: 'group' | 'region', name: string | RegExp): Promise<Locator> {
   await page.goto(`/plexus/${path}`)
-  const box = page.getByRole(role, { name, exact: true })
-  await expect(box).toBeVisible()
 
-  return box
+  return drawn(page.getByRole(role, { name, exact: true }))
 }
 
 /**

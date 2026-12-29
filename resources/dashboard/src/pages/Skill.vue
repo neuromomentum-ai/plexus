@@ -3,17 +3,15 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import DeleteSkill from '../components/DeleteSkill.vue'
-import { canvasPlace } from '../navigation'
+import HolderRows from '../components/HolderRows.vue'
 import PageState from '../components/PageState.vue'
 import WarningNote from '../components/WarningNote.vue'
-import StateBadge from '../components/StateBadge.vue'
-import VersionHash from '../components/VersionHash.vue'
 import { useResource } from '../resource'
-import { holderName, holdsWords, originWord, problemWords, savedLine, SKILL_PAGE, toolLine, UNKNOWN_SKILL } from '../skills/words'
+import { holdsWords, originWord, problemWords, savedLine, SKILL_PAGE, toolLine, UNKNOWN_SKILL } from '../skills/words'
 import { announceSkill, keepsNameRule, takeSkillAnnouncement, WRITE } from '../skills/write'
 import { deletedSentence } from '../writing'
 import type { SkillAnswer } from '../types'
-import { panelClass, panelHeadClass, wrapClass } from '../style'
+import { panelClass, panelHeadClass, wrapClass, libraryPageHeadClass, originBadgeClass, deleteButtonClass } from '../style'
 
 const props = defineProps<{ name: string }>()
 
@@ -49,7 +47,7 @@ const saved = computed(() => (skill.value === null || skill.value.origin === 'fi
 
 <template>
   <!-- The ways into writing stand at the head's right, within the page's measure; under it when narrow. -->
-  <div class="flex w-full max-w-[1120px] flex-wrap items-start gap-x-6 gap-y-3">
+  <div :class="libraryPageHeadClass">
     <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-muted">
         <RouterLink to="/skills" class="text-muted no-underline">Skills</RouterLink>
@@ -57,7 +55,7 @@ const saved = computed(() => (skill.value === null || skill.value.origin === 'fi
       </nav>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h1 class="m-0 font-mono text-2xl font-medium leading-8" :class="wrapClass">{{ name }}</h1>
-        <span v-if="skill" class="rounded-md bg-badge px-2 py-px text-xs font-medium leading-4">{{ originWord(skill.origin) }}</span>
+        <span v-if="skill" :class="originBadgeClass">{{ originWord(skill.origin) }}</span>
       </div>
       <template v-if="skill">
         <!-- What keeps it from being used comes first, under its name, as the library's row puts it. -->
@@ -70,7 +68,7 @@ const saved = computed(() => (skill.value === null || skill.value.origin === 'fi
     <div v-if="skill && canEdit" class="flex flex-wrap items-center gap-2">
       <template v-if="writable">
         <RouterLink v-if="editable" :to="{ name: 'skill-edit', params: { name } }" class="primary-action h-9 px-3.5 font-semibold">{{ WRITE.edit }}</RouterLink>
-        <button type="button" class="h-9 cursor-pointer rounded-lg border border-solid border-fail bg-surface px-3.5 font-medium text-fail-ink" @click="deleting?.open(skill.name, skill.versions.length, skill.id)">
+        <button type="button" :class="deleteButtonClass" @click="deleting?.open(skill.name, skill.versions.length, skill.id)">
           {{ WRITE.delete }}
         </button>
       </template>
@@ -118,20 +116,7 @@ const saved = computed(() => (skill.value === null || skill.value.origin === 'fi
             <p class="m-0 text-muted">{{ SKILL_PAGE.holdersLead }}</p>
           </div>
           <p v-if="skill.versions.length === 0" class="m-0 px-6 py-3 text-muted">{{ SKILL_PAGE.noHolder }}</p>
-          <ul v-else role="list" class="m-0 list-none p-0">
-            <li
-              v-for="version in skill.versions"
-              :key="version.id"
-              class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-6 py-3 last:border-b-0"
-            >
-              <RouterLink :to="canvasPlace(version.flow.slug, version.number)" class="font-semibold text-ink no-underline hover:text-accent" :class="wrapClass">
-                {{ holderName(version) }}
-              </RouterLink>
-              <VersionHash :hash="version.hash ?? null" />
-              <StateBadge :state="version.state" />
-              <span class="min-w-0 flex-[1_1_200px]" :class="holdsWords(version).warn ? 'text-warn-ink' : 'text-muted'">{{ holdsWords(version).text }}</span>
-            </li>
-          </ul>
+          <HolderRows v-else :holders="skill.versions" :words="holdsWords" />
         </section>
       </div>
     </div>

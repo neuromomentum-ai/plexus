@@ -36,6 +36,7 @@ final class SettingsWriting
         'digest.to' => 'The weekly digest goes to',
         'waits.to' => 'A wait for a person is mailed to',
         'waits.shown_characters' => "The most a wait's mail shows, in characters",
+        'failures.to' => 'A run that fails is mailed to',
     ];
 
     public const MODEL_UNSOUND = 'The model has problems.';
@@ -44,7 +45,7 @@ final class SettingsWriting
 
     public const TEMPERATURE_UNMIGRATED = "A model's temperature cannot be set here yet: run the migrations.";
 
-    private const ADDRESSED = ['digest.to', 'waits.to'];
+    private const ADDRESSED = ['digest.to', 'waits.to', 'failures.to'];
 
     private const WHOLE = ['max_prompt_bytes', 'max_steps', 'retention_days', 'abandoned_minutes', 'waits.shown_characters'];
 

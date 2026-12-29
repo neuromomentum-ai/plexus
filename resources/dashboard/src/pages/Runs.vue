@@ -5,6 +5,7 @@ import AskFirst from '../components/AskFirst.vue'
 import ChooseRunBox from '../components/ChooseRunBox.vue'
 import GoOnBar from '../components/GoOnBar.vue'
 import { barOff, noticeWords, question, sendable, sendOn, type Sent, sentAs } from '../runs/goingOn'
+import FilterBar from '../components/FilterBar.vue'
 import FlowFilter from '../components/FlowFilter.vue'
 import FlowVersion from '../components/FlowVersion.vue'
 import PageState from '../components/PageState.vue'
@@ -23,7 +24,7 @@ import { RUN_STATUS, STARTED_BY, STATUS_FILTERS } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
 import { WAIT } from '../runs/waits'
 import type { FlowSummary, RunsPage } from '../types'
-import { captionClass, filterControlClass, monoClass, runLink, tableCellClass, wrapClass } from '../style'
+import { captionClass, filterControlClass, monoClass, runLink, tableCellClass, wrapClass, filterLabelClass, secondaryLinkOf, wrapLineClass } from '../style'
 
 /** What the address may carry. The page reads these and nothing else, so a reload or a shared link shows the same list. */
 const NAMES = ['flow', 'version', 'status', 'triggered_by', 'from', 'to', 'thread', 'evaluation', 'chain', 'page'] as const
@@ -275,12 +276,9 @@ const noneAsked = 'No text was asked.'
 <template>
   <h1 class="m-0 text-2xl font-bold leading-8">Runs</h1>
 
-  <form
-    class="flex flex-wrap items-end gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-[18px] py-4"
-    @submit.prevent="show"
-  >
+  <FilterBar clear="/runs" @show="show">
     <FlowFilter v-model="flow" :options="flowOptions" />
-    <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
+    <label :class="filterLabelClass">
       Status
       <select v-model="status" :class="filterControlClass" class="text-sm font-normal">
         <option value="">Any status</option>
@@ -304,26 +302,17 @@ const noneAsked = 'No text was asked.'
         <option value="unattended">schedule, webhook, record, event, flow, subflow or mail</option>
       </select>
     </label>
-    <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
+    <label :class="filterLabelClass">
       From (UTC)
       <input v-model="from" type="date" :class="filterControlClass" class="text-sm font-normal" />
     </label>
-    <label class="flex flex-col gap-1 text-[13px] font-semibold text-muted">
+    <label :class="filterLabelClass">
       To (UTC)
       <input v-model="to" type="date" :class="filterControlClass" class="text-sm font-normal" />
     </label>
-    <div class="flex gap-2">
-      <button type="submit" class="primary-action h-9 px-4">Show</button>
-      <RouterLink
-        to="/runs"
-        class="flex h-9 items-center rounded-lg border border-line-strong px-3 font-medium text-ink no-underline"
-      >
-        Clear
-      </RouterLink>
-    </div>
-  </form>
+  </FilterBar>
 
-  <p v-for="one in narrowed" :key="one.name" class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+  <p v-for="one in narrowed" :key="one.name" :class="wrapLineClass">
     <span class="break-all">{{ one.words }}</span>
     <RouterLink :to="one.to" class="font-medium text-ink underline"><span aria-hidden="true">Clear</span><span class="sr-only">{{ one.clear }}</span></RouterLink>
   </p>
@@ -410,11 +399,11 @@ const noneAsked = 'No text was asked.'
     <nav v-if="data && data.total > 0" aria-label="Pages" class="flex flex-wrap items-center gap-x-4 gap-y-2">
       <span class="text-muted">{{ count(data.total, 'run') }}</span>
       <div class="ml-auto flex gap-2">
-        <RouterLink v-if="previous" :to="previous" class="flex h-8 items-center rounded-lg border border-line-strong px-3 font-medium text-ink no-underline">
+        <RouterLink v-if="previous" :to="previous" :class="secondaryLinkOf('h-8')">
           Previous
         </RouterLink>
         <span v-else class="flex h-8 items-center px-3 text-muted">Previous</span>
-        <RouterLink v-if="next" :to="next" class="flex h-8 items-center rounded-lg border border-line-strong px-3 font-medium text-ink no-underline">
+        <RouterLink v-if="next" :to="next" :class="secondaryLinkOf('h-8')">
           Next
         </RouterLink>
         <span v-else class="flex h-8 items-center px-3 text-muted">Next</span>

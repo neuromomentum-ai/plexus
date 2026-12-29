@@ -53,8 +53,17 @@ class GoOnSessionsTest extends TestCase
         TestCase::tearDown();
     }
 
+    /** @return array{Run, Run, int} a failed run, its stopped caller, and the id of the caller's kept state */
+    private function failedAndItsCaller(): array
+    {
+        $called = $this->failedUnderAStoppedCaller();
+        $caller = Run::findOrFail($called->origin_run_id);
+
+        return [$called, $caller, Halt::latestOf($caller)->getKey()];
+    }
+
     /** Presses while the other process holds $holds, which then makes $writes and commits. */
-    private function pressBeside(Run $run, array $holds, array $writes): void
+    private function pressBeside(Run $run, array $holds, array $writes, string $reason = CannotGoOn::ALREADY): void
     {
         Queue::fake();
         [$process, $pipes, $first] = $this->startProcess('another-write.php', '2', json_encode($holds), json_encode($writes));
@@ -65,7 +74,7 @@ class GoOnSessionsTest extends TestCase
                 $this->app->make(HaltedRuns::class)->goOn($run, 'bob');
                 $this->fail('A second going on was made.');
             } catch (CannotGoOn $error) {
-                $this->assertSame(CannotGoOn::ALREADY, $error->reason);
+                $this->assertSame($reason, $error->reason);
             }
             $this->assertGreaterThanOrEqual(1.5, microtime(true) - $started, 'The press did not wait: '.$this->processErrors($pipes));
         } finally {
@@ -108,6 +117,49 @@ class GoOnSessionsTest extends TestCase
         );
 
         $this->assertSame(1, Wait::query()->count());
+    }
+
+    // Fails without: the lock on the caller's state, which the caller's own press takes first
+    public function test_a_press_on_a_called_run_that_waits_for_its_callers_makes_no_going_on(): void
+    {
+        [$called, $caller, $state] = $this->failedAndItsCaller();
+        $now = now()->format('Y-m-d H:i:s');
+
+        $this->pressBeside(
+            $called,
+            [['select id from plexus_halts where id = ? for update', [$state]]],
+            [
+                ['update plexus_halts set turn = turn + 1, went_on_at = ?, taken_at = ? where id = ?', [$now, $now, $state]],
+                ['update plexus_runs set status = ?, failure = null, resumed_at = ? where id = ?', ['waiting', $now, $caller->getKey()]],
+            ],
+            CannotGoOn::TAKEN,
+        );
+
+        $this->assertSame('failed', $called->fresh()->status);
+    }
+
+    // Fails without: the called run looked at after the caller is written, so one sent on first is waited for
+    public function test_a_callers_press_that_waits_for_the_called_runs_waits_for_that_run(): void
+    {
+        [$called, $caller, $state] = $this->failedAndItsCaller();
+        $now = now()->format('Y-m-d H:i:s');
+        Queue::fake();
+        [$process, $pipes, $held] = $this->startProcess('another-write.php', '2',
+            json_encode([['update plexus_halts set turn = turn where id = ?', [$state]], ['select id from plexus_halts where id = ? for update', [$state]]]),
+            json_encode([
+                ['update plexus_halts set turn = turn + 1, went_on_at = ? where run_id = ?', [$now, $called->getKey()]],
+                ['update plexus_runs set status = ?, failure = null, resumed_at = ? where id = ?', ['queued', $now, $called->getKey()]],
+            ]));
+        try {
+            $this->assertStringStartsWith('held', $held, 'The other process: '.$this->processErrors($pipes));
+            $started = microtime(true);
+            $this->app->make(HaltedRuns::class)->goOn($caller, 'bob');
+            $this->assertGreaterThanOrEqual(1.5, microtime(true) - $started, 'The press did not wait: '.$this->processErrors($pipes));
+        } finally {
+            $this->endProcess($process, $pipes);
+        }
+
+        $this->assertSame(['queued', 'waiting', null], [$called->fresh()->status, $caller->fresh()->status, $this->waitOf($caller)->answer]);
     }
 
     // Fails without: no locking read where the run has no state, which holds a gap that the other's insert waits for

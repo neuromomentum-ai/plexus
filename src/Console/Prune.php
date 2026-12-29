@@ -190,7 +190,10 @@ class Prune extends Command
         do {
             $found = $aged()->limit(self::CHUNK)->pluck('id');
             // Read ahead of the transaction, which begins with a write: SQLite does not let one that reads first wait.
-            $states = $halts ? Halt::query()->useWritePdo()->whereIn('run_id', $found)->pluck('id') : $found->take(0);
+            // By run, so a caller's state is held before that of the run it called, as a press holds them.
+            $states = $halts
+                ? Halt::query()->useWritePdo()->whereIn('run_id', $found)->orderBy('run_id')->orderBy('id')->pluck('id')
+                : $found->take(0);
             $sweep = function () use ($aged, $found, $states, $waits, $halts): array {
                 $ids = $found;
                 if ($halts) {

@@ -27,4 +27,7 @@ final class RunStatus
 
     /** The statuses of a run that did not end well. */
     public const array UNWELL = [self::FAILED, self::REFUSED];
+
+    /** The statuses a run can go on from: failed, or queued, where it has waited past its minutes. */
+    public const array GOES_ON = [self::FAILED, self::QUEUED];
 }

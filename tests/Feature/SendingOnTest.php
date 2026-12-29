@@ -409,6 +409,69 @@ class SendingOnTest extends TestCase
         $this->assertSame([1, 0], Halt::orderBy('id')->pluck('turn')->all());
     }
 
+    // Fails without: the caller's state held at the turn the verdict read, before the called run is written
+    public function test_a_press_on_a_called_run_overtaken_by_its_callers_is_refused(): void
+    {
+        $called = $this->failedUnderAStoppedCaller();
+        $caller = Run::findOrFail($called->origin_run_id);
+        Queue::fake();
+        $this->meanwhile(fn () => $this->goOn($caller));
+
+        $this->assertSame(CannotGoOn::TAKEN, $this->refusalOf($called));
+
+        Queue::assertNotPushed(GoOnRun::class);
+        $this->assertSame(['failed', 'waiting'], [$called->fresh()->status, $caller->fresh()->status]);
+        $this->assertSame([0, null], [Halt::latestOf($called)->turn, Halt::latestOf($called)->taken_at]);
+    }
+
+    /** What is said of a press on the run that $other gets ahead of as the press begins its transaction. */
+    private function refusalOvertakenBy(Run $run, Closure $other): ?string
+    {
+        $overtaken = false;
+        Event::listen(TransactionBeginning::class, function () use ($other, &$overtaken) {
+            if (! $overtaken) {
+                $overtaken = true;
+                $other();
+            }
+        });
+
+        return $this->refusalOf($run);
+    }
+
+    // Fails without: the caller's state held by a press that puts a called run back to wait, as by one that queues it
+    public function test_a_press_on_a_stopped_called_run_whose_caller_went_on_first_is_refused(): void
+    {
+        $called = $this->stoppedWithItsCaller();
+        $caller = Halt::latestOf(Run::findOrFail($called->origin_run_id));
+        // The caller's press, which left this run out: it read what goes on with it before this run's stop was in.
+        $alone = fn () => DB::table('plexus_halts')->where('id', $caller->getKey())->update(['turn' => $caller->turn + 1, 'taken_at' => now()]);
+
+        $this->assertSame(CannotGoOn::TAKEN, $this->refusalOvertakenBy($called, $alone));
+        $this->assertSame('failed', $called->fresh()->status);
+    }
+
+    // Fails without: the run's own state looked at where its caller's has moved on
+    public function test_a_press_on_a_stopped_called_run_that_its_caller_took_along_says_it_already_goes_on(): void
+    {
+        $called = $this->stoppedWithItsCaller();
+        $caller = Run::findOrFail($called->origin_run_id);
+
+        $this->assertSame(CannotGoOn::ALREADY, $this->refusalOvertakenBy($called, fn () => $this->goOn($caller)));
+    }
+
+    // Fails without: the state itself compared besides its turn, which begins again with each ending
+    public function test_a_press_on_a_called_run_that_went_on_and_was_stopped_again_says_it_already_goes_on(): void
+    {
+        $called = $this->stoppedWithItsCaller();
+        $caller = Run::findOrFail($called->origin_run_id);
+        $again = function () use ($caller, $called) {
+            $this->goOn($caller);
+            $this->app->make(WaitingRuns::class)->stop($called->fresh(), 'ada');
+        };
+
+        $this->assertSame(CannotGoOn::ALREADY, $this->refusalOvertakenBy($called, $again));
+    }
+
     /** @return array<string, array{string, string}> the run's maker and the status a press that came first leaves */
     public static function takenMeanwhile(): array
     {

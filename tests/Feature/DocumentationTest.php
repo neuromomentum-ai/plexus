@@ -205,7 +205,7 @@ class DocumentationTest extends TestCase
         $part = $this->between('**The kept states.**', "\n**", 'docs/reference/run-records.md');
 
         $this->assertStringContainsString('`plexus_halts`', $part);
-        foreach ((new \ReflectionClass(HaltPlace::class))->getConstants() as $place) {
+        foreach (array_filter((new \ReflectionClass(HaltPlace::class))->getConstants(), is_string(...)) as $place) {
             $this->assertStringContainsString("`{$place}`", $part);
         }
     }

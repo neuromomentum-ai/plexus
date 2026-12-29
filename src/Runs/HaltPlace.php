@@ -19,4 +19,7 @@ final class HaltPlace
 
     /** Nowhere: the ending kept no state. */
     public const string NONE = 'none';
+
+    /** The places at a step. */
+    public const array AT_A_STEP = [self::STEP, self::ANSWER];
 }

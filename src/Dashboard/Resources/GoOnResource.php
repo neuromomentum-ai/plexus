@@ -46,7 +46,7 @@ final class GoOnResource
     public function of(Request $request, Collection $runs, bool $page = false): array
     {
         // A run of any other status has nothing to offer, so a page of done runs asks nothing about it.
-        $verdicts = $this->halted->verdicts($runs->whereIn('status', [RunStatus::FAILED, RunStatus::QUEUED])->values());
+        $verdicts = $this->halted->verdicts($runs->whereIn('status', RunStatus::GOES_ON)->values());
         // A verdict brings its run's kept states. A row of the list says nothing of them while its run is under way.
         $unread = $runs->reject(fn (Run $run) => isset($verdicts[$run->getKey()]) || (! $page && in_array($run->status, RunStatus::UNDER_WAY, true)));
         $halts = $unread->isEmpty() || ! Halt::migrated() ? new Collection : $this->halted->kept($unread->map->getKey()->values()->all());
@@ -129,7 +129,7 @@ final class GoOnResource
             'stopped' => $verdict['stopped'],
             'place' => $verdict['place'],
             // A limit leaves no step's row to go on from.
-            'failed_step' => ! $verdict['stopped'] && in_array($verdict['place'], [HaltPlace::STEP, HaltPlace::ANSWER], true) && $last?->from_step !== null,
+            'failed_step' => ! $verdict['stopped'] && in_array($verdict['place'], HaltPlace::AT_A_STEP, true) && $last?->from_step !== null,
             'reason' => $reason,
         ];
 

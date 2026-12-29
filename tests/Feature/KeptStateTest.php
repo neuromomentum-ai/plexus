@@ -302,6 +302,30 @@ class KeptStateTest extends TestCase
         $this->assertSame(['ended', 'step', 'summarize', 2, 4], [$halt->failure, $halt->place, $halt->node_id, $halt->from_step, $halt->after_step]);
     }
 
+    /** How many levels of arrays the value holds. */
+    private static function depth(mixed $value): int
+    {
+        return is_array($value) ? 1 + max([0, ...array_values(array_map(self::depth(...), $value))]) : 0;
+    }
+
+    // Fails without: the earlier states side by side, each as what differs (MariaDB takes JSON of 32 levels at most)
+    public function test_a_run_with_many_handled_failures_waits_and_its_state_grows_by_as_much_for_each()
+    {
+        $depths = $sizes = [];
+        foreach ([10, 20, 30] as $count) {
+            $ids = array_map(fn (int $i) => 's'.($i + 9), range(1, $count));
+            $run = $this->play($this->branching([...$ids, 'hold', 'give_up'], $ids));
+            $this->assertSame(['waiting', $count], [$run->fresh()->status, $run->fresh()->failedSteps()]);
+            $context = $this->waitOf($run)->context;
+            $depths[] = self::depth($context);
+            $sizes[] = strlen(json_encode($context));
+            Flow::query()->where('slug', 'branching')->update(['slug' => "branching-{$count}"]);
+        }
+
+        $this->assertCount(1, array_unique($depths));
+        $this->assertLessThan(1.1 * ($sizes[1] - $sizes[0]), $sizes[2] - $sizes[1]);
+    }
+
     // Fails without: the row with no state that names the step which ended the run
     public function test_a_run_ended_on_purpose_with_no_failed_step_keeps_no_state()
     {

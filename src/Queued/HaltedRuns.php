@@ -31,11 +31,12 @@ class HaltedRuns
 {
     /**
      * What each of these runs offers, by run id: where it would go on (`place`, a HaltPlace, and `node`), the steps
-     * after that one (`not_again`), why it cannot go on (`why`, null when it can) and its states as kept() reads them
-     * (`kept`). A run with nothing to offer is left out. Only the ids of $runs are used; the rest is read from the writer.
+     * after that one (`not_again`), why it cannot go on (`why`, null when it can), its states as kept() reads them
+     * (`kept`) and the latest state of the run that called it (`caller`). A run with nothing to offer is left out. Only
+     * the ids of $runs are used; the rest is read from the writer.
      *
      * @param  Collection<int, Run>  $runs
-     * @return array<int, array{place: ?string, node: ?string, not_again: list<string>, stopped: bool, why: ?CannotGoOn, kept: Collection<int, Halt>}>
+     * @return array<int, array{place: ?string, node: ?string, not_again: list<string>, stopped: bool, why: ?CannotGoOn, kept: Collection<int, Halt>, caller: ?Halt}>
      */
     public function verdicts(Collection $runs): array
     {
@@ -92,6 +93,7 @@ class HaltedRuns
                 'stopped' => $run->failure === RunFailure::STOPPED,
                 'why' => $why,
                 'kept' => $kept->get($id) ?? new Collection,
+                'caller' => $halts->get($caller),
             ];
         }
 
@@ -108,7 +110,7 @@ class HaltedRuns
     public function kept(array $ids): Collection
     {
         return Halt::query()->useWritePdo()->whereIn('run_id', $ids)->orderBy('id')
-            ->get(['id', 'run_id', 'failure', 'place', 'node_id', 'from_step', 'after_step', 'wait_id', 'halted_at', 'went_on_at', 'taken_at'])
+            ->get(['id', 'run_id', 'failure', 'place', 'node_id', 'from_step', 'after_step', 'wait_id', 'halted_at', 'went_on_at', 'taken_at', 'turn'])
             ->toBase()->groupBy('run_id');
     }
 
@@ -159,7 +161,7 @@ class HaltedRuns
             throw CannotGoOn::already();
         }
         if ($verdict['place'] === HaltPlace::WAIT) {
-            return $this->waitAgain($run, $read, $by);
+            return $this->waitAgain($run, $read, $verdict['caller'], $by);
         }
 
         $row = Run::query()->useWritePdo()->find($run->getKey());
@@ -170,8 +172,8 @@ class HaltedRuns
         }
         $expired = null;
         $sent = null;
-        $admitted = Chain::again($row) ?? app(Fences::class)->admit($flow, $version, $row->thread, $row->caller, $row->tag, function () use ($row, $read, $by, &$expired, &$sent): Run {
-            [$expired, $sent] = $this->queueAgain($row, $read, $by);
+        $admitted = Chain::again($row) ?? app(Fences::class)->admit($flow, $version, $row->thread, $row->caller, $row->tag, function () use ($row, $read, $verdict, $by, &$expired, &$sent): Run {
+            [$expired, $sent] = $this->queueAgain($row, $read, $verdict['caller'], $by);
 
             return $row;
         });
@@ -271,11 +273,12 @@ class HaltedRuns
      * Puts a stopped run back to wait at the step it was stopped at, and the runs under it that go on with it, all or
      * none. Then, from the top down, raises each event and ends a wait that has nothing to wait for.
      */
-    private function waitAgain(Run $run, Halt $read, string $by): Run
+    private function waitAgain(Run $run, Halt $read, ?Halt $caller, string $by): Run
     {
         $chain = [[$run, $read], ...$this->calledToGoOn($read)];
 
-        $waiting = $run->getConnection()->transaction(function () use ($chain, $by) {
+        $waiting = $run->getConnection()->transaction(function () use ($run, $read, $caller, $chain, $by) {
+            $this->holdCaller($run, $read, $caller);
             $waiting = [];
             foreach ($chain as [$stopped, $state]) {
                 try {
@@ -422,17 +425,19 @@ class HaltedRuns
     }
 
     /**
-     * Writes a failed run as queued again and its state as sent on one time more, in one transaction. The state's row
-     * is locked before the run's, as the job does.
+     * Writes a failed run as queued again and its state as sent on one time more, in one transaction. The rows
+     * are locked from the top down, as putBack() does: the caller's state, the run's own and the run.
      *
      * @param  ?Halt  $read  the run's latest state as it was before the verdict
+     * @param  ?Halt  $caller  the latest state of the run that called it, as the verdict read it
      * @return array{?Run, Halt} a copy of the run as closed, where it was one no job had come for, and the state
      *
      * @throws CannotGoOn when another press or ending came in between
      */
-    private function queueAgain(Run $run, ?Halt $read, string $by): array
+    private function queueAgain(Run $run, ?Halt $read, ?Halt $caller, string $by): array
     {
-        return $run->getConnection()->transaction(function () use ($run, $read, $by) {
+        return $run->getConnection()->transaction(function () use ($run, $read, $caller, $by) {
+            $this->holdCaller($run, $read, $caller);
             $state = null;
             if ($read !== null && (($state = $this->held($read->getKey(), $read->turn)) === null || Halt::latestOf($run)?->getKey() !== $read->getKey())) {
                 throw CannotGoOn::already();
@@ -466,6 +471,25 @@ class HaltedRuns
                 'run_id' => $run->getKey(), 'flow_id' => $run->flow_id, 'place' => HaltPlace::START, 'after_step' => 0, 'turn' => 1,
             ])];
         });
+    }
+
+    /**
+     * Holds the caller's state until the press commits, so that the caller's own press comes wholly before or after it.
+     *
+     * @param  ?Halt  $read  the run's latest state as it was before the verdict
+     * @param  ?Halt  $caller  the latest state of the run that called it, as the verdict read it
+     *
+     * @throws CannotGoOn where the caller went on first: with this run, or having taken its failure
+     */
+    private function holdCaller(Run $run, ?Halt $read, ?Halt $caller): void
+    {
+        if ($caller === null || $this->held($caller->getKey(), $caller->turn) !== null) {
+            return;
+        }
+        $now = Halt::latestOf($run);
+        $same = $now?->only('id', 'turn') === $read?->only('id', 'turn');
+
+        throw $same ? CannotGoOn::taken($caller->run_id) : CannotGoOn::already();
     }
 
     /** Hands over the job of this going on; a queue that does not take it leaves the run failed and the state as it is. */
@@ -594,7 +618,7 @@ class HaltedRuns
      */
     private function ended(array $ids): Collection
     {
-        return Run::query()->useWritePdo()->whereKey($ids)->whereIn('status', [RunStatus::FAILED, RunStatus::QUEUED])
+        return Run::query()->useWritePdo()->whereKey($ids)->whereIn('status', RunStatus::GOES_ON)
             ->select([
                 'id', 'status', 'failure', 'error', 'triggered_by', 'thread_id', 'origin_run_id', 'started_at', 'resumed_at',
                 ...(Run::countsFailedSteps() ? ['failed_steps'] : []),

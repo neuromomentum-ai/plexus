@@ -182,6 +182,35 @@ class GoesOnTest extends TestCase
         $this->assertSame(['ended', 'step', 'summarize'], [$run->failure, $halt->place, $halt->node_id]);
     }
 
+    // Fails without: each earlier handled state given back as it was, whatever later steps wrote over it
+    public function test_a_run_goes_back_to_each_handled_failure_in_turn()
+    {
+        $seen = [];
+        $version = $this->branching(['a', 'x', 'b', 'y', 'c', 'give_up'], ['a', 'b', 'c']);
+        foreach (['a', 'x', 'b', 'y', 'c'] as $id) {
+            $this->app->make(Registry::class)->node(new ClosureNode("does-{$id}", function (array $config, RunContext $context) use ($id, &$seen) {
+                $seen[$id][] = $context->all();
+                $context->set('at', $id);
+                if (count($seen[$id]) === 1 && in_array($id, ['a', 'b', 'c'], true)) {
+                    throw new \RuntimeException('no');
+                }
+
+                return new Outcome('out', ['text' => $id.count($seen[$id])]);
+            }));
+        }
+        $run = $this->play($version);
+
+        foreach (['c' => 6, 'b' => 4, 'a' => 2] as $id => $step) {
+            $halt = Halt::latestOf($run);
+            $this->assertSame(['step', $id, $step], [$halt->place, $halt->node_id, $halt->from_step]);
+            $this->assertCount(1, $seen[$id]);
+            $run = $this->goesOn($run);
+            $this->assertEquals($seen[$id][0], $seen[$id][1]);
+        }
+
+        $this->assertSame(['none', 'give_up'], [Halt::latestOf($run)->place, Halt::latestOf($run)->node_id]);
+    }
+
     // Fails without: the context taken from the state before the step
     public function test_what_the_failed_step_had_written_is_gone()
     {

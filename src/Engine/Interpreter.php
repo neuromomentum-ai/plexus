@@ -207,7 +207,7 @@ class Interpreter
             $open = null;
 
             try {
-                if (! in_array($halt->place, [HaltPlace::STEP, HaltPlace::ANSWER], true)) {
+                if (! in_array($halt->place, HaltPlace::AT_A_STEP, true)) {
                     throw new \LogicException("A run cannot be played on from the place {$halt->place}.");
                 }
                 $version = $run->version;
@@ -289,7 +289,7 @@ class Interpreter
         $handled = $at['handled'] ?? null;
         // A step left by `error` holds its failure.
         if ($step->failure !== null && $this->canEndOnPurpose($graph)) {
-            $handled = self::held($at, $costs, $started, $failedBefore);
+            $handled = HandledFailures::with($at, $failedBefore);
         }
         $route[] = ['node' => $wait->node_id, 'port' => $outcome->port];
 
@@ -385,8 +385,8 @@ class Interpreter
      *
      * @param  list<array{node: string, port: string}>  $route
      * @param  list<float>  $costs
-     * @param  array<string, mixed>|null  $handled  the state of the last step whose failure was handled, held beside the
-     *                                              context so no template reads it
+     * @param  array<string, mixed>|null  $handled  HandledFailures::with() of the last one, held beside the context so no
+     *                                              template reads it
      */
     private function walk(Run $run, Graph $graph, RunContext $context, ?string $current, int $sequence, array $route, array $output, ?string $endedAt, array &$costs, int $max, array $input, ?Thread $thread, ?float $deadline, bool $budgeted, int $started, bool $stored, ?CaseAnswers $answers = null, #[\SensitiveParameter] ?array $handled = null): bool
     {
@@ -440,7 +440,7 @@ class Interpreter
                 $failedBefore = $run->failedSteps();
                 $outcome = $this->handled($run, $stored, $step, $context, $data, $thrown, $message, $failure, $context->taken(), ['duration_ms' => self::since($stepStarted)] + $this->spent($usage, $costs));
                 if ($holds) {
-                    $handled = self::held($here, $costs, $started, $failedBefore);
+                    $handled = HandledFailures::with($here, $failedBefore);
                 }
             } elseif ($budgeted && self::unpriced($outcome->usage)) {
                 $message = self::notPriced($outcome->usage);
@@ -464,7 +464,7 @@ class Interpreter
 
             if ($type instanceof FailNode) {
                 // The run can go on from the failure that led here; with none, the row names the step that ended it.
-                $ended = $handled ?? ['place' => HaltPlace::NONE, 'node_id' => $current];
+                $ended = HandledFailures::last($handled) ?? ['place' => HaltPlace::NONE, 'node_id' => $current];
 
                 return $this->fail($run, $outcome->output['message'], $costs, $started, RunFailure::ENDED, $stored, $ended + ['after_step' => $sequence]);
             }
@@ -984,17 +984,6 @@ class Interpreter
         }
 
         return ['place' => HaltPlace::ANSWER, 'node_id' => $wait->node_id, 'from_step' => $wait->step, 'wait_id' => $wait->getKey()] + $wait->context;
-    }
-
-    /**
-     * The state of a step whose failure was handled, as it is held for the ending: with the costs and time so far, and
-     * the count of failed steps before this one.
-     *
-     * @param  list<float>  $costs
-     */
-    private static function held(#[\SensitiveParameter] array $state, array $costs, int $started, int $failedSteps): array
-    {
-        return ['costs' => $costs, 'played_ms' => self::since($started), 'failed_steps' => $failedSteps] + $state;
     }
 
     /** Whether the graph has a step of the type fail: only such a run can use the state of a handled failure. */

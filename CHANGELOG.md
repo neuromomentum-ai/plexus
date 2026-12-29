@@ -6,6 +6,8 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
 A run that failed, or was stopped while it waited, can be sent on from where it ended.
 
 After updating, run `php artisan migrate`, which adds one new table, `plexus_halts`, and changes no stored row. Then run `php artisan plexus:install` to copy the dashboard's new files, and restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with.
@@ -634,7 +636,8 @@ After updating, run `php artisan plexus:install` and `php artisan migrate`. The 
 - The library's pages read which versions hold a skill or a knowledge base from a new table, `plexus_version_copies`, which its migration fills from the versions there and `php artisan plexus:copies` writes again; what a source gives is kept for `source_cache_seconds` (60), and the versions list costs the same number of queries whatever its length, and one more only for a version whose pass stands on overrules.
 - A check that throws while a write reads the stored cases of a flow, or while an imported file's own cases are read, no longer fails the write whole: the stored set reads as one that no longer validates here, and the console's overrule and import and the evaluate dialog say the check's sentence; a file with such cases is refused as a file with a problem; `plexus:eval` at a new evaluation's start, an evaluation's play, `plexus:cases <flow> <file>` and `Plexus::cases()` still let the exception out.
 
-[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.6.1
 [0.6.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.6.0
 [0.5.9]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.9
 [0.5.8]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.5.8

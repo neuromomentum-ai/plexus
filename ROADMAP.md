@@ -12,10 +12,6 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 This stage covers what happens when a step or a run fails, and adds two nodes that shape the work between steps.
 
-### v0.6.1: A failed run goes on
-
-- **A failed run goes on from the step that failed.** Today a run that failed stays failed, and running the flow again repeats every step and its cost. A failed run is planned to be continued from the dashboard at the step that failed, with what the earlier steps returned kept.
-
 ### v0.6.2: A mail when a run fails
 
 - **A mail when a run fails.** Today Plexus sends no mail when a run fails, so you see a failure only when you open the Runs page or your application listens for it. A mail is planned to an address you set, with the flow, the step that failed, the error and a link to the run. After the first, the other failures of the same flow within the hour are to come together in one mail.

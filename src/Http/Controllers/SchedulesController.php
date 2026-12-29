@@ -9,14 +9,13 @@ use NeuroMomentum\Plexus\Dashboard\Resources\SchedulesResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
 use NeuroMomentum\Plexus\Fences\Settings;
-use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\NextTimes;
 
 /** The times of every flow in one read, the save of one flow's whole list, and the check of a time as it is typed. */
 class SchedulesController
 {
-    private const STAMP = 'stamp must be the stamp the page read';
+    use SavesFromStamp;
 
     public function index(Request $request, SchedulesResource $resource): JsonResponse
     {
@@ -30,29 +29,7 @@ class SchedulesController
      */
     public function save(Request $request, string $slug, ScheduleWriting $writing): JsonResponse
     {
-        $flow = Flow::bySlug($slug);
-        if ($flow === null) {
-            return response()->json(['message' => 'Not found.'], 404);
-        }
-
-        $body = JsonBody::object($request);
-        if ($body instanceof JsonResponse) {
-            return $body;
-        }
-
-        $schedules = $body['schedules'] ?? null;
-        $stamp = $body['stamp'] ?? null;
-        if (! is_string($stamp) || preg_match('/\A[0-9a-f]{64}\z/', $stamp) !== 1) {
-            // The list's own faults beside the stamp's; nothing is asked of the row.
-            return response()->json([
-                'message' => ScheduleWriting::UNSOUND,
-                'problems' => (object) (ScheduleWriting::problems($schedules) + ['stamp' => [self::STAMP]]),
-            ], 422);
-        }
-
-        [$status, $answer] = $writing->save($flow, $schedules, $stamp);
-
-        return response()->json($answer, $status);
+        return $this->savedFromStamp($request, $slug, 'schedules', ScheduleWriting::UNSOUND, ScheduleWriting::problems(...), $writing->save(...));
     }
 
     /**

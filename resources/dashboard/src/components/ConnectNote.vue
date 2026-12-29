@@ -29,6 +29,7 @@ const PORT = '\u0000'
 const TO = '\u0001'
 const pieces = computed(() =>
   (props.drop !== 'valid' ? refusedTarget(props.drop, TO) : props.already === true ? alreadyOver(PORT, TO) : connectOver(PORT, TO))
+    // eslint-disable-next-line no-control-regex -- two marks no id can hold
     .split(/(\u0000|\u0001)/)
     .filter((piece) => piece !== '')
     .map((piece) => (piece === PORT ? { text: props.port, id: true } : piece === TO ? { text: props.to, id: true } : { text: piece, id: false })),

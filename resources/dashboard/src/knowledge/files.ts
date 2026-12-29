@@ -5,6 +5,7 @@
  */
 
 import { LINE } from '../limits'
+import { phpTrim } from '../plain'
 
 /** The most a document may hold, as stored (the engine's `MAX_BYTES`). */
 export const MAX_BYTES = 256 * 1024
@@ -30,14 +31,6 @@ export function boxed(stored: string): string {
 /** The UTF-8 bytes of a text as it stands: the engine's `strlen` of what it stores. */
 export function storedBytes(text: string): number {
   return encoder.encode(text).length
-}
-
-/**
- * PHP's `trim`: space, tab, newline, carriage return, NUL and vertical tab, from both ends, and nothing else. JavaScript's
- * own `trim` also takes a non-breaking space, a form feed and a mark, which the server does not call blank.
- */
-export function phpTrim(text: string): string {
-  return text.replace(/^[ \t\n\r\0\x0B]+/, '').replace(/[ \t\n\r\0\x0B]+$/, '')
 }
 
 // A mark is kept (`ignoreBOM`), not eaten by the decoder: `storedText` drops exactly one, as the server does.

@@ -7,8 +7,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * A second PDO on the test's own database, and so a second session: its locks and its transaction are its own, and go
- * with the session when the connection is purged. Only MariaDB and MySQL hold two sessions of one database that can
- * see each other; on SQLite in memory a second connection is another, empty database.
+ * with the session when the connection is purged. It needs a database server, MariaDB or MySQL unless a test also
+ * names another; on SQLite in memory a second connection is another, empty database.
  */
 trait TwoSessions
 {
@@ -31,7 +31,7 @@ trait TwoSessions
     {
         $connection = config('database.connections.testing');
         $process = proc_open(
-            [PHP_BINARY, __DIR__.'/'.$script, json_encode(array_intersect_key($connection, array_flip(['host', 'port', 'database', 'username', 'password']))), ...$arguments],
+            [PHP_BINARY, __DIR__.'/'.$script, json_encode(array_intersect_key($connection, array_flip(['driver', 'host', 'port', 'database', 'username', 'password']))), ...$arguments],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
         );
@@ -55,10 +55,10 @@ trait TwoSessions
         proc_close($process);
     }
 
-    private function twoSessionsOnly(): void
+    private function twoSessionsOnly(string ...$also): void
     {
-        if (! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
-            $this->markTestSkipped('Two sessions of one database are tested on MariaDB and MySQL only.');
+        if (! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb', ...$also], true)) {
+            $this->markTestSkipped('This test of two sessions of one database runs on another database server.');
         }
     }
 

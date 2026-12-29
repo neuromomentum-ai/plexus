@@ -178,48 +178,56 @@ const budgetWords = (budget: Rest, currency: string): string | null => {
     : null
 }
 
+/** The rows of a changed value: null where a side is neither nothing nor of the kind `is` tells, else what `rows` makes of the two. */
+function changedRows<Kind>(was: unknown, became: unknown, is: (value: unknown) => value is Kind, rows: (was: Kind | null, became: Kind | null) => Said[] | null): Said[] | null {
+  if ((was !== null && !is(was)) || (became !== null && !is(became))) {
+    return null
+  }
+
+  return rows(was, became)
+}
+
 function budgetRows(was: unknown, became: unknown, currency: string): Said[] | null {
-  if ((was !== null && !isObject(was)) || (became !== null && !isObject(became))) {
-    return null
-  }
+  return changedRows(was, became, isObject, (was, became) => {
+    const before = was === null ? NONE : budgetWords(was, currency)
+    const after = became === null ? NONE : budgetWords(became, currency)
 
-  const before = was === null ? NONE : budgetWords(was, currency)
-  const after = became === null ? NONE : budgetWords(became, currency)
-
-  if (before === null || after === null) {
-    return null
-  }
-
-  if (was === null || became === null) {
-    return [{ setting: 'The budget', was: before, became: after, short: was === null ? 'set the budget' : 'removed the budget' }]
-  }
-
-  if (unsaidDiffer(was, became, ['day', 'month', 'usd_rate', 'currency'])) {
-    return null
-  }
-
-  const code = currencyOf(became, currency)
-  const wasCode = currencyOf(was, currency)
-  const rows: Said[] = []
-  const amount = (key: 'day' | 'month', setting: string): void => {
-    if (was[key] !== became[key]) {
-      const row = { setting, was: `${money(was[key] as number)} ${wasCode}`, became: `${money(became[key] as number)} ${code}` }
-      rows.push({ ...row, short: `${setting.toLowerCase()}, ${money(was[key] as number)} → ${money(became[key] as number)} ${code}` })
+    if (before === null || after === null) {
+      return null
     }
-  }
-  amount('day', "The day's budget")
-  amount('month', "The month's budget")
 
-  if (was.usd_rate !== became.usd_rate) {
-    rows.push({ setting: 'What one dollar buys', was: `${was.usd_rate} ${wasCode}`, became: `${became.usd_rate} ${code}`, short: `what one dollar buys, ${was.usd_rate} → ${became.usd_rate} ${code}` })
-  }
+    if (was === null || became === null) {
+      return [{ setting: 'The budget', was: before, became: after, short: was === null ? 'set the budget' : 'removed the budget' }]
+    }
 
-  if (wasCode !== code) {
-    rows.push({ setting: "The budget's currency", was: wasCode, became: code, short: `the budget's currency, ${wasCode} → ${code}` })
-  }
+    if (unsaidDiffer(was, became, ['day', 'month', 'usd_rate', 'currency'])) {
+      return null
+    }
 
-  // A change that is in no field the words say (a key the form does not show) is shown as it is.
-  return rows.length === 0 ? null : rows
+    const code = currencyOf(became, currency)
+    const wasCode = currencyOf(was, currency)
+    const rows: Said[] = []
+    const amount = (key: 'day' | 'month', setting: string): void => {
+      if (was[key] !== became[key]) {
+        const row = { setting, was: `${money(was[key] as number)} ${wasCode}`, became: `${money(became[key] as number)} ${code}` }
+        rows.push({ ...row, short: `${setting.toLowerCase()}, ${money(was[key] as number)} → ${money(became[key] as number)} ${code}` })
+      }
+    }
+    amount('day', "The day's budget")
+    amount('month', "The month's budget")
+
+    if (was.usd_rate !== became.usd_rate) {
+      const short = `what one dollar buys, ${was.usd_rate} → ${became.usd_rate} ${code}`
+      rows.push({ setting: 'What one dollar buys', was: `${was.usd_rate} ${wasCode}`, became: `${became.usd_rate} ${code}`, short })
+    }
+
+    if (wasCode !== code) {
+      rows.push({ setting: "The budget's currency", was: wasCode, became: code, short: `the budget's currency, ${wasCode} → ${code}` })
+    }
+
+    // A change that is in no field the words say (a key the form does not show) is shown as it is.
+    return rows.length === 0 ? null : rows
+  })
 }
 
 const breakerWords = (breaker: Rest): string | null =>
@@ -228,61 +236,65 @@ const breakerWords = (breaker: Rest): string | null =>
     : null
 
 function breakerRows(was: unknown, became: unknown): Said[] | null {
-  if ((was !== null && !isObject(was)) || (became !== null && !isObject(became))) {
-    return null
-  }
+  return changedRows(was, became, isObject, (was, became) => {
+    const before = was === null ? NONE : breakerWords(was)
+    const after = became === null ? NONE : breakerWords(became)
 
-  const before = was === null ? NONE : breakerWords(was)
-  const after = became === null ? NONE : breakerWords(became)
+    if (before === null || after === null || before === after || (was !== null && became !== null && unsaidDiffer(was, became, ['failures', 'window_minutes', 'rest_minutes']))) {
+      return null
+    }
 
-  if (before === null || after === null || before === after || (was !== null && became !== null && unsaidDiffer(was, became, ['failures', 'window_minutes', 'rest_minutes']))) {
-    return null
-  }
+    return [{ setting: 'The breaker', was: before, became: after, short: was === null ? 'set the breaker' : became === null ? 'removed the breaker' : 'changed the breaker' }]
+  })
+}
 
-  return [{ setting: 'The breaker', was: before, became: after, short: was === null ? 'set the breaker' : became === null ? 'removed the breaker' : 'changed the breaker' }]
+/** The row of a setting that is a number or nothing; `short` words the change, `said` being how a value reads in the row. */
+function numberRows(
+  was: unknown,
+  became: unknown,
+  setting: string,
+  words: (n: number) => string,
+  short: (was: number | null, became: number | null, said: (n: number | null) => string) => string,
+): Said[] | null {
+  return changedRows(was, became, isNumber, (was, became) => {
+    if (was === became) {
+      return null
+    }
+
+    const said = (value: number | null): string => (value === null ? NONE : words(value))
+
+    return [{ setting, was: said(was), became: said(became), short: short(was, became, said) }]
+  })
 }
 
 function timeLimitRows(was: unknown, became: unknown): Said[] | null {
-  if ((was !== null && !isNumber(was)) || (became !== null && !isNumber(became)) || was === became) {
-    return null
-  }
-
-  const said = (value: number | null): string => (value === null ? NONE : `${value} s`)
-
-  return [{ setting: 'The time a run may take', was: said(was), became: said(became), short: `the time a run may take, ${said(was)} → ${said(became)}` }]
+  return numberRows(was, became, 'The time a run may take', (n) => `${n} s`, (from, to, said) => `the time a run may take, ${said(from)} → ${said(to)}`)
 }
 
 function chainBudgetRows(was: unknown, became: unknown): Said[] | null {
-  if ((was !== null && !isNumber(was)) || (became !== null && !isNumber(became)) || was === became) {
-    return null
-  }
-
-  const said = (value: number | null): string => (value === null ? NONE : `${chainSum(value)} USD`)
-  const short = was === null ? 'set the chain budget' : became === null ? 'removed the chain budget' : `the chain budget, ${chainSum(was)} → ${said(became)}`
-
-  return [{ setting: 'Chain budget', was: said(was), became: said(became), short }]
+  return numberRows(was, became, 'Chain budget', (n) => `${chainSum(n)} USD`, (from, to, said) =>
+    from === null ? 'set the chain budget' : to === null ? 'removed the chain budget' : `the chain budget, ${chainSum(from)} → ${said(to)}`,
+  )
 }
 
 function refusedRows(was: unknown, became: unknown): Said[] | null {
-  if ((was !== null && !isObject(was)) || (became !== null && !isObject(became))) {
-    return null
-  }
+  return changedRows(was, became, isObject, (was, became) => {
+    const before = was ?? {}
+    const after = became ?? {}
 
-  const before = was ?? {}
-  const after = became ?? {}
+    if ([...Object.keys(before), ...Object.keys(after)].some((key) => !(REASONS as readonly string[]).includes(key))) {
+      return null
+    }
 
-  if ([...Object.keys(before), ...Object.keys(after)].some((key) => !(REASONS as readonly string[]).includes(key))) {
-    return null
-  }
+    const said = (value: unknown): string => sentence(value) ?? NONE
+    const rows = REASONS.filter((reason) => said(before[reason]) !== said(after[reason])).map((reason) => {
+      const label = uncapital(REASON_LABELS[reason])
 
-  const said = (value: unknown): string => sentence(value) ?? NONE
-  const rows = REASONS.filter((reason) => said(before[reason]) !== said(after[reason])).map((reason) => {
-    const label = uncapital(REASON_LABELS[reason])
+      return { setting: `The words ${label}`, was: said(before[reason]), became: said(after[reason]), short: `the words ${label} changed` }
+    })
 
-    return { setting: `The words ${label}`, was: said(before[reason]), became: said(after[reason]), short: `the words ${label} changed` }
+    return rows.length === 0 ? null : rows
   })
-
-  return rows.length === 0 ? null : rows
 }
 
 function timeRows(was: unknown, became: unknown): Said[] | null {
@@ -336,15 +348,13 @@ const isTrigger = (value: unknown): value is { listens: string; mode: Mode } =>
   isObject(value) && Object.keys(value).length === 2 && typeof value.listens === 'string' && typeof value.mode === 'string' && Object.keys(MODES).includes(value.mode)
 
 function triggerRows(was: unknown, became: unknown): Said[] | null {
-  if ((was !== null && !isTrigger(was)) || (became !== null && !isTrigger(became))) {
-    return null
-  }
+  return changedRows(was, became, isTrigger, (was, became) => {
+    const said = (trigger: { mode: Mode } | null): string => (trigger === null ? NONE : MODES[trigger.mode].state)
+    const another = was !== null && became !== null && was.listens !== became.listens ? ', for another trigger' : ''
 
-  const said = (trigger: { mode: Mode } | null): string => (trigger === null ? NONE : MODES[trigger.mode].state)
-  const another = was !== null && became !== null && was.listens !== became.listens ? ', for another trigger' : ''
-
-  // With no mode given the trigger watches only.
-  return [{ setting: 'Trigger', was: `${said(was)}${another}`, became: said(became), short: `the trigger, ${MODES[became?.mode ?? 'trial'].done}` }]
+    // With no mode given the trigger watches only.
+    return [{ setting: 'Trigger', was: `${said(was)}${another}`, became: said(became), short: `the trigger, ${MODES[became?.mode ?? 'trial'].done}` }]
+  })
 }
 
 function rowsOf({ key, was, became }: Change['changes'][number], currency: string): Said[] {

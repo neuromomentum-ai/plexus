@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boxed, decoded, FILE_REFUSALS, MAX_BYTES, phpTrim, readFile, refusalOfFile, refusalsOfFiles, storedBytes, storedText } from './files'
+import { boxed, decoded, FILE_REFUSALS, MAX_BYTES, readFile, refusalOfFile, refusalsOfFiles, storedBytes, storedText } from './files'
 
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text)
 const BOM = [0xef, 0xbb, 0xbf]
@@ -84,27 +84,6 @@ describe('storedBytes', () => {
   it('holds a text of four-byte characters exactly at the bound', () => {
     expect(storedBytes('😀'.repeat(MAX_BYTES / 4))).toBe(MAX_BYTES)
     expect(storedBytes('😀'.repeat(MAX_BYTES / 4) + 'a')).toBe(MAX_BYTES + 1)
-  })
-})
-
-describe('phpTrim', () => {
-  it("takes space, tab, newline, carriage return, NUL and vertical tab from both ends, as PHP's trim does", () => {
-    expect(phpTrim(' \t\n\r\0\x0Bword\0\x0B\r\n\t ')).toBe('word')
-    expect(phpTrim(' \t\n\r\0\x0B')).toBe('')
-  })
-
-  it('leaves what PHP does not call blank: a non-breaking space, a form feed, an ideographic space, a mark', () => {
-    for (const other of ['\u00A0', '\f', '\u3000', '\uFEFF', '\u2003', '\u200B']) {
-      expect(phpTrim(other), JSON.stringify(other)).toBe(other)
-    }
-
-    // Which JavaScript's own trim does call blank: the two differ here, and the server's is PHP's.
-    expect('\u00A0\u00A0'.trim()).toBe('')
-    expect(phpTrim('\u00A0\u00A0')).toBe('\u00A0\u00A0')
-  })
-
-  it('keeps what is inside', () => {
-    expect(phpTrim('  a b\nc  ')).toBe('a b\nc')
   })
 })
 

@@ -178,8 +178,8 @@ describe('noteProblem', () => {
   })
 
   it('trims as the server trims: a no-break space is kept, and counted', () => {
-    expect(noteProblem(' ')).toBeNull()
-    expect(noteProblem(`${'a'.repeat(2000)} `)).toBe('The note is too long: 2000 characters at most.')
+    expect(noteProblem('\u00a0')).toBeNull()
+    expect(noteProblem(`${'a'.repeat(2000)}\u00a0`)).toBe('The note is too long: 2000 characters at most.')
   })
 })
 

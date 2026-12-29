@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import type { StaleWords } from '../saveState'
 import { secondaryButton40Class, wrapClass } from '../style'
 
 /** After a save refused because another saved meanwhile: the page as it is now in a new tab, and the way to save over it. */
-defineProps<{ href: string | null; busy: boolean; overwriting: boolean; words: { readNow: string; newTab: string; saving: string; saveOver: string } }>()
+defineProps<{ href: string | null; busy: boolean; overwriting: boolean; words: StaleWords }>()
 
 const emit = defineEmits<{ overwrite: [] }>()
 </script>

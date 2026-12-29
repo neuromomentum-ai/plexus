@@ -2,7 +2,6 @@
 
 namespace NeuroMomentum\Plexus\Nodes;
 
-use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -11,7 +10,7 @@ use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /** Starts a run at an event of a record an application registered. */
-class RecordTrigger extends Node
+class RecordTrigger extends TriggerNode
 {
     /** The record events a trigger may listen to. */
     public const EVENTS = ['created', 'updated', 'deleted'];
@@ -21,16 +20,6 @@ class RecordTrigger extends Node
     public function type(): string
     {
         return 'trigger.record';
-    }
-
-    public function ports(array $config): array
-    {
-        return ['out'];
-    }
-
-    public function trigger(): bool
-    {
-        return true;
     }
 
     public function uses(array $config): array
@@ -97,10 +86,5 @@ class RecordTrigger extends Node
             ...InputFields::rows(RecordSource::typedAll($source->fields, $source->types), 'fields.'),
             ['path' => 'changed', 'type' => 'string', 'list' => true],
         ];
-    }
-
-    public function run(array $config, RunContext $context): Outcome
-    {
-        return new Outcome('out', $context->get('input', []));
     }
 }

@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Http\Controllers\EvaluatingController;
 use NeuroMomentum\Plexus\Http\Controllers\EvaluationsController;
 use NeuroMomentum\Plexus\Http\Controllers\FencesController;
 use NeuroMomentum\Plexus\Http\Controllers\FlowsController;
+use NeuroMomentum\Plexus\Http\Controllers\GoOnController;
 use NeuroMomentum\Plexus\Http\Controllers\GraphsController;
 use NeuroMomentum\Plexus\Http\Controllers\HookTokensController;
 use NeuroMomentum\Plexus\Http\Controllers\KnowledgeController;
@@ -167,6 +168,9 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     Route::post('api/runs/{id}/stop', [WaitsController::class, 'stop'])
         ->middleware('plexus.can:approvePlexus')
         ->name('plexus.api.runs.stop');
+    // Sends a run that failed or was stopped on. The ability depends on the run, so the controller asks it: a stopped
+    // run takes approvePlexus, as its stop did, and any other runPlexus.
+    Route::post('api/runs/{id}/go-on', GoOnController::class)->name('plexus.api.runs.go-on');
 
     // A flow's conversations, fifty to a page by the last turn, and one conversation's turns; every reader may read them.
     Route::get('api/flows/{slug}/threads', [ThreadsController::class, 'index'])->name('plexus.api.flows.threads');

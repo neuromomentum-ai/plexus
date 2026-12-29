@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -16,17 +17,22 @@ use NeuroMomentum\Plexus\Exceptions\NotOfThisFlow;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Facades\Plexus as PlexusFacade;
 use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Jobs\GoOnRun;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\CannotGoOn;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
 use NeuroMomentum\Plexus\Tests\Support\ClosureFlow;
 use NeuroMomentum\Plexus\Tests\Support\TakesInput;
+use NeuroMomentum\Plexus\Tests\Support\WithoutForeignKeys;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class PlexusApiTest extends TestCase
@@ -35,6 +41,7 @@ class PlexusApiTest extends TestCase
     use ClosureFlow;
     use RefreshDatabase;
     use TakesInput;
+    use WithoutForeignKeys;
 
     private const ORDER = [['name' => 'order', 'type' => 'integer', 'required' => true]];
 
@@ -326,5 +333,126 @@ class PlexusApiTest extends TestCase
         $this->answeredByHand($wait, 'yes');
         $this->assertTrue($interpreter->resume($this->claimedByHand($wait), $wait));
         $this->assertSame(['done', ['more' => 'x']], [$run->fresh()->status, $run->fresh()->input]);
+    }
+
+    /** A stored run of the flow `sends`, asked for as by `ann`, whose one step failed. */
+    private function aFailedRun(): Run
+    {
+        config(['plexus.queue.connection' => 'database']);
+        if (Flow::query()->where('slug', 'sends')->doesntExist()) {
+            $this->flowThat('sends', fn () => throw new \RuntimeException('no'));
+        }
+
+        return $this->plexus()->run('sends', ['text' => 'Hi'], caller: 'ann', tag: 'news');
+    }
+
+    // Fails without: goOn()
+    public function test_an_application_sends_a_failed_run_on()
+    {
+        $first = $this->aFailedRun();
+        $second = $this->aFailedRun();
+        Queue::fake();
+
+        $sent = [$this->plexus()->goOn($first, ' ada '), $this->plexus()->goOn($second->getKey(), 'ada')];
+
+        $this->assertSame([RunStatus::QUEUED, RunStatus::QUEUED], array_column($sent, 'status'));
+        Queue::assertPushed(GoOnRun::class, 2);
+        $this->assertSame(['ada', 'ada'], Halt::query()->orderBy('id')->pluck('by')->all());
+    }
+
+    // Fails without: the reason let out as the exception, and a run found before anything is asked of it
+    public function test_a_run_that_cannot_go_on_is_an_exception_with_its_reason()
+    {
+        $run = $this->aFailedRun();
+        Run::query()->whereKey($run->getKey())->update(['status' => RunStatus::DONE]);
+
+        try {
+            $this->plexus()->goOn($run, 'ada');
+            $this->fail('The run went on.');
+        } catch (CannotGoOn $error) {
+            $this->assertSame(CannotGoOn::NOT_FAILED, $error->reason);
+        }
+
+        $this->expectException(ModelNotFoundException::class);
+        $this->plexus()->goOn(999_999, 'ada');
+    }
+
+    // Fails without: the fence's refusal given back as a run that holds the stored one's columns
+    public function test_a_refused_going_on_is_a_run_that_is_not_stored()
+    {
+        $run = $this->aFailedRun();
+        Flow::query()->whereKey($run->flow_id)->sole()->update(['settings' => ['budget' => ['day' => 1.0, 'month' => 10.0, 'currency' => 'USD', 'usd_rate' => 1.0]]]);
+        DB::table('plexus_steps')->where('run_id', $run->getKey())->update(['cost_usd' => 2.0]);
+        Queue::fake();
+
+        $answer = $this->plexus()->goOn($run, 'ada');
+
+        $this->assertSame(
+            [false, RunStatus::REFUSED, 'budget', $run->flow_id, $run->version_id, 'manual', 'ann', 'news', ['text' => 'Hi']],
+            [$answer->exists, $answer->status, $answer->failure, $answer->flow_id, $answer->version_id, $answer->triggered_by, $answer->caller, $answer->tag, $answer->input],
+        );
+        $this->assertArrayHasKey('text', $answer->output);
+        $this->assertSame([RunStatus::FAILED, 1], [$run->fresh()->status, Run::query()->count()]);
+        Queue::assertNothingPushed();
+    }
+
+    // Fails without: the name asked for before the run goes on
+    public function test_a_going_on_needs_a_name()
+    {
+        $run = $this->aFailedRun();
+        Queue::fake();
+
+        try {
+            $this->plexus()->goOn($run, '  ');
+            $this->fail('The run went on for nobody.');
+        } catch (\InvalidArgumentException $error) {
+            $this->assertSame(Wait::NAMELESS, $error->getMessage());
+        }
+
+        Queue::assertNothingPushed();
+    }
+
+    // Fails without: a going on refused while an evaluation plays, as run() and queue() are
+    public function test_while_an_evaluation_plays_a_going_on_is_refused_and_nothing_is_written()
+    {
+        $run = $this->aFailedRun();
+        Queue::fake();
+        $answer = $nameless = null;
+        $first = $this->flowThat('first', function () use ($run, &$answer, &$nameless) {
+            try {
+                $this->plexus()->goOn($run, ' ');
+            } catch (\InvalidArgumentException $error) {
+                $nameless = $error->getMessage();
+            }
+            $answer = $this->plexus()->goOn($run, 'ada');
+        });
+        $before = DB::table('plexus_runs')->find($run->getKey());
+
+        $this->app->make(Interpreter::class)->run($first->activeVersion, ['text' => 'Hi'], null, StartedBy::EVALUATION);
+
+        $this->assertSame(Wait::NAMELESS, $nameless);
+        $this->assertSame([false, RunStatus::REFUSED, RunFailure::EVALUATING], [$answer->exists, $answer->status, $answer->failure]);
+        $this->assertEquals($before, DB::table('plexus_runs')->find($run->getKey()));
+        Queue::assertNothingPushed();
+    }
+
+    // Fails without: the flow and version asked for before the refused run is made of them
+    public function test_while_an_evaluation_plays_a_run_whose_version_is_gone_is_told_so()
+    {
+        $run = $this->aFailedRun();
+        // A version deleted by hand, which the foreign keys of the package would not leave a run of.
+        $this->withoutForeignKeys(fn () => $run->update(['version_id' => 999_999]));
+        $reason = null;
+        $first = $this->flowThat('first', function () use ($run, &$reason) {
+            try {
+                $this->plexus()->goOn($run, 'ada');
+            } catch (CannotGoOn $error) {
+                $reason = $error->reason;
+            }
+        });
+
+        $this->app->make(Interpreter::class)->run($first->activeVersion, ['text' => 'Hi'], null, StartedBy::EVALUATION);
+
+        $this->assertSame(CannotGoOn::GONE, $reason);
     }
 }

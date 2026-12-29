@@ -10,8 +10,11 @@ const graph = (): Graph => ({
 
 const places = { start: { x: 0, y: 0 }, check: { x: 300, y: 100 }, decide: { x: 600, y: 60 }, route: { x: 900, y: 200 }, outside: { x: 1200, y: 0 } }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the refused cases break a clip in ways no type allows
+type Stored = Record<string, any>
+
 /** A clip that is valid, as the JSON of a storage gives it back. */
-const stored = (): Record<string, any> => JSON.parse(JSON.stringify(clipOf(graph(), ['check', 'decide', 'route'], places, source)))
+const stored = (): Stored => JSON.parse(JSON.stringify(clipOf(graph(), ['check', 'decide', 'route'], places, source)))
 
 describe('clipOf', () => {
   // Fails without: the call of the stored version carried to the clip, so a pasted node says a version it was not made with.
@@ -94,7 +97,7 @@ describe('clipFrom', () => {
     expect(clipFrom(JSON.parse(JSON.stringify(clip)))).toEqual(clip)
   })
 
-  const refused: [string, (clip: Record<string, any>) => void][] = [
+  const refused: [string, (clip: Stored) => void][] = [
     ['a mark that is not nodes', (clip) => { clip.plexus = 'node' }],
     ['no mark', (clip) => { delete clip.plexus }],
     ['another version', (clip) => { clip.v = 2 }],

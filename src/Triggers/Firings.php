@@ -23,6 +23,7 @@ use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\ExactMatch;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
@@ -271,8 +272,7 @@ class Firings
 
     /**
      * The id of the newest firing this watch recorded of $subject (as the column keeps it), less than $seconds ago where
-     * they are given, or null. The database narrows and PHP decides: MariaDB and MySQL usually hold ABC and abc equal,
-     * Pending::key() not.
+     * they are given, or null. PHP decides ({@see ExactMatch}): Pending::key() holds ABC and abc apart.
      */
     private static function kept(Listener $row, #[\SensitiveParameter] string $subject, ?int $seconds = null): ?int
     {
@@ -280,11 +280,12 @@ class Firings
             return null;
         }
 
-        return Firing::query()->useWritePdo()->where('flow_id', $row->flow_id)->where('state', Firing::TRIAL)
-            ->where('subject', $subject)->where('created_at', '>=', $row->watched_since)
+        $firings = Firing::query()->useWritePdo()->where('flow_id', $row->flow_id)->where('state', Firing::TRIAL)
+            ->where('created_at', '>=', $row->watched_since)
             ->when($seconds !== null, fn ($firings) => $firings->where('created_at', '>', now()->subSeconds($seconds)))
-            ->orderByDesc('id')->get(['id', 'subject'])
-            ->first(fn (Firing $firing) => $firing->subject === $subject)?->getKey();
+            ->orderByDesc('id');
+
+        return ExactMatch::first($firings, 'subject', $subject, ['id', 'subject'])?->getKey();
     }
 
     /**

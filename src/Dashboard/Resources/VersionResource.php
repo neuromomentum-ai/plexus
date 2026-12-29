@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Sources;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\NamedFlows;
 use NeuroMomentum\Plexus\Triggers\Trigger;
@@ -613,8 +614,9 @@ final class VersionResource
         $names = is_array($knowledge) ? array_values(array_filter(array_keys($knowledge), 'is_string')) : [];
         usort($names, 'strcmp');
         // The names of the skills it holds, as its knowledge is named: a map's keys, never a copy's text.
+        /** @var mixed $skills */
         $skills = $version->skills;
-        $held = is_array($skills) && ! array_is_list($skills) ? array_map('strval', array_keys($skills)) : [];
+        $held = Json::isObject($skills) ? array_map('strval', array_keys($skills)) : [];
         usort($held, 'strcmp');
 
         $passed = $version->passedBy();

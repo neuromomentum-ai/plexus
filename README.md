@@ -29,15 +29,16 @@ One flow can call another at one of its steps and go on with what that flow retu
 
 A flow can also stop and wait for a person's yes or no, or for a set time, and go on later. Use it when someone should approve a draft before it is published, for example. See [Waiting](docs/guides/waiting.md).
 
+A failed run can be sent on from the step that failed. See [A failed run goes on](docs/guides/background-runs.md#a-failed-run-goes-on).
+
 ## What it does not do yet
 
 - Answers are not streamed word by word. They arrive in one piece.
 - There is no search over many documents. An agent reads the documents you give it, whole.
 - It does not switch to another provider when one fails. If you set a breaker, it pauses the flow after repeated failures.
-- A failed run cannot continue from the step that failed. You run it again.
 - It comes with one tool, which reads a feed. Any other tool is code you write in your application.
 
-Streaming, search over many documents, going on with a failed run from the step that failed and more ready-made tools are on the [roadmap](ROADMAP.md). If you need something that is missing, [open an issue](https://github.com/neuromomentum-ai/plexus/issues): the order of the work can change with what people ask for.
+Streaming, search over many documents and more ready-made tools are on the [roadmap](ROADMAP.md). If you need something that is missing, [open an issue](https://github.com/neuromomentum-ai/plexus/issues): the order of the work can change with what people ask for.
 
 ## Do you need it?
 

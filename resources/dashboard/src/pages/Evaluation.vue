@@ -115,8 +115,8 @@ function choose(resultId: number): void {
 
 watch([play, playHeading], focusPlay, { flush: 'post' })
 
-const result = computed(() => (evaluation.value ? resultWords(evaluation.value.status, evaluation.value.abandoned) : null))
-const tone = computed(() => result.value?.tone ?? 'none')
+const verdictWords = computed(() => (evaluation.value ? resultWords(evaluation.value.status, evaluation.value.abandoned) : null))
+const tone = computed(() => verdictWords.value?.tone ?? 'none')
 
 const banners = {
   passed: 'border-pass-line bg-pass-tint',
@@ -395,7 +395,7 @@ async function wasReplayed(id: number, settled: boolean): Promise<void> {
   // Its own read is quiet as a stop's is: one sentence is said for the event, and the watcher is not to say another.
   ownReadOf = id
 
-  let read = false
+  let read: boolean
 
   try {
     read = await reload(true)
@@ -528,11 +528,11 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
 
   <StaleLine :state="state" :failed-at="quietFailedAt" :read-at="readAt" />
   <PageState :state="state" :message="message">
-    <template v-if="evaluation && result">
+    <template v-if="evaluation && verdictWords">
       <div class="flex flex-wrap items-center gap-x-[18px] gap-y-2">
-        <span class="inline-flex items-center gap-[7px] font-semibold" :class="TONE_INK[result.tone]">
-          <EvaluationMark :tone="result.tone" />
-          {{ result.words }}
+        <span class="inline-flex items-center gap-[7px] font-semibold" :class="TONE_INK[verdictWords.tone]">
+          <EvaluationMark :tone="verdictWords.tone" />
+          {{ verdictWords.words }}
         </span>
         <span class="text-muted">
           {{ evaluation.flow.name }},

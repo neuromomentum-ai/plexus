@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, reactive, ref, shallowRef, useId, watch } from 'vue'
 import CalledRunLine from '../components/CalledRunLine.vue'
 import ChainPlace from '../components/ChainPlace.vue'
 import CrumbSlash from '../components/CrumbSlash.vue'
+import GoOnButton from '../components/GoOnButton.vue'
 import GraphMap from '../components/GraphMap.vue'
 import { canvasPlace } from '../navigation'
 import JsonBlock from '../components/JsonBlock.vue'
@@ -14,14 +15,17 @@ import StaleLine from '../components/StaleLine.vue'
 import RunChain from '../components/RunChain.vue'
 import RunCost from '../components/RunCost.vue'
 import RunStatus from '../components/RunStatus.vue'
+import SaidLine from '../components/SaidLine.vue'
 import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
 import WaitBox from '../components/WaitBox.vue'
 import WaitMark from '../components/WaitMark.vue'
 import WarningNote from '../components/WarningNote.vue'
 import { count, duration, elapsed, figure, money, refusalWords, statusWord, unendedWords, usd } from '../format'
+import { isSessionEnded, wordsAfterReading } from '../api'
 import { calledWords, usdCell } from '../runs/called'
 import { bracketedCode, failedNodes, failureReason, failureWords, handledNodes, shortReason, STOPPED } from '../runs/failures'
+import { datesLine, GO_ON_LOST, goesOnWords, pressFailure, reasonParts, sendOn, wentOnWords } from '../runs/goingOn'
 import { RUN_STATUS, unended } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
 import { chipWords, closedWords, earlierRounds, latestWait, nothingYetWords, nowWaitingWords, stoppedLine, WAIT, waitedMs, waitOfStep, type Refusal } from '../runs/waits'
@@ -70,7 +74,7 @@ usePoll(
 // What a screen reader is told when a read finds the run in another status than the one shown, at another wait, or its wait
 // answered; nothing on arrival.
 const told = ref('')
-let shown: { id: number; word: string; wait: RunWait | null } | null = null
+let shown: { id: number; word: string; wait: RunWait | null; halts: number } | null = null
 const { refresh: countWaits } = useWaitCount()
 
 watch(run, (read) => {
@@ -80,10 +84,12 @@ watch(run, (read) => {
 
   const word = statusWord(read.status, read.expired)
   const latest = latestWait(read)
+  // A run sent on that has failed again reads the same word as before.
+  const halts = read.halts?.length ?? 0
 
   if (shown === null || shown.id !== read.id) {
     told.value = ''
-  } else if (shown.word !== word) {
+  } else if (shown.word !== word || halts > shown.halts) {
     told.value = `Run ${read.id} is now ${word}.`
     void countWaits(true)
   } else if (latest !== null && (shown.wait?.id !== latest.id || shown.wait.answer !== latest.answer)) {
@@ -91,7 +97,7 @@ watch(run, (read) => {
     told.value = latest.answer === null ? nowWaitingWords(latest, { sequence: latest.step, node_id: latest.node_id }) : closedWords(latest)
   }
 
-  shown = { id: read.id, word, wait: latest }
+  shown = { id: read.id, word, wait: latest, halts }
 })
 
 const waiting = computed(() => run.value?.status === RUN_STATUS.waiting)
@@ -100,10 +106,10 @@ const rounds = computed(() => earlierRounds(run.value?.waits ?? [], wait.value))
 const stopped = computed(() => (run.value?.failure === STOPPED ? stoppedLine(run.value.waits ?? [], run.value.finished_at) : null))
 
 /**
- * A refused press on the box, or one whose note was not kept, said here until the next press or another run: the run
- * may have gone on and taken the box with it.
+ * A refused press, or a note that was not kept, said here until the next press or another run: the run may have gone on
+ * and taken the box with it. With `halts`, those at a press of "Go on", it goes once the run read holds more.
  */
-const refused = shallowRef<{ sentence: string; readAgain: boolean } | null>(null)
+const refused = shallowRef<{ sentence: string; readAgain: boolean; halts?: number } | null>(null)
 const refusedAlert = ref<HTMLElement | null>(null)
 const waitBox = ref<InstanceType<typeof WaitBox> | null>(null)
 const pageHeading = ref<HTMLElement | null>(null)
@@ -114,6 +120,15 @@ watch(
     refused.value = null
   },
 )
+
+/** Sets the page's alert, which takes the focus. */
+function say(said: { sentence: string; readAgain: boolean } | null): void {
+  refused.value = said
+
+  if (said !== null) {
+    void nextTick(() => refusedAlert.value?.focus())
+  }
+}
 
 /**
  * What a press on the box came to, also one whose answer came after the page showed another run, of which nothing is
@@ -127,16 +142,28 @@ async function settled(runId: number, refusal: Refusal | null): Promise<void> {
   }
 
   const said = refusal === null ? null : { sentence: refusal.sentence, readAgain: false }
-  refused.value = said
-
-  if (said !== null) {
-    void nextTick(() => refusedAlert.value?.focus())
-  }
+  say(said)
 
   if ((refusal === null || refusal.readAgain) && (await reload(true)) && said !== null && refusal?.kept === true && refused.value === said) {
     refused.value = { ...said, readAgain: true }
   }
 }
+
+watch(
+  () => run.value?.halts?.length ?? 0,
+  (halts) => {
+    if (refused.value?.halts === undefined || halts <= refused.value.halts) {
+      return
+    }
+
+    const focused = document.activeElement === refusedAlert.value
+    refused.value = null
+
+    if (focused) {
+      void refocus()
+    }
+  },
+)
 
 /**
  * A read took the box with the focus in it: to the next round's box if there is one, else to the page's heading, with
@@ -149,6 +176,92 @@ async function refocus(): Promise<void> {
     waitBox.value.focus()
   } else {
     pageHeading.value?.focus({ preventScroll: true })
+  }
+}
+
+const goOnButton = ref<InstanceType<typeof GoOnButton> | null>(null)
+const goOnLine = useId()
+/** The runs whose press of "Go on" is away, up to the end of the reading after it, and those read again after no answer. */
+const sending = reactive(new Set<number>())
+const readingAgain = reactive(new Set<number>())
+const goOnHeld = computed(() => run.value !== null && sending.has(run.value.id))
+/** What a press will do, or why the run cannot go on. */
+const offerParts = computed(() => (run.value === null ? [] : run.value.go_on?.can ? goesOnWords(run.value) : reasonParts(run.value)))
+
+// The button can leave with the focus on it, by a press or by a read.
+watch(
+  () => [run.value?.id, run.value?.go_on != null] as const,
+  ([id, offered], [before]) => {
+    if (id === before && !offered && goOnButton.value?.holdsFocus()) {
+      void refocus()
+    }
+  },
+)
+
+/** Shows the run as the answer of a press gave it until the next reading; the chain is the one read last. */
+function hold({ run: taken, can }: RunAnswer): null {
+  if (data.value !== null && data.value.run.id === taken.id) {
+    data.value = { ...data.value, run: taken, can: can ?? data.value.can }
+  }
+
+  return null
+}
+
+/** Sends the run on. After no answer it is read again first: more halts than at the press say that it has gone on. */
+async function goOn(): Promise<void> {
+  const read = run.value
+
+  if (read === null || !read.go_on?.can || sending.has(read.id)) {
+    return
+  }
+
+  const { id } = read
+  const halts = read.halts?.length ?? 0
+  refused.value = null
+  // So that the same status is heard again.
+  told.value = ''
+  sending.add(id)
+
+  // After an ended session the run is not read again: the reading would only fail.
+  const failure = await sendOn(id, (status, body) => (status === 200 ? hold(body as RunAnswer) : { ...pressFailure(status, body), readAgain: !isSessionEnded(status) }))
+
+  if (failure === null || !failure.lost) {
+    await settled(id, failure === null ? null : { sentence: failure.alert, readAgain: failure.readAgain, kept: false })
+  } else {
+    await lookAgain(id, halts)
+  }
+
+  sending.delete(id)
+
+  // Where the reading after the press already holds more, the alert speaks of that going on and stays.
+  const said = refused.value as { sentence: string; readAgain: boolean } | null
+
+  if (said !== null && String(id) === props.id && (run.value?.halts?.length ?? 0) <= halts) {
+    refused.value = { ...said, halts }
+  }
+}
+
+async function lookAgain(id: number, halts: number): Promise<void> {
+  void countWaits(true)
+
+  if (String(id) !== props.id) {
+    return
+  }
+
+  readingAgain.add(id)
+  const came = await reload(true)
+  readingAgain.delete(id)
+
+  if (String(id) !== props.id) {
+    return
+  }
+
+  // Any reading may have shown it gone on, not only this one.
+  const on = (run.value?.halts?.length ?? 0) > halts
+  const sentence = wordsAfterReading(GO_ON_LOST, on || (came ? false : null))
+
+  if (sentence !== null) {
+    say({ sentence, readAgain: false })
   }
 }
 
@@ -316,10 +429,15 @@ const nowWaiting = computed(() => {
 })
 const visitCounts = computed(() => (graph.value === null ? new Map<string, number>() : visits(steps.value, graph.value.nodes)))
 
+/** The steps whose doing stands: a going on undoes the step it goes on from and those after it. */
+const standing = computed(() => steps.value.filter((step) => !step.undone))
 /** The steps the sentences above what was asked name; a run that ended failed has none. */
-const goneOnFrom = computed(() => (run.value?.status === RUN_STATUS.failed ? [] : handledNodes(steps.value)))
+const goneOnFrom = computed(() => (run.value?.status === RUN_STATUS.failed ? [] : handledNodes(standing.value)))
 /** The nodes that carry the triangle on the map. */
-const failed = computed(() => failedNodes(run.value?.status ?? '', steps.value))
+const failed = computed(() => failedNodes(run.value?.status ?? '', standing.value))
+const dates = computed(() => (run.value === null ? '' : datesLine(run.value)))
+/** The goings on that divide the steps after the step `sequence`. */
+const wentOnAfter = (sequence: number) => (run.value?.halts ?? []).filter((halt) => halt.after_step === sequence)
 /** The step of the type `fail` that ended the run. */
 const endedBy = computed(() => (run.value?.failure === 'ended' ? (steps.value.filter((step) => step.type === 'fail').at(-1)?.node_id ?? null) : null))
 
@@ -429,7 +547,17 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
         <span v-else-if="runSoFar !== null" class="font-mono text-[13px]">{{ WAIT.soFar(elapsed(runSoFar)) }}</span>
         <span v-if="!waiting" class="font-mono text-[13px]"><RunCost :run="run" /></span>
         <span v-else-if="run.cost_usd !== null" class="font-mono text-[13px]">{{ WAIT.soFar(money(run.cost_usd)) }}</span>
+        <GoOnButton
+          v-if="run.go_on"
+          ref="goOnButton"
+          :off="!run.go_on.can || goOnHeld"
+          :describedby="goOnLine"
+          class="ml-auto"
+          @click="goOn"
+        />
       </div>
+
+      <p v-if="dates !== ''" class="m-0 text-muted">{{ dates }}</p>
 
       <nav v-if="placed" aria-label="Its thread" class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <!-- Its place, in the conversation's words; the conversation's name is the way to it. -->
@@ -458,6 +586,8 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           <h2 :class="subheadClass">Asked</h2>
           <TurnInput :turn="askedTurn" empty="No text was asked." class="text-[15px] leading-[22px]" />
         </div>
+
+        <SaidLine :said="null" :reading="readingAgain.has(run.id) ? GO_ON_LOST.reading : null" />
 
         <div v-if="refused !== null" ref="refusedAlert" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 rounded-lg border border-fail-line bg-fail-tint px-3 py-2.5 text-fail-ink">
           <p class="m-0 flex items-start gap-1.5 font-semibold">
@@ -489,6 +619,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
             :late="run.late ?? null"
             :now="now"
             :awaited-by="run.awaited_by"
+            :go-on="data?.can?.goOn === true"
             :settled="settled"
             @pressed="refused = null"
             @gone="refocus"
@@ -534,6 +665,8 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
           <JsonBlock v-if="reply.whole !== null" :value="reply.whole" />
           <OutputFields :fields="reply.fields" />
         </div>
+
+        <p v-if="run.go_on" :id="goOnLine" class="m-0 max-w-[80ch] text-muted" :class="wrapClass"><LineParts :parts="offerParts" /></p>
 
         <section v-if="rounds.length > 0" aria-labelledby="rounds-heading" class="flex min-w-0 flex-col gap-1.5">
           <h2 id="rounds-heading" :class="subheadClass">{{ WAIT.earlier }}</h2>
@@ -612,50 +745,58 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
                 <th scope="col" :class="cell" class="pr-[18px] text-right font-semibold max-sm:hidden">USD</th>
               </tr>
             </thead>
-            <tbody v-for="step in steps" :key="step.sequence" class="border-t border-line">
-              <tr
-                :aria-current="step === waitingStep ? 'step' : undefined"
-                :class="
-                  step !== selected
-                    ? ''
-                    : step === waitingStep
-                      ? 'bg-wait-tint shadow-[inset_0_0_0_2px_var(--color-warn-ink)]'
-                      : 'bg-fail-tint shadow-[inset_0_0_0_2px_var(--color-accent)]'
-                "
-              >
-                <td :class="[cell, firstCell, step === waitingStep ? 'text-ink' : 'text-muted']">{{ step.sequence }}</td>
-                <td :class="cell">
-                  <button
-                    type="button"
-                    :aria-pressed="step === selected"
-                    class="inline-flex max-w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left font-mono text-[13px] font-medium text-ink"
-                    @click="choose(step.sequence)"
-                  >
-                    <svg v-if="calls(step)" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" class="flex-none">
-                      <circle cx="5" cy="5" r="4.5" class="fill-accent" />
-                    </svg>
-                    <span class="break-words">{{ step.node_id }}</span>
-                    <span v-if="calls(step)" class="sr-only">, calls a model</span>
-                  </button>
-                  <CalledRunLine v-if="step.called" :run="step.called" />
-                </td>
-                <td :class="cell" class="text-muted max-sm:hidden">{{ step.type }}</td>
-                <td :class="cell" class="break-words">
-                  <span v-if="step === working" class="inline-flex items-center gap-1.5 font-semibold text-accent">
-                    <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" class="plexus-at-work flex-none"><circle cx="5" cy="5" r="4" class="fill-accent" /></svg>
-                    Running
-                  </span>
-                  <span v-else-if="step === waitingStep" class="inline-flex items-center gap-1.5 font-semibold text-warn-ink"><WaitMark :size="12" />{{ WAIT.waitingMark }}</span>
-                  <span v-else :class="leftBy(step) === 'ends the run' ? 'text-muted' : ''">{{ leftBy(step) }}</span>
-                </td>
-                <td v-if="step === working" :class="cell" class="whitespace-nowrap text-right font-mono text-[13px] max-sm:pr-3.5">{{ workingMs === null ? '' : elapsed(workingMs) }}</td>
-                <td v-else :class="cell" class="whitespace-nowrap text-right text-muted max-sm:pr-3.5">{{ timeWords(step) }}</td>
-                <td :class="cell" class="whitespace-nowrap pr-[18px] text-right font-mono text-[13px] max-sm:hidden">{{ stepCost(step) }}</td>
-              </tr>
-              <tr v-if="step.failure" :class="step === selected ? 'bg-fail-tint' : ''">
-                <td colspan="6" :class="[firstCell, wrapClass]" class="pb-[7px] pr-[18px] pt-0 text-fail-ink max-sm:pr-3.5">{{ failedRow(step) }}</td>
-              </tr>
-            </tbody>
+            <template v-for="step in steps" :key="step.sequence">
+              <tbody class="border-t border-line">
+                <tr
+                  :aria-current="step === waitingStep ? 'step' : undefined"
+                  :class="
+                    step !== selected
+                      ? ''
+                      : step === waitingStep
+                        ? 'bg-wait-tint shadow-[inset_0_0_0_2px_var(--color-warn-ink)]'
+                        : 'bg-fail-tint shadow-[inset_0_0_0_2px_var(--color-accent)]'
+                  "
+                >
+                  <td :class="[cell, firstCell, step === waitingStep ? 'text-ink' : 'text-muted']">{{ step.sequence }}</td>
+                  <td :class="cell">
+                    <button
+                      type="button"
+                      :aria-pressed="step === selected"
+                      class="inline-flex max-w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left font-mono text-[13px] font-medium text-ink"
+                      @click="choose(step.sequence)"
+                    >
+                      <svg v-if="calls(step)" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" class="flex-none">
+                        <circle cx="5" cy="5" r="4.5" class="fill-accent" />
+                      </svg>
+                      <span class="break-words">{{ step.node_id }}</span>
+                      <span v-if="calls(step)" class="sr-only">, calls a model</span>
+                    </button>
+                    <CalledRunLine v-if="step.called" :run="step.called" />
+                  </td>
+                  <td :class="cell" class="text-muted max-sm:hidden">{{ step.type }}</td>
+                  <td :class="cell" class="break-words">
+                    <span v-if="step === working" class="inline-flex items-center gap-1.5 font-semibold text-accent">
+                      <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" class="plexus-at-work flex-none"><circle cx="5" cy="5" r="4" class="fill-accent" /></svg>
+                      Running
+                    </span>
+                    <span v-else-if="step === waitingStep" class="inline-flex items-center gap-1.5 font-semibold text-warn-ink"><WaitMark :size="12" />{{ WAIT.waitingMark }}</span>
+                    <span v-else :class="leftBy(step) === 'ends the run' ? 'text-muted' : ''">{{ leftBy(step) }}</span>
+                  </td>
+                  <td v-if="step === working" :class="cell" class="whitespace-nowrap text-right font-mono text-[13px] max-sm:pr-3.5">{{ workingMs === null ? '' : elapsed(workingMs) }}</td>
+                  <td v-else :class="cell" class="whitespace-nowrap text-right text-muted max-sm:pr-3.5">{{ timeWords(step) }}</td>
+                  <td :class="cell" class="whitespace-nowrap pr-[18px] text-right font-mono text-[13px] max-sm:hidden">{{ stepCost(step) }}</td>
+                </tr>
+                <tr v-if="step.failure" :class="step === selected ? 'bg-fail-tint' : ''">
+                  <td colspan="6" :class="[firstCell, wrapClass]" class="pb-[7px] pr-[18px] pt-0 text-fail-ink max-sm:pr-3.5">{{ failedRow(step) }}</td>
+                </tr>
+              </tbody>
+              <!-- A divider is no step: it has nothing to choose, and no count takes it. -->
+              <tbody v-for="(halt, at) in wentOnAfter(step.sequence)" :key="at" class="border-t border-line">
+                <tr class="bg-ground">
+                  <td colspan="6" class="px-[18px] py-[7px] text-[13px] font-semibold text-muted max-sm:px-3.5">{{ wentOnWords(halt.went_on_at) }}</td>
+                </tr>
+              </tbody>
+            </template>
           </table>
         </section>
 

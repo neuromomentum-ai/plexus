@@ -10,21 +10,25 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## v0.6: The flow's shape
 
-This stage covers what happens when a step fails, and adds two nodes that shape the work between steps.
+This stage covers what happens when a step or a run fails, and adds two nodes that shape the work between steps.
 
 ### v0.6.1: A failed run goes on
 
 - **A failed run goes on from the step that failed.** Today a run that failed stays failed, and running the flow again repeats every step and its cost. A failed run is planned to be continued from the dashboard at the step that failed, with what the earlier steps returned kept.
 
-### v0.6.2: A run becomes a case
+### v0.6.2: A mail when a run fails
+
+- **A mail when a run fails.** Today Plexus sends no mail when a run fails, so you see a failure only when you open the Runs page or your application listens for it. A mail is planned to an address you set, with the flow, the step that failed, the error and a link to the run. After the first, the other failures of the same flow within the hour are to come together in one mail.
+
+### v0.6.3: A run becomes a case
 
 - **A run becomes a case.** A run on the Runs page is planned to be saved as one of the flow's cases, with the input it was given, so that every later evaluation plays it. A fault seen once in a real run is then tested in every later version.
 
-### v0.6.3: A transform node
+### v0.6.4: A transform node
 
 - **Transform node.** It reshapes a step's output for the next step without a model call.
 
-### v0.6.4: A loop over a list
+### v0.6.5: A loop over a list
 
 - **Loop over a list.** "Do this for each item", with an upper bound, so that a loop cannot spend without end. Today a graph goes back only where a judge or an approval sends the work to be done again.
 

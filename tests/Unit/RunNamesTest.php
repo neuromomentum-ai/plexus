@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Tests\Unit;
 
+use NeuroMomentum\Plexus\Runs\HaltPlace;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -67,5 +68,15 @@ final class RunNamesTest extends TestCase
         $this->assertSame('ended', WaitAnswer::ENDED);
         $this->assertSame('stopped', WaitAnswer::STOPPED);
         $this->assertSame(['yes', 'no', 'none', 'passed', 'ended'], WaitAnswer::GOES_ON);
+    }
+
+    // Fails without: the class HaltPlace
+    public function test_the_place_a_run_goes_on_at_is_the_word_its_row_holds(): void
+    {
+        $this->assertSame('start', HaltPlace::START);
+        $this->assertSame('step', HaltPlace::STEP);
+        $this->assertSame('answer', HaltPlace::ANSWER);
+        $this->assertSame('wait', HaltPlace::WAIT);
+        $this->assertSame('none', HaltPlace::NONE);
     }
 }

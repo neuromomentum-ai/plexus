@@ -281,15 +281,11 @@ export function runsSentence(total: number, rows: number, page: number, pages: n
 }
 
 /**
- * A run's cost by what is known: none for an expired run, which was never played; nothing while it runs or waits; none when it called no model; no price when a model call had
- * none; else the money. `hidden` is said to a screen reader only, beside what is shown. `none` is the word for none, where no heading says it is of a cost.
+ * A run's cost by what is known: nothing while it runs or waits; none when it called no model; no price when a model call had none; else the money. An expired run is
+ * said as an ended one. `hidden` is said to a screen reader only, beside what is shown. `none` is the word for none, where no heading says it is of a cost.
  */
 export function runCost(run: { status: string; cost_usd: string | null; called_model: boolean; expired?: boolean }, none = 'none'): { shown: string; hidden: string | null } {
-  if (run.expired === true) {
-    return { shown: none, hidden: 'no model was called' }
-  }
-
-  if (unended(run.status)) {
+  if (run.expired !== true && unended(run.status)) {
     return { shown: '', hidden: 'not known yet' }
   }
 

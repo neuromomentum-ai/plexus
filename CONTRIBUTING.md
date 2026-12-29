@@ -17,6 +17,7 @@ Everything runs in Docker; do not run `php` or `composer` on the host.
 | `make test-php83` | Runs the suite on PHP 8.3, the oldest PHP `composer.json` allows, with the newest Laravel it allows there (Laravel 13 today), in the `php83` service (the same Dockerfile, built on `php:8.3-cli`) and in a copy inside the container, leaving `vendor/`, `composer.lock` and the PHP 8.4 image of every other target as they are. Run it before you send a change to the PHP code: nothing else runs PHP 8.3 before the CI does. |
 | `make lint` | Checks the code style with Laravel Pint (`pint.json`, the `laravel` preset). |
 | `make lint-fix` | Fixes the style. |
+| `make quality` | Needs `make install` and `make ui-install` once. Checks the form of the code: no code written twice (jscpd), the PHP types (PHPStan with Larastan, level 5), the size of functions and files, and the dashboard's linter (ESLint). What was over a limit before these checks came is listed in `sizes.json` and `phpstan-baseline.neon`; both lists may only get shorter. `sizes.json` also lists the lines that switch a check off, and a new one fails. When the code got better, lower `sizes.json` with `docker compose run --rm node node sizes.mjs --lower` after `make quality`, and PHPStan's list with `docker compose run --rm php vendor/bin/phpstan analyse --generate-baseline --memory-limit=1G`. |
 | `make shell` | Opens a shell in the container. |
 | `make ui-test` | Runs the dashboard's unit tests (Vitest) in the `node` service. `make ui-install` installs its packages and `make ui-build` builds `dist/`. |
 | `make ui-check` | Rebuilds `dist/` and fails if it differs from what is committed. |
@@ -52,7 +53,7 @@ php artisan migrate
 
 ## Sending a change
 
-Work on a branch of your own. Write the test first and see it fail for the reason you expect, then make the change that passes it. Before you send it, run `make test` and `make lint`, run `make test-php83` when the PHP code changed, and run `make ui-check` when the dashboard changed, as it fails when the committed `dist/` is not the build of `src/`. Update the documentation a change touches: the page of `docs/` that says what the change alters, and `CHANGELOG.md`. Keep one change to a commit.
+Work on a branch of your own. Write the test first and see it fail for the reason you expect, then make the change that passes it. Before you send it, run `make test`, `make lint` and `make quality`, run `make test-php83` when the PHP code changed, and run `make ui-check` when the dashboard changed, as it fails when the committed `dist/` is not the build of `src/`. Update the documentation a change touches: the page of `docs/` that says what the change alters, and `CHANGELOG.md`. Keep one change to a commit.
 
 ## Comments
 

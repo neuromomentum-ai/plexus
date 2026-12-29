@@ -8,8 +8,10 @@ use Illuminate\Support\Facades\Gate;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -176,8 +178,10 @@ class VersionHashEndpointTest extends TestCase
     {
         $connection = (new Run)->getConnection();
         $counts = [];
-        // Asked of the schema once and remembered: not a query of the list.
+        // Asked of the schema once and remembered: not queries of the list.
         Run::countsFailedSteps();
+        Wait::migrated();
+        Halt::migrated();
 
         foreach ([1, 5] as $rows) {
             while (Run::count() < $rows + 2) {

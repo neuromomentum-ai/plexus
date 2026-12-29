@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
-import { secondaryButtonClass } from '../style'
+import { secondaryButtonClass, textButtonClass } from '../style'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
@@ -46,7 +46,7 @@ import {
 } from '../canvas'
 import { useKept } from '../drafts/kept'
 import { useListed } from '../drafts/listing'
-import { KEPT, offered, standsForPage, type Offer } from '../drafts/offer'
+import { offered, standsForPage, type Offer } from '../drafts/offer'
 import type { Entry as KeptEntry } from '../drafts/store'
 import { useLeaving } from '../leaving'
 import { canvasPlace, focusDrawn, focusHeading, leaveQuestion, useMedia } from '../navigation'
@@ -1680,7 +1680,7 @@ const tool = 'h-[30px] cursor-pointer border-0 border-l border-solid border-line
           <!-- Seen only while its button has focus; not-sr-only resets padding, so the padding is the paragraph's. -->
           <div v-if="!asList" class="sr-only focus-within:not-sr-only">
             <p class="m-0 border-b border-line px-4 py-2">
-              This drawing is also a list of nodes: <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-medium text-ink underline" @click="show(true)">Show the nodes as a list</button>.
+              This drawing is also a list of nodes: <button type="button" :class="textButtonClass" @click="show(true)">Show the nodes as a list</button>.
             </p>
           </div>
 

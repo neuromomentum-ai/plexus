@@ -10,6 +10,7 @@ import type { TryOutcome } from '../cases/outcome'
 import { CASES } from '../cases/page'
 import { focusAfter, focusControlAfter, removeRowInPlace } from '../navigation'
 import { alsoGivenParts, type FormState } from '../runInputForm'
+import type { CaseFaultProps, CasePartEmits } from '../cases/partProps'
 import { TIME } from '../schedules/write'
 import type { Graph } from '../graph/edit'
 import type { CheckDetail, InputTakes } from '../types'
@@ -24,10 +25,10 @@ import LineParts from './LineParts.vue'
 import NothingNamed from './NothingNamed.vue'
 import OutputParts from './OutputParts.vue'
 import StoredOnly from './fields/StoredOnly.vue'
-import { borderOf } from './fields/style'
+import { borderOf, checkClass } from './fields/style'
 import { keyMaker, removedAt, same, without } from '../plain'
 import { faultAria } from './fields/ids'
-import { boxedAreaClass, formButtonClass, formLabelClass, helpClass, inputClass, linkButtonClass, wrapClass } from '../style'
+import { boxedAreaClass, formButtonClass, formLabelClass, helpClass, inputClass, linkButtonClass } from '../style'
 
 /**
  * The fields of a case: id and group, turns, what a person and a called flow answer, checks with their options, and
@@ -35,16 +36,15 @@ import { boxedAreaClass, formButtonClass, formLabelClass, helpClass, inputClass,
  * (`faults`, `idOf`). `typed` and `moved` tell the page of a field typed, a row added or removed, a check chosen anew.
  * A turn is the form of the fields the newest version names, or a text box where it names none.
  */
-const props = defineProps<{
-  form: CaseForm
+const form = defineModel<CaseForm>('form', { required: true })
+
+const props = defineProps<CaseFaultProps & {
   registry: CheckDetail[]
   /** The newest version's graph and number, which a check's nodes and ports are chosen from; null with no version. */
   graph: Graph | null
   number: number | null
   groups: { name: string; kind: string }[]
-  faults: Record<string, string[]>
   tried: TryOutcome | null
-  idOf: (path: string) => string
   /** The heading of the first part: "The case" on its own page, "Its first case" beside a set made with it. */
   heading?: string
   /** What the newest version takes: whose fields the turns are, and whether a turn may be filled from an earlier run. */
@@ -52,7 +52,7 @@ const props = defineProps<{
   slug: string
 }>()
 
-const emit = defineEmits<{ typed: [path: string]; moved: [prefix: string]; invalid: [invalid: boolean] }>()
+const emit = defineEmits<CasePartEmits & { invalid: [invalid: boolean] }>()
 
 const ids = useId()
 
@@ -95,12 +95,12 @@ function mark(part: 'checks' | 'examples', key: string, invalid: boolean): void 
 const markCheck = (check: CheckForm, invalid: boolean): void => mark('checks', String(rowKey(check)), invalid)
 
 function replaceCheck(at: number, next: CheckForm): void {
-  rowKeys.set(toRaw(next), rowKey(props.form.checks[at]!))
-  props.form.checks[at] = next
+  rowKeys.set(toRaw(next), rowKey(form.value.checks[at]!))
+  form.value.checks[at] = next
 }
 
 function choose(at: number, use: string): void {
-  replaceCheck(at, setCheck(props.form.checks[at]!, use))
+  replaceCheck(at, setCheck(form.value.checks[at]!, use))
   emit('moved', `checks.${at}`)
 }
 
@@ -111,7 +111,7 @@ function faultsOfCheck(at: number): Record<string, string[]> {
 
 /** The check as its options changed it: each option that differs is said as typed, so what the server said of it goes. */
 function changeCheck(at: number, next: CheckForm): void {
-  const before = props.form.checks[at]!.options
+  const before = form.value.checks[at]!.options
 
   replaceCheck(at, next)
   for (const key of new Set([...Object.keys(before), ...Object.keys(next.options)])) {
@@ -124,36 +124,36 @@ function changeCheck(at: number, next: CheckForm): void {
 const focusField = (path: string): void => focusControlAfter(props.idOf(path))
 
 function addTurn(): void {
-  props.form.turns.push(newTurn(props.form.fields))
-  emit('typed', `turns.${props.form.turns.length - 1}`)
-  focusField(`turns.${props.form.turns.length - 1}`)
+  form.value.turns.push(newTurn(form.value.fields))
+  emit('typed', `turns.${form.value.turns.length - 1}`)
+  focusField(`turns.${form.value.turns.length - 1}`)
 }
 
 function removeTurn(at: number): void {
-  props.form.turns.splice(at, 1)
+  form.value.turns.splice(at, 1)
   emit('moved', 'turns')
   focusField('turns.0')
 }
 
 /** Whose fields the turns are, said above them; null where a turn is a text box. */
-const whose = computed(() => (props.form.fields !== null && props.takes !== null && props.takes !== undefined ? TIME.fieldsOf(props.takes.version) : null))
+const whose = computed(() => (form.value.fields !== null && props.takes !== null && props.takes !== undefined ? TIME.fieldsOf(props.takes.version) : null))
 
 /** A turn of a flow started by hand, at a time or by a webhook may be filled from an earlier run; one started at a record, an event, a flow's end or a mail, from a firing. */
 const fillKind = computed(() => {
   const trigger = props.takes?.trigger ?? ''
 
-  return ['trigger.manual', 'trigger.schedule', 'trigger.webhook'].includes(trigger) ? 'run' : props.form.source !== null && props.form.fields !== null ? 'firing' : null
+  return ['trigger.manual', 'trigger.schedule', 'trigger.webhook'].includes(trigger) ? 'run' : form.value.source !== null && form.value.fields !== null ? 'firing' : null
 })
 
 /** Whether the turns are a chat flow's, whose first field is the trigger's own text. */
-const chat = computed(() => props.form.fields?.[0]?.chatText === true)
+const chat = computed(() => form.value.fields?.[0]?.chatText === true)
 
 /** The fields a turn's form draws: none for a box, and a chat turn's text stands in its own box. */
-const formFields = computed(() => (props.form.fields === null ? [] : chat.value ? props.form.fields.slice(1) : props.form.fields))
+const formFields = computed(() => (form.value.fields === null ? [] : chat.value ? form.value.fields.slice(1) : form.value.fields))
 
 /** A turn's refused sentences, parted into the problems its form draws under their fields and the rest. */
 function faultsOfTurn(at: number): { problems: Record<string, string[]>; left: string[] } {
-  return turnFaults(props.faults[`turns.${at}`] ?? [], formFields.value, props.form.turns[at]?.state ?? {})
+  return turnFaults(props.faults[`turns.${at}`] ?? [], formFields.value, form.value.turns[at]?.state ?? {})
 }
 
 const chatTextOf = (state: FormState): string => {
@@ -163,52 +163,52 @@ const chatTextOf = (state: FormState): string => {
 }
 
 /** The line of a turn's other keys: the keys it is also given that its box or its form does not show; null for none. */
-const alsoOf = (at: number) => alsoGivenParts(turnUnshown(props.form.turns[at]!, props.form.fields, props.form.source), props.form.fields === null ? 'box' : 'form')
+const alsoOf = (at: number) => alsoGivenParts(turnUnshown(form.value.turns[at]!, form.value.fields, form.value.source), form.value.fields === null ? 'box' : 'form')
 const moreId = (at: number): string | null => (alsoOf(at) === null ? null : `${ids}-turn-${at}-more`)
 
 function setState(at: number, state: FormState): void {
-  props.form.turns[at] = turnEdited(props.form.turns[at]!, state)
+  form.value.turns[at] = turnEdited(form.value.turns[at]!, state)
   emit('typed', `turns.${at}`)
 }
 
 function fill(at: number, input: Record<string, unknown>): void {
-  props.form.turns[at] = { ...filledTurn(input, props.form.fields), key: props.form.turns[at]!.key }
+  form.value.turns[at] = { ...filledTurn(input, form.value.fields), key: form.value.turns[at]!.key }
   emit('typed', `turns.${at}`)
 }
 
 const addCheckButton = ref<HTMLButtonElement | null>(null)
 
 function addCheck(): void {
-  props.form.checks.push(newCheck())
-  emit('typed', `checks.${props.form.checks.length - 1}.use`)
-  focusField(`checks.${props.form.checks.length - 1}.use`)
+  form.value.checks.push(newCheck())
+  emit('typed', `checks.${form.value.checks.length - 1}.use`)
+  focusField(`checks.${form.value.checks.length - 1}.use`)
 }
 
 async function removeCheck(at: number): Promise<void> {
-  await removeRowInPlace(props.form.checks, at, () => emit('moved', 'checks'), addCheckButton)
+  await removeRowInPlace(form.value.checks, at, () => emit('moved', 'checks'), addCheckButton)
 }
 
 function addExample(kind: 'good' | 'bad'): void {
-  props.form[kind].push(newExample())
-  emit('typed', `${kind}.${props.form[kind].length - 1}`)
-  focusField(`${kind}.${props.form[kind].length - 1}`)
+  form.value[kind].push(newExample())
+  emit('typed', `${kind}.${form.value[kind].length - 1}`)
+  focusField(`${kind}.${form.value[kind].length - 1}`)
 }
 
 async function removeExample(kind: 'good' | 'bad', at: number): Promise<void> {
-  await removeRowInPlace(props.form[kind], at, () => emit('moved', kind), `${ids}-add-${kind}`)
+  await removeRowInPlace(form.value[kind], at, () => emit('moved', kind), `${ids}-add-${kind}`)
 }
 
 /** The example as its parts changed it, and the page told that it was typed. */
 function changeExample(kind: 'good' | 'bad', at: number, next: Partial<OutputForm>): void {
-  props.form[kind][at] = { ...props.form[kind][at]!, ...next }
+  form.value[kind][at] = { ...form.value[kind][at]!, ...next }
   emit('typed', `${kind}.${at}`)
 }
 
 /** Earlier answers are drawn where one is stored; they are added where the case has more than one turn. */
-const showsEarlier = (example: { earlier: OutputForm[] | { stored: unknown } }): boolean => !Array.isArray(example.earlier) || example.earlier.length > 0 || props.form.turns.length > 1
+const showsEarlier = (example: { earlier: OutputForm[] | { stored: unknown } }): boolean => !Array.isArray(example.earlier) || example.earlier.length > 0 || form.value.turns.length > 1
 
 function changeEarlier(kind: 'good' | 'bad', at: number, place: number, next: Partial<OutputForm>): void {
-  const earlier = props.form[kind][at]!.earlier
+  const earlier = form.value[kind][at]!.earlier
 
   if (Array.isArray(earlier)) {
     changeExample(kind, at, { earlier: earlier.map((one, index) => (index === place ? { ...one, ...next } : one)) } as Partial<OutputForm>)
@@ -216,7 +216,7 @@ function changeEarlier(kind: 'good' | 'bad', at: number, place: number, next: Pa
 }
 
 function addEarlier(kind: 'good' | 'bad', at: number): void {
-  const earlier = props.form[kind][at]!.earlier
+  const earlier = form.value[kind][at]!.earlier
 
   if (Array.isArray(earlier)) {
     changeExample(kind, at, { earlier: [...earlier, newOutput()] } as Partial<OutputForm>)
@@ -225,7 +225,7 @@ function addEarlier(kind: 'good' | 'bad', at: number): void {
 }
 
 function removeEarlier(kind: 'good' | 'bad', at: number, place: number): void {
-  const earlier = props.form[kind][at]!.earlier
+  const earlier = form.value[kind][at]!.earlier
 
   if (Array.isArray(earlier)) {
     changeExample(kind, at, { earlier: removedAt(earlier, place) } as Partial<OutputForm>)
@@ -412,7 +412,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
         <FieldFaults :id="errorId(`${kind}.${at}`)" :lines="errorsOf(`${kind}.${at}`)" />
         <div class="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
           <label class="flex min-h-7 cursor-pointer items-center gap-2">
-            <input v-model="example.fixed" type="checkbox" class="m-0 size-4 flex-none cursor-pointer accent-ink" @change="emit('typed', `${kind}.${at}`)" />
+            <input v-model="example.fixed" type="checkbox" :class="checkClass" @change="emit('typed', `${kind}.${at}`)" />
             <span>{{ CASES.fixed }}</span>
           </label>
         </div>
@@ -433,7 +433,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
             ></textarea>
             <div class="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
               <label class="flex min-h-7 cursor-pointer items-center gap-2">
-                <input type="checkbox" :checked="output.fixed" class="m-0 size-4 flex-none cursor-pointer accent-ink" @change="changeEarlier(kind, at, place, { fixed: ($event.target as HTMLInputElement).checked })" />
+                <input type="checkbox" :checked="output.fixed" :class="checkClass" @change="changeEarlier(kind, at, place, { fixed: ($event.target as HTMLInputElement).checked })" />
                 <span>{{ CASES.fixed }}</span>
               </label>
               <button type="button" :class="[formButtonClass, 'h-8']" @click="removeEarlier(kind, at, place)">{{ CASES.removeEarlier(place + 1) }}</button>

@@ -132,6 +132,20 @@ class ClassifyNodeTest extends TestCase
         $this->assertNull($fake->specs[0]->temperature);
     }
 
+    // Fails without: timeout: $this->timeout($config, $context) in the spec the classifier builds
+    public function test_the_spec_carries_the_nodes_timeout_or_what_is_left_of_the_run()
+    {
+        $fake = $this->fake(...array_fill(0, 2, $this->says(['language' => 'lt', 'intent' => 'question', 'reason' => 'Lithuanian words.'])));
+
+        foreach ([30 => 1000.0, 600 => 20.9] as $own => $left) {
+            $context = $this->context();
+            $context->deadline = microtime(true) + $left;
+            $this->node()->run($this->config(['timeout' => $own]), $context);
+        }
+
+        $this->assertSame([30, 20], [$fake->specs[0]->timeout, $fake->specs[1]->timeout]);
+    }
+
     public function test_the_classifier_gives_its_prompt_and_messages_and_not_its_instructions()
     {
         $this->fake($this->says(['language' => 'en', 'intent' => 'question', 'reason' => 'r']));

@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { Graph } from '../../graph/edit'
-import type { Field, TypedName } from '../../types'
 import type { PieceLook } from '../../values/editor'
 import { pieceState, sourcesFor } from '../../values/offered'
 import { drawable, goneLines, pathWords, piecesOf, sourceOf } from '../../values/path'
 import { askedFrom, changedAt, takenBack, type Place } from '../../values/refocus'
+import type { GraphFieldProps } from './fieldProps'
 import { ariaDescribedBy } from './ids'
 import Note from './Note.vue'
 import { fieldNameClass, labelClass, noteClass, wideButtonClass } from './style'
@@ -21,17 +20,7 @@ import ErrorLine from '../ErrorLine.vue'
  * start of the trigger's event names, `rows` the least height in lines. It is drawn from `value`
  * when it is made, or from the field's default where nothing is stored, and every change is sent in `update`.
  */
-const props = defineProps<{
-  field: Field
-  value: unknown
-  id: string
-  describedBy: string
-  nodeId: string
-  help: string | null
-  changed: string | null
-  graph: Graph
-  problems: string[]
-  kept?: TypedName[]
+const props = defineProps<Omit<GraphFieldProps, 'readOnly'> & {
   rows?: number
   /** The label is a name, drawn in the code font. */
   code?: boolean

@@ -98,7 +98,7 @@ type HeldClass = Names & { name: string; labels: (Names & { name: string; meanin
 const isHeld = (held: unknown): held is HeldClass[] => rowsWith<HeldClass>('name')(held) && held.every((row) => rowsWith('name', 'meaning')(row.labels))
 
 const unsent = useUnsent(() => props.id)
-const was = heldFrom(unsent.was(), isHeld)
+const restored = heldFrom(unsent.was(), isHeld)
 
 /** The key a held row or label is drawn under anew, its two names put where the keys of the others are. */
 function named(one: Names, last: Map<string, string>, stored: Map<string, string>): string {
@@ -115,11 +115,11 @@ function named(one: Names, last: Map<string, string>, stored: Map<string, string
   return key
 }
 
-if (was !== null && !stored.value) {
+if (restored !== null && !stored.value) {
   classLast.clear()
   labelLast.clear()
   back = { classes: new Map(), labels: new Map() }
-  rows.value = was.map((row) => ({
+  rows.value = restored.map((row) => ({
     key: named(row, classLast, back.classes),
     name: row.name,
     labels: row.labels.map((label) => ({ key: named(label, labelLast, back.labels), name: label.name, meaning: label.meaning })),

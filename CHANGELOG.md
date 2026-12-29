@@ -6,6 +6,40 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A run that failed, or was stopped while it waited, can be sent on from where it ended.
+
+After updating, run `php artisan migrate`, which adds one new table, `plexus_halts`, and changes no stored row. Then run `php artisan plexus:install` to copy the dashboard's new files, and restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with.
+
+### Before you update
+
+The note of 0.6.0 below lists what versions 0.6.0 to 0.6.5 change. This is what an application sees from this version.
+
+- A failed or stopped run can be continued with the button "Go on" on its page. A failed run that is continued can end `done`. `RunEnded` then arrives a second time, or a first time where the failed ending raised none, and a flow that started on the failure can start again on `done`. The run can also fail again: `RunEnded` with `failed` then comes more than once, also when the run expired or was refused before its job took it, and a flow that listens for `failed` starts again. A listener that must act once keeps the run's id. Each `RunEnded` carries the cost and time of the whole run, so a listener that adds them up counts the first part twice. Keep one figure for each run id instead. A run that broke off after it went on keeps the cost and time of its earlier ending.
+- A stopped run can wait again. `RunWaiting` is raised again, an approval is mailed again, and the run ends a second time. A listener of `RunEnded` that must act once keeps the run's id.
+- A failed or stopped run keeps its state in a new table until it is taken on again or is pruned; the note of 0.6.0 says "until it ends again", but the state is cleared as soon as the run is taken on. That state is not masked. With `plexus.redact_steps` on it still holds the failure sentences of handled steps and the text a stopped approval showed. If you must not keep these, prune sooner.
+- The breaker counts a run again when its provider fails again after going on. Check the `failures` of a flow's `breaker`.
+- There is `Plexus::goOn()` with a route of its own. Whoever may `runPlexus` can send a failed run on, which spends, and whoever may `approvePlexus` can send a stopped run back to wait. An application that gave a reason through `unableToQueue()` is asked for it at a press of "Go on" too. Look at who has these gates before you update.
+- The row of a failed run that is continued changes back: `status` goes from `failed` to `queued` and `running`, `failure`, `error`, `finished_at` and `output` are cleared, and `failed_steps` is set back to its count at the step the run goes on from. A stopped run goes from `failed` to `waiting`, with the same columns cleared. Such a run can be `queued` with `queued_at` null, and `resumed_at` is set on a run that never waited. If you read the runs table or copy ended runs, read the row again at each ending.
+- A step that is played again does its work again. An application's own type or tool is called again, and a Sub-flow step makes a second called run. A step that must do a thing once looks for it before doing it.
+- A schedule's minute is refused as `overlap` while an earlier run of the same entry is queued or running again after it was sent on. If you have schedules, you can find such a refused run after it.
+- A chat's answer can come late, as its conversation's last turn or after a turn that began and ended while the run played on. If you show a thread's messages, read them again when `RunEnded` arrives.
+- If you go back to 0.6.0 later, let the queue finish first. See [Going back to 0.6.0](docs/reference/installation.md#going-back-to-060).
+
+### Added
+
+- "Go on" on a run's page, for a run that failed or was stopped. It says from which step the run goes on, or why it cannot. After a run went on, the page shows when it failed or was stopped and when it went on, and divides its steps there. See [A run that goes on](docs/guides/dashboard.md#a-run-that-goes-on).
+- A box on each failed and stopped row of the Runs list, which sends several runs on at once, and `went on` beside the status of a run that did.
+- `Plexus::goOn()`, the exception `CannotGoOn` and the route `POST api/runs/{id}/go-on`. See [A failed run goes on](docs/guides/background-runs.md#a-failed-run-goes-on) and [A stopped run goes on](docs/guides/waiting.md#a-stopped-run-goes-on).
+- The table `plexus_halts`, which keeps what a run needs to go on, and the job `GoOnRun`.
+- `GET api/runs` gives each run `go_on` and `went_on`. `GET api/runs/{id}` also gives `halts`, `can.goOn` and `undone` on each step.
+
+### Changed
+
+- While a run plays on after a wait, its page counts the time from when the run was last taken on. Until now it counted from the run's start, so it took in the wait.
+- The question before a run is stopped says that the run can be sent on later, where it said that it cannot go on.
+- `plexus:prune` keeps a run that was sent on until that time, its `resumed_at`, is older than `retention_days` too.
+- Development: `make quality` checks the form of the code. No change in behaviour.
+
 ## [0.6.0] - 2026-12-28
 
 A step that fails can be tried again and left by a port `error`, and a new step ends a run as failed.
@@ -14,7 +48,7 @@ If your application requires `^0.5`, update with `composer require neuromomentum
 
 ### Before you update
 
-Versions 0.6.0 to 0.6.4 change what an application sees. The list is given once, here.
+Versions 0.6.0 to 0.6.5 change what an application sees. The list is given once, here.
 
 1. A `done` run can hold failed steps, once a flow uses the port `error`. The new column `failed_steps` and `RunEnded::$failedSteps` say how many. Evaluations and flows that wait for `done` take such a run as done, and "Unwell" leaves it out. If your code treats `done` as "no step failed", read the number.
 2. There is a new failure code, `ended`, and a new type name, `fail`. If your code switches over a run's `failure`, add `ended`.
@@ -22,7 +56,7 @@ Versions 0.6.0 to 0.6.4 change what an application sees. The list is given once,
 4. From 0.6.1 a failed or stopped run can be continued with the button "Go on" on its page. A failed run that is continued can end `done`. `RunEnded` then arrives a second time, or a first time where the failed ending raised none, and a flow that started on the failure can start again on `done`. The run can also fail again: `RunEnded` with `failed` then comes more than once, and a flow that listens for `failed` starts again. A listener that must act once keeps the run's id. Each `RunEnded` carries the cost and time of the whole run, so a listener that adds them up counts the first part twice. Keep one figure for each run id instead.
 5. From 0.6.1 a stopped run can wait again. `RunWaiting` is raised again, an approval is mailed again, and the run ends a second time. A listener of `RunEnded` that must act once keeps the run's id.
 6. From 0.6.1 a failed or stopped run keeps its state in a new table until it ends again or is pruned. That state is not masked. With `plexus.redact_steps` on it still holds the failure sentences of handled steps and the text a stopped approval showed. If you must not keep these, prune sooner.
-7. From 0.6.4 the steps of a loop do not count in `max_steps`, since the loop has a limit of its own. If you rely on `max_steps` to bound a run, look at the limit of each loop too.
+7. From 0.6.5 the steps of a loop do not count in `max_steps`, since the loop has a limit of its own. If you rely on `max_steps` to bound a run, look at the limit of each loop too.
 8. The type names `fail`, `transform` and `foreach` and the config keys `try_again` and `on_failure` are taken, and `Node` now has `canFail(): bool` and `canTryAgain(): bool`. This affects an application with a node type or a guard of its own that uses one of these type names or keys, and a class of its own that extends `Node` and has a method of either name. Rename such a method before the update. For a type, a field or a key, before the update and in this order: register the new name beside the old one, draft and activate each flow with it, let the queued and the waiting runs end, and only then take the old name away and update. A `form()` or a guard with a field of one of the two keys otherwise stops the application as it starts, every command with it. See [Updating to 0.6.0](docs/reference/installation.md#updating-to-060). The `form()` of a node type of your own that extends `Node` now runs as the type is registered, so on every request and command where a service provider registers it. If it asks the database or the network, look at that before the update.
 9. A step that is tried again has several rows in one visit. If your code counts rows as visits, count a row that has a `failure`, no `port` and a next row of the same node as a try of the same visit.
 10. The breaker also counts a run whose provider failed and that went on, so a flow with a breaker can rest sooner. From 0.6.1 it counts a run again when its provider fails again after going on. Check the `failures` of a flow's `breaker` once the flow uses the port `error`.

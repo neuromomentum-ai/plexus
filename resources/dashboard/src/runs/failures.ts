@@ -5,6 +5,9 @@ import { RUN_STATUS } from './names'
 /** The failure code of a run a person stopped, and of the step it was stopped at. */
 export const STOPPED = 'stopped'
 
+/** The codes of a call that the chain of runs refused. */
+export const CHAIN_REFUSALS: readonly string[] = ['chain', 'chain_budget']
+
 /** What a run's or a step's stored failure code says in words: the codes of a failed run and the reasons of a refused one. */
 const WORDS: Readonly<Record<string, string>> = Object.freeze({
   provider: "the model's provider",

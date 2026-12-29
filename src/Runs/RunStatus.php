@@ -22,6 +22,9 @@ final class RunStatus
     /** Every status a run's row can hold. */
     public const array ALL = [self::QUEUED, self::RUNNING, self::WAITING, self::DONE, self::FAILED, self::REFUSED];
 
+    /** The statuses of a run that has not ended. */
+    public const array UNDER_WAY = [self::QUEUED, self::RUNNING, self::WAITING];
+
     /** The statuses of a run that did not end well. */
     public const array UNWELL = [self::FAILED, self::REFUSED];
 }

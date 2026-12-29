@@ -3,11 +3,8 @@ import { SUBFLOW } from '../graph/calls'
 import type { LinePart } from '../lineParts'
 import { isObject, sentence } from '../plain'
 import type { CalledRun, RunStep } from '../types'
-import { failureWords } from './failures'
+import { CHAIN_REFUSALS, failureWords } from './failures'
 import { RUN_STATUS, unended } from './names'
-
-/** The refusals of a call that the chain of runs made; those of any other code but `input` are the called flow's fences'. */
-const OF_THE_CHAIN: readonly (string | null)[] = ['chain', 'chain_budget']
 
 const nameOf = (run: CalledRun): string => run.flow?.name ?? ''
 
@@ -53,7 +50,8 @@ function refusedWords(run: CalledRun, failure: string | null, error: string | nu
     return [`The call was refused: its input did not fit version ${run.version} of ${nameOf(run)}. ${error === null ? '' : `${error}. `}`, numberLink(run), ' keeps the input it would have had. The node left by refused.']
   }
 
-  const by = OF_THE_CHAIN.includes(failure) ? 'it was refused' : "that flow's fences refused it"
+  // A refusal of any other code but `input` is the called flow's fences'.
+  const by = CHAIN_REFUSALS.includes(failure ?? '') ? 'it was refused' : "that flow's fences refused it"
 
   return [`It asked for a run of ${nameOf(run)}, and ${by}${because(failure)}. `, numberLink(run), ' is stored as refused; nothing was played or paid. The node left by refused.']
 }

@@ -15,11 +15,11 @@ import WarningNote from './WarningNote.vue'
 import { wrapClass } from '../style'
 
 /**
- * What a run waits for, answered or stopped here; keyed by the wait's id, so that nothing typed outlives its wait.
- * `awaitedBy` is the run that waits for this one. `settled`, a prop since a box taken off the page emits nothing, hears
- * what a sent press came to: null with nothing to say, and no call where that is said at the field.
+ * What a run waits for, answered or stopped here; keyed by the wait's id, so that nothing typed outlives its wait. `awaitedBy`
+ * is the run waiting for this one, `goOn` that a stopped run can go on later. `settled`, a prop since a box taken off the page
+ * emits nothing, hears what a sent press came to: null with nothing to say, and no call where that is said at the field.
  */
-const props = defineProps<{ runId: number; wait: RunWait; approve: boolean; late: string | null; now: number; awaitedBy?: number | null; settled: (runId: number, refusal: Refusal | null) => void }>()
+const props = defineProps<{ runId: number; wait: RunWait; approve: boolean; late: string | null; now: number; awaitedBy?: number | null; goOn?: boolean; settled: (runId: number, refusal: Refusal | null) => void }>()
 const emit = defineEmits<{ pressed: []; gone: [] }>()
 
 const COMMAND = 'php artisan plexus:schedule'
@@ -169,7 +169,7 @@ async function press(does: Does, problem: string | null, path: string, body: { n
 
   const { runId, wait } = props
   const { controller, end } = stopLimit()
-  let refusal: Refusal | null = null
+  let refusal: Refusal | null
   let ofTheNote = false
   busy.value = true
 
@@ -327,7 +327,7 @@ defineExpose({ focus: focusHeading })
           :aria-describedby="ariaDescribedBy(answered ? `${ids}-kept` : '', stoppedToo === null ? '' : `${ids}-too`)"
           class="flex min-w-0 flex-col gap-3 rounded-lg border border-line-strong px-4 py-3.5 max-sm:p-3"
         >
-          <p :id="`${ids}-ask`" ref="question" tabindex="-1" class="m-0 font-semibold">{{ WAIT.stopAsk(runId) }}</p>
+          <p :id="`${ids}-ask`" ref="question" tabindex="-1" class="m-0 font-semibold">{{ WAIT.stopAsk(runId, goOn) }}</p>
           <p v-if="answered" :id="`${ids}-kept`" class="m-0 text-muted">{{ WAIT.answerKept }}</p>
           <p v-if="stoppedToo !== null" :id="`${ids}-too`" class="m-0 font-semibold">{{ WAIT.stopsToo(stoppedToo.id) }}</p>
           <div v-if="open" class="flex max-w-[720px] min-w-0 flex-col gap-1">

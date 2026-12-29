@@ -3,8 +3,6 @@
 namespace NeuroMomentum\Plexus\Dashboard;
 
 use NeuroMomentum\Plexus\Dashboard\Resources\ListenerResource;
-use NeuroMomentum\Plexus\Exceptions\HostRefusedSettings;
-use NeuroMomentum\Plexus\Exceptions\InvalidSettings;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Registry;
@@ -34,8 +32,8 @@ final class TriggerModeWriting
         if (! in_array($mode, Mode::ALL, true)) {
             $problems['mode'] = ['mode must be on, off or trial'];
         }
-        if (! is_string($stamp) || preg_match('/\A[0-9a-f]{64}\z/', $stamp) !== 1) {
-            $problems['stamp'] = ['stamp must be the stamp the page read'];
+        if (! PageStamp::reads($stamp)) {
+            $problems['stamp'] = [PageStamp::REFUSED];
         }
         if ($problems !== []) {
             return [422, ['problems' => $problems]];
@@ -62,14 +60,9 @@ final class TriggerModeWriting
                 return [422, ['message' => $why]];
             }
 
-            try {
-                Mode::set($row, $trigger, $mode);
-            } catch (HostRefusedSettings $refused) {
-                // The host's own check refused it: its sentences, told apart from the package's faults.
-                return [422, ['message' => self::APPLICATION, 'problems' => ['application' => $refused->problems()]]];
-            } catch (InvalidSettings $invalid) {
-                // A fault of another key, stored past the check: the model refuses the whole, and nothing is written.
-                return [422, ['message' => self::OTHERS, 'problems' => ['settings' => $invalid->problems()]]];
+            $refused = SettingsRefusals::of(fn () => Mode::set($row, $trigger, $mode), self::APPLICATION, self::OTHERS);
+            if ($refused !== null) {
+                return $refused;
             }
 
             return [200, ['saved' => true, 'mode' => $mode, 'stamp' => ListenerResource::stamp($row->refresh(), $trigger)]];

@@ -23,6 +23,15 @@ use NeuroMomentum\Plexus\Runs\StartedBy;
  */
 final class RunNow
 {
+    /** What is said where the queue would play a run inside the request. */
+    public const string NO_QUEUE = "Nothing can be run from here: this host's queue would play the run inside the request.";
+
+    /** The reason of an answer where the host says that nothing can be queued. */
+    public const string HOST = 'host';
+
+    /** What is said where asking for a run failed of a fault, whose own words are not the answer's. */
+    public const string NOT_ASKED = 'The run could not be asked for.';
+
     /** `plexus_runs.caller` is a varchar(191). */
     private const CALLER = 191;
 
@@ -46,7 +55,7 @@ final class RunNow
     {
         $why = $this->registry->whyUnableToQueue();
         if ($why !== null) {
-            return ['message' => $why, 'reason' => 'host', 'status' => 503];
+            return ['message' => $why, 'reason' => self::HOST, 'status' => 503];
         }
 
         return $this->unlessHost($flow, $actor, $input);
@@ -65,7 +74,7 @@ final class RunNow
         }
 
         if (! Worker::works(RunQueued::class)) {
-            return ['message' => "Nothing can be run from here: this host's queue would play the run inside the request.", 'reason' => 'queue', 'status' => 503];
+            return ['message' => self::NO_QUEUE, 'reason' => 'queue', 'status' => 503];
         }
 
         if ($input !== null) {
@@ -90,17 +99,9 @@ final class RunNow
      */
     public function read(Flow $flow, ?string $actor): array
     {
-        try {
-            $why = $this->registry->whyUnableToQueue();
-            $hosts = $why !== null;
-        } catch (\Throwable $thrown) {
-            report($thrown);
-            $why = 'This host could not say whether a run can be queued now.';
-            $hosts = true;
-        }
-
-        if ($hosts) {
-            $refusal = ['message' => $why, 'reason' => 'host'];
+        $why = $this->hostReason();
+        if ($why !== null) {
+            $refusal = ['message' => $why, 'reason' => self::HOST];
         } else {
             // What is not the host's to say (the version, the queue, the fences' reads) is not read as the host's.
             try {
@@ -129,6 +130,23 @@ final class RunNow
             'spent' => $this->spent($flow),
             'takes' => $version === null ? null : InputFields::taken($version, $this->registry),
         ];
+    }
+
+    /**
+     * The host's reason against queueing a run, as a page that only reads says it: a closure that throws is reported
+     * and answered with a sentence of its own. A press asks the registry, and lets such a closure out.
+     *
+     * @internal
+     */
+    public function hostReason(): ?string
+    {
+        try {
+            return $this->registry->whyUnableToQueue();
+        } catch (\Throwable $thrown) {
+            report($thrown);
+
+            return 'This host could not say whether a run can be queued now.';
+        }
     }
 
     /**
@@ -181,7 +199,7 @@ final class RunNow
             } catch (\Throwable $thrown) {
                 report($thrown);
 
-                return [500, ['message' => 'The run could not be asked for.']];
+                return [500, ['message' => self::NOT_ASKED]];
             }
             if ($held !== null) {
                 return [200, ['run' => $held->getKey(), 'status' => $held->status]];
@@ -205,7 +223,7 @@ final class RunNow
             // The queue's own words may name a host: the row says it was not handed over, and the answer says less.
             report($thrown);
 
-            return [500, ['message' => 'The run could not be asked for.']];
+            return [500, ['message' => self::NOT_ASKED]];
         }
 
         // A run that is not stored is a fence's refusal that came between the look and the asking.

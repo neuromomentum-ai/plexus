@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import type { ValueFieldProps } from './fieldProps'
 import { ariaDescribedBy } from './ids'
 import { computed, onMounted, ref } from 'vue'
-import type { Field } from '../../types'
 import { useGrowing } from './grow'
 import { areaClass, borderOf, labelClass, wideButtonClass } from './style'
 import { useRereads } from './rereads'
@@ -15,16 +15,7 @@ import { useUnsent } from './unsent'
  * `refuse`: a sentence for a value that parses but may not be set here, or nothing. `nodeId`, `help` and `changed` are
  * what the wide view says of the field: the node it is of, its help and its changed line.
  */
-const props = defineProps<{
-  field: Field
-  value: unknown
-  id: string
-  describedBy: string
-  nodeId: string
-  help: string | null
-  changed: string | null
-  refuse?: (value: unknown) => string | null
-}>()
+const props = defineProps<ValueFieldProps & { refuse?: (value: unknown) => string | null }>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
 const text = ref(jsonText(props.value))

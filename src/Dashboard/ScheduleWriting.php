@@ -3,12 +3,11 @@
 namespace NeuroMomentum\Plexus\Dashboard;
 
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
-use NeuroMomentum\Plexus\Exceptions\HostRefusedSettings;
-use NeuroMomentum\Plexus\Exceptions\InvalidSettings;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Support\Json;
 
 /**
  * Saves a flow's list of times, and nothing else of the flow: in one transaction that reads the flow's row again for
@@ -62,14 +61,9 @@ final class ScheduleWriting
 
             // PHP's spread replaces `schedules` where it stands and adds it last to settings that held none.
             $row->settings = [...$settings, 'schedules' => $schedules];
-            try {
-                $row->save();
-            } catch (HostRefusedSettings $refused) {
-                // The host's own check refused them: its sentences, told apart from the package's faults.
-                return [422, ['message' => self::APPLICATION, 'problems' => ['application' => $refused->problems()]]];
-            } catch (InvalidSettings $invalid) {
-                // A fault of another key, stored past the check: the model refuses the whole, and nothing is written.
-                return [422, ['message' => self::OTHERS, 'problems' => ['settings' => $invalid->problems()]]];
+            $refused = SettingsRefusals::of(fn () => $row->save(), self::APPLICATION, self::OTHERS);
+            if ($refused !== null) {
+                return $refused;
             }
 
             return [200, ['saved' => true, 'stamp' => TriggerResource::stamp($row->refresh())] + ($warnings === [] ? [] : ['warnings' => (object) $warnings])];
@@ -103,7 +97,7 @@ final class ScheduleWriting
         $warnings = [];
         foreach ($schedules as $index => $entry) {
             $input = is_array($entry) ? ($entry['input'] ?? null) : null;
-            if (in_array($index, $known, true) || ! is_array($input) || ($input !== [] && array_is_list($input))) {
+            if (in_array($index, $known, true) || ! Json::isObject($input)) {
                 continue;
             }
             $problems = $fields === null ? [] : InputFields::misfits($fields, $input);

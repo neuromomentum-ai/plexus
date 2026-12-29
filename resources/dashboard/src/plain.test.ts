@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { capital, clone, compare, given, has, isObject, isStrings, keyMaker, list, newest, patched, plainDigits, queryPage, removedAt, replacedAt, same, sentence, sentences, swapped, typedNumber, uncapital, without, withoutSaid, withoutSaidAt, wrappedStep } from './plain'
+import { capital, clone, compare, given, has, isObject, isStrings, keyMaker, list, newest, patched, phpTrim, plainDigits, queryPage, removedAt, replacedAt, same, sentence, sentences, swapped, typedNumber, uncapital, without, withoutSaid, withoutSaidAt, wrappedStep } from './plain'
+
+describe('phpTrim', () => {
+  // Fails without: phpTrim() leaving one of PHP's six bytes at an end.
+  it("takes space, tab, newline, carriage return, NUL and vertical tab from both ends, as PHP's trim does", () => {
+    expect(phpTrim(' \t\n\r\0\x0Bword\0\x0B\r\n\t ')).toBe('word')
+    expect(phpTrim(' \t\n\r\0\x0B')).toBe('')
+  })
+
+  // Fails without: phpTrim() taking more than PHP's six bytes, a no-break space among them.
+  it('leaves what PHP does not call blank: a non-breaking space, a form feed, an ideographic space, a mark', () => {
+    for (const other of ['\u00A0', '\f', '\u3000', '\uFEFF', '\u2003', '\u200B']) {
+      expect(phpTrim(other), JSON.stringify(other)).toBe(other)
+    }
+
+    expect(phpTrim('\u00a0word\u00a0')).toBe('\u00a0word\u00a0')
+
+    // Which JavaScript's own trim does call blank: the two differ here, and the server's is PHP's.
+    expect('\u00A0\u00A0'.trim()).toBe('')
+    expect(phpTrim('\u00A0\u00A0')).toBe('\u00A0\u00A0')
+  })
+
+  // Fails without: phpTrim() taking blanks from the middle of a text.
+  it('keeps what is inside', () => {
+    expect(phpTrim('  a b\nc  ')).toBe('a b\nc')
+  })
+})
 
 describe('plain helpers', () => {
   // Fails without: capital changing more than the first letter, or giving an empty word a word of its own.

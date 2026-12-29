@@ -3,13 +3,13 @@
 namespace NeuroMomentum\Plexus\Nodes;
 
 use NeuroMomentum\Plexus\Agents\AgentResult;
-use NeuroMomentum\Plexus\Agents\AgentSpec;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Template;
 use NeuroMomentum\Plexus\Exceptions\AgentFailed;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\Json;
 
 /**
  * A model decides what a message is, in a step of its own: one label for each class, in one call, and the
@@ -68,7 +68,7 @@ class ClassifyNode extends Node
             }
 
             $labels = is_array($definition) ? ($definition['labels'] ?? null) : null;
-            if (! is_array($labels) || ($labels !== [] && array_is_list($labels))) {
+            if (! Json::isObject($labels)) {
                 $problems[] = "class \"{$class}\" must have labels: an object of label and meaning";
 
                 continue;
@@ -134,7 +134,7 @@ class ClassifyNode extends Node
     public function gives(array $config): ?array
     {
         $classes = $config['classes'] ?? null;
-        $names = is_array($classes) && ! array_is_list($classes)
+        $names = Json::isObject($classes)
             ? array_map('strval', array_keys(Canonical::inKeyOrder($classes)))
             : [];
         $rows = [];
@@ -159,19 +159,7 @@ class ClassifyNode extends Node
         $prompt = Template::render($config['input'] ?? self::DEFAULT_INPUT, $context);
         $context->given(['prompt' => $prompt, 'messages' => $messages]);
 
-        $spec = new AgentSpec(
-            provider: $config['provider'] ?? null,
-            model: $config['model'] ?? null,
-            instructions: $this->withKnowledge($this->instructions($config, $classes), $config, $context),
-            messages: $messages,
-            prompt: $prompt,
-            schema: self::schema($classes),
-            maxTokens: isset($config['max_tokens']) ? (int) $config['max_tokens'] : null,
-            maxSteps: 1,
-            options: $config['options'] ?? [],
-            timeout: $this->timeout($config, $context),
-            temperature: $this->temperature($config),
-        );
+        $spec = $this->answerSpec($config, $context, $this->instructions($config, $classes), $messages, $prompt, self::schema($classes));
 
         $result = $this->callModel($spec);
 

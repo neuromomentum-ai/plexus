@@ -168,6 +168,24 @@ trait CallsTheModel
         return app(ModelCatalog::class)->sent($stored, is_string($config['model'] ?? null) ? $config['model'] : null, $config['options'] ?? null);
     }
 
+    /** A call that is one step long and answers by a schema, with the knowledge the config names after the instructions. */
+    private function answerSpec(array $config, RunContext $context, string $instructions, array $messages, string $prompt, array $schema): AgentSpec
+    {
+        return new AgentSpec(
+            provider: $config['provider'] ?? null,
+            model: $config['model'] ?? null,
+            instructions: $this->withKnowledge($instructions, $config, $context),
+            messages: $messages,
+            prompt: $prompt,
+            schema: $schema,
+            maxTokens: isset($config['max_tokens']) ? (int) $config['max_tokens'] : null,
+            maxSteps: 1,
+            options: $config['options'] ?? [],
+            timeout: $this->timeout($config, $context),
+            temperature: $this->temperature($config),
+        );
+    }
+
     /** @throws AgentFailed when what the call would send is over the cap, or when the call ended in an error */
     private function callModel(AgentSpec $spec): AgentResult
     {

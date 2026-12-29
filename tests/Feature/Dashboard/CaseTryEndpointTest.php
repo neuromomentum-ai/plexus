@@ -302,4 +302,11 @@ class CaseTryEndpointTest extends TestCase
         $this->tried(['original_id' => null])->assertStatus(422)->assertExactJson(['message' => 'case must be an object.']);
         $this->tried(['case' => $this->answering(), 'original_id' => 7])->assertStatus(422)->assertExactJson(['message' => "original_id must be a case's id, or null."]);
     }
+
+    // Fails without: the flow looked for before the body is read (CasesController)
+    public function test_an_unknown_flow_with_a_body_that_is_not_json_is_a_404(): void
+    {
+        $this->post('/plexus/api/flows/nowhere/cases/try', ['case' => 'x'], ['Accept' => 'application/json'])
+            ->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+    }
 }

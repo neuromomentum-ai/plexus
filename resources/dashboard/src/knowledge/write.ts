@@ -4,9 +4,9 @@ import { readsPlace, type ResourceState } from '../resource'
 import { LINE } from '../limits'
 import { flattenLines } from '../skills/write'
 import type { BaseDetail, WriteAnswer } from '../types'
-import { FILE_REFUSALS, type FileRefusal, MAX_BYTES, phpTrim, storedBytes, storedText } from './files'
+import { FILE_REFUSALS, type FileRefusal, MAX_BYTES, storedBytes, storedText } from './files'
 import { UNKNOWN_BASE } from './library'
-import { has, isObject, sentences, swapped, without } from '../plain'
+import { has, isObject, phpTrim, sentences, swapped, without } from '../plain'
 import { brokenFields, countLine, placeProblems, problemsAlert } from '../writing'
 import { count, figure } from '../format'
 
@@ -58,7 +58,6 @@ export const DOCUMENT = {
   nameHelp: 'The model sees it above the text, as a heading. One line, and no other document of this base may bear it.',
   textLabel: 'Text',
   fill: 'Fill from a file',
-  openWide: 'Open wide',
   textHelp:
     'Sent to the model as it stands here: Markdown is kept as text. "Fill from a file" reads a .txt or .md file from your computer into this box, in place of what it holds; nothing is saved until you save.',
   save: 'Save the document',

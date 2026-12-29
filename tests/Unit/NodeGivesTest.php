@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Tests\Unit;
 
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\InputFields;
+use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Registry;
@@ -243,5 +244,19 @@ class NodeGivesTest extends TestCase
     public function test_a_built_in_type_gives_what_it_puts_out(string $type, array $config, array $expected)
     {
         $this->assertSame($expected, $this->gives($type, $config));
+    }
+
+    // Fails without: ChatTrigger itself saying that it is a chat, which a host's type made from it keeps under its own name.
+    public function test_a_type_made_from_the_chat_trigger_still_gives_the_text(): void
+    {
+        $own = new class extends ChatTrigger
+        {
+            public function type(): string
+            {
+                return 'app.chat';
+            }
+        };
+
+        $this->assertSame(['text', 'order'], array_column($own->gives(['input' => [['name' => 'order', 'type' => 'string']]]) ?? [], 'path'));
     }
 }

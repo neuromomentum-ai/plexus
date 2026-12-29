@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\PageStamp;
 use NeuroMomentum\Plexus\Dashboard\Resources\SettingsResource;
 use NeuroMomentum\Plexus\Dashboard\SettingsWriting;
 use NeuroMomentum\Plexus\Http\ListParameters;
@@ -137,6 +138,6 @@ class SettingsController
     {
         $stamp = $body['stamp'] ?? null;
 
-        return is_string($stamp) && preg_match('/\A[0-9a-f]{64}\z/', $stamp) === 1 ? [] : ['stamp' => [SettingsWriting::STAMP]];
+        return PageStamp::reads($stamp) ? [] : ['stamp' => [SettingsWriting::STAMP]];
     }
 }

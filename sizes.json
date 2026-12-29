@@ -1,0 +1,768 @@
+{
+    "resources/dashboard/src/canvas.ts": {
+        "complexity": [
+            16
+        ]
+    },
+    "resources/dashboard/src/cases/outcome.ts": {
+        "complexity": [
+            25
+        ]
+    },
+    "resources/dashboard/src/cases/page.ts": {
+        "complexity": [
+            29
+        ]
+    },
+    "resources/dashboard/src/cases/words.ts": {
+        "complexity": [
+            20
+        ]
+    },
+    "resources/dashboard/src/components/ConnectNote.vue": {
+        "markers": [
+            1
+        ]
+    },
+    "resources/dashboard/src/components/EditBar.vue": {
+        "lines": [
+            69
+        ]
+    },
+    "resources/dashboard/src/components/GraphCanvas.vue": {
+        "complexity": [
+            22
+        ],
+        "file": [
+            924
+        ]
+    },
+    "resources/dashboard/src/components/NodeForm.vue": {
+        "file": [
+            727
+        ]
+    },
+    "resources/dashboard/src/components/OverrulePlay.vue": {
+        "complexity": [
+            29
+        ],
+        "lines": [
+            84
+        ]
+    },
+    "resources/dashboard/src/components/RunNow.vue": {
+        "complexity": [
+            20
+        ]
+    },
+    "resources/dashboard/src/components/ScheduleForm.vue": {
+        "complexity": [
+            20
+        ],
+        "file": [
+            674
+        ]
+    },
+    "resources/dashboard/src/components/fields/ConditionsField.vue": {
+        "complexity": [
+            19
+        ]
+    },
+    "resources/dashboard/src/components/fields/answer.ts": {
+        "complexity": [
+            25,
+            16
+        ],
+        "lines": [
+            69
+        ]
+    },
+    "resources/dashboard/src/components/fields/duration.ts": {
+        "markers": [
+            1
+        ]
+    },
+    "resources/dashboard/src/components/fields/inputFields.ts": {
+        "complexity": [
+            18
+        ]
+    },
+    "resources/dashboard/src/components/fields/keptText.ts": {
+        "complexity": [
+            20
+        ]
+    },
+    "resources/dashboard/src/components/fields/keyedRows.ts": {
+        "lines": [
+            51
+        ],
+        "params": [
+            6
+        ]
+    },
+    "resources/dashboard/src/components/fields/registered.ts": {
+        "complexity": [
+            18
+        ]
+    },
+    "resources/dashboard/src/components/fields/unsent.ts": {
+        "params": [
+            6
+        ]
+    },
+    "resources/dashboard/src/components/fields/values.ts": {
+        "complexity": [
+            21
+        ],
+        "file": [
+            514
+        ]
+    },
+    "resources/dashboard/src/components/modal.ts": {
+        "lines": [
+            70
+        ]
+    },
+    "resources/dashboard/src/drafts/form.ts": {
+        "lines": [
+            137
+        ]
+    },
+    "resources/dashboard/src/drafts/kept.ts": {
+        "lines": [
+            194
+        ]
+    },
+    "resources/dashboard/src/evaluation.ts": {
+        "complexity": [
+            17
+        ]
+    },
+    "resources/dashboard/src/graph/back.ts": {
+        "params": [
+            6,
+            6
+        ]
+    },
+    "resources/dashboard/src/graph/canvasEdits.ts": {
+        "lines": [
+            446
+        ]
+    },
+    "resources/dashboard/src/graph/check.ts": {
+        "lines": [
+            88
+        ]
+    },
+    "resources/dashboard/src/graph/clipboard.test.ts": {
+        "markers": [
+            1
+        ]
+    },
+    "resources/dashboard/src/graph/clipboard.ts": {
+        "complexity": [
+            24,
+            18
+        ]
+    },
+    "resources/dashboard/src/graph/edit.ts": {
+        "lines": [
+            161
+        ]
+    },
+    "resources/dashboard/src/graph/keys.ts": {
+        "complexity": [
+            25,
+            18
+        ]
+    },
+    "resources/dashboard/src/graph/save.ts": {
+        "lines": [
+            54
+        ]
+    },
+    "resources/dashboard/src/graph/saveVersion.ts": {
+        "complexity": [
+            21
+        ],
+        "lines": [
+            88,
+            55
+        ]
+    },
+    "resources/dashboard/src/keptFocus.ts": {
+        "lines": [
+            70
+        ]
+    },
+    "resources/dashboard/src/knowledge/write.ts": {
+        "complexity": [
+            17
+        ]
+    },
+    "resources/dashboard/src/listener/change.ts": {
+        "lines": [
+            80
+        ]
+    },
+    "resources/dashboard/src/navigation.ts": {
+        "complexity": [
+            18
+        ]
+    },
+    "resources/dashboard/src/output.ts": {
+        "complexity": [
+            23
+        ],
+        "lines": [
+            59
+        ]
+    },
+    "resources/dashboard/src/pages/Canvas.vue": {
+        "complexity": [
+            23,
+            16
+        ],
+        "file": [
+            1423
+        ]
+    },
+    "resources/dashboard/src/pages/Evaluation.vue": {
+        "file": [
+            595
+        ]
+    },
+    "resources/dashboard/src/pages/KnowledgeBaseForm.vue": {
+        "complexity": [
+            16
+        ]
+    },
+    "resources/dashboard/src/pages/KnowledgeDocumentForm.vue": {
+        "complexity": [
+            17
+        ]
+    },
+    "resources/dashboard/src/pages/Run.vue": {
+        "complexity": [
+            16
+        ],
+        "file": [
+            676
+        ]
+    },
+    "resources/dashboard/src/pages/Settings.vue": {
+        "file": [
+            503
+        ]
+    },
+    "resources/dashboard/src/pages/Versions.vue": {
+        "file": [
+            521
+        ]
+    },
+    "resources/dashboard/src/plain.ts": {
+        "markers": [
+            1
+        ]
+    },
+    "resources/dashboard/src/registry.ts": {
+        "complexity": [
+            37
+        ]
+    },
+    "resources/dashboard/src/resource.ts": {
+        "complexity": [
+            25
+        ],
+        "lines": [
+            108,
+            76
+        ]
+    },
+    "resources/dashboard/src/runInputForm.ts": {
+        "complexity": [
+            22
+        ]
+    },
+    "resources/dashboard/src/runNow.ts": {
+        "complexity": [
+            22
+        ]
+    },
+    "resources/dashboard/src/schedules/change.ts": {
+        "lines": [
+            117
+        ]
+    },
+    "resources/dashboard/src/schedules/write.ts": {
+        "complexity": [
+            19
+        ],
+        "depth": [
+            5
+        ]
+    },
+    "resources/dashboard/src/settings/page.ts": {
+        "complexity": [
+            23
+        ]
+    },
+    "resources/dashboard/src/trigger.ts": {
+        "complexity": [
+            22,
+            21
+        ],
+        "lines": [
+            64
+        ],
+        "params": [
+            7,
+            7
+        ]
+    },
+    "resources/dashboard/src/types.ts": {
+        "file": [
+            1195
+        ]
+    },
+    "resources/dashboard/src/values/editor.ts": {
+        "lines": [
+            194
+        ]
+    },
+    "resources/dashboard/src/values/given.ts": {
+        "complexity": [
+            29
+        ]
+    },
+    "resources/dashboard/src/versions/activate.ts": {
+        "lines": [
+            64
+        ]
+    },
+    "resources/dashboard/src/versions/changes.ts": {
+        "complexity": [
+            20
+        ]
+    },
+    "resources/dashboard/src/versions/draft.ts": {
+        "lines": [
+            51
+        ]
+    },
+    "resources/dashboard/src/versions/refresh.ts": {
+        "lines": [
+            70
+        ]
+    },
+    "src/Console/Cases.php": {
+        "complexity": [
+            21
+        ]
+    },
+    "src/Console/Digest.php": {
+        "lines": [
+            54
+        ]
+    },
+    "src/Console/Evaluate.php": {
+        "complexity": [
+            29,
+            24,
+            17
+        ],
+        "lines": [
+            78
+        ]
+    },
+    "src/Console/Prune.php": {
+        "complexity": [
+            26
+        ]
+    },
+    "src/Console/RunFlow.php": {
+        "complexity": [
+            27
+        ],
+        "lines": [
+            51
+        ]
+    },
+    "src/Console/RunSchedules.php": {
+        "complexity": [
+            64
+        ],
+        "lines": [
+            120
+        ],
+        "depth": [
+            5
+        ]
+    },
+    "src/Dashboard/CaseWriting.php": {
+        "complexity": [
+            22
+        ]
+    },
+    "src/Dashboard/Difference.php": {
+        "complexity": [
+            35,
+            16,
+            16
+        ]
+    },
+    "src/Dashboard/FenceWriting.php": {
+        "complexity": [
+            24,
+            16
+        ]
+    },
+    "src/Dashboard/ModelUses.php": {
+        "complexity": [
+            21
+        ]
+    },
+    "src/Dashboard/Resources/CaseChanges.php": {
+        "complexity": [
+            23
+        ]
+    },
+    "src/Dashboard/Resources/EvaluationResource.php": {
+        "complexity": [
+            19
+        ]
+    },
+    "src/Dashboard/Resources/GoOnResource.php": {
+        "complexity": [
+            16
+        ]
+    },
+    "src/Dashboard/Resources/VersionResource.php": {
+        "complexity": [
+            17,
+            17
+        ],
+        "lines": [
+            55
+        ]
+    },
+    "src/Dashboard/Resources/WaitResource.php": {
+        "complexity": [
+            16
+        ]
+    },
+    "src/Dashboard/ScheduleWriting.php": {
+        "complexity": [
+            25,
+            21
+        ]
+    },
+    "src/Dashboard/SettingsWriting.php": {
+        "complexity": [
+            49,
+            47
+        ],
+        "lines": [
+            67
+        ]
+    },
+    "src/Engine/Interpreter.php": {
+        "complexity": [
+            36,
+            26,
+            16
+        ],
+        "lines": [
+            91,
+            75
+        ],
+        "file": [
+            757
+        ]
+    },
+    "src/Engine/ModelSettings.php": {
+        "complexity": [
+            30
+        ]
+    },
+    "src/Evaluation/CaseSet.php": {
+        "complexity": [
+            32,
+            27,
+            18,
+            18
+        ],
+        "file": [
+            529
+        ]
+    },
+    "src/Evaluation/EvaluationJudge.php": {
+        "complexity": [
+            17
+        ]
+    },
+    "src/Evaluation/Evaluator.php": {
+        "complexity": [
+            26
+        ]
+    },
+    "src/Evaluation/Gate.php": {
+        "complexity": [
+            16
+        ]
+    },
+    "src/Fences/Settings.php": {
+        "complexity": [
+            24,
+            19
+        ]
+    },
+    "src/Graph/FieldChecks.php": {
+        "complexity": [
+            16
+        ]
+    },
+    "src/Graph/Graph.php": {
+        "complexity": [
+            95,
+            17
+        ],
+        "lines": [
+            165
+        ]
+    },
+    "src/Graph/InputFields.php": {
+        "complexity": [
+            43,
+            36,
+            23,
+            23
+        ],
+        "lines": [
+            58
+        ]
+    },
+    "src/Graph/Pieces.php": {
+        "complexity": [
+            25,
+            17,
+            16
+        ]
+    },
+    "src/Http/Controllers/FlowsController.php": {
+        "complexity": [
+            18
+        ],
+        "lines": [
+            51
+        ]
+    },
+    "src/Http/Controllers/HookController.php": {
+        "complexity": [
+            26
+        ],
+        "lines": [
+            68
+        ]
+    },
+    "src/Http/Controllers/RunsController.php": {
+        "complexity": [
+            23
+        ],
+        "lines": [
+            65
+        ]
+    },
+    "src/Http/Controllers/SkillsController.php": {
+        "complexity": [
+            19
+        ]
+    },
+    "src/Http/Controllers/VersionsController.php": {
+        "complexity": [
+            20
+        ]
+    },
+    "src/Http/Controllers/WaitsController.php": {
+        "complexity": [
+            19
+        ]
+    },
+    "src/Knowledge/KnowledgeLibrary.php": {
+        "complexity": [
+            23,
+            16
+        ],
+        "file": [
+            566
+        ]
+    },
+    "src/Models/Flow.php": {
+        "complexity": [
+            34
+        ],
+        "lines": [
+            76
+        ]
+    },
+    "src/Models/Version.php": {
+        "complexity": [
+            20,
+            18,
+            17,
+            16,
+            16
+        ],
+        "file": [
+            818
+        ]
+    },
+    "src/Nodes/AgentNode.php": {
+        "complexity": [
+            24,
+            24,
+            23
+        ],
+        "lines": [
+            68
+        ]
+    },
+    "src/Nodes/ClassifyNode.php": {
+        "complexity": [
+            32
+        ]
+    },
+    "src/Nodes/ConditionNode.php": {
+        "complexity": [
+            18
+        ]
+    },
+    "src/Nodes/Fields.php": {
+        "complexity": [
+            40,
+            26
+        ],
+        "lines": [
+            53
+        ]
+    },
+    "src/Nodes/OutputNode.php": {
+        "complexity": [
+            21
+        ]
+    },
+    "src/Plexus.php": {
+        "complexity": [
+            21
+        ]
+    },
+    "src/PlexusServiceProvider.php": {
+        "lines": [
+            57
+        ]
+    },
+    "src/Portable.php": {
+        "complexity": [
+            71,
+            70,
+            28
+        ],
+        "lines": [
+            127,
+            82,
+            72,
+            52
+        ],
+        "file": [
+            545
+        ]
+    },
+    "src/Queued/CronWords.php": {
+        "complexity": [
+            17
+        ]
+    },
+    "src/Queued/HaltedRuns.php": {
+        "complexity": [
+            24,
+            20,
+            17
+        ]
+    },
+    "src/Queued/QueuedRuns.php": {
+        "complexity": [
+            18
+        ]
+    },
+    "src/Queued/WaitingRuns.php": {
+        "complexity": [
+            20,
+            18
+        ],
+        "lines": [
+            55,
+            54
+        ]
+    },
+    "src/Registry.php": {
+        "complexity": [
+            16
+        ]
+    },
+    "src/Skills/Library.php": {
+        "complexity": [
+            23
+        ],
+        "lines": [
+            54
+        ]
+    },
+    "src/Support/Json.php": {
+        "complexity": [
+            18
+        ]
+    },
+    "src/Support/Lock.php": {
+        "complexity": [
+            18
+        ],
+        "depth": [
+            5
+        ]
+    },
+    "src/Support/ThreadRecord.php": {
+        "complexity": [
+            16
+        ]
+    },
+    "src/Tools/ReadFeed.php": {
+        "complexity": [
+            18
+        ]
+    },
+    "src/Triggers/Conditions.php": {
+        "complexity": [
+            27
+        ]
+    },
+    "src/Triggers/Trigger.php": {
+        "complexity": [
+            19
+        ]
+    },
+    "src/VersionCopies.php": {
+        "complexity": [
+            22
+        ]
+    },
+    "src/Versions/Pins.php": {
+        "complexity": [
+            19
+        ]
+    },
+    "src/Versions/Reach.php": {
+        "complexity": [
+            18
+        ]
+    }
+}

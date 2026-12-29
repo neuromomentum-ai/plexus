@@ -288,6 +288,16 @@ class GraphResourceTest extends TestCase
         $this->assertSame($empty, $this->of(['nodes' => ['a' => 1], 'edges' => ['b' => 2]]));
     }
 
+    // Fails without: GraphResource leaving a bad entry out of the edges and keeping a repeated one
+    public function test_a_bad_edge_is_left_out_and_a_repeated_one_is_given_twice(): void
+    {
+        $edge = ['from' => 'a', 'port' => 'out', 'to' => 'b'];
+
+        $graph = $this->of(['nodes' => [], 'edges' => [$edge, 'x', ['from' => 'a', 'port' => 'out'], $edge]]);
+
+        $this->assertSame([$edge, $edge], $graph['edges']);
+    }
+
     public function test_a_node_that_is_not_an_array_or_has_no_string_id_is_skipped(): void
     {
         $graph = $this->of(['nodes' => ['x', 5, null, ['type' => 'output'], ['id' => 7, 'type' => 'output'], ['id' => ['a'], 'type' => 'output'], ['id' => 'ok', 'type' => 'output']], 'edges' => []]);

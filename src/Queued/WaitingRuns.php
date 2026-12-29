@@ -17,14 +17,15 @@ use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Jobs\ResumeRun;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Wait;
-use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Runs\HaltPlace;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\WaitAnswer;
 use NeuroMomentum\Plexus\Runs\WaitKind;
-use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\Reporting;
 use NeuroMomentum\Plexus\Triggers\Firings;
 
@@ -130,13 +131,15 @@ class WaitingRuns
                 ? Wait::query()->whereKey($wait->getKey())->whereIn('answer', WaitAnswer::GOES_ON)->whereNull('resumed_at')->lockForUpdate()->value('id') !== null
                 : Wait::query()->whereKey($wait->getKey())->whereNull('answer')
                     ->update(['answer' => WaitAnswer::STOPPED, 'note' => $note, 'answered_by' => $name, 'answered_at' => now()]) === 1;
-            $closed = $held && $run->close(['status' => RunStatus::FAILED, 'failure' => RunFailure::STOPPED, 'error' => $sentence, 'finished_at' => now()], RunStatus::WAITING);
+            $closed = $held && $run->close(Run::failedEnding(RunFailure::STOPPED, $sentence), RunStatus::WAITING);
 
             if ($closed) {
                 // The step first: it reads its time from the snapshot the wait still holds. Not quietly: a step that
                 // cannot be closed undoes the whole stop, so a failed run never holds an open step.
                 $interpreter = app(Interpreter::class);
                 $interpreter->closeWaitingStep($wait, $sentence, RunFailure::STOPPED, quietly: false);
+                // Before the clearing, which takes the snapshot from the row and masks what it showed.
+                $interpreter->keep($run, $this->stoppedState($run, $wait));
                 $interpreter->clearSnapshot($wait);
             }
         } catch (\Throwable $error) {
@@ -168,8 +171,8 @@ class WaitingRuns
             } catch (\InvalidArgumentException|WaitAnswered) {
                 // It has ended, or it is being played and ends by itself, or it was answered since it was read and goes on.
             } catch (\Throwable $error) {
-                // A level still raised: the savepoint was gone, since the database had ended the caller's transaction itself.
-                if ($connection->transactionLevel() !== $level) {
+                // The caller's transaction is gone: its commit must not pass in silence.
+                if (OpenTransactions::endedByTheDatabase($connection, $level)) {
                     throw $error;
                 }
                 Reporting::quietly($error);
@@ -177,6 +180,25 @@ class WaitingRuns
         }
 
         return $run;
+    }
+
+    /**
+     * What a stopped run keeps to be put back to wait: the wait as stop() read it, its snapshot whole, and for a
+     * person the seconds its limit was.
+     *
+     * @return array<string, mixed>
+     */
+    private function stoppedState(Run $run, Wait $wait): array
+    {
+        $where = ['node_id' => $wait->node_id, 'from_step' => $wait->step, 'after_step' => $wait->step];
+        if (! is_array($wait->context)) {
+            return ['place' => HaltPlace::NONE] + $where;
+        }
+        $since = $wait->kind === WaitKind::PERSON ? $run->steps()->where('sequence', $wait->step)->value('started_at') : null;
+
+        return ['place' => HaltPlace::WAIT, 'wait_id' => $wait->getKey(), 'shown' => $wait->shown] + $where + [
+            'limit_seconds' => $since === null || $wait->due_at === null ? null : min(Halt::LONGEST_LIMIT, max(0, (int) $since->diffInSeconds($wait->due_at))),
+        ] + $wait->context;
     }
 
     /**
@@ -203,17 +225,46 @@ class WaitingRuns
     {
         try {
             $wait = Wait::waitingFor($ended);
-            if ($wait === null || ! $this->close($wait, WaitAnswer::ENDED, now())) {
-                return false;
-            }
-            $this->send($wait);
 
-            return true;
+            return $wait !== null && $this->closeAndSend($wait, WaitAnswer::ENDED);
         } catch (\Throwable $error) {
             Reporting::quietly($error);
 
             return false;
         }
+    }
+
+    /**
+     * Closes and hands over at once a wait just made that has nothing to wait for: its time has passed, or the run it
+     * waits for has ended. A fault is reported: the sweep does what is left.
+     *
+     * @internal for a run put back to wait.
+     */
+    public function closeIfOver(Wait $wait): void
+    {
+        try {
+            $over = match ($wait->kind) {
+                WaitKind::TIME => $wait->due_at->lte(now()),
+                WaitKind::RUN => $this->whoseRunEnded(new Collection([$wait]))->isNotEmpty(),
+                default => false,
+            };
+            if ($over) {
+                $this->closeAndSend($wait, self::answerOnceOver($wait));
+            }
+        } catch (\Throwable $error) {
+            Reporting::quietly($error);
+        }
+    }
+
+    /** close() and then send(): true when this write closed the wait. */
+    private function closeAndSend(Wait $wait, string $answer): bool
+    {
+        if (! $this->close($wait, $answer, now())) {
+            return false;
+        }
+        $this->send($wait);
+
+        return true;
     }
 
     /**
@@ -227,19 +278,15 @@ class WaitingRuns
             return false;
         }
 
-        $flow = Flow::query()->find($wait->flow_id);
-        $seconds = $flow === null ? Config::timeLimit() : QueuedRuns::seconds($flow);
+        $timeout = QueuedRuns::timeout(Flow::query()->find($wait->flow_id));
 
         Wait::query()->whereKey($wait->getKey())->update(['dispatched_at' => now()]);
 
-        DB::connection($wait->getConnectionName())->afterCommit(function () use ($wait, $seconds) {
+        DB::connection($wait->getConnectionName())->afterCommit(function () use ($wait, $timeout) {
             try {
                 // The job carries beforeCommit(): this is already after the commit, and a queue that waits for one
                 // would push it outside this catch.
-                $job = (new ResumeRun($wait->getKey(), $seconds + QueuedRuns::SLACK_SECONDS))
-                    ->onConnection(PlexusConfig::queueConnection())
-                    ->onQueue(Config::queue())
-                    ->beforeCommit();
+                $job = QueuedRuns::onItsQueue(new ResumeRun($wait->getKey(), $timeout))->beforeCommit();
                 app(Dispatcher::class)->dispatch($job);
             } catch (\Throwable $error) {
                 Reporting::quietly($error);
@@ -309,12 +356,7 @@ class WaitingRuns
         foreach ($due as $wait) {
             // A wait closed and not handed over is handed over by a later tick, as an answer no job took.
             try {
-                $answer = match ($wait->kind) {
-                    WaitKind::PERSON => WaitAnswer::NONE,
-                    WaitKind::RUN => WaitAnswer::ENDED,
-                    default => WaitAnswer::PASSED,
-                };
-                if (! $this->close($wait, $answer, $now)) {
+                if (! $this->close($wait, self::answerOnceOver($wait), $now)) {
                     continue;
                 }
                 $counts['closed']++;
@@ -342,14 +384,24 @@ class WaitingRuns
             return $waits;
         }
 
-        $awaited = Wait::query()->whereKey($waits->modelKeys())->get(['id', 'kind', 'shown'])
+        // Both from the writer: a wait or a run a replica does not hold yet is not one that is gone.
+        $awaited = Wait::query()->useWritePdo()->whereKey($waits->modelKeys())->get(['id', 'kind', 'shown'])
             ->mapWithKeys(fn (Wait $wait) => [$wait->getKey() => $wait->awaited()]);
-        // From the writer: a run a replica does not hold yet is not one that is gone.
         $going = Run::query()->useWritePdo()->whereIn('id', $awaited->filter()->values()->all())->get(['id', 'status'])
-            ->reject(fn (Run $run) => in_array($run->status, FlowTrigger::ENDINGS, true))
+            ->filter(fn (Run $run) => in_array($run->status, RunStatus::UNDER_WAY, true))
             ->modelKeys();
 
         return $waits->reject(fn (Wait $wait) => in_array($awaited->get($wait->getKey()), $going, true));
+    }
+
+    /** The answer nobody gave that closes a wait that is over, by its kind. */
+    private static function answerOnceOver(Wait $wait): string
+    {
+        return match ($wait->kind) {
+            WaitKind::PERSON => WaitAnswer::NONE,
+            WaitKind::RUN => WaitAnswer::ENDED,
+            default => WaitAnswer::PASSED,
+        };
     }
 
     /** Closes a wait with an answer nobody gave, only while it is open: true when this write closed it. */
@@ -368,8 +420,12 @@ class WaitingRuns
         return Wait::query()->useWritePdo()->sharedLock()->findOrFail($wait->getKey());
     }
 
-    /** A name as one is credited (Actor::named()), or a refusal for a name of blanks alone. */
-    private static function named(string $by): string
+    /**
+     * A name as one is credited (Actor::named()), or a refusal for a name of blanks alone.
+     *
+     * @internal for the package's own actions on a run.
+     */
+    public static function named(string $by): string
     {
         return Actor::named($by) ?? throw new \InvalidArgumentException(Wait::NAMELESS);
     }
@@ -411,14 +467,14 @@ class WaitingRuns
 
         $refusal = app(Fences::class)->again($flow, $version);
         if ($refusal !== null) {
-            $this->fail($row, $waitRow, ['status' => RunStatus::FAILED, 'failure' => $refusal->reason, 'error' => self::refusedSentence($refusal), 'finished_at' => now()]);
+            // Nothing was played since the wait: the snapshot's costs and time are those of the ending.
+            $state = (Interpreter::answerState($waitRow) ?? ['place' => HaltPlace::NONE]) + ['after_step' => $waitRow->step];
+            $this->fail($row, $waitRow, Run::failedEnding($refusal->reason, self::refusedSentence($refusal)), $state);
 
             return;
         }
 
-        // The flow's limit as it reads now, and never more than the job itself may live.
-        $deadline = microtime(true) + min(QueuedRuns::seconds($flow), $timeout - QueuedRuns::SLACK_SECONDS);
-        if (app(Interpreter::class)->resume($row, $waitRow, $deadline, $flow->setting('budget') !== null)) {
+        if (app(Interpreter::class)->resume($row, $waitRow, QueuedRuns::deadline($flow, $timeout), $flow->setting('budget') !== null)) {
             app(Breaker::class)->report($flow, $row);
             $this->ended($row);
         }
@@ -426,7 +482,8 @@ class WaitingRuns
 
     /**
      * Closes as abandoned the run a resume job the queue gave up had taken on: only while that wait is still the run's
-     * latest and the run is running, so a late job of an earlier round leaves the round that plays alone.
+     * latest, the run is running and it has not ended since, so a late job of an earlier round leaves the round that
+     * plays alone.
      */
     public function abandon(int $wait): void
     {
@@ -435,7 +492,12 @@ class WaitingRuns
             return;
         }
 
-        if (Wait::query()->useWritePdo()->where('run_id', $row->run_id)->where('id', '>', $row->getKey())->exists()) {
+        if (Wait::madeAfter($row->run_id, $row->getKey())) {
+            return;
+        }
+
+        // An ending kept at or after the wait's step: the run has ended since, and what plays it now is a going on.
+        if (Halt::migrated() && Halt::query()->useWritePdo()->where('run_id', $row->run_id)->where('after_step', '>=', $row->step)->exists()) {
             return;
         }
 
@@ -447,8 +509,10 @@ class WaitingRuns
 
     /**
      * What a run says that the fences refused as it went on: the flow's words for the refusal, or which fence it was.
+     *
+     * @internal for the package's own takings on of a run.
      */
-    private static function refusedSentence(Refusal $refusal): string
+    public static function refusedSentence(Refusal $refusal): string
     {
         return $refusal->text !== '' ? $refusal->text : "The fences refused the run as it went on ({$refusal->reason}).";
     }
@@ -464,8 +528,12 @@ class WaitingRuns
 
         $connection->beginTransaction();
         try {
-            $claimed = Wait::query()->whereKey($wait)->whereIn('answer', WaitAnswer::GOES_ON)->whereNull('resumed_at')->update(['resumed_at' => $now]) === 1
-                && Run::query()->whereKey($run)->where('status', RunStatus::WAITING)->update(['status' => RunStatus::RUNNING, 'resumed_at' => $now]) === 1;
+            // A stop keeps an answer no job had taken, whose job may still come once the run waits again, at a later
+            // wait. That is asked in a statement of its own: one that waited for a row keeps the older view of others.
+            $claimed = Wait::query()->whereKey($wait)->whereIn('answer', WaitAnswer::GOES_ON)->whereNull('resumed_at')
+                ->update(['resumed_at' => $now]) === 1
+                && Run::query()->whereKey($run)->where('status', RunStatus::WAITING)->update(['status' => RunStatus::RUNNING, 'resumed_at' => $now]) === 1
+                && ! Wait::madeAfter($run, $wait);
         } catch (\Throwable $error) {
             $connection->rollBack();
             Reporting::quietly($error);
@@ -479,12 +547,16 @@ class WaitingRuns
 
     /**
      * Writes a failed ending over the run this job took on, and when it was written closes its waiting step, clears the
-     * wait's snapshot and raises the event. A snapshot that cannot be cleared is reported: the run has ended.
+     * wait's snapshot and raises the event. A snapshot that cannot be cleared is reported: the run has ended. $state,
+     * where the run can go on, is kept with the ending.
+     *
+     * @param  array<string, mixed>|null  $state
      */
-    private function fail(Run $run, Wait $wait, array $ending): void
+    private function fail(Run $run, Wait $wait, array $ending, #[\SensitiveParameter] ?array $state = null): void
     {
-        if ($run->close($ending, RunStatus::RUNNING)) {
-            $interpreter = app(Interpreter::class);
+        $interpreter = app(Interpreter::class);
+        $close = fn (): bool => $run->close($ending, RunStatus::RUNNING);
+        if ($state === null ? $close() : $interpreter->endKeeping($run, $close, $state)) {
             $interpreter->closeWaitingStep($wait, $run->error, $run->failure);
             try {
                 $interpreter->clearSnapshot($wait);
@@ -499,8 +571,10 @@ class WaitingRuns
      * Tells the triggers, then raises the event and wakes the run that waits for this one, once the writes that ended the
      * run have committed; with $reporting, a listener that throws is reported and the call that ended the run answers it
      * as ended.
+     *
+     * @internal for the package's own endings of a run.
      */
-    private function ended(Run $run, bool $reporting = false): void
+    public function ended(Run $run, bool $reporting = false): void
     {
         // Outside the closure: whether triggers are heard is asked now, and the firing waits for the commit itself.
         app(Firings::class)->ofRun($run);

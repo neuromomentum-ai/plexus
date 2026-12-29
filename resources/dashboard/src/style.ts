@@ -70,6 +70,20 @@ export const accentButton38Class = 'h-[38px] cursor-pointer rounded-lg border bo
 export const accentButton40Class = 'h-10 cursor-pointer rounded-lg border border-solid border-accent bg-accent px-4 font-semibold text-surface'
 /** A link drawn as the accent button, 36 px high. */
 export const accentLinkClass = 'flex h-9 flex-none items-center rounded-lg border border-solid border-accent bg-accent px-3.5 font-semibold text-surface no-underline'
+/** The shape of a chip that says where a model or a setting comes from; its colours come with each use. */
+export const chipClass = 'inline-flex h-[22px] items-center whitespace-nowrap rounded-full px-2 text-[12px] font-medium'
+/** The chip of what the config says. */
+export const configChipClass = `${chipClass} bg-badge text-muted`
+/** The chip of what is set here on the Settings page. */
+export const hereChipClass = `${chipClass} bg-fail-tint text-fail-ink`
+/** The chip of the default model. */
+export const defaultChipClass = `${chipClass} bg-ink text-surface`
+
+/** A button of the Settings page, 32 px high and 36 px under 1024 px. */
+export const settingsButtonClass = 'box-border h-8 cursor-pointer whitespace-nowrap rounded-lg border border-solid border-line-strong bg-surface px-3 font-semibold text-ink max-lg:h-9'
+/** The Settings page's button back to the config's value, which wraps because that value may be long (the digest's addresses). */
+export const backButtonClass = 'box-border min-h-8 max-w-full cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 py-1 text-left font-semibold text-ink [overflow-wrap:anywhere] max-lg:min-h-9'
+
 const strokeIcon = 'fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]'
 /** A stroke icon on its own. */
 export const iconClass = `flex-none ${strokeIcon}`
@@ -79,6 +93,8 @@ export const lineIconClass = `mt-0.5 flex-none ${strokeIcon}`
 export const lineIconLowClass = `mt-[3px] flex-none ${strokeIcon}`
 /** A button that reads as a link. */
 export const linkButtonClass = 'cursor-pointer border-0 bg-transparent p-0 text-ink underline'
+/** The same in medium weight, among other words. */
+export const textButtonClass = 'cursor-pointer border-0 bg-transparent p-0 font-medium text-ink underline'
 /** The action at the foot of a form, 38 px high; the colours come with each use. */
 export const actionClass = 'box-border flex h-[38px] cursor-pointer items-center justify-center rounded-lg border border-solid px-3.5 font-semibold max-sm:w-full'
 

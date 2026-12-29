@@ -14,6 +14,7 @@ use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Engine\Usage;
+use NeuroMomentum\Plexus\Exceptions\AgentFailed;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Jobs\ResumeRun;
@@ -21,14 +22,20 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
+use NeuroMomentum\Plexus\Tests\Support\EndedRuns;
 use NeuroMomentum\Plexus\Tests\Support\WaitingNode;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class BreakerTest extends TestCase
 {
+    use EndedRuns;
     use RefreshDatabase;
+
+    private const BREAKER = ['breaker' => ['failures' => 5, 'window_minutes' => 5, 'rest_minutes' => 10]];
 
     private FakeCaller $caller;
 
@@ -242,6 +249,98 @@ class BreakerTest extends TestCase
         $this->assertSame('provider', $run->failure);
         $this->assertSame(1, Run::count());
         Exceptions::assertReported(fn (\RuntimeException $error) => $error->getMessage() === 'The cache is down.');
+    }
+
+    /** How many failures the breaker holds for the run's flow. */
+    private function counted(Run $run): int
+    {
+        return count(Cache::get('plexus:breaker:'.$run->flow_id)['failures'] ?? []);
+    }
+
+    // Fails without: Breaker::providerFailed() leaving out the steps up to the last going on
+    public function test_a_failure_before_a_going_on_is_not_counted_at_the_next_ending(): void
+    {
+        config(['plexus.queue.connection' => 'database']);
+        $registry = $this->app->make(Registry::class);
+        $registry->node(new ClosureNode('does-summarize', fn () => throw new AgentFailed('no')));
+        $failed = false;
+        $registry->node(new ClosureNode('does-send', function () use (&$failed) {
+            if (! $failed) {
+                $failed = true;
+                throw new \RuntimeException('no');
+            }
+
+            return new Outcome('out', []);
+        }));
+        $version = $this->activated('handled', [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'summarize', 'type' => 'does-summarize', 'config' => ['on_failure' => 'error']],
+            ['id' => 'send', 'type' => 'does-send'],
+        ], [
+            ['from' => 'start', 'port' => 'out', 'to' => 'summarize'],
+            ['from' => 'summarize', 'port' => 'out', 'to' => 'send'],
+            ['from' => 'summarize', 'port' => 'error', 'to' => 'send'],
+        ]);
+        $version->flow->update(['settings' => self::BREAKER]);
+        $run = $this->play($version->fresh());
+
+        $this->work($this->sentOn($run));
+
+        $this->assertSame('done', $run->fresh()->status);
+        $this->assertSame(0, $this->counted($run));
+    }
+
+    // Fails without: the same, of the last step of a run that a limit ends before it plays another
+    public function test_a_limit_met_on_going_on_does_not_count_the_old_failure(): void
+    {
+        config(['plexus.queue.connection' => 'database']);
+        $version = $this->flow(['send' => fn () => throw new AgentFailed('no')]);
+        $version->flow->update(['settings' => self::BREAKER]);
+        $run = $this->play($version->fresh());
+        $job = $this->sentOn($run);
+        config(['plexus.max_steps' => 2]);
+
+        $this->work($job);
+
+        $this->assertSame('limit', $run->fresh()->failure);
+        $this->assertSame(0, $this->counted($run));
+    }
+
+    // Fails without: the steps after the last going on still asked about, so the second failure is counted
+    public function test_a_provider_that_fails_again_after_a_going_on_is_counted_again(): void
+    {
+        config(['plexus.queue.connection' => 'database']);
+        $registry = $this->app->make(Registry::class);
+        $registry->node(new ClosureNode('does-summarize', fn () => throw new AgentFailed('no')));
+        $checks = 0;
+        $registry->node(new ClosureNode('does-check', function () use (&$checks) {
+            return match (++$checks) {
+                1 => throw new \RuntimeException('no'),
+                2 => new Outcome('again', []),
+                default => new Outcome('done', []),
+            };
+        }, ['again', 'done'], ['again']));
+        $registry->node(new ClosureNode('does-send', fn () => new Outcome('out', [])));
+        $version = $this->activated('again', [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'summarize', 'type' => 'does-summarize', 'config' => ['on_failure' => 'error']],
+            ['id' => 'check', 'type' => 'does-check'],
+            ['id' => 'send', 'type' => 'does-send'],
+        ], [
+            ['from' => 'start', 'port' => 'out', 'to' => 'summarize'],
+            ['from' => 'summarize', 'port' => 'out', 'to' => 'check'],
+            ['from' => 'summarize', 'port' => 'error', 'to' => 'check'],
+            ['from' => 'check', 'port' => 'again', 'to' => 'summarize'],
+            ['from' => 'check', 'port' => 'done', 'to' => 'send'],
+        ]);
+        $version->flow->update(['settings' => self::BREAKER]);
+        $run = $this->play($version->fresh());
+        $this->app->make(Breaker::class)->report($run->flow, $run);
+
+        $this->work($this->sentOn($run));
+
+        $this->assertSame('done', $run->fresh()->status);
+        $this->assertSame(2, $this->counted($run));
     }
 
     private function providerFailure(): Run

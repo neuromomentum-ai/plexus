@@ -16,6 +16,8 @@ use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\ExactMatch;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 use NeuroMomentum\Plexus\Triggers\Listeners;
 use NeuroMomentum\Plexus\Triggers\Mode;
@@ -103,7 +105,7 @@ class Flow extends Model
                 return;
             }
             if ($flow->settings !== null) {
-                $problems = is_array($flow->settings) && ($flow->settings === [] || ! array_is_list($flow->settings))
+                $problems = Json::isObject($flow->settings)
                     ? Settings::problems($flow->settings)
                     : ['settings must be an object'];
                 if ($problems !== []) {
@@ -261,13 +263,10 @@ class Flow extends Model
         return $canonical($decoded($a)) !== $canonical($decoded($b));
     }
 
-    /**
-     * The flow of exactly this slug, or null. A collation that ignores case, accents or trailing blanks (MySQL's and
-     * MariaDB's do) would find support by SUPPORT: the database narrows, and the slug as stored decides, on every driver.
-     */
+    /** The flow of exactly this slug, or null, on every driver ({@see ExactMatch}): SUPPORT does not find support. */
     public static function bySlug(string $slug): ?self
     {
-        return static::query()->where('slug', $slug)->get()->first(fn (self $flow) => $flow->slug === $slug);
+        return ExactMatch::first(static::query(), 'slug', $slug);
     }
 
     /** A setting by dot path ("budget.day"), or the default when the flow does not set it. */

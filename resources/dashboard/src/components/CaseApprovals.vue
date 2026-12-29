@@ -1,29 +1,23 @@
 <script setup lang="ts">
 import { APPROVALS, type AnswerRow, type ApprovalsForm } from '../cases/approvals'
+import type { CasePartEmits, CasePartProps } from '../cases/partProps'
 import CaseByNode from './CaseByNode.vue'
 import FieldFaults from './FieldFaults.vue'
 import { borderOf } from './fields/style'
-import { faultAria } from './fields/ids'
 import { boxedAreaClass, formLabelClass, inputClass } from '../style'
 
 /** What the person answers at each approval node, in a case's form: a choice and a note for each answer. */
-const props = defineProps<{
-  form: ApprovalsForm
-  faults: Record<string, string[]>
-  idOf: (path: string) => string
-}>()
+const props = defineProps<CasePartProps<ApprovalsForm>>()
 
-const emit = defineEmits<{ typed: [path: string]; moved: [prefix: string] }>()
+const emit = defineEmits<CasePartEmits>()
 
-const errorsOf = (path: string): string[] => props.faults[path] ?? []
-const { errorId, invalid, described } = faultAria((path) => props.idOf(path), errorsOf)
 const answerId = (path: string) => `${props.idOf(path)}-answer`
 const made = (): AnswerRow => ({ answer: 'yes', note: '', read: null })
 </script>
 
 <template>
   <CaseByNode
-    v-slot="{ row, path }"
+    v-slot="{ row, path, errors, errorId, invalid, described }"
     part="approvals"
     :nodes="form.nodes"
     :words="{ ...APPROVALS, intro: APPROVALS.intro(form.nodes) }"
@@ -48,12 +42,12 @@ const made = (): AnswerRow => ({ answer: 'yes', note: '', read: null })
           :id="idOf(path)"
           v-model="row.note"
           rows="2"
-          :aria-invalid="invalid(path)"
-          :aria-describedby="described(path)"
-          :class="[boxedAreaClass, borderOf(errorsOf(path).length > 0)]"
+          :aria-invalid="invalid"
+          :aria-describedby="described"
+          :class="[boxedAreaClass, borderOf(errors.length > 0)]"
           @input="emit('typed', path)"
         ></textarea>
-        <FieldFaults :id="errorId(path)" :lines="errorsOf(path)" />
+        <FieldFaults :id="errorId" :lines="errors" />
       </div>
     </div>
   </CaseByNode>

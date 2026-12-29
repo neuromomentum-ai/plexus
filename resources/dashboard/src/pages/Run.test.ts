@@ -3,10 +3,11 @@ import { h, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { sevenRuns } from '../chain/fixture'
 import { mountsApps, setVisible } from '../testing'
-import type { RunAnswer, RunChain, RunStep } from '../types'
+import { ApiError, UnreadAnswer } from '../api'
+import type { GoOnDetail, RunAnswer, RunChain, RunStep } from '../types'
 import Run from './Run.vue'
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
 /** The `failed` ids the map was handed at each drawing of the page. */
 const marked = vi.hoisted(() => [] as string[][])
@@ -26,7 +27,7 @@ vi.mock('../components/GraphMap.vue', async () => {
   }
 })
 
-vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get }))
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, post }))
 
 const { mount } = mountsApps()
 
@@ -49,8 +50,8 @@ const settled = () => vi.advanceTimersByTimeAsync(0)
 const tenSeconds = () => vi.advanceTimersByTimeAsync(10_000)
 const reads = (of = 5122) => get.mock.calls.filter(([path]) => path === `runs/${of}`).length
 
-async function opened(chain?: RunChain | null, over: Partial<RunAnswer['run']> = {}): Promise<void> {
-  answer = answerOf(chain, over)
+async function opened(chain?: RunChain | null, over: Partial<RunAnswer['run']> = {}, can?: RunAnswer['can']): Promise<void> {
+  answer = { ...answerOf(chain, over), ...(can === undefined ? {} : { can }) }
   // The graph's version is never answered: its drawing is not looked at here.
   get.mockImplementation((path: string) => (path === `runs/${answer.run.id}` ? Promise.resolve(JSON.parse(JSON.stringify(answer))) : new Promise(() => {})))
   const routes = [['/', 'home'], ['/runs', 'runs'], ['/runs/:id', 'run'], ['/flows/:slug/versions', 'versions'], ['/flows/:slug/versions/:number', 'canvas']]
@@ -62,6 +63,7 @@ async function opened(chain?: RunChain | null, over: Partial<RunAnswer['run']> =
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-13T14:20:00Z') })
   get.mockReset()
+  post.mockReset()
   id.value = '5122'
 })
 
@@ -304,5 +306,314 @@ describe('a run in which a step failed, on its page', () => {
     await opened(null, { steps: handled })
 
     expect(marked.at(-1)).toEqual(['summarize'])
+  })
+})
+
+describe('Go on, on the page of a run that failed', () => {
+  const sentence = 'Go on plays this run on from the step summarize, with version 2.'
+  const reading = 'No answer came. Reading the run again…'
+  const notGone = 'No answer came, and the run read again has not gone on. Try it again.'
+  const unread = 'No answer came: the run may have gone on. Reload the page to see it.'
+  const offer = (over: Partial<GoOnDetail> = {}): GoOnDetail => ({
+    can: true, stopped: false, place: 'step', failed_step: true, reason: null, sentence: null, step: 'summarize', not_again: [], next: null, ...over,
+  })
+  const failed = { status: 'failed', failure: 'provider', error: 'The provider answered 529.', go_on: offer(), halts: [] }
+  const halt = { failure: 'provider', halted_at: '2026-12-13T12:31:00Z', went_on_at: '2026-12-13T14:05:00Z', after_step: 3 }
+  const queued = { status: 'queued', failure: null, error: null, finished_at: null, duration_ms: null, go_on: null, halts: [halt] }
+
+  const button = () => [...root.querySelectorAll('button')].find((one) => one.textContent!.trim() === 'Go on')
+  const held = () => button()!.getAttribute('aria-disabled') === 'true'
+  const alert = () => root.querySelector('[role="alert"]')?.textContent!.trim() ?? null
+  const described = () => root.querySelector(`#${button()!.getAttribute('aria-describedby')}`)!.textContent!.trim()
+
+  async function press(): Promise<void> {
+    button()!.focus()
+    button()!.click()
+    await settled()
+  }
+
+  /** A press that gets no answer, with the reading after it held until the returned function is given the run read. */
+  async function lostPress(error: unknown = new TypeError('Failed to fetch'), chain: RunChain | null = null): Promise<(read: RunAnswer | Error) => Promise<void>> {
+    await opened(chain, failed)
+    let answered: (read: RunAnswer | Error) => void = () => {}
+    get.mockImplementation(() => new Promise((resolve, reject) => {
+      answered = (read) => (read instanceof Error ? reject(read) : resolve(read))
+    }))
+    post.mockRejectedValue(error)
+    await press()
+
+    return async (read) => {
+      answered(read)
+      await settled()
+    }
+  }
+
+  // Fails without: the press posted once, the button held while it is away, the run read again and polled, and the focus kept on the page.
+  it('sends the run on and reads it again', async () => {
+    await opened(null, failed)
+    let taken: (value: unknown) => void = () => {}
+    post.mockImplementation(() => new Promise((resolve) => (taken = resolve)))
+    expect(described()).toBe(sentence)
+    await press()
+    expect(held()).toBe(true)
+    await press()
+    expect(post.mock.calls.map(([path, body]) => [path, body])).toEqual([['runs/5122/go-on', {}]])
+
+    answer = answerOf(null, queued)
+    taken(answer)
+    await settled()
+    expect(button()).toBeUndefined()
+    expect(root.textContent).toContain('Queued')
+    expect(document.activeElement!.textContent).toBe('Run 5122')
+
+    const before = reads()
+    await tenSeconds()
+    expect(reads()).toBeGreaterThan(before)
+  })
+
+  // Fails without: the reason under the band, and a press of the button that is off kept back.
+  it('says why a run cannot go on, and a press does nothing', async () => {
+    const why = 'This run reached the limit of 50 steps. Raise the limit in Settings and it can go on.'
+    await opened(null, { ...failed, go_on: offer({ can: false, reason: 'limit', sentence: why }) })
+    await press()
+
+    expect(held()).toBe(true)
+    expect(described()).toBe(why)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  // Fails without: the refusal in the page's alert with the focus on it, and the run read again.
+  it("says the refusal of a press as the page says others", async () => {
+    await opened(null, failed)
+    post.mockRejectedValue(new ApiError(409, null, { message: 'This run has already gone on.', reason: 'already' }))
+    await press()
+
+    expect(alert()).toBe('This run has already gone on.')
+    expect(document.activeElement).toBe(root.querySelector('[role="alert"]'))
+    expect(reads()).toBe(2)
+  })
+
+  // Fails without: an ended session told apart, after which no reading is made and no line of old data stands beside the sentence.
+  it.each([401, 419])('reads nothing again after a press answered %i', async (status) => {
+    await opened(null, failed)
+    post.mockRejectedValue(new ApiError(status))
+    await press()
+
+    expect(alert()).toBe('Your session has ended: reload the page to let the run go on.')
+    expect(reads()).toBe(1)
+  })
+
+  // Fails without: the focus left on the alert when the reading after a refusal takes the button away.
+  it('keeps the focus on a refusal whose reading takes the button away', async () => {
+    await opened(null, failed)
+    post.mockRejectedValue(new ApiError(409, null, { message: 'This run has already gone on.', reason: 'already' }))
+    answer = answerOf(null, queued)
+    await press()
+
+    expect(button()).toBeUndefined()
+    expect(document.activeElement).toBe(root.querySelector('[role="alert"]'))
+  })
+
+  // Fails without: the reading said with no alert and the button held, after no answer, a fault with no reason and a body that cannot be read.
+  it.each([
+    ['no answer', new TypeError('Failed to fetch')],
+    ['a 502', new ApiError(502, null, { message: 'Bad gateway' })],
+    ['a 200 that cannot be read', new UnreadAnswer(200)],
+  ])('says that it reads the run again after a press that got %s', async (_, error) => {
+    await lostPress(error)
+
+    expect(root.textContent).toContain(reading)
+    expect(alert()).toBeNull()
+    expect(held()).toBe(true)
+    expect(document.activeElement).toBe(button())
+    await press()
+    expect(post).toHaveBeenCalledOnce()
+  })
+
+  // Fails without: the limit of a press, which ends one that the server never answers.
+  it('gives up on a press that is never answered', async () => {
+    await opened(null, failed)
+    post.mockImplementation((_path: string, _body: unknown, signal: AbortSignal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new TypeError('aborted')))))
+    await press()
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(alert()).toBe(notGone)
+  })
+
+  // Fails without: the run that went on shown as it is, with nothing said of the press.
+  it('shows the run as it is when the reading finds that it went on', async () => {
+    const read = await lostPress()
+    await read(answerOf(null, queued))
+
+    expect(alert()).toBeNull()
+    expect(root.textContent).not.toContain('No answer came')
+    expect(button()).toBeUndefined()
+  })
+
+  // Fails without: a run that an earlier reading showed gone on still said to have perhaps gone on, when the one after the press fails.
+  it('says nothing of a press with no answer once another reading showed the run gone on', async () => {
+    await opened(sevenRuns({ unended: 'running' }), failed)
+    let lose: (error: Error) => void = () => {}
+    post.mockImplementation(() => new Promise((_resolve, reject) => (lose = reject)))
+    await press()
+    answer = answerOf(sevenRuns({ unended: 'running' }), queued)
+    await tenSeconds()
+    get.mockRejectedValue(new ApiError(500))
+    lose(new TypeError('Failed to fetch'))
+    await settled()
+
+    expect(alert()).toBeNull()
+  })
+
+  // Fails without: the halts counted, on the page and in its line for screen readers, since the status of a run that went on and failed again is the same.
+  it('shows the new failure of a run that went on and failed again', async () => {
+    const read = await lostPress()
+    await read(answerOf(null, { ...failed, error: 'The provider answered 500.', halts: [halt] }))
+
+    expect(root.textContent).toContain('The provider answered 500.')
+    expect(root.querySelector('[aria-label="The run\'s status"]')!.textContent).toBe('Run 5122 is now Failed.')
+    expect(alert()).toBeNull()
+    expect(held()).toBe(false)
+  })
+
+  // Fails without: the sentence of a run that has not gone on, and the button free again.
+  it('says that the run has not gone on when the reading finds that', async () => {
+    const read = await lostPress()
+    await read(answerOf(null, failed))
+
+    expect(alert()).toBe(notGone)
+    expect(root.textContent).not.toContain(reading)
+    expect(held()).toBe(false)
+  })
+
+  // Fails without: the answer's own run shown where the reading after the press fails.
+  it('shows the run the answer gave when the reading after it fails', async () => {
+    await opened(null, failed)
+    get.mockRejectedValue(new ApiError(500))
+    post.mockResolvedValue(answerOf(null, queued))
+    await press()
+
+    expect(button()).toBeUndefined()
+    expect(root.textContent).toContain('Queued')
+  })
+
+  // Fails without: the alert taken back when a later read shows that the run has gone on, and the focus it had kept on the page.
+  it('takes back the alert of a press when a later read shows that the run went on', async () => {
+    const chain = sevenRuns()
+    const read = await lostPress(undefined, chain)
+    await read(answerOf(chain, failed))
+    expect(alert()).toBe(notGone)
+
+    get.mockImplementation(() => Promise.resolve(answerOf(chain, queued)))
+    await tenSeconds()
+
+    expect(alert()).toBeNull()
+    expect(document.activeElement!.textContent).toBe('Run 5122')
+  })
+
+  // Fails without: the focus moved on when a read, not a press, takes the button away from under it.
+  it('keeps the focus on the page when a read takes the button away', async () => {
+    await opened(sevenRuns(), failed)
+    button()!.focus()
+    answer = answerOf(sevenRuns(), queued)
+    await tenSeconds()
+
+    expect(button()).toBeUndefined()
+    expect(document.activeElement!.textContent).toBe('Run 5122')
+  })
+
+  // Fails without: the failed reading told apart from one that shows no going on.
+  it('says that the run may have gone on when the reading failed', async () => {
+    const read = await lostPress()
+    await read(new ApiError(500))
+
+    expect(alert()).toBe(unread)
+    expect(held()).toBe(false)
+  })
+
+  // Fails without: the run of the press kept, so that another run's page hears nothing of it.
+  it('says nothing of a lost press once the page shows another run', async () => {
+    const read = await lostPress()
+    answer = answerOf(null, { ...failed, id: 5123 })
+    get.mockImplementation((path: string) => (path === 'runs/5123' ? Promise.resolve(answer) : new Promise(() => {})))
+    id.value = '5123'
+    await settled()
+
+    expect(held()).toBe(false)
+    expect(root.textContent).not.toContain('No answer came')
+    await read(answerOf(null, failed))
+    expect(alert()).toBeNull()
+  })
+
+  // Fails without: the button and the line drawn only where the answer holds an offer, which it holds for none of these.
+  it.each([
+    ['to one who may not', { ...failed, go_on: null }],
+    ['on a done run', { status: 'done', go_on: null }],
+    ['on a refused run', { status: 'refused', failure: 'rate', go_on: null }],
+  ])('offers nothing %s', async (_, over) => {
+    await opened(null, over)
+
+    expect(button()).toBeUndefined()
+    expect(root.textContent).not.toContain('Go on')
+  })
+})
+
+describe('a run that went on, on its page', () => {
+  const step = (sequence: number, node_id: string, over: Partial<RunStep> = {}): RunStep => ({
+    sequence, node_id, type: 'agent', port: 'out', duration_ms: 12, cost_usd: null, provider: null, model: null, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
+    input: null, output: null, error: null, failure: null, loaded_skills: [], called: null, said: false, tried_again: null, undone: false, ...over,
+  })
+  const halt = (after_step: number, went_on_at = '2026-12-13T14:05:00Z') => ({ failure: 'provider', halted_at: '2026-12-13T12:31:00Z', went_on_at, after_step })
+  const steps = [step(1, 'start'), step(2, 'fetch'), step(3, 'summarize'), step(4, 'publish')]
+  /** The rows of the steps' table, each by its first cell: a step's number, or what a divider says. */
+  const rows = () => [...root.querySelectorAll('table > tbody > tr:first-child > td:first-child')].map((cell) => cell.textContent!.trim())
+
+  // Fails without: the line of dates between the status line and the first section.
+  it('says when the run failed, went on and was done', async () => {
+    await opened(null, { finished_at: '2026-12-13T14:06:00Z', halts: [halt(3)] })
+    const line = [...root.querySelectorAll('p')].find((one) => one.textContent === 'Failed 13 Dec 12:31. Went on 13 Dec 14:05. Done 13 Dec 14:06.')!
+
+    expect(line.previousElementSibling!.textContent).toContain('Paid order, thanks, version 2')
+    expect(line.compareDocumentPosition(root.querySelector('section')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  // Fails without: a divider after the last row before each going on, which is no step of the heading.
+  it.each<[string, ReturnType<typeof halt>[], string[]]>([
+    ['one going on', [halt(3)], ['1', '2', '3', 'Went on 13 Dec 14:05', '4']],
+    ['two', [halt(2), halt(3, '2026-12-13T15:10:00Z')], ['1', '2', 'Went on 13 Dec 14:05', '3', 'Went on 13 Dec 15:10', '4']],
+  ])('draws the divider after the last row before it, of %s', async (_, halts, drawn) => {
+    await opened(null, { steps, halts })
+
+    expect(rows()).toEqual(drawn)
+    expect(root.querySelector('table caption')!.textContent).toBe('The route, 4 steps')
+  })
+
+  // Fails without: the steps a going on undid left out of the sentence and of the map's triangles, and no others.
+  it('does not say a failure the run went on from was handled', async () => {
+    const handled = { failure: 'provider', port: 'error' }
+    marked.length = 0
+    await opened(null, { steps: [step(1, 'fetch', handled), step(2, 'summarize', { ...handled, undone: true }), step(3, 'summarize')], halts: [halt(2)] })
+
+    expect([...root.querySelectorAll('p')].map((one) => one.textContent).filter((said) => said!.includes('by its port'))).toEqual([
+      'The step fetch failed and the run went on by its port error.',
+    ])
+    expect(marked.at(-1)).toEqual(['fetch'])
+  })
+
+  // Fails without: what the run's answer says of going on handed to the box of its wait.
+  it.each<[string, RunAnswer['can'], string]>([
+    ['the words that it can go on later', { approve: true, goOn: true }, 'Stop run 5122? It ends as failed. You can let it go on later.'],
+    ['the old ones where it cannot', { approve: true, goOn: false }, 'Stop run 5122? It ends as failed and cannot go on.'],
+  ])('asks about a stop with %s', async (_, can, question) => {
+    const waits = [{
+      id: 7, node_id: 'review', kind: 'person', round: 1, rounds: 3, question: 'Send it?', shown: null, due_at: '2026-12-15T12:10:00Z', answer: null, note: null,
+      answered_by: null, answered_at: null, resumed_at: null, step: 2, waiting_since: '2026-12-13T12:10:00Z', run: null,
+    }]
+    await opened(null, { status: 'waiting', finished_at: null, waits }, can)
+    await vi.advanceTimersByTimeAsync(1000)
+    ;[...root.querySelectorAll('button')].find((one) => one.textContent!.trim() === 'Stop this run')!.click()
+    await settled()
+
+    expect(root.querySelector('[role="group"] p')!.textContent).toBe(question)
   })
 })

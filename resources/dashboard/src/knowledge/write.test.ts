@@ -435,7 +435,6 @@ describe("the words of a document's form", () => {
       nameHelp: 'The model sees it above the text, as a heading. One line, and no other document of this base may bear it.',
       textLabel: 'Text',
       fill: 'Fill from a file',
-      openWide: 'Open wide',
       textHelp:
         'Sent to the model as it stands here: Markdown is kept as text. "Fill from a file" reads a .txt or .md file from your computer into this box, in place of what it holds; nothing is saved until you save.',
       save: 'Save the document',

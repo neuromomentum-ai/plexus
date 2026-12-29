@@ -396,9 +396,58 @@ export interface RunChain {
 /** The answer to an answer or a stop: the run as it is now. */
 export interface RunAnswer {
   run: RunDetail
-  can?: { approve: boolean }
+  /** `goOn` says whether the application has the table a run goes on from. */
+  can?: { approve: boolean; goOn?: boolean }
   /** Null of a run that nothing started and that started nothing; absent from an older application's reply and from the reply to an answer. */
   chain?: RunChain | null
+}
+
+/** What a run that failed or was stopped offers: whether it can go on. */
+export interface GoOn {
+  can: boolean
+  stopped: boolean
+  /** Where it would go on, as its kept state says: `start`, `step`, `answer`, `wait` or `none`; null where no usable state is kept. */
+  place: string | null
+  /** Whether it ended at a step that failed. */
+  failed_step: boolean
+  /** The code of why it cannot go on; null when it can. */
+  reason: string | null
+}
+
+/** The offer on a run's page. */
+export interface GoOnDetail extends GoOn {
+  /** Why it cannot go on, in words; null when it can. */
+  sentence: string | null
+  /** The step it goes on from, or the one that ended it. */
+  step: string | null
+  /** The steps after that one, which are not played again. */
+  not_again: string[]
+  /** What a stopped run goes back to wait for; null of one that only failed. */
+  next: GoOnNext | null
+}
+
+export interface GoOnNext {
+  /** The kind of its wait: `person`, `time` or `run`. */
+  kind: string
+  due_at: string | null
+  /** Whether `due_at` had passed when the server read it. */
+  passed: boolean
+  /** The id of the run it waits for; null of another kind of wait. */
+  run: number | null
+  /** Whether that run goes on or still plays; false when it has ended, so the wait is over at once. */
+  goes_on: boolean
+  /** Whether the step's type is the application's own. */
+  own: boolean
+}
+
+/** One time a run ended and was sent on. */
+export interface Halt {
+  /** The failure it had ended with. */
+  failure: string | null
+  halted_at: string | null
+  went_on_at: string
+  /** The sequence of the last step played before it ended. */
+  after_step: number
 }
 
 export interface RunSummary {
@@ -426,6 +475,10 @@ export interface RunSummary {
   failed_steps: number
   /** What a run that waits waits for; null of any other. Absent from an older application's reply. */
   wait?: RunListWait | null
+  /** Null of a run with nothing to offer, or one the reader may not send on. `sentence` comes where the queue or the host stands in the way. */
+  go_on?: (GoOn & { sentence?: string | null }) | null
+  /** Whether the run was sent on after it ended, and has ended since. */
+  went_on?: boolean
 }
 
 export interface RunsPage {
@@ -466,6 +519,8 @@ export interface RunStep {
   said: boolean
   /** The try that followed a failed one; null of any other step, absent from an older application's reply. */
   tried_again?: { number: number; of: number } | null
+  /** Whether a going on undid what this step did: it is the step gone on from, or came after it. */
+  undone?: boolean
 }
 
 export interface StepTurns {
@@ -508,6 +563,9 @@ export interface RunDetail extends RunSummary {
   late?: string | null
   /** The run that waits for this one; null where none does. */
   awaited_by: number | null
+  go_on?: GoOnDetail | null
+  /** Each time the run was sent on, oldest first. */
+  halts?: Halt[]
 }
 
 export interface PlaySummary {

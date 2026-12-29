@@ -86,13 +86,15 @@ class Run extends Model
     /** Runs that wait on the queue and have waited less than the minutes allow: a job may still take them. */
     public function scopeInQueue(Builder $query): void
     {
-        $query->where('status', RunStatus::QUEUED)->where('started_at', '>', now()->subMinutes(Config::expireMinutes()));
+        $query->where('status', RunStatus::QUEUED);
+        self::clockedAfter($query, now()->subMinutes(Config::expireMinutes()));
     }
 
     /** Runs that wait on the queue and have waited the minutes or more, though nothing has closed them. */
     public function scopeExpired(Builder $query): void
     {
-        $query->where('status', RunStatus::QUEUED)->where('started_at', '<=', now()->subMinutes(Config::expireMinutes()));
+        $query->where('status', RunStatus::QUEUED);
+        self::clockedBy($query, now()->subMinutes(Config::expireMinutes()));
     }
 
     /**
@@ -107,53 +109,102 @@ class Run extends Model
     }
 
     /**
-     * Runs that are playing: running, and the later of their start and their taking on after a wait less than the
-     * abandoned minutes ago (one at exactly that long ago is not at work). A taking on is never earlier than the start,
-     * so either within the minutes will do. resumed_at is read only once the waits' migration has run.
+     * Runs that are playing: running, with a clock less than the abandoned minutes ago (one at exactly that long ago
+     * is not at work).
      */
     public function scopeAtWork(Builder $query): void
     {
-        $edge = now()->subMinutes(app(Options::class)->abandonedMinutes());
-
-        $query->where('status', RunStatus::RUNNING)
-            ->when(
-                Wait::migrated(),
-                fn (Builder $taken) => $taken->where(fn (Builder $later) => $later->where('started_at', '>', $edge)->orWhere('resumed_at', '>', $edge)),
-                fn (Builder $started) => $started->where('started_at', '>', $edge),
-            );
+        $query->where('status', RunStatus::RUNNING);
+        self::clockedAfter($query, now()->subMinutes(app(Options::class)->abandonedMinutes()));
     }
 
     /**
-     * Runs no one is playing: running, and the later of their start and their taking on after a wait the abandoned
-     * minutes ago or more; the exact complement of atWork() among running runs with a start. resumed_at is read only
-     * once the waits' migration has run.
+     * Runs no one is playing: running, with a clock the abandoned minutes ago or more; the exact complement of atWork()
+     * among running runs with a start.
      */
     public function scopeAbandoned(Builder $query): void
     {
-        $edge = now()->subMinutes(app(Options::class)->abandonedMinutes());
-
-        $query->where('status', RunStatus::RUNNING)
-            ->where('started_at', '<=', $edge)
-            ->when(Wait::migrated(), fn (Builder $taken) => $taken->where(fn (Builder $earlier) => $earlier->whereNull('resumed_at')->orWhere('resumed_at', '<=', $edge)));
+        $query->where('status', RunStatus::RUNNING);
+        self::clockedBy($query, now()->subMinutes(app(Options::class)->abandonedMinutes()));
     }
 
     /**
-     * Whether this run is stored running but the later of its start and its taking on after a wait was the abandoned
-     * minutes ago or more: no one is playing it now.
+     * The later of the start and resumed_at is after $edge. resumed_at, the time of a taking on after a wait or of a
+     * going on, is never earlier than the start, and is read only once the waits' migration has run.
      */
+    private static function clockedAfter(Builder $query, CarbonInterface $edge): void
+    {
+        $query->when(
+            Wait::migrated(),
+            fn (Builder $either) => $either->where(fn (Builder $later) => $later->where('started_at', '>', $edge)->orWhere('resumed_at', '>', $edge)),
+            fn (Builder $started) => $started->where('started_at', '>', $edge),
+        );
+    }
+
+    /** The later of the start and resumed_at is $edge or earlier. */
+    private static function clockedBy(Builder $query, CarbonInterface $edge): void
+    {
+        $query->where('started_at', '<=', $edge)
+            ->when(Wait::migrated(), fn (Builder $both) => $both->where(fn (Builder $earlier) => $earlier->whereNull('resumed_at')->orWhere('resumed_at', '<=', $edge)));
+    }
+
+    /**
+     * Only runs last taken on or sent on at $at, as the row stores it. Null asks for a run never either, which before
+     * the waits' migration every run is.
+     */
+    public function scopeLastResumedAt(Builder $query, ?string $at): void
+    {
+        $at === null ? $query->neverResumed() : $query->where('resumed_at', $at);
+    }
+
+    /** Runs never taken on after a wait and never gone on; before the waits' migration that is every run. */
+    public function scopeNeverResumed(Builder $query): void
+    {
+        $query->when(Wait::migrated(), fn (Builder $never) => $never->whereNull('resumed_at'));
+    }
+
+    /** The later of the start and resumed_at, which the minutes of a queued or a running run are counted from. */
+    public function clockFrom(): ?CarbonInterface
+    {
+        // Read from the attributes: before the waits' migration there is no such column, and a host with strict models
+        // would throw for it.
+        $resumed = $this->attributes['resumed_at'] ?? null;
+        if ($resumed === null) {
+            return $this->started_at;
+        }
+        $resumed = $this->asDateTime($resumed);
+
+        return $this->started_at === null || $resumed->greaterThan($this->started_at) ? $resumed : $this->started_at;
+    }
+
+    /** Whether this run, stored queued, waits to go on: a run that waits for its first start has no resumed_at. */
+    public function queuedToGoOn(): bool
+    {
+        return ($this->attributes['resumed_at'] ?? null) !== null;
+    }
+
+    /** Whether this run is stored queued but its clock was the expiry minutes ago or more, by the rule of expired(). */
+    public function waitedTooLong(): bool
+    {
+        return $this->status === RunStatus::QUEUED
+            && $this->clockFrom()?->lessThanOrEqualTo(now()->subMinutes(Config::expireMinutes())) === true;
+    }
+
+    /** Whether this run is stored running but its clock was the abandoned minutes ago or more: no one is playing it now. */
     public function readsAbandoned(): bool
     {
         // A run that is not running is not abandoned, and reads no setting to say so.
         if ($this->status !== RunStatus::RUNNING || $this->started_at === null) {
             return false;
         }
-        $edge = now()->subMinutes(app(Options::class)->abandonedMinutes());
-        // Read as stored: before the waits' migration there is no such column, and a host with strict models would
-        // throw for it.
-        $resumed = $this->getRawOriginal('resumed_at');
 
-        return $this->started_at->lessThanOrEqualTo($edge)
-            && ($resumed === null || $this->asDateTime($resumed)->lessThanOrEqualTo($edge));
+        return $this->pastAbandonedMinutes();
+    }
+
+    /** Whether the run's clock was the abandoned minutes ago or more: a sweep may have closed it since it was taken. */
+    public function pastAbandonedMinutes(): bool
+    {
+        return $this->clockFrom()?->lessThanOrEqualTo(now()->subMinutes(app(Options::class)->abandonedMinutes())) === true;
     }
 
     /** Runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail asked for, that no one was watching. */
@@ -192,14 +243,14 @@ class Run extends Model
     }
 
     /**
-     * Takes a queued run to play it, in one conditional update: true when the row was still queued on the queue and
-     * is now running, started now, which the model then holds. Of two jobs that carry the same run, one takes it,
-     * whatever the queue delivers. queued_at is left as it was.
+     * Takes a queued run that never went on to play it, in one conditional update: true when the row was still queued
+     * on the queue and is now running, started now, which the model then holds. Of two jobs that carry the same run,
+     * one takes it, whatever the queue delivers. queued_at is left as it was.
      */
     public function take(): bool
     {
         $now = now();
-        $taken = static::query()->whereKey($this->getKey())->inQueue()->update(['status' => RunStatus::RUNNING, 'started_at' => $now]) === 1;
+        $taken = static::query()->whereKey($this->getKey())->inQueue()->neverResumed()->update(['status' => RunStatus::RUNNING, 'started_at' => $now]) === 1;
         if ($taken) {
             $this->status = RunStatus::RUNNING;
             $this->started_at = $now;
@@ -212,7 +263,7 @@ class Run extends Model
     /** Closes a run that waited too long, in one conditional update: true when this call closed it, the model then holding the row (as it was, if the row is gone by then). */
     public function expire(): bool
     {
-        $closed = static::query()->whereKey($this->getKey())->expired()->update(self::expiredEnding()) === 1;
+        $closed = static::query()->whereKey($this->getKey())->expired()->update(self::expiredEnding($this->queuedToGoOn())) === 1;
         // The row is read as close() reads it: one deleted right after the write is gone, and the write was made.
         if ($closed && ($stored = static::query()->useWritePdo()->find($this->getKey())) !== null) {
             $this->setRawAttributes($stored->getAttributes(), true);
@@ -232,15 +283,38 @@ class Run extends Model
     }
 
     /**
-     * close(), over a row also never taken on after a wait: the guard is in the update's own statement, so a job that
-     * takes the run on after a wait between a read and this write is never closed over. A database the waits'
-     * migration has not reached holds no such run, and the statement names no resumed_at there.
+     * close(), over a row also never taken on after a wait and never gone on: the guard is in the update's own
+     * statement, so a run taken on or sent on between a read and this write is never closed over.
      *
      * @internal for the package's own close of a run its first play's job left.
      */
     public function closeUnlessResumed(array $ending, string ...$from): bool
     {
-        return $this->closeWhere(Wait::migrated() ? fn (Builder $never) => $never->whereNull('resumed_at') : null, $ending, $from);
+        return $this->closeWhere(fn (Builder $never) => $never->neverResumed(), $ending, $from);
+    }
+
+    /**
+     * The close of a run read as abandoned, only while it still is one: the age is asked in the update's own
+     * statement, so a run sent on or taken on since it was read is left alone.
+     *
+     * @internal for plexus:prune.
+     */
+    public function closeAbandoned(): bool
+    {
+        return $this->closeWhere(fn (Builder $at) => $at->abandoned(), self::abandonedEnding(), [RunStatus::RUNNING]);
+    }
+
+    /**
+     * close(), only while resumed_at is still what this model holds: the end of a play writes nothing over a run sent
+     * on since that play began.
+     *
+     * @internal for the end of a stored run's play.
+     */
+    public function closeUnlessResumedSince(array $ending, string ...$from): bool
+    {
+        $at = $this->getAttributes()['resumed_at'] ?? null;
+
+        return $this->closeWhere(fn (Builder $same) => $same->lastResumedAt($at), $ending, $from);
     }
 
     /**
@@ -270,16 +344,26 @@ class Run extends Model
         return $written;
     }
 
+    /**
+     * What a run is written with that is closed as failed, finished now. A play's own failure writes its cost and time too.
+     *
+     * @return array{status: string, failure: ?string, error: string, finished_at: CarbonInterface}
+     */
+    public static function failedEnding(?string $failure, string $error): array
+    {
+        return ['status' => RunStatus::FAILED, 'failure' => $failure, 'error' => $error, 'finished_at' => now()];
+    }
+
     /** What a run closed as abandoned is written with: failed, limit, Run::ABANDONED, finished now. */
     public static function abandonedEnding(): array
     {
-        return ['status' => RunStatus::FAILED, 'failure' => RunFailure::LIMIT, 'error' => self::ABANDONED, 'finished_at' => now()];
+        return self::failedEnding(RunFailure::LIMIT, self::ABANDONED);
     }
 
     /** What a run whose flow or version was gone when it was taken is written with: failed, node, Run::GONE, finished now. */
     public static function goneEnding(): array
     {
-        return ['status' => RunStatus::FAILED, 'failure' => RunFailure::NODE, 'error' => self::GONE, 'finished_at' => now()];
+        return self::failedEnding(RunFailure::NODE, self::GONE);
     }
 
     /**
@@ -340,25 +424,41 @@ class Run extends Model
     }
 
     /** What a run that waited on the queue too long is written with: failed, expired, its sentence, finished now. */
-    public static function expiredEnding(): array
+    public static function expiredEnding(bool $sentOn = false): array
     {
-        return ['status' => RunStatus::FAILED, 'failure' => RunFailure::EXPIRED, 'error' => self::expiredSentence(), 'finished_at' => now()];
+        return self::failedEnding(RunFailure::EXPIRED, self::expiredSentence($sentOn));
     }
 
-    /** What a run says that waited on the queue for the configured minutes and was closed unplayed. */
-    public static function expiredSentence(): string
+    /** What a run is written with whose job the queue did not take, $why its sentence: failed, queue, finished now. */
+    public static function queueEnding(string $why): array
+    {
+        return self::failedEnding(RunFailure::QUEUE, $why);
+    }
+
+    /** What a run says that waited on the queue for the configured minutes and was closed, $sentOn when it waited to go on. */
+    public static function expiredSentence(bool $sentOn = false): string
     {
         $minutes = Config::expireMinutes();
 
         $unit = $minutes === 1 ? 'minute' : 'minutes';
 
-        return "The run waited on the queue for more than {$minutes} {$unit} and was not played.";
+        $end = $sentOn ? 'did not go on' : 'was not played';
+
+        return "The run waited on the queue for more than {$minutes} {$unit} and {$end}.";
     }
 
     /** The run's `error` as a person is told it: a failed run with none says that none was recorded. */
     public function errorSaid(): ?string
     {
         return $this->status === RunStatus::FAILED && ($this->error ?? '') === '' ? 'No error was recorded.' : $this->error;
+    }
+
+    /** The run whose sub-flow step called this one; null where none did. */
+    public function calledBy(): ?int
+    {
+        $origin = $this->triggered_by === StartedBy::SUBFLOW ? $this->origin_run_id : null;
+
+        return $origin === null ? null : (int) $origin;
     }
 
     /** Whether plexus_runs has its column failed_steps, or was seen to once. A check that throws is reported and answers no. */
@@ -394,6 +494,18 @@ class Run extends Model
         }
     }
 
+    /**
+     * Stores the row of a step that starts now.
+     *
+     * @internal for the package's own plays of a run.
+     *
+     * @param  array{input?: ?array}  $given  what a step opened again was given
+     */
+    public function openStep(int $sequence, string $node, string $type, #[\SensitiveParameter] array $given = []): Step
+    {
+        return $this->steps()->create(['sequence' => $sequence, 'node_id' => $node, 'type' => $type] + $given + ['started_at' => now()]);
+    }
+
     public function steps(): HasMany
     {
         return $this->hasMany(Step::class)->orderBy('sequence');
@@ -403,6 +515,12 @@ class Run extends Model
     public function waits(): HasMany
     {
         return $this->hasMany(Wait::class)->orderBy('id');
+    }
+
+    /** The states kept at the run's endings, the first first. */
+    public function halts(): HasMany
+    {
+        return $this->hasMany(Halt::class)->orderBy('id');
     }
 
     protected function casts(): array

@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
 use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
+use NeuroMomentum\Plexus\Support\ExactMatch;
 use NeuroMomentum\Plexus\Support\SaveTime;
 
 /**
@@ -311,14 +312,10 @@ class SkillsController
         return $origins;
     }
 
-    /**
-     * The row of exactly this name, read for update: a database that compares names without their case may find
-     * another spelling, which is not this name.
-     */
+    /** The row of exactly this name ({@see ExactMatch}), read for update. */
     private function locked(string $name): ?Skill
     {
-        return Skill::query()->where('name', $name)->lockForUpdate()->get()
-            ->first(fn (Skill $row) => $row->name === $name);
+        return ExactMatch::first(Skill::query()->lockForUpdate(), 'name', $name);
     }
 
     /**

@@ -3,8 +3,10 @@
 namespace NeuroMomentum\Plexus\Dashboard;
 
 use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
+use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\Json;
 
 /**
  * What differs between two stored versions of a flow, read from their `graph`, `knowledge`, `host` and `skills` columns
@@ -25,7 +27,7 @@ final class Difference
      */
     public static function between(Version $from, Version $to): array
     {
-        $nodes = self::nodes(self::nodesOf($from->graph), self::nodesOf($to->graph));
+        $nodes = self::nodes(Graph::storedNodes($from->graph), Graph::storedNodes($to->graph));
         $edges = self::edges(self::edgesOf($from->graph), self::edgesOf($to->graph));
         $knowledge = self::knowledge(self::basesOf($from->knowledge), self::basesOf($to->knowledge));
         $components = self::components($from->host, $to->host);
@@ -92,36 +94,12 @@ final class Difference
         return is_string($instructions) ? $instructions : null;
     }
 
-    /** @return array<string, array{type: string, config: array<mixed>}> by id, the first of a repeated id winning */
-    private static function nodesOf(mixed $graph): array
-    {
-        $listed = is_array($graph) && is_array($graph['nodes'] ?? null) && array_is_list($graph['nodes']) ? $graph['nodes'] : [];
-
-        $nodes = [];
-        foreach ($listed as $node) {
-            if (! is_array($node) || ! is_string($node['id'] ?? null) || isset($nodes[$node['id']])) {
-                continue;
-            }
-            $config = $node['config'] ?? null;
-            $nodes[$node['id']] = [
-                'type' => is_string($node['type'] ?? null) ? $node['type'] : '',
-                'config' => self::isObject($config) ? $config : [],
-            ];
-        }
-
-        return $nodes;
-    }
-
     /** @return array<string, array{from: string, port: string, to: string}> by triple, so a repeated one counts once */
     private static function edgesOf(mixed $graph): array
     {
-        $listed = is_array($graph) && is_array($graph['edges'] ?? null) && array_is_list($graph['edges']) ? $graph['edges'] : [];
-
         $edges = [];
-        foreach ($listed as $edge) {
-            if (is_array($edge) && is_string($edge['from'] ?? null) && is_string($edge['port'] ?? null) && is_string($edge['to'] ?? null)) {
-                $edges[json_encode([$edge['from'], $edge['port'], $edge['to']])] = ['from' => $edge['from'], 'port' => $edge['port'], 'to' => $edge['to']];
-            }
+        foreach (Graph::storedEdges($graph, listed: true) as $edge) {
+            $edges[json_encode(array_values($edge))] = $edge;
         }
 
         return $edges;
@@ -191,7 +169,7 @@ final class Difference
             $hasNow = array_key_exists($key, $now);
             $here = [...$path, (string) $key];
 
-            if ($hasWas && $hasNow && self::isObject($was[$key]) && self::isObject($now[$key])) {
+            if ($hasWas && $hasNow && Json::isObject($was[$key]) && Json::isObject($now[$key])) {
                 self::settings($was[$key], $now[$key], $here, $out);
 
                 continue;
@@ -346,12 +324,6 @@ final class Difference
         }
 
         return $declared;
-    }
-
-    /** A JSON object once decoded: an array that is not a list, or an empty one. */
-    private static function isObject(mixed $value): bool
-    {
-        return is_array($value) && ($value === [] || ! array_is_list($value));
     }
 
     /** Keys sorted at every level, so key order is never a difference. */

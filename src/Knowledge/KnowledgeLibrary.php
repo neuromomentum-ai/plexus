@@ -11,6 +11,7 @@ use NeuroMomentum\Plexus\Models\KnowledgeBase;
 use NeuroMomentum\Plexus\Models\KnowledgeChange;
 use NeuroMomentum\Plexus\Models\KnowledgeDocument;
 use NeuroMomentum\Plexus\Skills\Library as Skills;
+use NeuroMomentum\Plexus\Support\ExactMatch;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\SaveTime;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
@@ -596,11 +597,30 @@ class KnowledgeLibrary
         return $connection->transaction($write, self::ATTEMPTS);
     }
 
-    /** The row of exactly this name, read for update: a collation that ignores case may find another spelling. */
+    /** The row of exactly this name, read for update. */
     private function lockedBase(string $name): ?KnowledgeBase
     {
-        return KnowledgeBase::query()->where('name', $name)->lockForUpdate()->get()
-            ->first(fn (KnowledgeBase $row) => $row->name === $name);
+        return self::baseNamed($name, lock: true);
+    }
+
+    /** The row of exactly this name ({@see ExactMatch}). */
+    private static function baseNamed(string $name, array $columns = ['*'], bool $lock = false): ?KnowledgeBase
+    {
+        $query = KnowledgeBase::query();
+
+        return ExactMatch::first($lock ? $query->lockForUpdate() : $query, 'name', $name, $columns);
+    }
+
+    /** @return array{id: int, name: string, bytes: int, text: string, stamp: ?int} */
+    private static function documentRow(KnowledgeDocument $document): array
+    {
+        return [
+            'id' => (int) $document->getKey(),
+            'name' => Skills::text((string) $document->name),
+            'bytes' => (int) $document->bytes,
+            'text' => Skills::text((string) $document->text),
+            'stamp' => self::stamp($document),
+        ];
     }
 
     /** The row of this id, read for update. */
@@ -744,8 +764,7 @@ class KnowledgeLibrary
     /** @return list<array{name: string, text: string}>|null */
     protected function readDocuments(string $name): ?array
     {
-        // A collation that ignores case or trailing blanks may find another name's base: only this name's is meant.
-        $base = KnowledgeBase::query()->where('name', $name)->get()->first(fn (KnowledgeBase $row) => $row->name === $name);
+        $base = self::baseNamed($name);
         if ($base === null) {
             return null;
         }
@@ -762,7 +781,7 @@ class KnowledgeLibrary
     /** @return array{base: array{id: int, name: string, stamp: ?int}, document: array{id: int, name: string, bytes: int, text: string, stamp: ?int}|null}|null */
     protected function readDocument(string $name, int $id): ?array
     {
-        $row = KnowledgeBase::query()->where('name', $name)->get(['id', 'name', 'updated_at'])->first(fn (KnowledgeBase $found) => $found->name === $name);
+        $row = self::baseNamed($name, ['id', 'name', 'updated_at']);
         if ($row === null) {
             return null;
         }
@@ -771,20 +790,14 @@ class KnowledgeLibrary
 
         return [
             'base' => ['id' => (int) $row->getKey(), 'name' => Skills::text((string) $row->name), 'stamp' => self::stamp($row)],
-            'document' => $document === null ? null : [
-                'id' => (int) $document->getKey(),
-                'name' => Skills::text((string) $document->name),
-                'bytes' => (int) $document->bytes,
-                'text' => Skills::text((string) $document->text),
-                'stamp' => self::stamp($document),
-            ],
+            'document' => $document === null ? null : self::documentRow($document),
         ];
     }
 
     /** @return array{id: int, name: string, stamp: ?int, latest: ?int}|null */
     protected function readHead(string $name): ?array
     {
-        $row = KnowledgeBase::query()->where('name', $name)->get(['id', 'name', 'updated_at'])->first(fn (KnowledgeBase $found) => $found->name === $name);
+        $row = self::baseNamed($name, ['id', 'name', 'updated_at']);
         if ($row === null) {
             return null;
         }
@@ -800,8 +813,7 @@ class KnowledgeLibrary
     /** @return array{base: LibraryBase, id: int, stamp: ?int, contents: list<array{id: int, name: string, bytes: int, text: string, stamp: ?int}>}|null */
     protected function readBase(string $name): ?array
     {
-        // Only this name's base, as readDocuments() has it: a collation may find another's.
-        $row = KnowledgeBase::query()->where('name', $name)->get()->first(fn (KnowledgeBase $found) => $found->name === $name);
+        $row = self::baseNamed($name);
         if ($row === null) {
             return null;
         }
@@ -810,13 +822,7 @@ class KnowledgeLibrary
         $bytes = 0;
         $documents = $row->documents()->get(['id', 'name', 'text', 'bytes', 'author', 'updated_at']);
         foreach ($documents as $document) {
-            $contents[] = [
-                'id' => (int) $document->getKey(),
-                'name' => Skills::text((string) $document->name),
-                'bytes' => (int) $document->bytes,
-                'text' => Skills::text((string) $document->text),
-                'stamp' => self::stamp($document),
-            ];
+            $contents[] = self::documentRow($document);
             $bytes += (int) $document->bytes;
         }
         [$author, $savedAt] = self::lastSave($row, $documents->all());

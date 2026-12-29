@@ -795,4 +795,35 @@ class GraphTest extends TestCase
             $this->assertSame('review', Graph::fromArray($make($trigger), $registry)->node('review')['id']);
         }
     }
+
+    // Fails without: Graph::storedEdges, the edges of a stored graph that have a from, a port and a to
+    public function test_the_stored_edges_of_a_graph_are_those_with_three_strings()
+    {
+        $edge = ['from' => 'a', 'port' => 'out', 'to' => 'b'];
+        $bad = ['x', ['from' => 'a', 'port' => 'out'], ['from' => 'a', 'port' => 5, 'to' => 'b']];
+
+        $this->assertSame([], Graph::storedEdges(null));
+        $this->assertSame([$edge], Graph::storedEdges(['edges' => ['k' => $edge]]));
+        $this->assertSame([], Graph::storedEdges(['edges' => ['k' => $edge]], listed: true));
+        $this->assertSame([$edge, $edge], Graph::storedEdges(['edges' => [$edge, ...$bad, ['to' => 'b', 'port' => 'out', 'from' => 'a', 'extra' => 1]]]));
+    }
+
+    // Fails without: Graph::storedNodes, the nodes of a stored graph by id, the first of a repeated id winning
+    public function test_the_stored_nodes_of_a_graph_are_by_id_with_what_does_not_read_left_empty()
+    {
+        $nodes = [
+            ['id' => 'a', 'type' => 'reply', 'config' => ['text' => 'x'], 'extra' => 1],
+            ['id' => 'a', 'type' => 'fail'],
+            ['id' => 'b', 'type' => 5, 'config' => ['x']],
+            ['id' => 5],
+            'x',
+        ];
+
+        $this->assertSame([], Graph::storedNodes(null));
+        $this->assertSame([], Graph::storedNodes(['nodes' => ['k' => $nodes[0]]]));
+        $this->assertSame([
+            'a' => ['type' => 'reply', 'config' => ['text' => 'x']],
+            'b' => ['type' => '', 'config' => []],
+        ], Graph::storedNodes(['nodes' => $nodes]));
+    }
 }

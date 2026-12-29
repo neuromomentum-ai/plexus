@@ -74,11 +74,8 @@ final class Returns
     private function endings(mixed $graph): array
     {
         $left = [];
-        $edges = is_array($graph) ? ($graph['edges'] ?? null) : null;
-        foreach (is_array($edges) ? $edges : [] as $edge) {
-            if (is_array($edge) && is_string($edge['from'] ?? null) && is_string($edge['port'] ?? null) && is_string($edge['to'] ?? null)) {
-                $left[$edge['from']][$edge['port']] = true;
-            }
+        foreach (Graph::storedEdges($graph) as $edge) {
+            $left[$edge['from']][$edge['port']] = true;
         }
 
         $held = Graph::held($graph, $this->registry);

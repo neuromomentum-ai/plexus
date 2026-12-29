@@ -777,6 +777,7 @@ class EvaluatorTest extends TestCase
         $this->assertEqualsWithDelta(3 * $agent + $judge, (float) $evaluation->fresh()->cost_usd, 1e-9);
 
         [$priced, $unpriced] = $evaluation->results()->orderBy('id')->get()->all();
+        $this->assertSame(['anthropic', 'judge-1'], [$priced->judge['provider'], $priced->judge['model']]);
         $this->assertEqualsWithDelta($judge, $priced->judge['cost_usd'], 1e-12);
         $this->assertSame(100, $priced->judge['input_tokens']);
         $this->assertSame(20, $priced->judge['output_tokens']);

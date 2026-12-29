@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Exceptions\HookTokenRefused;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
+use NeuroMomentum\Plexus\Support\ExactMatch;
 
 /**
  * The tokens of a flow's webhook. A token exists in clear only in the return of make(); what is stored is its SHA-256
@@ -89,11 +90,10 @@ class Tokens
         return [$row, $token];
     }
 
-    /** Deletes the flow's token of exactly this name, as stored: the database narrows, and the stored name decides. */
+    /** Deletes the flow's token of exactly this name, as stored ({@see ExactMatch}). */
     public function revoke(Flow $flow, string $name): bool
     {
-        $row = HookToken::query()->where('flow_id', $flow->getKey())->where('name', $name)->get()
-            ->first(fn (HookToken $row) => $row->name === $name);
+        $row = ExactMatch::first(HookToken::query()->where('flow_id', $flow->getKey()), 'name', $name);
 
         if ($row === null) {
             return false;

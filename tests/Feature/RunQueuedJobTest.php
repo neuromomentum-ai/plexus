@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -13,10 +14,13 @@ use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Fences\Breaker;
+use NeuroMomentum\Plexus\Fences\Fences;
+use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Fences\Spend;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
@@ -52,6 +56,45 @@ class RunQueuedJobTest extends TestCase
     private function failedByProvider(): AgentResult
     {
         return new AgentResult('', null, [], 'error', new Usage('anthropic', 'm1', 1, 1));
+    }
+
+    // Fails without: the close after a refusal passing over a run that went on
+    public function test_a_refusal_after_the_taking_leaves_a_run_that_went_on_alone()
+    {
+        Event::fake([RunEnded::class]);
+        $run = $this->queued();
+        $this->mock(Fences::class)->shouldReceive('again')->once()->andReturnUsing(function () use ($run) {
+            $run->fresh()->forceFill(['resumed_at' => now()])->save();
+
+            return new Refusal('budget', '');
+        });
+
+        $this->handle($this->job($run));
+
+        $this->assertSame('running', $run->fresh()->status);
+        Event::assertNotDispatched(RunEnded::class);
+    }
+
+    // Fails without: the close of a run whose version is gone passing over one that went on
+    public function test_a_version_gone_after_the_taking_leaves_a_run_that_went_on_alone()
+    {
+        Event::fake([RunEnded::class]);
+        $run = $this->queued();
+        $sent = false;
+        DB::listen(function (QueryExecuted $query) use ($run, &$sent) {
+            if (! $sent && str_contains($query->sql, 'plexus_versions')) {
+                $sent = true;
+                DB::table('plexus_runs')->where('id', $run->getKey())->update(['resumed_at' => now()]);
+            }
+        });
+
+        $this->withoutForeignKeys(function () use ($run) {
+            $run->update(['version_id' => 999_999]);
+            $this->handle($this->job($run));
+        });
+
+        $this->assertSame([true, 'running'], [$sent, $run->fresh()->status]);
+        Event::assertNotDispatched(RunEnded::class);
     }
 
     public function test_a_job_delivered_twice_plays_its_run_once()
@@ -133,6 +176,47 @@ class RunQueuedJobTest extends TestCase
 
         $this->assertSame([], $fake->specs);
         $this->assertSame(['running', null], [$run->fresh()->status, $run->fresh()->failure]);
+        Event::assertNotDispatched(RunEnded::class);
+    }
+
+    // Fails without: play()'s expiry and take() passing over a run that went on, and expired() reading when it did
+    public function test_a_late_first_job_leaves_a_run_that_went_on_alone()
+    {
+        Event::fake([RunEnded::class]);
+        $fake = $this->fake($this->answer('Hello.'));
+        $run = $this->queued(['queued_at' => now()->subHour(), 'started_at' => now()->subHour()]);
+        $run->forceFill(['resumed_at' => now()])->save();
+        $before = $run->fresh()->getAttributes();
+
+        foreach (['past its minutes' => 3600, 'within them' => 0] as $case => $ago) {
+            $job = new RunQueued($run->getKey(), 270, time() - $ago);
+            $this->handle($job);
+            $job->failed(null);
+
+            $this->assertSame($before, $run->fresh()->getAttributes(), $case);
+        }
+
+        $this->assertSame([], $fake->specs);
+        Event::assertNotDispatched(RunEnded::class);
+    }
+
+    // Fails without: notHanded() closing only a run that never went on
+    public function test_a_first_hand_over_that_fails_leaves_a_run_that_went_on_alone()
+    {
+        Event::fake([RunEnded::class]);
+        $this->mock(Dispatcher::class, fn ($dispatcher) => $dispatcher->shouldReceive('dispatch')->once()->andReturnUsing(function () {
+            Run::sole()->forceFill(['resumed_at' => now()])->save();
+
+            throw new \RuntimeException('The queue is down.');
+        }));
+
+        try {
+            $this->app->make(Plexus::class)->queue('decide', ['text' => 'Hi']);
+        } catch (\RuntimeException $error) {
+            $this->assertSame('The queue is down.', $error->getMessage());
+        }
+
+        $this->assertSame(['queued', null], [Run::sole()->status, Run::sole()->failure]);
         Event::assertNotDispatched(RunEnded::class);
     }
 
@@ -319,7 +403,7 @@ class RunQueuedJobTest extends TestCase
                 parent::__construct($registry);
             }
 
-            public function play(Run $run, ?float $deadline = null, bool $budgeted = false): bool
+            public function play(Run $run, ?float $deadline = null, bool $budgeted = false, ?Thread $thread = null): bool
             {
                 $this->seen[] = [$deadline, $budgeted];
 
@@ -361,7 +445,7 @@ class RunQueuedJobTest extends TestCase
                 parent::__construct($registry);
             }
 
-            public function play(Run $run, ?float $deadline = null, bool $budgeted = false): bool
+            public function play(Run $run, ?float $deadline = null, bool $budgeted = false, ?Thread $thread = null): bool
             {
                 $this->seen[] = $deadline;
 
@@ -392,7 +476,7 @@ class RunQueuedJobTest extends TestCase
                 parent::__construct($registry);
             }
 
-            public function play(Run $run, ?float $deadline = null, bool $budgeted = false): bool
+            public function play(Run $run, ?float $deadline = null, bool $budgeted = false, ?Thread $thread = null): bool
             {
                 $this->seen[] = $deadline;
 
@@ -422,6 +506,15 @@ class RunQueuedJobTest extends TestCase
         $this->flow->update(['settings' => []]);
         $this->assertSame(90, QueuedRuns::seconds($this->flow->fresh()));
         $this->assertSame(30, QueuedRuns::SLACK_SECONDS);
+    }
+
+    // Fails without: QueuedRuns::timeout() adding the slack to the flow's seconds, or to the configured ones for no flow.
+    public function test_the_timeout_of_a_job_is_the_flows_seconds_and_the_slack()
+    {
+        config(['plexus.queued' => ['time_limit' => 90]]);
+        $this->assertSame(120, QueuedRuns::timeout(null));
+        $this->flow->update(['settings' => ['time_limit' => 300]]);
+        $this->assertSame(330, QueuedRuns::timeout($this->flow->fresh()));
     }
 
     public function test_a_run_failed_by_the_provider_rests_the_flow_for_the_next_job()
@@ -619,5 +712,31 @@ class RunQueuedJobTest extends TestCase
 
         $this->assertSame('done', $run->fresh()->status);
         $this->assertNull($run->fresh()->error);
+    }
+
+    // Fails without: a first play's ending written only over a run that was never sent on
+    public function test_a_first_play_that_ends_after_its_run_was_sent_on_writes_nothing(): void
+    {
+        Event::fake([RunEnded::class]);
+        $sendOn = fn () => Run::query()->whereNull('resumed_at')->update(['resumed_at' => now()]);
+        $this->fake(function () use ($sendOn) {
+            $sendOn();
+
+            return $this->answer('Late.');
+        }, function () use ($sendOn) {
+            // Long enough for a sweep to have closed it as abandoned.
+            $this->travel(20)->minutes();
+            $sendOn();
+
+            return $this->answer('Late.');
+        });
+        $queued = $this->queued();
+
+        $this->handle($this->job($queued));
+        $inRequest = $this->app->make(Plexus::class)->run('decide', ['text' => 'Hi']);
+
+        $this->assertSame(['running', null], [$queued->fresh()->status, $queued->fresh()->output]);
+        $this->assertSame(['running', null], [$inRequest->fresh()->status, $inRequest->fresh()->output]);
+        Event::assertNotDispatched(RunEnded::class);
     }
 }

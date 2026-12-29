@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use NeuroMomentum\Plexus\Models\CaseChange;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\UtcSeconds;
 
 /**
@@ -167,7 +168,9 @@ final class CaseChanges
     /** @return array<string, mixed> the set's groups by name; none when they are not an object */
     private static function groups(?array $set): array
     {
-        return is_array($set['groups'] ?? null) && ! array_is_list($set['groups']) ? $set['groups'] : [];
+        $groups = $set['groups'] ?? null;
+
+        return Json::isObject($groups) ? $groups : [];
     }
 
     private static function group(mixed $group): string

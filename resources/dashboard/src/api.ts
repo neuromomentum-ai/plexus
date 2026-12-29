@@ -72,6 +72,9 @@ export const FLOW_GONE = 'The flow is no longer here.'
 /** The sentence a refusal's body says in its `message`, or null. */
 export const messageOf = (body: unknown): string | null => (isObject(body) ? sentence(body.message) : null)
 
+/** The code a refusal of the package's own carries in `reason`, or null: no answer of the framework's holds one. */
+export const reasonOf = (body: unknown): string | null => (isObject(body) && typeof body.reason === 'string' ? body.reason : null)
+
 /** The stamp a saved body gives, an empty one as it came, or null when it gives none. */
 export const stampOf = (body: unknown): string | null => (isObject(body) && typeof body.stamp === 'string' ? body.stamp : null)
 
@@ -113,6 +116,9 @@ export interface LostWords {
   unshown: string
   unread: string
 }
+
+/** What is said once the page has read again, `made` null where the reading does not tell: null where it shows the write made. */
+export const wordsAfterReading = (words: LostWords, made: boolean | null): string | null => (made === true ? null : made === null ? words.unread : words.unshown)
 
 /** The sentence of a refused write, chosen by its status from the writer's own words. A 422 is the writer's to read. */
 export function writeRefusal(status: number, words: WriteWords): string {

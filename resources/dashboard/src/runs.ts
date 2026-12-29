@@ -68,15 +68,16 @@ function askedLine(run: Asked): string {
 }
 
 /** What a run that waits on the queue says: since when, until when, and that its page reads itself again. */
-export function waitingWords(run: Asked & { expires_at: string | null }): string {
-  const until = run.expires_at === null || date(run.expires_at) === '' ? '' : `If no worker takes it by ${date(run.expires_at)}, it is not played.`
+export function waitingWords(run: Asked & { expires_at: string | null; halts?: readonly unknown[] }): string {
+  const then = (run.halts?.length ?? 0) > 0 ? 'it does not go on' : 'it is not played'
+  const until = run.expires_at === null || date(run.expires_at) === '' ? '' : `If no worker takes it by ${date(run.expires_at)}, ${then}.`
 
   return spoken([askedLine(run), until, `This page reads itself again every ${POLL_MS / 1000} seconds.`])
 }
 
 /** What a run that waited past its minutes says, under the sentence of why it was not played. */
-export function expiredWords(run: Asked): string {
-  return spoken([askedLine(run), 'No worker took it in time, so no model was called.'])
+export function expiredWords(run: Asked & { called_model: boolean }): string {
+  return spoken([askedLine(run), run.called_model ? 'No worker took it in time.' : 'No worker took it in time, so no model was called.'])
 }
 
 /** What a refused run says of its asking, under the words of its refusal; nothing when it was not given a time. */

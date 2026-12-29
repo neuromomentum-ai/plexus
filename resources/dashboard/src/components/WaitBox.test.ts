@@ -28,6 +28,7 @@ interface Drawn {
   late: string | null
   gone: boolean
   awaitedBy: number | null
+  goOn: boolean
 }
 
 beforeEach(() => {
@@ -47,7 +48,7 @@ const { mount, unmount } = mountsApps()
  * what the page is told.
  */
 function draw(given: Partial<Drawn> = {}) {
-  const state = reactive<Drawn>({ wait: wait(), approve: true, late: null, gone: false, awaitedBy: null, ...given })
+  const state = reactive<Drawn>({ wait: wait(), approve: true, late: null, gone: false, awaitedBy: null, goOn: false, ...given })
   const heard: [string, unknown?][] = []
   const { root } = mount({
     render: () =>
@@ -59,6 +60,7 @@ function draw(given: Partial<Drawn> = {}) {
             wait: state.wait,
             approve: state.approve,
             late: state.late,
+            goOn: state.goOn,
             awaitedBy: state.awaitedBy,
             now: Date.parse('2026-12-11T10:00:00Z'),
             settled: (runId: number, refusal: Refusal | null) => heard.push(['settled', [runId, refusal]]),
@@ -487,6 +489,14 @@ describe('WaitBox: a stop', () => {
     expect(url).toMatch(/\/api\/runs\/2048\/stop$/)
     expect(init.body).toBe('{"wait":7,"note":"Not this week."}')
     expect(heard).toEqual([['pressed'], ['settled', [2048, null]]])
+  })
+
+  // Fails without: the question of an application that keeps what a stop needs for a going on.
+  it('asks about a stop with the words that it can go on later', async () => {
+    const { root } = draw({ goOn: true })
+    await press(root, 'Stop this run')
+
+    expect(words(root.querySelector('[role="group"] p'))).toBe('Stop run 2048? It ends as failed. You can let it go on later.')
   })
 
   // Fails without: the guard on the stop's own buttons, so that a stop that worked is not followed by a refusal of a second.

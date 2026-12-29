@@ -781,7 +781,7 @@ final class CaseSet
             return false;
         }
         foreach ($earlier as $output) {
-            if (! is_array($output) || ($output !== [] && array_is_list($output))) {
+            if (! Json::isObject($output)) {
                 return false;
             }
         }

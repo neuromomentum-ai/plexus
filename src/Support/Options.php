@@ -39,6 +39,12 @@ final class Options
         return $row === null || $row->value === null ? PlexusConfig::configured($key) : $row->value;
     }
 
+    /** The most steps a run may take, as it is set now. */
+    public function maxSteps(): int
+    {
+        return (int) $this->get('max_steps');
+    }
+
     /**
      * The addresses of an address setting (digest.to, waits.to) as get() reads it: a string parted by commas or a list of
      * strings, each trimmed, the empty dropped. Any other value is none.

@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Fences;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Wait;
@@ -14,9 +15,9 @@ use NeuroMomentum\Plexus\Runs\StartedBy;
 final class Spend
 {
     /**
-     * How long one play of a run is taken to last at most, from its start or from its taking on after a wait to the
-     * start of its last step: a step that started at or after a moment is looked for only among the runs started, or
-     * taken on after a wait, at most this many hours before it, so that the runs' index (flow_id, started_at) finds them.
+     * How long one play of a run is taken to last at most, from its start or its taking on (after a wait, or as it went
+     * on) to the start of its last step: a step is looked for only among the runs started or taken on at most this many
+     * hours before the moment asked about, so that the indexes find them.
      */
     private const PLAY_HOURS = 24;
 
@@ -91,8 +92,8 @@ final class Spend
     }
 
     /**
-     * The steps started at or after $from of the flow's runs started earlier than played() reads and taken on after a
-     * wait at most PLAY_HOURS before $from.
+     * The steps started at or after $from of the flow's runs started earlier than played() reads and taken on, after a
+     * wait or as they went on, at most PLAY_HOURS before $from.
      *
      * @return Builder<Step>
      */
@@ -102,7 +103,18 @@ final class Spend
         $since = self::since($from);
         $waits = Wait::query()->select('run_id')->where('flow_id', $flow->getKey())->where('resumed_at', '>=', $since);
 
-        return self::steps($flow, $from)->where("{$runs}.started_at", '<', $since)->whereIn("{$runs}.id", $waits);
+        $halts = Halt::migrated()
+            ? Halt::query()->select('run_id')->where('flow_id', $flow->getKey())->where('taken_at', '>=', $since)
+            : null;
+
+        $steps = self::steps($flow, $from)->where("{$runs}.started_at", '<', $since);
+        if ($halts === null) {
+            return $steps->whereIn("{$runs}.id", $waits);
+        }
+
+        // Joined as one set of run ids, so that a run that both waited and went on is summed once. Two IN conditions
+        // joined by OR make MySQL read every run of the flow.
+        return $steps->joinSub($waits->union($halts), 'taken', 'taken.run_id', '=', "{$runs}.id");
     }
 
     /**

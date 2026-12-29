@@ -18,6 +18,9 @@ export function hasPage(name: string): boolean {
   return name !== 'new'
 }
 
+/** The words of the button that opens a long text in a wide view. */
+export const OPEN_WIDE = 'Open wide'
+
 export const savedSentence = (name: string): string => `${name} is saved.`
 export const deletedSentence = (name: string): string => `${name} is deleted.`
 

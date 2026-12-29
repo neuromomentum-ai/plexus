@@ -22,6 +22,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Versions\Pins;
@@ -29,6 +30,8 @@ use NeuroMomentum\Plexus\Versions\Pins;
 /** The flow file: what leaves one installation as JSON and enters another as a draft, never as an active version. */
 class Portable
 {
+    use ImportsReport;
+
     public function __construct(private readonly Registry $registry) {}
 
     /**
@@ -81,23 +84,6 @@ class Portable
     }
 
     /**
-     * Like import(), and the one line saying why the file's evaluation did not count (null: none carried, or it
-     * counted). Then a note for each setting reading a node the graph lacks, and for an existing flow one that the
-     * file's settings, and one that the file's cases, differ and were not taken.
-     *
-     * @return array{0: Version, 1: ?string, 2: list<string>}
-     *
-     * @throws InvalidGraph with every problem of the file; nothing is stored then
-     * @throws InvalidCases when the file carries an evaluation and the cases the flow holds here do not validate
-     */
-    public function importReport(array $file): array
-    {
-        [$version, $line, $notes] = $this->importWith($file);
-
-        return [$version, $line, $notes];
-    }
-
-    /**
      * Like importReport(), and a fourth item: whether this call made the flow. With `$carry` false the evaluation is
      * not stored, and the second item says so. One that counts marks its version after the commit; if the marking
      * fails, the import is kept, the exception is let out, and a later settle, an activation among them, marks it.
@@ -128,7 +114,7 @@ class Portable
         }
 
         $settings = $file['flow']['settings'] ?? [];
-        if (! is_array($settings) || ($settings !== [] && array_is_list($settings))) {
+        if (! Json::isObject($settings)) {
             $problems[] = 'flow.settings must be an object';
             $settings = [];
         } else {
@@ -620,7 +606,7 @@ class Portable
      */
     private function knowledge(mixed $entries, array &$problems): array
     {
-        if (! is_array($entries) || ($entries !== [] && array_is_list($entries))) {
+        if (! Json::isObject($entries)) {
             $problems[] = 'version.knowledge must be an object';
 
             return [];
@@ -700,7 +686,7 @@ class Portable
      */
     private function carriedSkills(mixed $entries, array &$problems, ?array &$given): array
     {
-        if (! is_array($entries) || ($entries !== [] && array_is_list($entries))) {
+        if (! Json::isObject($entries)) {
             $problems[] = 'version.skills must be an object';
             $given = null;
 

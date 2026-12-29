@@ -29,19 +29,24 @@ use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\NodeType;
+use NeuroMomentum\Plexus\Queued\HaltedRuns;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Queued\WaitingRuns;
 use NeuroMomentum\Plexus\Redaction\CallbackRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
+use NeuroMomentum\Plexus\Runs\CannotGoOn;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Triggers\Firings;
 use NeuroMomentum\Plexus\Triggers\Listening;
 
 /** The package's one entry point; the facade is this class. */
 class Plexus
 {
+    use ImportsReport;
+
     /** How many characters of what was asked a refused turn's entry keeps. */
     public const REFUSED_ASKED_CHARACTERS = 4000;
 
@@ -196,9 +201,9 @@ class Plexus
     }
 
     /**
-     * Say when this host cannot queue a run from the dashboard's "Run now": the closure takes no argument and answers
-     * the reason as a non-empty string, or anything else when it can. Only "Run now" asks it, not queue(), the console,
-     * schedules or webhooks. A closure that throws is not caught by the route.
+     * Say when this host cannot queue a run from the dashboard's "Run now" or "Go on": the closure takes no argument
+     * and answers the reason as a non-empty string, or anything else when it can. Only "Run now" and "Go on" ask it, not
+     * queue(), goOn(), the console, schedules or webhooks. A closure that throws is not caught by the route.
      */
     public function unableToQueue(Closure $why): void
     {
@@ -228,19 +233,6 @@ class Plexus
     public function import(array $file): Version
     {
         return $this->importWith($file)[0];
-    }
-
-    /**
-     * Like import(), with the line saying why a carried evaluation did not count (null when none was carried or it
-     * counted), and a note for each setting that reads a node the file's graph does not hold (none when it has none).
-     *
-     * @return array{0: Version, 1: ?string, 2: list<string>}
-     */
-    public function importReport(array $file): array
-    {
-        [$version, $line, $notes] = $this->importWith($file);
-
-        return [$version, $line, $notes];
     }
 
     /**
@@ -395,7 +387,7 @@ class Plexus
         if (in_array($kind, ['refused', 'run'], true)) {
             throw new \InvalidArgumentException("The kind \"{$kind}\" is the package's own: give the entry another.");
         }
-        if ($data !== [] && array_is_list($data)) {
+        if (! Json::isObject($data)) {
             throw new \InvalidArgumentException('An entry\'s data is an object with keys, not a list.');
         }
         if (json_encode($data) === false) {
@@ -503,9 +495,13 @@ class Plexus
      */
     private function refusedWhileEvaluating(Flow $flow, Version $version, ?Thread $thread, string $trigger, ?string $caller, ?string $tag, array $input, array $starter): Run
     {
-        $refusal = new Refusal(RunFailure::EVALUATING, 'An evaluation starts no run: this call was made while an evaluation played a run or a check was called.');
+        return Run::refusedUnsaved(Run::refusedColumns($flow, $version, $thread, $trigger, $caller, $tag, $input, self::duringEvaluation()) + $starter);
+    }
 
-        return Run::refusedUnsaved(Run::refusedColumns($flow, $version, $thread, $trigger, $caller, $tag, $input, $refusal) + $starter);
+    /** Why a start or a going on asked for while an evaluation plays a run or a check is called is refused. */
+    private static function duringEvaluation(): Refusal
+    {
+        return new Refusal(RunFailure::EVALUATING, 'An evaluation starts no run: this call was made while an evaluation played a run or a check was called.');
     }
 
     /** The run being played, which starts the one asked for; null for none, or where Listener::migrated() says no. */
@@ -563,5 +559,33 @@ class Plexus
         $run = $run instanceof Run ? $run : Run::query()->useWritePdo()->findOrFail($run);
 
         return app(WaitingRuns::class)->stop($run, $by, $note);
+    }
+
+    /**
+     * Sends a failed or stopped run on, as $by: the same run, with its version, from the state it kept. It is returned
+     * as it stands. One the fences refuse comes back as a refused run that is not stored, and the stored one is as it
+     * was. See docs/guides/background-runs.md.
+     *
+     * @throws CannotGoOn with its reason; \InvalidArgumentException for no name, before anything is stored;
+     *                    ModelNotFoundException for an id that names no run; and whatever the queue throws when the
+     *                    job cannot be handed over, after the run was closed as failed
+     */
+    public function goOn(Run|int $run, string $by): Run
+    {
+        $run = $run instanceof Run ? $run : Run::query()->useWritePdo()->findOrFail($run);
+        $name = WaitingRuns::named($by);
+        $gone = $this->evaluating() ? self::duringEvaluation() : app(HaltedRuns::class)->goOn($run, $name);
+        if (! $gone instanceof Refusal) {
+            return $gone;
+        }
+
+        $stored = Run::query()->useWritePdo()->findOrFail($run->getKey());
+        // Asked of no verdict where an evaluation plays.
+        if ($stored->flow === null || $stored->version === null) {
+            throw CannotGoOn::gone();
+        }
+
+        return Run::refusedUnsaved(Run::refusedColumns($stored->flow, $stored->version, $stored->thread, $stored->triggered_by, $stored->caller, $stored->tag, $stored->input ?? [], $gone)
+            + array_intersect_key($stored->getAttributes(), array_flip(Origin::COLUMNS)));
     }
 }

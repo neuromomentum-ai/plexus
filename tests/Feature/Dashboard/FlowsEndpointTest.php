@@ -18,6 +18,7 @@ use NeuroMomentum\Plexus\Models\KnowledgeBase;
 use NeuroMomentum\Plexus\Models\KnowledgeDocument;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Options;
@@ -41,6 +42,8 @@ class FlowsEndpointTest extends TestCase
     {
         parent::setUp();
         Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+        // Asked of the schema once and remembered: not a query of any answer a test here counts.
+        Wait::migrated();
     }
 
     private function decide(): Version

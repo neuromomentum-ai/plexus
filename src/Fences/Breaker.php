@@ -6,7 +6,9 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Runs\RunFailure;
@@ -83,9 +85,19 @@ class Breaker
     private function providerFailed(Run $run, int $window): bool
     {
         return ($run->status === RunStatus::FAILED && $run->failure === self::FAILURE)
-            || $run->steps()->useWritePdo()->where('failure', self::FAILURE)->where('port', FailureSettings::PORT)
+            || $this->stepsSinceGoingOn($run)->where('failure', self::FAILURE)->where('port', FailureSettings::PORT)
                 ->where('finished_at', '>', now()->subMinutes($window))->exists()
-            || ($run->failure === RunFailure::LIMIT && $run->steps()->useWritePdo()->reorder()->orderByDesc('sequence')->value('failure') === self::FAILURE);
+            || ($run->failure === RunFailure::LIMIT && $this->stepsSinceGoingOn($run)->reorder()->orderByDesc('sequence')->value('failure') === self::FAILURE);
+    }
+
+    /** The run's step rows after the last state it was taken on from: all of them of a run never taken on from one. */
+    private function stepsSinceGoingOn(Run $run): HasMany
+    {
+        $after = Halt::migrated()
+            ? Halt::query()->useWritePdo()->where('run_id', $run->getKey())->whereNotNull('taken_at')->orderByDesc('id')->value('after_step')
+            : null;
+
+        return $run->steps()->useWritePdo()->where('sequence', '>', (int) $after);
     }
 
     private function count(Flow $flow, array $settings): void

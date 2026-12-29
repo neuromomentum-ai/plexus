@@ -6,6 +6,7 @@ use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Models\CatalogModel;
 use NeuroMomentum\Plexus\Models\Option;
 use NeuroMomentum\Plexus\Models\OptionChange;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
@@ -23,7 +24,7 @@ final class SettingsWriting
 
     public const UNSOUND = 'The settings have problems.';
 
-    public const STAMP = 'stamp must be the stamp the page read.';
+    public const STAMP = PageStamp::REFUSED.'.';
 
     /** Each value's label on the page; the part before its unit names it in the changes. */
     public const LABELS = [
@@ -137,7 +138,7 @@ final class SettingsWriting
      */
     public static function valueProblems(mixed $values): array
     {
-        if (! is_array($values) || ($values !== [] && array_is_list($values))) {
+        if (! Json::isObject($values)) {
             return ['values' => ['values must be an object.']];
         }
 
@@ -201,7 +202,7 @@ final class SettingsWriting
         }
         if ($adding || array_key_exists('prices', $body)) {
             $prices = $body['prices'] ?? null;
-            if (! is_array($prices) || ($prices !== [] && array_is_list($prices))) {
+            if (! Json::isObject($prices)) {
                 $problems['prices'] = ['prices must be an object.'];
             } else {
                 // An added model needs its input and output prices; a cache price left out counts as zero, as Prices does.

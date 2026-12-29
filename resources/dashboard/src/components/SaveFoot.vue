@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { SaveWords } from '../saveState'
 import { offClass } from './fields/style'
 import { accentButton40Class, secondaryButton40Class, wrapClass } from '../style'
 
 /** The foot of a writing form: save, cancel, whose page it is, and what else stands by the save. `off` turns the save off alone. */
-defineProps<{ off?: boolean; busy: boolean; overwriting: boolean; whose: string; words: { saving: string; save: string; cancel: string } }>()
+defineProps<{ off?: boolean; busy: boolean; overwriting: boolean; whose: string; words: SaveWords }>()
 
 const emit = defineEmits<{ cancel: [] }>()
 </script>

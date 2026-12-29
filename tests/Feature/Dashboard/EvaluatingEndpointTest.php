@@ -1309,6 +1309,14 @@ class EvaluatingEndpointTest extends TestCase
         $this->assertSame('running', $running->fresh()->status);
     }
 
+    // Fails without: the row looked for before the body is read, on a stop (EvaluatingController)
+    public function test_a_stop_of_an_evaluation_that_is_not_there_with_a_body_that_is_not_json_is_a_404(): void
+    {
+        $this->open();
+
+        $this->stop('999', 'x=1', 'text/plain')->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+    }
+
     /** How many times one whole read of the decide flow's stored set asks the ends_at check, the check left working. */
     private function asksOfOneRead(): int
     {

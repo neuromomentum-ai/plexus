@@ -93,6 +93,14 @@ describe('waitingWords', () => {
     )
   })
 
+  // Fails without: a run that was sent on and waits again is said not to be played, though its earlier steps were.
+  it('says of a run that was sent on that it does not go on', () => {
+    const halts = [{ failure: 'provider', halted_at: '2026-12-07T07:00:00+00:00', went_on_at: '2026-12-07T08:00:00+00:00', after_step: 3 }]
+
+    expect(waitingWords({ ...scheduled, halts })).toContain('If no worker takes it by 7 Dec 2026, 08:15 UTC, it does not go on.')
+    expect(waitingWords({ ...scheduled, halts: [] })).toContain('it is not played.')
+  })
+
   it('leaves out who asked when it cannot be said', () => {
     expect(waitingWords({ ...scheduled, caller: null })).toBe(
       'Asked for on 7 Dec 2026, 08:00 UTC. If no worker takes it by 7 Dec 2026, 08:15 UTC, it is not played. This page reads itself again every 10 seconds.',
@@ -102,11 +110,18 @@ describe('waitingWords', () => {
 
 describe('expiredWords', () => {
   it('says when the run was asked for and that no model was called', () => {
-    expect(expiredWords({ ...scheduled, queued_at: '2026-11-30T08:00:00+00:00' })).toBe(
+    expect(expiredWords({ ...scheduled, queued_at: '2026-11-30T08:00:00+00:00', called_model: false })).toBe(
       'Asked for on 30 Nov 2026, 08:00 UTC by the schedule monday-morning. No worker took it in time, so no model was called.',
     )
-    expect(expiredWords({ ...scheduled, queued_at: '2026-11-30T08:00:00+00:00', caller: null })).toBe(
+    expect(expiredWords({ ...scheduled, queued_at: '2026-11-30T08:00:00+00:00', caller: null, called_model: false })).toBe(
       'Asked for on 30 Nov 2026, 08:00 UTC. No worker took it in time, so no model was called.',
+    )
+  })
+
+  // Fails without: a run that called a model, went on and then waited past its minutes is told that none was called.
+  it('does not say that no model was called of a run that had called one', () => {
+    expect(expiredWords({ ...scheduled, queued_at: '2026-11-30T08:00:00+00:00', called_model: true })).toBe(
+      'Asked for on 30 Nov 2026, 08:00 UTC by the schedule monday-morning. No worker took it in time.',
     )
   })
 })

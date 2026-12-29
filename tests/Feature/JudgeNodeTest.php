@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
@@ -130,6 +131,20 @@ class JudgeNodeTest extends TestCase
 
         $this->assertSame('done', $run->status);
         $this->assertNull($fake->specs[1]->temperature);
+    }
+
+    // Fails without: timeout: $this->timeout($config, $context) in the spec the judge builds
+    public function test_the_spec_carries_the_nodes_timeout_or_what_is_left_of_the_run()
+    {
+        $fake = $this->fake($this->judgeSays('pass'), $this->judgeSays('pass'));
+
+        foreach ([30 => 1000.0, 600 => 20.9] as $own => $left) {
+            $context = new RunContext(['text' => 'How long?']);
+            $context->deadline = microtime(true) + $left;
+            $this->registry->nodeType('judge')->run(['rubric' => 'The reply is short.', 'timeout' => $own], $context);
+        }
+
+        $this->assertSame([30, 20], [$fake->specs[0]->timeout, $fake->specs[1]->timeout]);
     }
 
     public function test_a_judge_given_an_object_as_text_does_not_fail_the_run()

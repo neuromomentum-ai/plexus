@@ -593,6 +593,14 @@ class KnowledgeLibraryTest extends TestCase
         $this->assertNull((new KnowledgeLibrary)->head('none'));
     }
 
+    // Fails without: the exact-name filter after the lookup, on a database whose collation ignores case
+    public function test_a_name_in_another_case_finds_no_bases_head()
+    {
+        $this->base('faq', [['One', 'Text.']]);
+
+        $this->assertNull((new KnowledgeLibrary)->head('FAQ'));
+    }
+
     // Fails without: the `gone` of the four throw sites `self::missing($base !== null && $this->lockedBase($base) === null ? 'base' : 'document')` and `self::missing($this->lockedBase($base) === null ? 'base' : 'document')` (KnowledgeLibrary::saveDocument and deleteDocument, two each)
     public function test_a_document_missing_says_whether_its_base_or_itself_is_gone()
     {

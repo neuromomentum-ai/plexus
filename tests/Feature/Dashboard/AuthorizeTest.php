@@ -111,6 +111,9 @@ class AuthorizeTest extends TestCase
      */
     private const READ_BY_EITHER = ['plexus.api.flows.cases.try'];
 
+    /** The routes that write under an ability which depends on the row, so their controller asks it. */
+    private const ASKED_BY_THE_ROW = ['plexus.api.runs.go-on'];
+
     /** @return list<string> what is wrong with the dashboard's routes that write, one sentence each */
     private function writingRoutesThatBreakTheRule(): array
     {
@@ -126,7 +129,7 @@ class AuthorizeTest extends TestCase
         $writing = collect(Route::getRoutes()->getRoutes())
             ->filter(fn ($route) => in_array('plexus.can:viewPlexus', $route->gatherMiddleware(), true))
             ->filter(fn ($route) => array_diff($route->methods(), ['GET', 'HEAD']) !== [])
-            ->reject(fn ($route) => in_array($route->getName(), self::READ_BY_EITHER, true));
+            ->reject(fn ($route) => in_array($route->getName(), [...self::READ_BY_EITHER, ...self::ASKED_BY_THE_ROW], true));
 
         $this->assertNotEmpty($writing, 'the dashboard has a route that writes');
 

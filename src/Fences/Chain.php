@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Fences;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
+use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
@@ -41,6 +42,12 @@ final class Chain
         $first = $run->getAttributes()['chain_run_id'] ?? null;
 
         return $first === null ? null : self::spentOut((int) $first);
+    }
+
+    /** All that is asked again when a worker takes a queued run: again(), then the flow's fences, the first to refuse ending them. */
+    public static function andFencesAgain(Run $run, Flow $flow, Version $version): ?Refusal
+    {
+        return self::again($run) ?? app(Fences::class)->again($flow, $version);
     }
 
     /**

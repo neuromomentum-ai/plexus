@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import type { ValueFieldProps } from './fieldProps'
 import { ariaDescribedBy } from './ids'
 import { computed, ref, watch } from 'vue'
-import type { Field } from '../../types'
 import { useGrowing } from './grow'
 import Note from './Note.vue'
 import { areaClass, borderOf, labelClass, wideButtonClass } from './style'
@@ -13,7 +13,7 @@ import WideEditor from './WideEditor.vue'
  * `nodeId`, `help` and `changed` are what the wide view says of the field: the node it is of, its help and its changed
  * line. `refused` draws the box in its fault state, for a sentence said under it by its holder.
  */
-const props = defineProps<{ field: Field; value: unknown; id: string; describedBy: string; nodeId: string; help: string | null; changed: string | null; refused?: boolean }>()
+const props = defineProps<ValueFieldProps & { refused?: boolean }>()
 const emit = defineEmits<{ update: [value: unknown] }>()
 
 const area = ref<HTMLTextAreaElement | null>(null)

@@ -37,6 +37,7 @@ use NeuroMomentum\Plexus\Hooks\Config;
 use NeuroMomentum\Plexus\Http\Middleware\Authorize;
 use NeuroMomentum\Plexus\Http\Middleware\CreditsSettings;
 use NeuroMomentum\Plexus\Mail\MailWaits;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
@@ -106,6 +107,7 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->scoped(Reach::class);
         // Scoped: whether the waits' migration has run is asked at most once a request and once a queued job.
         $this->app->scoped(Wait::MIGRATED, fn () => Wait::tableThere());
+        $this->app->scoped(Halt::MIGRATED, fn () => Halt::tableThere());
         $this->app->scoped(Tick::MIGRATED, fn () => Tick::tableThere());
         $this->app->scoped(Listener::MIGRATED, fn () => Listener::tableThere());
         Event::listen(RunWaiting::class, [MailWaits::class, 'handle']);

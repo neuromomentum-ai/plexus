@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import type { Graph } from '../../graph/edit'
-import type { Field, Registry, ToolArgument, TypedName } from '../../types'
+import type { Field, Registry, ToolArgument } from '../../types'
+import type { GraphFieldProps } from './fieldProps'
 import NamedTextsRead from './NamedTextsRead.vue'
 import StoredOnly from './StoredOnly.vue'
 import { borderOf, controlClass, labelClass, noteClass, wideButtonClass } from './style'
@@ -16,20 +16,10 @@ import ErrorLine from '../ErrorLine.vue'
  * A tool node's arguments: a text with values for each argument the chosen tool names, in its order. Where the tool
  * does not say its arguments, the stored ones and a box to add one by its name. An emptied argument is not written.
  */
-const props = defineProps<{
-  field: Field
-  value: unknown
-  id: string
-  describedBy: string
-  nodeId: string
-  changed: string | null
-  graph: Graph
+const props = defineProps<Omit<GraphFieldProps, 'help'> & {
   registry: Registry | null
-  problems: string[]
   /** The tool the node's `tool` setting names; null where none is chosen. */
   tool: string | null
-  kept?: TypedName[]
-  readOnly?: boolean
 }>()
 const emit = defineEmits<{ update: [value: unknown]; history: [step: 'undo' | 'redo']; seal: [] }>()
 

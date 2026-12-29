@@ -24,6 +24,7 @@ use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
+use NeuroMomentum\Plexus\Tests\Support\QueueOnAnotherDatabase;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -34,6 +35,7 @@ use RuntimeException;
 class QueuedAfterCommitTest extends TestCase
 {
     use ListeningFlow;
+    use QueueOnAnotherDatabase;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -44,7 +46,7 @@ class QueuedAfterCommitTest extends TestCase
         // would else abort the test's transaction, and the run could not be closed after it.
         $own = config('plexus.connection') ?: config('database.default');
         config(['database.connections.plexus_broken_queue' => config("database.connections.{$own}")]);
-        $late = ['driver' => 'database', 'table' => 'jobs', 'queue' => 'default', 'retry_after' => 90, 'after_commit' => true];
+        $late = self::databaseQueue();
         config([
             'queue.connections.late' => $late,
             'queue.connections.broken' => ['table' => 'plexus_no_such_jobs', 'connection' => 'plexus_broken_queue'] + $late,
@@ -665,39 +667,6 @@ class QueuedAfterCommitTest extends TestCase
         }
 
         Schema::create('jobs', self::jobsColumns(...));
-    }
-
-    /** With no index: MariaDB and MySQL add one by an ALTER TABLE, which commits the test's transaction. */
-    private static function jobsColumns(Blueprint $table): void
-    {
-        $table->id();
-        $table->string('queue');
-        $table->longText('payload');
-        $table->unsignedTinyInteger('attempts');
-        $table->unsignedInteger('reserved_at')->nullable();
-        $table->unsignedInteger('available_at');
-        $table->unsignedInteger('created_at');
-    }
-
-    /**
-     * Sets a `database` queue that does not wait for the commit, `elsewhere`, with its jobs on $connection. Their table
-     * is a temporary one: another session does not see it, and it goes with the connection.
-     */
-    private function jobsOn(string $connection = 'third'): void
-    {
-        config([
-            'database.connections.third' => config('database.connections.'.config('database.default')),
-            'queue.connections.elsewhere' => ['connection' => $connection, 'after_commit' => false] + config('queue.connections.late'),
-        ]);
-        Schema::connection($connection)->create('jobs', function (Blueprint $table) {
-            $table->temporary();
-            self::jobsColumns($table);
-        });
-    }
-
-    private function jobs(string $connection = 'third'): int
-    {
-        return DB::connection($connection)->table('jobs')->count();
     }
 
     /** Saves an order inside a transaction of `third` that then rolls back, as $inside is called. */

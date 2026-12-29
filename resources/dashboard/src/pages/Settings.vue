@@ -7,6 +7,9 @@ import AddressRows from '../components/AddressRows.vue'
 import FieldFaults from '../components/FieldFaults.vue'
 import KeptFoot from '../components/KeptFoot.vue'
 import KeptPage from '../components/KeptPage.vue'
+import ModelActions from '../components/ModelActions.vue'
+import ModelName from '../components/ModelName.vue'
+import SettingsSource from '../components/SettingsSource.vue'
 import { borderOf } from '../components/fields/style'
 import { useKeptForm } from '../drafts/form'
 import { spoken } from '../format'
@@ -23,10 +26,8 @@ import {
   keptValues,
   LABELS,
   LIMITS,
-  modelBackLabel,
   modelPath,
   modelSource,
-  offersBack,
   offInConfig,
   outcomeOfCall,
   priceText,
@@ -48,7 +49,7 @@ import {
 import type { CatalogEntry, PlexusSettings, SettingKey } from '../types'
 import { withoutSaidAt } from '../plain'
 import { ariaInvalid, faultAria, pathId } from '../components/fields/ids'
-import { accentButton38Class, formLabelClass, headingClass, monoClass } from '../style'
+import { accentButton38Class, chipClass, configChipClass, formLabelClass, headingClass, hereChipClass, settingsButtonClass } from '../style'
 
 /**
  * The application's settings, at `/settings`. The values are saved with the stamp the page read; each catalog action
@@ -192,6 +193,10 @@ function typed(key: SettingKey): void {
 
   outcome.value = withoutSaidAt(outcome.value, key)
 }
+
+/** The words of the button back to the config, and null where the field has none. */
+const backWords = (key: SettingKey): string | null =>
+  editable.value && data.value!.values[key].from === 'here' && back.value[key] !== true ? backLabel(key, data.value!.values[key].config) : null
 
 async function goBack(key: SettingKey): Promise<void> {
   back.value = { ...back.value, [key]: true }
@@ -343,15 +348,8 @@ const priceLine = (model: CatalogEntry) => (model.prices === null ? SETTINGS.noP
 const sectionBase = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line px-6 py-5 max-sm:px-4 max-sm:py-4'
 const sectionClass = `${sectionBase} bg-surface`
 const leadClass = 'm-0 max-w-[80ch] text-muted'
-const chipClass = 'inline-flex h-[22px] items-center whitespace-nowrap rounded-full px-2 text-[12px] font-medium'
-const configChip = `${chipClass} bg-badge text-muted`
-const hereChip = `${chipClass} bg-fail-tint text-fail-ink`
 const plexusChip = `${chipClass} border border-dashed border-line-strong bg-badge text-muted`
-const defaultChip = `${chipClass} bg-ink text-surface`
-const modelChip = (model: CatalogEntry) => (model.added || model.from === 'here' ? hereChip : model.from === 'config' ? configChip : plexusChip)
-const buttonClass = 'box-border h-8 cursor-pointer whitespace-nowrap rounded-lg border border-solid border-line-strong bg-surface px-3 font-semibold text-ink max-lg:h-9'
-// The button back to the config names the config's value, which may be long (the digest's addresses): it wraps.
-const backClass = 'box-border min-h-8 max-w-full cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3 py-1 text-left font-semibold text-ink [overflow-wrap:anywhere] max-lg:min-h-9'
+const modelChip = (model: CatalogEntry) => (model.added || model.from === 'here' ? hereChipClass : model.from === 'config' ? configChipClass : plexusChip)
 const cellClass = 'px-3 py-2 align-middle first:pl-0 last:pr-0'
 const headClass = `${cellClass} font-medium text-muted`
 const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid px-2.5 text-ink max-sm:h-10'
@@ -442,7 +440,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
           <p role="status" class="m-0 font-medium text-pass-ink [overflow-wrap:anywhere]" :class="modelSaid === '' ? 'sr-only' : ''">{{ modelSaid }}</p>
           <div v-if="modelOutcome !== null" ref="modelAlert" role="alert" tabindex="-1" :class="refusalClass">
             <p class="m-0 [overflow-wrap:anywhere]">{{ modelOutcome.alert }}</p>
-            <button v-if="modelOutcome.stale" type="button" :class="buttonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
+            <button v-if="modelOutcome.stale" type="button" :class="settingsButtonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
           </div>
 
           <p v-if="data.models.length === 0" class="m-0 text-muted">{{ SETTINGS.noModel }}</p>
@@ -465,9 +463,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
               <tbody>
                 <tr v-for="model in data.models" :key="model.model" class="border-t border-line" :class="model.off ? 'text-muted' : ''">
                   <td :class="[cellClass, '[overflow-wrap:anywhere]']">
-                    <span :class="[monoClass, model.off ? '' : 'font-semibold']">{{ model.model }}</span>
-                    <span v-if="model.default" :class="[defaultChip, 'ml-1.5']">{{ SETTINGS.isDefault }}</span>
-                    <span v-if="model.off" class="ml-1.5">{{ SETTINGS.turnedOff }}</span>
+                    <ModelName :model="model" />
                   </td>
                   <td :class="[cellClass, 'font-mono text-[13px]']">{{ model.provider ?? SETTINGS.unknownProvider }}</td>
                   <td :class="[cellClass, 'text-right tabular-nums']">{{ priced(model, 'input') }}</td>
@@ -478,12 +474,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                   <td :class="cellClass">{{ usedByWords(model.used_by) }}</td>
                   <td v-if="editable" :class="[cellClass, 'text-right']">
                     <span class="inline-flex flex-wrap justify-end gap-1.5">
-                      <button v-if="model.off" type="button" :class="buttonClass" :aria-label="`${SETTINGS.turnOn} ${model.model}`" @click="act(model, 'on')">{{ SETTINGS.turnOn }}</button>
-                      <template v-else>
-                        <button type="button" :class="buttonClass" :aria-label="`${SETTINGS.edit} ${model.model}`" @click="dialog?.open(model)">{{ SETTINGS.edit }}</button>
-                        <button v-if="model.added" type="button" :class="buttonClass" :aria-label="`${SETTINGS.remove} ${model.model}`" @click="act(model, 'remove')">{{ SETTINGS.remove }}</button>
-                        <button v-else-if="offersBack(model)" type="button" :class="buttonClass" :aria-label="`${modelBackLabel(model)}: ${model.model}`" @click="act(model, 'back')">{{ modelBackLabel(model) }}</button>
-                      </template>
+                      <ModelActions :model="model" @on="act(model, 'on')" @edit="dialog?.open(model)" @remove="act(model, 'remove')" @back="act(model, 'back')" />
                     </span>
                   </td>
                 </tr>
@@ -492,21 +483,12 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
             <ul role="list" class="m-0 flex list-none flex-col p-0 lg:hidden">
               <li v-for="model in data.models" :key="model.model" class="flex min-w-0 flex-col gap-1 border-t border-line py-2.5" :class="model.off ? 'text-muted' : ''">
                 <span class="[overflow-wrap:anywhere]">
-                  <span :class="[monoClass, model.off ? '' : 'font-semibold']">{{ model.model }}</span>
-                  <span v-if="model.default" :class="[defaultChip, 'ml-1.5']">{{ SETTINGS.isDefault }}</span>
-                  <span v-if="model.off" class="ml-1.5">{{ SETTINGS.turnedOff }}</span>
+                  <ModelName :model="model" />
                 </span>
                 <span class="text-muted [overflow-wrap:anywhere]">{{ model.provider ?? SETTINGS.unknownProvider }} · {{ priceLine(model) }} · {{ SETTINGS.highestTemperature }} {{ highestText(model) }} · {{ usedByLine(model.used_by) }}</span>
                 <span class="flex flex-wrap items-center gap-2">
                   <span :class="modelChip(model)">{{ modelSource(model) }}</span>
-                  <template v-if="editable">
-                    <button v-if="model.off" type="button" :class="buttonClass" :aria-label="`${SETTINGS.turnOn} ${model.model}`" @click="act(model, 'on')">{{ SETTINGS.turnOn }}</button>
-                    <template v-else>
-                      <button type="button" :class="buttonClass" :aria-label="`${SETTINGS.edit} ${model.model}`" @click="dialog?.open(model)">{{ SETTINGS.edit }}</button>
-                      <button v-if="model.added" type="button" :class="buttonClass" :aria-label="`${SETTINGS.remove} ${model.model}`" @click="act(model, 'remove')">{{ SETTINGS.remove }}</button>
-                      <button v-else-if="offersBack(model)" type="button" :class="buttonClass" :aria-label="`${modelBackLabel(model)}: ${model.model}`" @click="act(model, 'back')">{{ modelBackLabel(model) }}</button>
-                    </template>
-                  </template>
+                  <ModelActions v-if="editable" :model="model" @on="act(model, 'on')" @edit="dialog?.open(model)" @remove="act(model, 'remove')" @back="act(model, 'back')" />
                 </span>
               </li>
             </ul>
@@ -521,12 +503,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
               <div v-for="key in part.keys" :key="key" class="flex min-w-0 flex-col gap-1">
                 <span v-if="ADDRESS_KEYS.includes(key)" class="flex flex-wrap items-center gap-2">
                   <span :class="formLabelClass">{{ LABELS[key] }}</span>
-                  <span class="flex flex-wrap items-center gap-2">
-                    <span :class="sourceOf(key).here ? hereChip : configChip">{{ sourceOf(key).text }}</span>
-                    <button v-if="editable && data.values[key].from === 'here' && back[key] !== true" type="button" :class="backClass" @click="goBack(key)">
-                      {{ backLabel(key, data.values[key].config) }}
-                    </button>
-                  </span>
+                  <SettingsSource :source="sourceOf(key)" :back="backWords(key)" @back="goBack(key)" />
                 </span>
                 <label v-else :for="idOf(key)" :class="formLabelClass">{{ LABELS[key] }}</label>
                 <div class="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
@@ -556,12 +533,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
                     :class="[inputClass, borderOf(errorsOf(key).length > 0), 'sm:w-40', editable ? 'bg-surface' : 'bg-badge']"
                     @input="typed(key)"
                   />
-                  <span v-if="!ADDRESS_KEYS.includes(key)" class="flex flex-wrap items-center gap-2">
-                    <span :class="sourceOf(key).here ? hereChip : configChip">{{ sourceOf(key).text }}</span>
-                    <button v-if="editable && data.values[key].from === 'here' && back[key] !== true" type="button" :class="backClass" @click="goBack(key)">
-                      {{ backLabel(key, data.values[key].config) }}
-                    </button>
-                  </span>
+                  <SettingsSource v-if="!ADDRESS_KEYS.includes(key)" :source="sourceOf(key)" :back="backWords(key)" @back="goBack(key)" />
                 </div>
                 <p v-if="helpOf(key) !== ''" :id="`${idOf(key)}-help`" class="m-0 max-w-[80ch] text-muted [overflow-wrap:anywhere]">{{ helpOf(key) }}</p>
                 <FieldFaults :id="`${idOf(key)}-error`" :lines="errorsOf(key)" />
@@ -573,7 +545,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
             <div v-if="outcome !== null" ref="alertBox" role="alert" tabindex="-1" :class="refusalClass">
               <p class="m-0 [overflow-wrap:anywhere]">{{ outcome.alert }}</p>
               <p v-for="(line, at) in unplaced" :key="at" class="m-0 [overflow-wrap:anywhere]">{{ line }}</p>
-              <button v-if="outcome.stale" type="button" :class="buttonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
+              <button v-if="outcome.stale" type="button" :class="settingsButtonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
             </div>
             <div class="flex min-w-0 flex-wrap items-center gap-2.5">
               <button

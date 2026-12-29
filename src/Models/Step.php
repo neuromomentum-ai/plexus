@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
@@ -28,6 +29,16 @@ class Step extends Model
     public function run(): BelongsTo
     {
         return $this->belongsTo(Run::class);
+    }
+
+    /**
+     * What a step ended as failed is written with, finished now. Without $ms its time is left as it is.
+     *
+     * @return array{failure: string, finished_at: CarbonInterface, duration_ms?: int}
+     */
+    public static function failedEnding(string $failure, ?int $ms): array
+    {
+        return ['failure' => $failure, 'finished_at' => now()] + ($ms === null ? [] : ['duration_ms' => $ms]);
     }
 
     protected function casts(): array

@@ -184,7 +184,7 @@ test('Stop asks once, Keep waiting keeps it, and a stopped run says who stopped 
   await expect(heading).toBeVisible(PLAYED)
 
   await button(page, 'Stop this run').click()
-  await expect(page.getByText(`Stop run ${id}? It ends as failed and cannot go on.`, { exact: true })).toBeVisible()
+  await expect(page.getByText(`Stop run ${id}? It ends as failed. You can let it go on later.`, { exact: true })).toBeVisible()
   await button(page, 'Keep waiting').click()
   await expect(button(page, 'Stop the run')).toHaveCount(0)
   expect((await runNow<RunSaid>(request, id)).status).toBe('waiting')

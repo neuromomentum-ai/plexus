@@ -243,6 +243,12 @@ describe('runCost', () => {
     expect(runCost({ status: 'queued', cost_usd: null, called_model: false })).toEqual({ shown: '', hidden: 'not known yet' })
   })
 
+  // Fails without: an expired run that was played, sent on and expired on the queue, said to have called no model.
+  it('says of an expired run what an ended one says: its money, or that a call had no price', () => {
+    expect(runCost({ status: 'queued', cost_usd: '0.004000', called_model: true, expired: true })).toEqual({ shown: '0.00400 USD', hidden: null })
+    expect(runCost({ status: 'failed', cost_usd: null, called_model: true, expired: true })).toEqual({ shown: 'no price', hidden: null })
+  })
+
   it('says none of an expired run, whatever its status: no model was called', () => {
     expect(runCost({ status: 'queued', cost_usd: null, called_model: false, expired: true })).toEqual({ shown: 'none', hidden: 'no model was called' })
     expect(runCost({ status: 'failed', cost_usd: null, called_model: false, expired: true })).toEqual({ shown: 'none', hidden: 'no model was called' })

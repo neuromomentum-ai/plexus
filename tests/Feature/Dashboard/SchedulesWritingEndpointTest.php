@@ -770,4 +770,10 @@ class SchedulesWritingEndpointTest extends TestCase
         $this->assertSame([1 => ["Version 2, which runs now, does not take this: order is required. This time's runs are refused until version 3 is activated."]], $answer->json('warnings'));
         $this->assertSameStored($evening, Flow::bySlug('decide')->settings['schedules'][1]);
     }
+
+    // Fails without: the flow looked for before the body is read (SchedulesController)
+    public function test_an_unknown_flow_with_a_body_that_is_not_json_is_a_404(): void
+    {
+        $this->raw('x=1', 'nothing-here', ['CONTENT_TYPE' => 'text/plain', 'HTTP_ACCEPT' => 'application/json'])->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+    }
 }

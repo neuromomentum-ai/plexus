@@ -19,7 +19,7 @@ import {
   type Outcome,
 } from '../settings/page'
 import type { CatalogEntry, ProviderStatus } from '../types'
-import { borderOf, shortClass } from './fields/style'
+import { borderOf, checkClass, shortClass } from './fields/style'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import { ariaInvalid } from './fields/ids'
@@ -241,11 +241,11 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
       </div>
 
       <label class="flex min-h-7 cursor-pointer items-start gap-2">
-        <input v-model="form.default" type="checkbox" class="m-0 mt-0.5 size-4 flex-none cursor-pointer accent-ink" @change="typed('default')" />
+        <input v-model="form.default" type="checkbox" :class="[checkClass, 'mt-0.5']" @change="typed('default')" />
         <span>{{ SETTINGS.makeDefault }}</span>
       </label>
       <label v-if="editing !== null" class="flex min-h-7 cursor-pointer items-start gap-2">
-        <input v-model="form.off" type="checkbox" class="m-0 mt-0.5 size-4 flex-none cursor-pointer accent-ink" @change="typed('off')" />
+        <input v-model="form.off" type="checkbox" :class="[checkClass, 'mt-0.5']" @change="typed('off')" />
         <span>{{ SETTINGS.turnItOff }}</span>
       </label>
 

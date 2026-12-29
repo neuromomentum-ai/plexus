@@ -1,4 +1,4 @@
-.PHONY: install test test-l12 test-php83 test-mariadb test-pgsql test-mysql lint lint-fix shell ui-install ui-build ui-test ui-check ui-e2e docs-shots demo
+.PHONY: install test test-l12 test-php83 test-mariadb test-pgsql test-mysql lint lint-fix fork quality shell ui-install ui-build ui-test ui-check ui-e2e docs-shots demo
 
 RUN = docker compose run --rm php
 
@@ -71,10 +71,46 @@ test-mysql:
 		exit $$mysql
 
 lint:
-	$(RUN) vendor/bin/pint --test
+	$(RUN) vendor/bin/pint --test $(FILES)
 
 lint-fix:
 	$(RUN) vendor/bin/pint
+
+# Prints the commit where the branch left main, or nothing where there is none.
+FORK = base=main; git rev-parse -q --verify refs/heads/main >/dev/null || base=origin/main; git merge-base HEAD $$base 2>/dev/null
+
+fork:
+	@$(FORK)
+
+# A container for one check, without a terminal, so that its output goes whole into a log.
+CHECK = docker compose run --rm -T
+# Ends a check: shows its log and, where it failed, names it in .quality/red and marks the run red. $(1) names it.
+verdict = code=$$?; cat .quality/log/$(1).txt; [ $$code -eq 0 ] || { red=1; echo $(1) >> .quality/red; }
+# Writes what the fork point holds of a list, where it holds it, and names the copy for the script that reads it, so
+# that a copy gone since is not read as none. $(1) names the list, $(2) the copy.
+at_fork = if git cat-file -e "$$fork:$(1)" 2>/dev/null; then git show "$$fork:$(1)" > $(2); at_fork="$$at_fork $(2)"; fi
+
+# PHP types, sizes with the dashboard's linter, and copies. Every check runs and writes to .quality/log/; one that fails
+# is named in .quality/red, and the target fails. Where a container cannot start, no check runs and none is named. The
+# lists that may only shrink are compared with those at the branch's fork point, where there is one.
+quality:
+	@red=; at_fork=; mkdir -p .quality/log; \
+		rm -f .quality/php.json .quality/ui.json .quality/red .quality/sizes.fork.json .quality/baseline.fork.neon .quality/log/*.txt; \
+		$(CHECK) php true && $(CHECK) node true || { echo "make quality: a container did not start, so no check ran." >&2; exit 3; }; \
+		fork=$$($(FORK)); \
+		if [ -n "$$fork" ]; then \
+			$(call at_fork,sizes.json,.quality/sizes.fork.json); \
+			$(call at_fork,phpstan-baseline.neon,.quality/baseline.fork.neon); \
+		fi; \
+		$(CHECK) php vendor/bin/phpstan analyse --no-progress --memory-limit=1G > .quality/log/types.txt 2>&1; \
+		$(call verdict,types); \
+		$(CHECK) php vendor/bin/phpcs --standard=phpcs.xml --report=json --report-file=.quality/php.json src > .quality/log/sizes.txt 2>&1; \
+		$(CHECK) node npx --no -- eslint src --format json --output-file ../../.quality/ui.json >> .quality/log/sizes.txt 2>&1; \
+		$(CHECK) -e QUALITY_RAISE -e QUALITY_AT_FORK="$$at_fork" node node sizes.mjs >> .quality/log/sizes.txt 2>&1; \
+		$(call verdict,sizes); \
+		$(CHECK) node npx --no -- jscpd --config ../../.jscpd.json > .quality/log/copies.txt 2>&1; \
+		$(call verdict,copies); \
+		[ -z "$$red" ]
 
 shell:
 	$(RUN) bash

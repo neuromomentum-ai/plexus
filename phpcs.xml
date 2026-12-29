@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<ruleset name="Plexus">
+    <config name="installed_paths" value="vendor/slevomat/coding-standard"/>
+    <!-- A size switched off with a comment in the source is still a size. -->
+    <arg name="ignore-annotations"/>
+
+    <rule ref="SlevomatCodingStandard.Complexity.Cognitive">
+        <properties>
+            <property name="warningThreshold" value="16"/>
+            <property name="errorThreshold" value="16"/>
+        </properties>
+    </rule>
+    <rule ref="SlevomatCodingStandard.Functions.FunctionLength">
+        <properties>
+            <property name="maxLinesLength" value="50"/>
+        </properties>
+    </rule>
+    <rule ref="SlevomatCodingStandard.Files.FileLength">
+        <properties>
+            <property name="maxLinesLength" value="500"/>
+        </properties>
+    </rule>
+    <rule ref="Generic.Metrics.NestingLevel">
+        <properties>
+            <property name="absoluteNestingLevel" value="4"/>
+        </properties>
+    </rule>
+</ruleset>

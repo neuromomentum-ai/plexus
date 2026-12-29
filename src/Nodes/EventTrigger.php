@@ -2,7 +2,6 @@
 
 namespace NeuroMomentum\Plexus\Nodes;
 
-use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
@@ -11,23 +10,13 @@ use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /** Starts a run when a Laravel event an application registered is raised. */
-class EventTrigger extends Node
+class EventTrigger extends TriggerNode
 {
     public function __construct(private readonly Registry $registry) {}
 
     public function type(): string
     {
         return 'trigger.event';
-    }
-
-    public function ports(array $config): array
-    {
-        return ['out'];
-    }
-
-    public function trigger(): bool
-    {
-        return true;
     }
 
     public function uses(array $config): array
@@ -79,10 +68,5 @@ class EventTrigger extends Node
             ['path' => 'fields', 'type' => 'any'],
             ...InputFields::rows(RecordSource::typedAll(array_keys($holds), $holds), 'fields.'),
         ];
-    }
-
-    public function run(array $config, RunContext $context): Outcome
-    {
-        return new Outcome('out', $context->get('input', []));
     }
 }

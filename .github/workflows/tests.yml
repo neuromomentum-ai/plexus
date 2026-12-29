@@ -1,12 +1,13 @@
 name: tests
 
-# What runs, and where. In a public repository every push and pull request runs all eight jobs: its minutes are free.
-# In a private repository a push or a pull request runs three of them:
+# What runs, and where. In a public repository every push and pull request runs all nine jobs: its minutes are free.
+# In a private repository a push or a pull request runs four of them:
 #   - the suite on SQLite, with PHP 8.4 and Laravel 13;
 #   - the suite on MariaDB, the database of the first host, with PHP 8.4 and Laravel 12;
-#   - the interface.
+#   - the interface;
+#   - the form of the code.
 # The other five (the three other pairs of PHP and Laravel, PostgreSQL, MySQL) run there when someone presses "Run
-# workflow", which runs all eight anywhere. A private repository whose variable TESTS_ON_PUSH is `off` runs none on a
+# workflow", which runs all nine anywhere. A private repository whose variable TESTS_ON_PUSH is `off` runs none on a
 # push or a pull request, only by the button. A skipped job costs no minutes.
 on:
   push:
@@ -220,3 +221,22 @@ jobs:
         run: |
           git status --short -- dist
           test -z "$(git status --porcelain -- dist)"
+
+  form:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' || vars.TESTS_ON_PUSH != 'off' }}
+    runs-on: ubuntu-latest
+    name: The form of the code
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The containers run as the runner's user, who owns the checkout
+        run: |
+          echo "UID=$(id -u)" >> "$GITHUB_ENV"
+          echo "GID=$(id -g)" >> "$GITHUB_ENV"
+      - name: Install (the php image, then Composer in it)
+        run: make install
+      - name: Install the interface's packages (npm, in the node service)
+        run: make ui-install
+      - name: The checks of the code
+        run: make quality

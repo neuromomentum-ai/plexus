@@ -80,8 +80,10 @@ use NeuroMomentum\Plexus\History;
 use NeuroMomentum\Plexus\Hooks\Config as HooksConfig;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Http\Controllers\CasesController;
+use NeuroMomentum\Plexus\Http\Controllers\GoOnController;
 use NeuroMomentum\Plexus\Http\Controllers\StartsController;
 use NeuroMomentum\Plexus\Http\Controllers\WaitsController;
+use NeuroMomentum\Plexus\Jobs\GoOnRun;
 use NeuroMomentum\Plexus\Jobs\ResumeRun;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Mail\Digest;
@@ -110,8 +112,11 @@ use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\CannotGoOn;
+use NeuroMomentum\Plexus\Runs\HaltPlace;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
+use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Runs\WaitAnswer;
 use NeuroMomentum\Plexus\Runs\WaitKind;
@@ -157,6 +162,71 @@ class DocumentationTest extends TestCase
 
         if (str_starts_with($this->name(), 'test_the_webhooks_')) {
             $app['config']->set('plexus.hooks', ['path' => 'hooks']);
+        }
+    }
+
+    // Fails without: the part "A failed run goes on", with the call and every sentence a run that cannot go on is told.
+    public function test_the_background_runs_page_says_how_a_run_goes_on_and_quotes_each_reason(): void
+    {
+        $part = $this->between('### A failed run goes on', "\n### ", 'docs/guides/background-runs.md');
+
+        $call = new \ReflectionMethod(Plexus::class, 'goOn');
+        $given = array_map(fn (\ReflectionParameter $of) => implode('|', array_map(class_basename(...), explode('|', (string) $of->getType())))." \${$of->getName()}", $call->getParameters());
+        $this->assertStringContainsString('Plexus::goOn('.implode(', ', $given).'): '.class_basename((string) $call->getReturnType()), $part);
+        $this->assertStringContainsString('`'.CannotGoOn::class.'`', $part);
+
+        foreach ((new \ReflectionClass(CannotGoOn::class))->getMethods(\ReflectionMethod::IS_STATIC) as $maker) {
+            if ($maker->class !== CannotGoOn::class) {
+                continue;
+            }
+            $named = ['limit' => [50], 'taken' => [804], 'ended' => ['give_up']][$maker->name] ?? [];
+            $why = $maker->invoke(null, ...$named);
+            $this->assertStringContainsString("`{$why->reason}`", $part);
+            $this->assertStringContainsString($why->getMessage(), $part);
+        }
+    }
+
+    // Fails without: the route that sends a run on on the dashboard's page, with its refusal and the two abilities.
+    public function test_the_dashboard_page_names_the_route_that_sends_a_run_on_and_its_two_abilities(): void
+    {
+        $part = $this->between('### A run that goes on', "\n### ", 'docs/guides/dashboard.md');
+
+        $route = app('router')->getRoutes()->getByName('plexus.api.runs.go-on');
+        $this->assertStringContainsString($route->methods()[0].' '.strstr($route->uri(), 'api/'), $part);
+        $said = (new \ReflectionClassConstant(GoOnController::class, 'FORBIDDEN'))->getValue();
+        foreach (["`{$said}`", '`runPlexus`', '`approvePlexus`'] as $words) {
+            $this->assertStringContainsString($words, $part);
+        }
+    }
+
+    // Fails without: the part on the kept states, with each place a run can go on from.
+    public function test_the_run_records_page_names_the_kept_states_and_their_places(): void
+    {
+        $part = $this->between('**The kept states.**', "\n**", 'docs/reference/run-records.md');
+
+        $this->assertStringContainsString('`plexus_halts`', $part);
+        foreach ((new \ReflectionClass(HaltPlace::class))->getConstants() as $place) {
+            $this->assertStringContainsString("`{$place}`", $part);
+        }
+    }
+
+    // Fails without: what the housekeeping page says of a kept state's end and of its masking.
+    public function test_the_housekeeping_page_says_the_kept_states_go_with_their_runs_and_are_not_masked(): void
+    {
+        $part = $this->between('**The kept states.**', "\n\n", 'docs/reference/housekeeping.md');
+
+        $this->assertStringContainsString('`plexus_halts`', $part);
+        $this->assertStringContainsString('with their runs', $part);
+        $this->assertStringContainsString('not masked', $part);
+    }
+
+    // Fails without: the part "Going back to 0.6.0" of the installation page, with what 0.6.0 does not know.
+    public function test_the_installation_page_says_what_to_do_before_going_back_to_0_6_0(): void
+    {
+        $part = $this->between('## Going back to 0.6.0', "\n## ", 'docs/reference/installation.md');
+
+        foreach (['`'.class_basename(GoOnRun::class).'`', '`plexus_halts`', '`'.RunStatus::QUEUED.'`'] as $said) {
+            $this->assertStringContainsString($said, $part);
         }
     }
 
@@ -470,7 +540,7 @@ class DocumentationTest extends TestCase
         }
         $this->assertStringContainsString('1 to '.Conditions::MOST.' conditions', $section);
         $this->assertStringContainsString('at most '.FlowTrigger::MOST_FIELDS, $section);
-        foreach (['takes no window', 'a run that an evaluation plays', 'a refusal that was not stored', 'a run of `Plexus::run()` that never waited and that `plexus:prune` closes as abandoned'] as $words) {
+        foreach (['takes no window', 'a run that an evaluation plays', 'a refusal that was not stored', 'a run of `Plexus::run()` that `plexus:prune` closes as abandoned, if it never waited and was never sent on'] as $words) {
             $this->assertStringContainsString($words, $section);
         }
         $this->assertStringContainsString('| `returns` |', $this->page('docs/reference/extending.md'));
@@ -1278,7 +1348,7 @@ class DocumentationTest extends TestCase
         // Fails without: the paragraph "Telling someone of a run that did not end well." in docs/guides/schedules.md.
         $part = $this->between('**Telling someone of a run that did not end well.**', 'What it does not do', 'docs/guides/schedules.md');
 
-        $this->assertStringContainsString("Plexus raises `RunEnded` when a scheduled run's row is final (see [The event](background-runs.md)).", $part);
+        $this->assertStringContainsString("Plexus raises `RunEnded` at each ending of a scheduled run's row (see [The event](background-runs.md)).", $part);
         $this->assertStringContainsString("A webhook's run is told the same way, with `'webhook'` for `'schedule'`.", $part);
         $this->assertStringContainsString('how many runs a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail asked for did not end well in the last seven days', $part);
         $this->assertStringContainsString('sends no mail when a scheduled run fails (see the sample above)', $this->page('docs/guides/schedules.md'));
@@ -1289,6 +1359,7 @@ class DocumentationTest extends TestCase
         $part = $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md');
 
         $this->assertStringContainsString(Run::expiredSentence(), $part);
+        $this->assertStringContainsString(Run::expiredSentence(true), $part);
         $this->assertStringContainsString(Run::NOT_HANDED, $part);
         $this->assertStringContainsString(Run::ABANDONED, $part);
         $this->assertSame('The run waited on the queue for more than 1 minute and was not played.', (function () {
@@ -1499,7 +1570,9 @@ class DocumentationTest extends TestCase
         $this->assertSame(substr_count($tests, 'actions/checkout@'), substr_count($tests, 'persist-credentials: false'));
         $this->assertSame(substr_count($workflow, 'actions/checkout@'), substr_count($workflow, 'persist-credentials: false'));
         // Every checkout and every artifact upload is at v7, so a version left behind fails.
-        $this->assertSame(5, substr_count($tests, 'actions/checkout@v7'));
+        // Fails without: the CI's `form` job, whose checkout is the sixth, and its command.
+        $this->assertSame(6, substr_count($tests, 'actions/checkout@v7'));
+        $this->assertMatchesRegularExpression('/^  form:\n(?:(?:    .*)?\n)*?        run: make quality$/m', $tests);
         $this->assertSame(substr_count($tests, 'actions/checkout@'), substr_count($tests, 'actions/checkout@v7'));
         $this->assertSame(substr_count($workflow, 'actions/checkout@'), substr_count($workflow, 'actions/checkout@v7'));
         $this->assertSame(substr_count($workflow, 'actions/upload-artifact@'), substr_count($workflow, 'actions/upload-artifact@v7'));
@@ -2310,7 +2383,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('A flow\'s cases and the history of their changes, an evaluation\'s gate, comparison and results, the catalog\'s prices, and the options and the history of their changes are kept the same way.', $page);
         $this->assertStringContainsString('A version keeps its empty maps the same way, and a whole float\'s fraction only in its layout and in its mark (see [The flow file](../reference/flow-file.md)).', $page);
         $this->assertStringContainsString('Runs, steps, messages, threads and entries are kept the same way (see [What a run records](../reference/run-records.md#what-a-run-records)).', $page);
-        // Seventeen models keep their JSON, and no other: the flow, a settings change, a case change, an option, an option's change, a catalog model, an evaluation, its result, the version, a run, a step, a message, a thread, a thread's entry, a skill, a wait and a firing.
+        // Eighteen models keep their JSON, and no other: the flow, a settings change, a case change, an option, an option's change, a catalog model, an evaluation, its result, the version, a run, a step, a message, a thread, a thread's entry, a skill, a wait, a firing and a kept state.
         $users = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(__DIR__.'/../../src', \FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file->getExtension() === 'php' && preg_match('/^[ \t]+use\s[^;]*\bKeepsJson\b/m', (string) file_get_contents($file->getPathname())) === 1) {
@@ -2318,7 +2391,7 @@ class DocumentationTest extends TestCase
             }
         }
         sort($users);
-        $this->assertSame(['CaseChange', 'CatalogModel', 'Evaluation', 'EvaluationResult', 'Firing', 'Flow', 'Message', 'Option', 'OptionChange', 'Run', 'SettingsChange', 'Skill', 'Step', 'Thread', 'ThreadEntry', 'Version', 'Wait'], $users);
+        $this->assertSame(['CaseChange', 'CatalogModel', 'Evaluation', 'EvaluationResult', 'Firing', 'Flow', 'Halt', 'Message', 'Option', 'OptionChange', 'Run', 'SettingsChange', 'Skill', 'Step', 'Thread', 'ThreadEntry', 'Version', 'Wait'], $users);
 
         // The maps the page names are the ones the model declares but `trigger`, and the lists are not among them.
         $this->assertSame(['$', 'budget', 'breaker', 'refused', 'trigger', 'limits.*', 'schedules.*', 'schedules.*.input'], Flow::JSON_MAPS['settings']);
@@ -2811,9 +2884,9 @@ class DocumentationTest extends TestCase
     public function test_the_documentation_counts_the_tables_and_names_every_migration_with_what_it_makes()
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
-        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen'];
-        $this->assertCount(24, $tables);
+        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four', 25 => 'twenty-five'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty'];
+        $this->assertCount(25, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
         $this->assertContains('plexus_case_changes', $tables);
@@ -2827,6 +2900,7 @@ class DocumentationTest extends TestCase
         $this->assertContains('plexus_ticks', $tables);
         $this->assertContains('plexus_listeners', $tables);
         $this->assertContains('plexus_firings', $tables);
+        $this->assertContains('plexus_halts', $tables);
 
         $install = $this->page('docs/reference/installation.md');
         $this->assertStringContainsString("The migrations create {$words[count($tables)]} tables, all prefixed `plexus_`.", $install);
@@ -2838,7 +2912,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(19, $migrations);
+        $this->assertCount(20, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -2856,6 +2930,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('the table `plexus_waits`', $install);
         $this->assertStringContainsString('the table `plexus_ticks`', $install);
         $this->assertStringContainsString('the tables `plexus_listeners` and `plexus_firings`', $install);
+        $this->assertStringContainsString('the table `plexus_halts`', $install);
 
         // The sentences the code answers with where a migration has not run, quoted as the code holds them.
         $this->assertStringContainsString('"'.Overruling::UNMIGRATED.'"', $install);
@@ -3654,8 +3729,8 @@ class DocumentationTest extends TestCase
     {
         $page = $this->page('docs/guides/dashboard.md');
 
-        $this->assertStringContainsString("the mode of a trigger at a record, an event, the end of a flow's run or a mail", $this->between('and for nineteen things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event, the end of a flow's run or a mail", $this->between('The dashboard stores nineteen things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a trigger at a record, an event, the end of a flow's run or a mail", $this->between('and for twenty things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event, the end of a flow's run or a mail", $this->between('The dashboard stores twenty things', "\n", 'docs/guides/dashboard.md'));
         $this->assertStringContainsString("and setting the mode of its trigger at a record, an event, the end of a flow's run or a mail", $this->between('`triggerPlexus` allows setting how a flow is started', '`fencePlexus` allows', 'docs/guides/dashboard.md'));
 
         $keys = (new \ReflectionClassConstant(FenceResource::class, 'KEYS'))->getValue();
@@ -4582,13 +4657,13 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString($words, $dashboard);
         }
 
-        $this->assertStringContainsString('stores nineteen things', $dashboard);
-        $this->assertStringNotContainsString('stores eighteen things', $text);
+        $this->assertStringContainsString('stores twenty things', $dashboard);
+        $this->assertStringNotContainsString('stores nineteen things', $text);
 
-        // The overview names the fences among what the dashboard does, counted as the nineteen it stores, and the flow's
+        // The overview names the fences among what the dashboard does, counted as the twenty it stores, and the flow's
         // page names their box and the page of the settings' changes.
         $overview = $this->between('The dashboard is for reading and for taking', 'The dashboard has these pages:', 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('and for nineteen things more', $overview);
+        $this->assertStringContainsString('and for twenty things more', $overview);
         $this->assertStringContainsString("the setting of a flow's fences", $overview);
         $this->assertStringContainsString('`fencePlexus`', $overview);
         $flows = $this->between('- **Flows** lists each flow', "\n", 'docs/guides/dashboard.md');
@@ -5225,7 +5300,7 @@ class DocumentationTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\b(?:vendor|composer\.lock)\b/', $copy[0]);
 
         $this->assertStringContainsString('| `make test-php83` | Runs the suite on PHP 8.3, the oldest PHP `composer.json` allows, with the newest Laravel it allows there (Laravel 13 today), in the `php83` service (the same Dockerfile, built on `php:8.3-cli`) and in a copy inside the container, leaving `vendor/`, `composer.lock` and the PHP 8.4 image of every other target as they are. Run it before you send a change to the PHP code: nothing else runs PHP 8.3 before the CI does. |', $this->between('## Development', '## Installing from a checkout', 'CONTRIBUTING.md'));
-        $this->assertStringContainsString('Before you send it, run `make test` and `make lint`, run `make test-php83` when the PHP code changed, and run `make ui-check` when the dashboard changed', $this->page('CONTRIBUTING.md'));
+        $this->assertStringContainsString('Before you send it, run `make test`, `make lint` and `make quality`, run `make test-php83` when the PHP code changed, and run `make ui-check` when the dashboard changed', $this->page('CONTRIBUTING.md'));
     }
 
     public function test_the_badges_name_the_package_the_workflow_and_the_repository()
@@ -5787,7 +5862,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('(`delete_base`, `delete_document` or `rename_base`)', $page);
         $this->assertStringContainsString('the new name is not kept in the row', $page);
         $this->assertStringContainsString('`{id, name, description, documents, bytes, author, saved_at, openable, held, stamp, latest}`', $page);
-        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores nineteen things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores twenty things', "\n", 'docs/guides/dashboard.md'));
     }
 
     public function test_the_knowledge_page_says_a_base_whose_name_breaks_the_rule_is_renamed_or_deleted_from_its_card()
@@ -6855,22 +6930,23 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString('every run', $this->page('README.md'));
         // Fails without: "that starts", since a run a fence refuses is returned unsaved.
         $this->assertStringContainsString('Each run that starts is stored with its steps', $does);
+        // Fails without: that a failed run can be sent on, said among what a flow does, with the way to its section.
+        $this->assertStringContainsString('A failed run can be sent on from the step that failed. See [A failed run goes on](docs/guides/background-runs.md#a-failed-run-goes-on).', $does);
 
         // Fails without: what is not built today, said plainly, and where to ask for it (README.md, ROADMAP.md)
         $yet = $this->between('## What it does not do yet', '## Do you need it?');
-        $this->assertSame(5, substr_count($yet, "\n- "));
+        $this->assertSame(4, substr_count($yet, "\n- "));
         $this->assertStringContainsString('- Answers are not streamed word by word. They arrive in one piece.', $yet);
         // Fails without: the word whole, without which the documents an agent is given read as a search over them.
         $this->assertStringContainsString('- There is no search over many documents. An agent reads the documents you give it, whole.', $yet);
         // Fails without: the breaker said as Breaker keeps it: only when one is set, and only after repeated failures.
         $this->assertStringContainsString('- It does not switch to another provider when one fails. If you set a breaker, it pauses the flow after repeated failures.', $yet);
-        $this->assertStringContainsString('- A failed run cannot continue from the step that failed. You run it again.', $yet);
         $this->assertStringContainsString('- It comes with one tool, which reads a feed. Any other tool is code you write in your application.', $yet);
         $this->assertStringContainsString('(https://github.com/neuromomentum-ai/plexus/issues)', $yet);
-        // Fails without: the roadmap's own word on the order of work, and the four things on it the list names.
+        // Fails without: the roadmap's own word on the order of work, and the three things on it the list names.
         $this->assertStringContainsString('the order of the work can change with what people ask for.', $yet);
         $this->assertStringContainsString('The order can change with what people ask for.', $this->page('ROADMAP.md'));
-        foreach (['**Streaming replies**', '**Vector knowledge.**', '**A failed run goes on from the step that failed.**', '**Ready-made tools.**'] as $planned) {
+        foreach (['**Streaming replies**', '**Vector knowledge.**', '**Ready-made tools.**'] as $planned) {
             $this->assertStringContainsString($planned, $this->page('ROADMAP.md'));
         }
 

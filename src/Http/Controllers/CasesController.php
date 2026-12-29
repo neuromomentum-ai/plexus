@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\CaseWriting;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\PageStamp;
 use NeuroMomentum\Plexus\Dashboard\Resources\CaseChanges;
 use NeuroMomentum\Plexus\Dashboard\Resources\CaseResource;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
@@ -13,6 +14,7 @@ use NeuroMomentum\Plexus\Exceptions\CheckThrew;
 use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\Json;
 
 /**
  * A flow's case set: read whole, and a case tried against its examples with nothing stored. Both are for one whom
@@ -23,23 +25,11 @@ class CasesController
 {
     public const REFUSED = "Reading a flow's cases needs a permission you do not have.";
 
-    private const STAMP = 'stamp must be the stamp the page read';
-
     private const CASE = 'case must be an object.';
 
     public function index(Request $request, string $slug, CaseResource $cases): JsonResponse
     {
-        $may = CaseResource::abilities($request);
-        if (! $may['read']) {
-            return response()->json(['message' => self::REFUSED], 403);
-        }
-
-        $flow = Flow::bySlug($slug);
-        if ($flow === null) {
-            return $this->missing();
-        }
-
-        return response()->json($cases->of($flow, $may['change']));
+        return $this->read($request, $slug, fn (Flow $flow, array $may) => response()->json($cases->of($flow, $may['change'])));
     }
 
     /**
@@ -48,27 +38,20 @@ class CasesController
      */
     public function changes(Request $request, string $slug, CaseChanges $history): JsonResponse
     {
-        if (! CaseResource::abilities($request)['read']) {
-            return response()->json(['message' => self::REFUSED], 403);
-        }
+        return $this->read($request, $slug, function (Flow $flow) use ($request, $history) {
+            $change = $request->query('change');
+            if ($change !== null && $change !== '') {
+                $id = ListParameters::whole($change);
+                if ($id === null) {
+                    return response()->json(['message' => ListParameters::sentence('change')], 422);
+                }
+                $found = $flow->caseChanges()->whereKey($id)->first();
 
-        $flow = Flow::bySlug($slug);
-        if ($flow === null) {
-            return $this->missing();
-        }
-
-        $change = $request->query('change');
-        if ($change !== null && $change !== '') {
-            $id = ListParameters::whole($change);
-            if ($id === null) {
-                return response()->json(['message' => ListParameters::sentence('change')], 422);
+                return $found === null ? $this->missing() : response()->json($history->before($found));
             }
-            $found = $flow->caseChanges()->whereKey($id)->first();
 
-            return $found === null ? $this->missing() : response()->json($history->before($found));
-        }
-
-        return ListParameters::paged($request, fn (int $page): array => $history->page($flow, $page));
+            return ListParameters::paged($request, fn (int $page): array => $history->page($flow, $page));
+        });
     }
 
     /**
@@ -78,22 +61,19 @@ class CasesController
      */
     public function try(Request $request, string $slug, Registry $registry): JsonResponse
     {
-        if (! CaseResource::abilities($request)['read']) {
-            return response()->json(['message' => self::REFUSED], 403);
-        }
+        return $this->read($request, $slug, fn (Flow $flow) => $this->tried($request, $flow, $registry));
+    }
 
-        $flow = Flow::bySlug($slug);
-        if ($flow === null) {
-            return $this->missing();
-        }
-
+    /** The answer to a try for the flow it is about: what the body must hold, then what the checks say of the case. */
+    private function tried(Request $request, Flow $flow, Registry $registry): JsonResponse
+    {
         $body = JsonBody::object($request);
         if ($body instanceof JsonResponse) {
             return $body;
         }
 
         $case = $body['case'] ?? null;
-        if (! self::isObject($case)) {
+        if (! Json::isObject($case)) {
             return response()->json(['message' => self::CASE], 422);
         }
         $original = $body['original_id'] ?? null;
@@ -107,7 +87,7 @@ class CasesController
             if ($stored !== null) {
                 return response()->json(['message' => CaseWriting::CASE_UNSOUND, 'problems' => ['set' => ['groups is not a known key when the flow has a case set']]], 422);
             }
-            if (! self::isObject($body['groups'])) {
+            if (! Json::isObject($body['groups'])) {
                 return response()->json(['message' => 'groups must be an object, or left out.'], 422);
             }
             $stored = ['groups' => $body['groups']];
@@ -135,7 +115,7 @@ class CasesController
     public function save(Request $request, string $slug, string $id, CaseWriting $writing): JsonResponse
     {
         return $this->written($request, $slug, CaseWriting::CASE_UNSOUND, function (Flow $flow, array $body, ?string $stamp) use ($id, $writing) {
-            return self::isObject($body['case'] ?? null)
+            return Json::isObject($body['case'] ?? null)
                 ? $writing->save($flow, $id, $body['case'], $stamp)
                 : [422, ['message' => self::CASE]];
         });
@@ -145,7 +125,7 @@ class CasesController
     public function store(Request $request, string $slug, CaseWriting $writing): JsonResponse
     {
         return $this->written($request, $slug, CaseWriting::CASE_UNSOUND, function (Flow $flow, array $body, ?string $stamp) use ($writing) {
-            return self::isObject($body['case'] ?? null)
+            return Json::isObject($body['case'] ?? null)
                 ? $writing->add($flow, $body['case'], $stamp)
                 : [422, ['message' => self::CASE]];
         });
@@ -160,6 +140,23 @@ class CasesController
     public function set(Request $request, string $slug, CaseWriting $writing): JsonResponse
     {
         return $this->written($request, $slug, CaseWriting::SET_UNSOUND, fn (Flow $flow, array $body, ?string $stamp) => $writing->setFields($flow, $body, $stamp));
+    }
+
+    /**
+     * What every read asks first: the ability to read, so that a 404 tells nothing to one without it, then the flow.
+     *
+     * @param  \Closure(Flow, array{read: bool, change: bool}): JsonResponse  $read
+     */
+    private function read(Request $request, string $slug, \Closure $read): JsonResponse
+    {
+        $may = CaseResource::abilities($request);
+        if (! $may['read']) {
+            return response()->json(['message' => self::REFUSED], 403);
+        }
+
+        $flow = Flow::bySlug($slug);
+
+        return $flow === null ? $this->missing() : $read($flow, $may);
     }
 
     /**
@@ -181,19 +178,13 @@ class CasesController
         }
 
         $stamp = $body['stamp'] ?? null;
-        if (! array_key_exists('stamp', $body) || ($stamp !== null && (! is_string($stamp) || preg_match('/\A[0-9a-f]{64}\z/', $stamp) !== 1))) {
-            return response()->json(['message' => $unsound, 'problems' => ['stamp' => [self::STAMP]]], 422);
+        if (! array_key_exists('stamp', $body) || ($stamp !== null && ! PageStamp::reads($stamp))) {
+            return response()->json(['message' => $unsound, 'problems' => ['stamp' => [PageStamp::REFUSED]]], 422);
         }
 
         [$status, $answer] = $write($flow, $body, $stamp);
 
         return response()->json($answer, $status);
-    }
-
-    /** A JSON object once decoded: an array that is no list, or an empty one. */
-    private static function isObject(mixed $value): bool
-    {
-        return is_array($value) && ($value === [] || ! array_is_list($value));
     }
 
     private function missing(): JsonResponse

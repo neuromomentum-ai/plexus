@@ -137,7 +137,7 @@ A window needs `plexus:schedule` running every minute. Both settings are part of
 
 ### `trigger.flow`
 
-Output: the run's input, unchanged. This trigger starts a flow when a run of another flow ends `done`, `failed` or `refused`. Every stored run of the named flow counts, however it was started, but these start nothing: a run that an evaluation plays, a refusal that was not stored, a run of `Plexus::run()` that never waited and that `plexus:prune` closes as abandoned, and a run that ends inside `Plexus::withoutTriggers()`. A new trigger only watches until a person turns it on (see [When a flow's run ends](../guides/triggers.md#when-a-flows-run-ends)). The run's input looks like this:
+Output: the run's input, unchanged. This trigger starts a flow when a run of another flow ends `done`, `failed` or `refused`. Every stored run of the named flow counts, however it was started, but these start nothing: a run that an evaluation plays, a refusal that was not stored, a run of `Plexus::run()` that `plexus:prune` closes as abandoned, if it never waited and was never sent on, and a run that ends inside `Plexus::withoutTriggers()`. A new trigger only watches until a person turns it on (see [When a flow's run ends](../guides/triggers.md#when-a-flows-run-ends)). The run's input looks like this:
 
 ```json
 { "flow": "orders", "run": 812, "status": "done", "failure": null,

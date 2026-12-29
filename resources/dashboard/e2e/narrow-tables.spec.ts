@@ -42,18 +42,30 @@ async function saysAllOf(row: Locator, tableRow: Locator, instead: Record<string
   }
 }
 
+/** Where the words of an element stand: the bottom of a box of no size set on their baseline. */
+const baseline = (words: Locator) =>
+  words.evaluate((one) => {
+    const mark = document.createElement('span')
+    mark.style.display = 'inline-block'
+    one.append(mark)
+    const at = mark.getBoundingClientRect().bottom
+    mark.remove()
+
+    return at
+  })
+
 /** The muted facts of a row, each by itself. */
 const factsOf = (row: Locator) => row.locator('div', { hasText: /^\d+ \w+ \d{4}, / }).locator('> *')
 
-const unended: Row = { status: 'waiting', failure: null, ended_at: null, duration_ms: null, cost_usd: null }
+const unended: Row = { status: 'waiting', failure: null, ended_at: null, duration_ms: null, cost_usd: null, go_on: null, went_on: false }
 
-/** The first runs listed, made the widest the table has: the two kinds of wait, a refusal and a failure; then one that ended well. */
+/** The first runs listed, made the widest the table has: the two kinds of wait, a refusal and a failure that has a box and went on before; then one that ended well. */
 const WIDEST: Row[] = [
   { ...unended, triggered_by: 'manual', started_at: '2026-12-12T20:16:00Z', wait: { kind: 'person', round: 2, rounds: 3, due_at: '2026-12-13T14:20:00Z', late_minutes: null } },
   { ...unended, triggered_by: 'webhook', asked: null, wait: { kind: 'time', round: 1, rounds: null, due_at: '2026-12-11T07:00:00Z', late_minutes: 1440 } },
-  { status: 'refused', failure: 'overlap', triggered_by: 'schedule', ended_at: null, cost_usd: null, called_model: false, asked: null },
-  { status: 'failed', failure: 'provider', triggered_by: 'evaluation', ended_at: 'summarise', cost_usd: '0.004120', called_model: true },
-  { status: 'done', failure: null, triggered_by: 'chat', started_at: '2026-11-30T11:52:00Z', ended_at: 'answer', duration_ms: 2410, cost_usd: '0.010000', called_model: true },
+  { status: 'refused', failure: 'overlap', triggered_by: 'schedule', ended_at: null, cost_usd: null, called_model: false, asked: null, go_on: null, went_on: false },
+  { status: 'failed', failure: 'provider', triggered_by: 'evaluation', ended_at: 'summarise', cost_usd: '0.004120', called_model: true, go_on: { can: true, stopped: false, place: 'step', failed_step: true, reason: null }, went_on: true },
+  { status: 'done', failure: null, triggered_by: 'chat', started_at: '2026-11-30T11:52:00Z', ended_at: 'answer', duration_ms: 2410, cost_usd: '0.010000', called_model: true, go_on: null, went_on: false },
 ]
 
 /** Opens the list of runs, its first runs changed as given. */
@@ -74,7 +86,8 @@ const RUN = /^Run \d+$/
 /** The width of the window from which the list of runs is a table. */
 const TABLE_FROM = 1280
 
-// Fails without: the rows under the table's width and the table from it, one of them shown and read out, and every line of both kept inside the box.
+// Fails without: the rows under the table's width and the table from it, one of them shown and read out, every line of both
+// kept inside the box, and "went on" on the baseline of the status beside it.
 test('the list of runs is rows until its table fits, with nothing beyond its box', async ({ page }) => {
   const box = await runs(page, WIDEST)
   const listed = await box.locator('tbody tr').count()
@@ -86,6 +99,8 @@ test('the list of runs is rows until its table fits, with nothing beyond its box
       await expect(box.getByRole(width < TABLE_FROM ? 'list' : 'table', { name: 'Runs, newest first', exact: true })).toBeVisible()
       await expect(box.getByText('Runs, newest first', { exact: true }).filter({ visible: true })).toHaveCount(1)
       await expect(box.getByRole('link', { name: RUN })).toHaveCount(listed)
+      const [word, after] = ['Failed', 'went on'].map((text) => box.getByText(text, { exact: true }).filter({ visible: true }).first())
+      expect(Math.abs((await baseline(word!)) - (await baseline(after!))), `the baselines at ${width} px`).toBeLessThan(1)
       await fits(page, box)
     })
   }

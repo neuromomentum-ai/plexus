@@ -681,4 +681,10 @@ class FencesWritingEndpointTest extends TestCase
 
         $this->save(['fences' => [], 'stamp' => $this->stamp()], 'nothing-here')->assertNotFound();
     }
+
+    // Fails without: the flow looked for before the body is read (FencesController)
+    public function test_an_unknown_flow_with_a_body_that_is_not_json_is_a_404(): void
+    {
+        $this->call('PUT', '/plexus/api/flows/nothing-here/fences', [], [], [], ['HTTP_ACCEPT' => 'application/json', 'CONTENT_TYPE' => 'text/plain'], 'x=1')->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+    }
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { Graph } from '../../graph/edit'
-import type { Field, TypedName } from '../../types'
+import type { Field } from '../../types'
+import type { GraphFieldProps } from './fieldProps'
 import FieldGroup from './FieldGroup.vue'
 import NamedTextsRead from './NamedTextsRead.vue'
 import StoredOnly from './StoredOnly.vue'
@@ -19,19 +19,7 @@ import { heldFrom, heldText, rowsWith, useUnsent } from './unsent'
  * An output's named values, a row a value with its name and its text. Nothing is sent until a row is changed; a row
  * with no name is not written, and of two rows of one name the first is written and the second refused.
  */
-const props = defineProps<{
-  field: Field
-  value: unknown
-  id: string
-  describedBy: string
-  nodeId: string
-  help: string | null
-  changed: string | null
-  graph: Graph
-  problems: string[]
-  kept?: TypedName[]
-  readOnly?: boolean
-}>()
+const props = defineProps<GraphFieldProps>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean]; history: [step: 'undo' | 'redo']; seal: [] }>()
 
 interface Row {

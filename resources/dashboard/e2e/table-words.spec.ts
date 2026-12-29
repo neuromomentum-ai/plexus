@@ -43,7 +43,9 @@ for (const width of [375, 1280]) {
 
       await test.step('the runs list says the node a run ended at on one line', async () => {
         const region = page.getByRole('region', { name: 'The runs' })
-        const ended = region.locator('td.font-mono').or(region.getByText(/^ended at /).locator('.font-mono')).filter({ hasText: /\w/, visible: true })
+        // The table's cells of the column "Ended at" alone: a cost's cell is in the same face, and says more than it shows.
+        const column = await region.locator('thead tr > *').evaluateAll((heads) => heads.findIndex((head) => head.textContent!.trim() === 'Ended at') + 1)
+        const ended = region.locator(`td:nth-child(${column})`).or(region.getByText(/^ended at /).locator('.font-mono')).filter({ hasText: /\w/, visible: true })
         await expect(ended.first()).toBeVisible()
 
         for (const cell of (await ended.all()).slice(0, 10)) {

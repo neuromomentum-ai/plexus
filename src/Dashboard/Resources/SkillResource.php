@@ -6,6 +6,7 @@ use Illuminate\Contracts\Container\Container;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Skills\LibrarySkill;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\ToolDescriptions;
@@ -107,7 +108,7 @@ final class SkillResource
      */
     public static function copiesOf(mixed $stored): array
     {
-        return is_array($stored) && ! array_is_list($stored) ? $stored : [];
+        return Json::isObject($stored) ? $stored : [];
     }
 
     /**

@@ -2,7 +2,6 @@
 
 namespace NeuroMomentum\Plexus\Nodes;
 
-use NeuroMomentum\Plexus\Agents\AgentSpec;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Template;
@@ -99,19 +98,7 @@ class JudgeNode extends Node
         $prompt = "The input's text:\n".Template::render('{{ input.text }}', $context)."\n\nThe reply to check:\n{$subject}";
         $context->given(['prompt' => $prompt]);
 
-        $spec = new AgentSpec(
-            provider: $config['provider'] ?? null,
-            model: $config['model'] ?? null,
-            instructions: $this->withKnowledge($config['rubric'], $config, $context),
-            messages: [],
-            prompt: $prompt,
-            schema: self::SCHEMA,
-            maxTokens: isset($config['max_tokens']) ? (int) $config['max_tokens'] : null,
-            maxSteps: 1,
-            options: $config['options'] ?? [],
-            timeout: $this->timeout($config, $context),
-            temperature: $this->temperature($config),
-        );
+        $spec = $this->answerSpec($config, $context, $config['rubric'], [], $prompt, self::SCHEMA);
 
         $result = $this->callModel($spec);
         $verdict = $result->structured['verdict'] ?? null;

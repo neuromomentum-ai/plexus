@@ -1,7 +1,8 @@
 import { day, figure, needs, rate } from '../format'
-import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
+import { NOTE_TOO_LONG, noteTooLong } from '../notes'
 import type { GateGroup, OverruleEntry, OverruleForesight, PlayDetail } from '../types'
 import { endedWords, told, writeRefusal } from '../api'
+import { phpTrim } from '../plain'
 
 /**
  * What the evaluation's page hands to a play's panel so that it hears a press whose panel has gone from the page (another
@@ -76,7 +77,7 @@ export function shownOf(foresight: OverruleForesight): string {
  * counts them (a character outside the first plane is one, not two halves). Null when the server would take it.
  */
 export function noteProblem(text: string): string | null {
-  const note = trimmed(text)
+  const note = phpTrim(text)
 
   if (note === '') {
     return EMPTY

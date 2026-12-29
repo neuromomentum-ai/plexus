@@ -4,7 +4,6 @@ namespace NeuroMomentum\Plexus\Console;
 
 use Illuminate\Console\Command;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
-use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
@@ -14,17 +13,15 @@ use NeuroMomentum\Plexus\Triggers\Trigger;
 
 class ActivateVersion extends Command
 {
+    use FindsFlow;
+
     protected $signature = 'plexus:activate {flow} {version : A version number}';
 
     protected $description = 'Make a version the one a flow runs';
 
     public function handle(Plexus $plexus, Registry $registry): int
     {
-        try {
-            $flow = $plexus->flow($this->argument('flow'));
-        } catch (UnknownFlow $error) {
-            $this->error($error->getMessage());
-
+        if (($flow = $this->flow($plexus)) === null) {
             return self::FAILURE;
         }
 

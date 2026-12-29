@@ -18,4 +18,10 @@ final class Abilities
             ? Gate::forUser($request->user())->allows($ability)
             : app()->environment('local');
     }
+
+    /** The ability that lets a run go on: a stopped one waits for an answer again, so it takes the ability to give one. */
+    public static function toGoOn(bool $stopped): string
+    {
+        return $stopped ? 'approvePlexus' : 'runPlexus';
+    }
 }

@@ -3,22 +3,19 @@
 namespace NeuroMomentum\Plexus\Console;
 
 use Illuminate\Console\Command;
-use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Plexus;
 
 class ExportFlow extends Command
 {
+    use FindsFlow;
+
     protected $signature = 'plexus:export {flow} {version? : A version number; the active one by default, else the latest} {--out= : A file to write instead of standard output}';
 
     protected $description = 'Export a version of a flow as a flow file';
 
     public function handle(Plexus $plexus): int
     {
-        try {
-            $flow = $plexus->flow($this->argument('flow'));
-        } catch (UnknownFlow $error) {
-            $this->error($error->getMessage());
-
+        if (($flow = $this->flow($plexus)) === null) {
             return self::FAILURE;
         }
 

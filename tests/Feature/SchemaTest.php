@@ -15,12 +15,15 @@ use NeuroMomentum\Plexus\Models\CatalogModel;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Listener;
+use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutCopiesMigration;
+use NeuroMomentum\Plexus\Tests\Support\WithoutHaltsMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutTicksMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutWaitsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -31,6 +34,7 @@ class SchemaTest extends TestCase
     use RefreshDatabase;
     use WithoutChainMigration;
     use WithoutCopiesMigration;
+    use WithoutHaltsMigration;
     use WithoutTicksMigration;
     use WithoutWaitsMigration;
 
@@ -716,7 +720,7 @@ class SchemaTest extends TestCase
         $source = file_get_contents($path);
         $mine = ['plexus_options', 'plexus_catalog_models', 'plexus_option_changes'];
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && ! in_array($name, $mine, true))->sort()->values()->all();
-        $this->assertCount(21, $others);
+        $this->assertCount(22, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -833,6 +837,126 @@ class SchemaTest extends TestCase
         $this->assertSame(1, substr_count($source, '->unsignedInteger('));
     }
 
+    // Fails without: the migration 2026_12_29_000001_create_plexus_halts
+    public function test_the_halts_migration_makes_one_table_and_touches_no_other()
+    {
+        $path = __DIR__.'/../../database/migrations/2026_12_29_000001_create_plexus_halts.php';
+        $migration = require $path;
+        $source = file_get_contents($path);
+        $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_halts')->sort()->values()->all();
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+
+        try {
+            DB::table('plexus_runs')->insert(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'chat', 'status' => 'done', 'input' => '{"text":"Hi"}', 'started_at' => '2026-12-28 18:00:00']);
+            [$shaped, $held] = [$shape(), (array) DB::table('plexus_runs')->first()];
+
+            $migration->down();
+            $this->assertFalse(Schema::hasTable('plexus_halts'));
+            $this->assertSame([$shaped, $held], [$shape(), (array) DB::table('plexus_runs')->first()], 'Rolling it back touched another table or a row.');
+
+            $migration->up();
+            $this->assertSame([$shaped, $held], [$shape(), (array) DB::table('plexus_runs')->first()], 'Running it touched another table or a row.');
+            // Run again over the table, as after a start killed before its record: nothing is made twice.
+            $migration->up();
+
+            $columns = array_column(Schema::getColumns('plexus_halts'), 'nullable', 'name');
+            ksort($columns);
+            $this->assertSame([
+                'after_step' => false, 'by' => true, 'context' => true, 'failure' => true, 'flow_id' => false, 'from_step' => true, 'halted_at' => true,
+                'id' => false, 'limit_seconds' => true, 'node_id' => true, 'place' => false, 'run_id' => false, 'shown' => true, 'taken_at' => true,
+                'turn' => false, 'wait_id' => true, 'went_on_at' => true,
+            ], $columns);
+            $this->assertContains([['run_id'], false], $this->indexes('plexus_halts'));
+            $this->assertContains([['flow_id', 'taken_at'], false], $this->indexes('plexus_halts'));
+            $keys = array_map(fn (array $key) => [$key['columns'], preg_replace('/^.*\./', '', $key['foreign_table']), strtolower($key['on_delete'])], Schema::getForeignKeys('plexus_halts'));
+            sort($keys);
+            $this->assertSame([[['flow_id'], 'plexus_flows', 'cascade'], [['run_id'], 'plexus_runs', 'cascade']], $keys);
+        } finally {
+            $migration->up();
+            DB::table('plexus_runs')->delete();
+            DB::table('plexus_flows')->update(['active_version_id' => null]);
+            DB::table('plexus_flows')->where('id', $version->flow_id)->delete();
+        }
+
+        // The schema builder alone, and one table.
+        foreach (['DB::', 'statement(', '->change(', 'unprepared('] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source);
+        }
+        $this->assertSame(1, substr_count($source, 'Schema::create('));
+        $this->assertSame(substr_count($source, 'Schema::table('), substr_count($source, "Schema::table('plexus_halts'"));
+    }
+
+    // Fails without: each foreign key and each index of plexus_halts asked for on its own
+    public function test_the_halts_migration_run_again_after_a_kill_adds_the_keys_and_indexes_that_are_missing()
+    {
+        [$whole, $bare, $fromBare, $some, $fromSome, $again] = $this->withoutHaltsMigration(function () {
+            $shape = fn () => [
+                collect(Schema::getIndexes('plexus_halts'))->sortBy('name')->map(fn (array $index) => [$index['name'], $index['columns'], $index['unique']])->values()->all(),
+                collect(Schema::getForeignKeys('plexus_halts'))->sortBy('columns')->map(fn (array $key) => [$key['name'], $key['columns'], $key['foreign_table'], $key['foreign_columns'], $key['on_delete']])->values()->all(),
+                Schema::getColumns('plexus_halts'),
+            ];
+            $count = fn () => [count($shape()[0]), count($shape()[1])];
+            $strip = function () {
+                Schema::table('plexus_halts', function ($table) {
+                    $table->dropForeign(['run_id']);
+                    $table->dropForeign(['flow_id']);
+                });
+                Schema::table('plexus_halts', function ($table) {
+                    $table->dropIndex(['run_id']);
+                    $table->dropIndex(['flow_id', 'taken_at']);
+                });
+            };
+
+            $this->haltsMigration()->up();
+            $whole = $shape();
+
+            // As a start killed right after CREATE TABLE leaves it.
+            $strip();
+            $bare = $count();
+            $this->haltsMigration()->up();
+            $fromBare = $shape();
+
+            // As one killed between its foreign keys leaves it.
+            $strip();
+            Schema::table('plexus_halts', fn ($table) => $table->foreign('run_id')->references('id')->on('plexus_runs')->cascadeOnDelete());
+            $some = $count();
+            $this->haltsMigration()->up();
+            $fromSome = $shape();
+
+            $again = [];
+            DB::listen(function (QueryExecuted $query) use (&$again) {
+                if (preg_match('/^\s*(create|alter|drop|insert|update|delete)\b/i', $query->sql) === 1) {
+                    $again[] = $query->sql;
+                }
+            });
+            $this->haltsMigration()->up();
+
+            return [$whole, $bare, $fromBare, $some, $fromSome, $again];
+        });
+
+        // The primary key alone; then also, on MariaDB and MySQL, the index a foreign key brings.
+        $this->assertSame([1, 0], $bare);
+        $this->assertSame([DB::connection() instanceof MySqlConnection ? 2 : 1, 1], $some);
+        $this->assertSame($whole, $fromBare);
+        $this->assertSame($whole, $fromSome);
+        $this->assertSame([], $again);
+    }
+
+    // Fails without: Halt::latestOf() ordered by id, the last state first
+    public function test_the_latest_state_of_a_run_is_the_one_written_last()
+    {
+        $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
+        $run = Run::create(['flow_id' => $version->flow_id, 'version_id' => $version->getKey(), 'triggered_by' => 'manual', 'status' => 'failed', 'input' => [], 'started_at' => now()]);
+
+        $this->assertNull(Halt::latestOf($run));
+
+        $run->halts()->create(['flow_id' => $version->flow_id, 'place' => 'step']);
+        $last = $run->halts()->create(['flow_id' => $version->flow_id, 'place' => 'none']);
+
+        $this->assertSame($last->getKey(), Halt::latestOf($run)->getKey());
+    }
+
     // Fails without: the migration 2026_12_09_000001_create_plexus_version_copies
     public function test_the_version_copies_table_has_these_columns_its_indexes_and_its_one_foreign_key()
     {
@@ -863,7 +987,7 @@ class SchemaTest extends TestCase
         $migration = require $path;
         $source = file_get_contents($path);
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_version_copies')->sort()->values()->all();
-        $this->assertCount(23, $others);
+        $this->assertCount(24, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 

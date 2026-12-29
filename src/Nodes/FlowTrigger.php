@@ -3,13 +3,12 @@
 namespace NeuroMomentum\Plexus\Nodes;
 
 use NeuroMomentum\Plexus\Dashboard\NewFlow;
-use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Triggers\Conditions;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /** Starts a run when a run of another flow ends. */
-class FlowTrigger extends Node
+class FlowTrigger extends TriggerNode
 {
     /** The ways a run ends that a trigger may listen to. */
     public const ENDINGS = [RunStatus::DONE, RunStatus::FAILED, RunStatus::REFUSED];
@@ -27,16 +26,6 @@ class FlowTrigger extends Node
     public function type(): string
     {
         return 'trigger.flow';
-    }
-
-    public function ports(array $config): array
-    {
-        return ['out'];
-    }
-
-    public function trigger(): bool
-    {
-        return true;
     }
 
     public function problems(array $config): array
@@ -93,11 +82,6 @@ class FlowTrigger extends Node
         }
 
         return array_map(fn (string $path, string $type) => ['path' => $path, 'type' => $type], array_keys($types), $types);
-    }
-
-    public function run(array $config, RunContext $context): Outcome
-    {
-        return new Outcome('out', $context->get('input', []));
     }
 
     /**

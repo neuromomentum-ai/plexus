@@ -14,12 +14,13 @@ use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Fences\Refusal;
 use NeuroMomentum\Plexus\Graph\InputFields;
+use NeuroMomentum\Plexus\Jobs\GoOnRun;
+use NeuroMomentum\Plexus\Jobs\ResumeRun;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Runs\Origin;
-use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Lengths;
@@ -47,6 +48,12 @@ class QueuedRuns
     public static function seconds(Flow $flow): int
     {
         return (int) ceil($flow->setting('time_limit') ?? Config::timeLimit());
+    }
+
+    /** The timeout of a job that plays a run of this flow, in seconds; null is a flow that is gone. */
+    public static function timeout(?Flow $flow): int
+    {
+        return ($flow === null ? Config::timeLimit() : self::seconds($flow)) + self::SLACK_SECONDS;
     }
 
     /**
@@ -115,20 +122,47 @@ class QueuedRuns
             return $run;
         }
 
+        $close = fn (string $why): bool => $run->closeUnlessResumed(Run::queueEnding($why), RunStatus::QUEUED);
+        $this->send($run, fn () => new RunQueued($run->getKey(), self::timeout($flow), time()), $close, $atOnce);
+
+        // wasRecentlyCreated survives the refresh: it is the one thing that says this call made the run.
+        return $run->refresh();
+    }
+
+    /**
+     * The job of a run, put on the connection and the queue that runs are played on.
+     *
+     * @internal for the package's own jobs.
+     */
+    public static function onItsQueue(RunQueued|GoOnRun|ResumeRun $job): RunQueued|GoOnRun|ResumeRun
+    {
+        return $job->onConnection(PlexusConfig::queueConnection())->onQueue(Config::queue());
+    }
+
+    /**
+     * Hands the job of a run that is stored as queued to the queue.
+     *
+     * @internal for the package's own starts of a queued run.
+     *
+     * @param  \Closure(): (RunQueued|GoOnRun)  $make  makes the job; one that cannot be made is not handed over
+     * @param  \Closure(string): bool  $close  closes the run with the given sentence when the queue does not take the
+     *                                         job; true when it wrote the ending, and the event is then raised
+     * @param  bool  $atOnce  hands over in this call, whatever the connection says of commits
+     */
+    public function send(Run $run, \Closure $make, \Closure $close, bool $atOnce = false): void
+    {
         try {
-            $job = (new RunQueued($run->getKey(), self::seconds($flow) + self::SLACK_SECONDS, time()))
-                ->onConnection(PlexusConfig::queueConnection())
-                ->onQueue(Config::queue());
+            $job = self::onItsQueue($make());
         } catch (\Throwable $error) {
-            $this->notHanded($run);
+            $this->notHanded($run, $close);
 
             throw $error;
         }
 
         if ($atOnce) {
-            $this->handOver($run, $job->beforeCommit());
+            $this->handOver($run, $job->beforeCommit(), $close);
 
-            return $run->refresh();
+            return;
         }
 
         // On a connection the host set to hand jobs over after the commit, the job waits for every transaction that is
@@ -141,15 +175,12 @@ class QueuedRuns
             $job->beforeCommit();
             OpenTransactions::after(
                 OpenTransactions::all(),
-                fn () => $this->handOver($run, $job, atCommit: true),
-                fn (string $connection) => $this->rolledBack($run, $connection),
+                fn () => $this->handOver($run, $job, $close, atCommit: true),
+                fn (string $connection) => $this->rolledBack($run, $connection, $close),
             );
         } else {
-            $this->handOver($run, $job);
+            $this->handOver($run, $job, $close);
         }
-
-        // wasRecentlyCreated survives the refresh: it is the one thing that says this call made the run.
-        return $run->refresh();
     }
 
     /** @throws \InvalidArgumentException when a key is given and is not 1 to 191 characters */
@@ -163,24 +194,25 @@ class QueuedRuns
     /**
      * Hands the job over. One that went into an open transaction of a `database` queue goes with that one's rollback.
      *
+     * @param  \Closure(string): bool  $close  see send()
      * @param  bool  $atCommit  the run's row was stored for good before what is open here began
      */
-    private function handOver(Run $run, RunQueued $job, bool $atCommit = false): void
+    private function handOver(Run $run, RunQueued|GoOnRun $job, \Closure $close, bool $atCommit = false): void
     {
         try {
             app(Dispatcher::class)->dispatch($job);
         } catch (\Throwable $error) {
-            $this->notHanded($run);
+            $this->notHanded($run, $close);
 
             throw $error;
         }
 
-        $database = self::queueDatabase();
+        $database = self::queueDatabase($job::class);
         if ($database !== null) {
             OpenTransactions::after(
                 OpenTransactions::on($database),
                 fn () => null,
-                fn (string $connection) => $atCommit ? $this->closeRolledBack($run) : $this->rolledBack($run, $connection),
+                fn (string $connection) => $atCommit ? $this->closeRolledBack($run, $close) : $this->rolledBack($run, $connection, $close),
             );
         }
     }
@@ -188,33 +220,41 @@ class QueuedRuns
     /**
      * Closes a run whose job a rollback on $connection kept from the queue. On the row's own connection the row went
      * with it: those open as the run was asked for are the ones that hold its row.
+     *
+     * @param  \Closure(string): bool  $close  see send()
      */
-    private function rolledBack(Run $run, string $connection): void
+    private function rolledBack(Run $run, string $connection, \Closure $close): void
     {
         if ($connection !== $run->getConnection()->getName()) {
-            $this->closeRolledBack($run);
+            $this->closeRolledBack($run, $close);
         }
     }
 
     /**
      * Closes the run once no transaction is open on its row's connection, whichever way each ends: one begun since may
      * roll back and leave the row. Called as the host handles its own exception: nothing is let out.
+     *
+     * @param  \Closure(string): bool  $close  see send()
      */
-    private function closeRolledBack(Run $run): void
+    private function closeRolledBack(Run $run, \Closure $close): void
     {
-        OpenTransactions::after(OpenTransactions::on($run->getConnection()->getName()), function () use ($run) {
+        OpenTransactions::after(OpenTransactions::on($run->getConnection()->getName()), function () use ($run, $close) {
             try {
-                $this->notHanded($run, Run::ROLLED_BACK);
+                $this->notHanded($run, $close, Run::ROLLED_BACK);
             } catch (\Throwable $failure) {
                 Reporting::quietly(self::reportable($run, $failure));
             }
-        }, fn () => $this->closeRolledBack($run));
+        }, fn () => $this->closeRolledBack($run, $close));
     }
 
-    /** Closes the row with $why, never the queue's own message, which may name a host or a table; raises the event. */
-    private function notHanded(Run $run, string $why = Run::NOT_HANDED): void
+    /**
+     * Closes the row with $why, never the queue's own message, which may name a host or a table; raises the event.
+     *
+     * @param  \Closure(string): bool  $close  see send()
+     */
+    private function notHanded(Run $run, \Closure $close, string $why = Run::NOT_HANDED): void
     {
-        if ($run->close(['status' => RunStatus::FAILED, 'failure' => RunFailure::QUEUE, 'error' => $why, 'finished_at' => now()], RunStatus::QUEUED)) {
+        if ($close($why)) {
             try {
                 $this->ended($run);
             } catch (\Throwable $listener) {
@@ -241,11 +281,13 @@ class QueuedRuns
     /**
      * The database connection that the jobs of runs are written on, where the queue connection Plexus uses is a
      * `database` one; null for any other driver, a failover's too, and where a host's queue route sends them elsewhere.
+     *
+     * @param  class-string  $job
      */
-    private static function queueDatabase(): ?string
+    private static function queueDatabase(string $job): ?string
     {
         $name = PlexusConfig::queueConnectionOrDefault();
-        if (! is_string($name) || config("queue.connections.{$name}.driver") !== 'database' || Worker::connection(RunQueued::class) !== $name) {
+        if (! is_string($name) || config("queue.connections.{$name}.driver") !== 'database' || Worker::connection($job) !== $name) {
             return null;
         }
         $database = config("queue.connections.{$name}.connection") ?: config('database.default');
@@ -297,9 +339,9 @@ class QueuedRuns
     }
 
     /**
-     * Plays the run a job carries, once: closes it as expired when its minutes have passed, by the job's clock or the
-     * row's, leaves a row taken or closed alone, and otherwise takes it, asks its chain's budget and the flow's fences
-     * again and plays it for the flow's seconds or the job's $timeout less the slack, whichever is less.
+     * Plays the run a job carries, once: expired if the job's or the row's minutes passed, left alone if taken, closed
+     * or sent on, else taken, its chain's budget and flow's fences asked again, and played for the flow's seconds or
+     * the job's $timeout less the slack, whichever is less.
      */
     public function play(int $run, int $asked, int $timeout): void
     {
@@ -308,10 +350,8 @@ class QueuedRuns
             return;
         }
 
-        // A second guard that reads no wall clock: the row's own start is a wall-clock string, which a change of time
-        // can make earlier than it was.
-        if (time() - $asked >= Config::expireMinutes() * 60) {
-            if ($row->close(Run::expiredEnding(), RunStatus::QUEUED)) {
+        if (Config::jobExpired($asked)) {
+            if ($row->closeUnlessResumed(Run::expiredEnding(), RunStatus::QUEUED)) {
                 $this->ended($row);
             }
 
@@ -330,34 +370,42 @@ class QueuedRuns
         $flow = $row->flow;
         $version = $row->version;
         if ($flow === null || $version === null) {
-            if ($row->close(Run::goneEnding(), RunStatus::RUNNING)) {
+            if ($row->closeUnlessResumed(Run::goneEnding(), RunStatus::RUNNING)) {
                 $this->ended($row);
             }
 
             return;
         }
 
-        $refusal = Chain::again($row) ?? app(Fences::class)->again($flow, $version);
+        $refusal = Chain::andFencesAgain($row, $flow, $version);
         if ($refusal !== null) {
-            if ($row->close(Run::refusal($refusal) + ['finished_at' => now()], RunStatus::RUNNING)) {
+            if ($row->closeUnlessResumed(Run::refusal($refusal) + ['finished_at' => now()], RunStatus::RUNNING)) {
                 $this->ended($row);
             }
 
             return;
         }
 
-        // The flow's limit as it reads now, and never more than the job itself may live: a limit raised since the
-        // asking must not outlive the job the queue was told of.
-        $deadline = microtime(true) + min(self::seconds($flow), $timeout - self::SLACK_SECONDS);
-        if (app(Interpreter::class)->play($row, $deadline, $flow->setting('budget') !== null)) {
+        if (app(Interpreter::class)->play($row, self::deadline($flow, $timeout), $flow->setting('budget') !== null)) {
             app(Breaker::class)->report($flow, $row);
             $this->ended($row);
         }
     }
 
     /**
+     * When a play that a job makes now must end: by the flow's limit as it reads now, and never more than the job
+     * itself may live, which a limit raised since it was made would outlast.
+     *
+     * @internal for the package's own jobs.
+     */
+    public static function deadline(Flow $flow, int $timeout): float
+    {
+        return microtime(true) + min(self::seconds($flow), $timeout - self::SLACK_SECONDS);
+    }
+
+    /**
      * Closes a run the queue gave up, taken or not, and raises the event when that write closed it. A run taken on
-     * after a wait is left as it is.
+     * after a wait or sent on is left as it is.
      */
     public function abandon(int $run): void
     {
@@ -365,8 +413,8 @@ class QueuedRuns
         if ($row === null) {
             return;
         }
-        // A run taken on after a wait is its ResumeRun's to abandon (WaitingRuns::abandon()): the close is written only
-        // over a row whose resumed_at is null, in the close's own statement.
+        // A run taken on after a wait is its ResumeRun's to abandon, one sent on its GoOnRun's: the close is written
+        // only over a row whose resumed_at is null, in the close's own statement.
         if ($row->closeUnlessResumed(Run::abandonedEnding(), RunStatus::QUEUED, RunStatus::RUNNING)) {
             $this->ended($row);
         }

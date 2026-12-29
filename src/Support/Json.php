@@ -4,6 +4,12 @@ namespace NeuroMomentum\Plexus\Support;
 
 final class Json
 {
+    /** An array that is empty or no list: JSON's {} decodes to an empty one. */
+    public static function isObject(mixed $value): bool
+    {
+        return is_array($value) && ($value === [] || ! array_is_list($value));
+    }
+
     /**
      * The value with a stdClass for each empty array at one of the paths, so it encodes as {} not []. A path is
      * dot-separated segments: "$" is the value itself, "*" any one key or index; it matches exactly. Only arrays are

@@ -15,6 +15,7 @@ use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Support\Reporting;
 use RuntimeException;
@@ -27,7 +28,7 @@ final class Pending
     public const A_TICK = 500;
 
     /** What a later firing of a subject puts in the row that waits. The first one's time stays, where it is sooner. */
-    private const OF_THE_LATEST = ['version_id', 'event', 'input', 'origin_run_id', 'origin_depth', 'chain_run_id'];
+    private const OF_THE_LATEST = ['version_id', 'event', 'input', ...Origin::COLUMNS];
 
     /** Of the flow and the whole subject, though the row's own column keeps a long one cut. */
     public static function key(Flow $flow, #[\SensitiveParameter] string $subject): string

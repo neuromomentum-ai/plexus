@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Triggers\NamedFlows;
 use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
@@ -358,10 +359,10 @@ final class InputFields
         }
     }
 
-    /** An array that is empty or no list: JSON's {} is read as an empty one. */
+    /** A group's value is a JSON object ({@see Json::isObject()}). */
     public static function isGroup(mixed $value): bool
     {
-        return is_array($value) && ($value === [] || ! array_is_list($value));
+        return Json::isObject($value);
     }
 
     private static function fits(string $type, mixed $value): bool
@@ -394,7 +395,7 @@ final class InputFields
             return $notFields;
         }
         foreach ($fields as $field) {
-            if (! is_array($field) || ($field !== [] && array_is_list($field))) {
+            if (! Json::isObject($field)) {
                 return $notFields;
             }
         }

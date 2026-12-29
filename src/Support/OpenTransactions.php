@@ -3,11 +3,35 @@
 namespace NeuroMomentum\Plexus\Support;
 
 use Closure;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseTransactionRecord;
 
 /** The database transactions open on the application's connections, and the wait for them to end. */
 final class OpenTransactions
 {
+    /**
+     * Whether the database ended the caller's transaction itself, as it may at a deadlock, asked after a failed write.
+     * $level is Laravel's from before it: a level still raised says so, or a counted transaction the database lacks.
+     */
+    public static function endedByTheDatabase(Connection $connection, int $level): bool
+    {
+        if ($connection->transactionLevel() !== $level) {
+            return true;
+        }
+        if ($level === 0) {
+            return false;
+        }
+
+        try {
+            // MySQL's driver learns that its transaction ended only from a statement that succeeds after it.
+            $connection->getPdo()->query('select 1')->closeCursor();
+
+            return ! $connection->getPdo()->inTransaction();
+        } catch (\Throwable) {
+            return true;
+        }
+    }
+
     /**
      * Those of every connection and level, an outer before the savepoints in it; none where the application keeps none.
      *

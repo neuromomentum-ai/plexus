@@ -5,6 +5,7 @@ namespace Workbench\Database\Seeders;
 use Carbon\Carbon;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Seeder;
+use Illuminate\Queue\Connectors\SyncConnector;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -22,6 +23,7 @@ use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Skill;
@@ -236,7 +238,8 @@ class DemoSeeder extends Seeder
         $this->mailed($plexus);
 
         $this->priced(fn () => $this->branched($plexus));
-        // After `branched`, so that this run is still the first listed.
+        $this->priced(fn () => $this->wentOn($plexus));
+        // After `branched` and `wentOn`, so that this run is still the first listed.
         $this->fencedChat((new Flow)->getConnection());
 
         if (config('demo.subflow') === true) {
@@ -500,6 +503,79 @@ class DemoSeeder extends Seeder
             $plexus->run('morning-news', ['text' => "Send today's news digest."], version: $played);
         }
         $this->container->forgetInstance(Caller::class);
+    }
+
+    /**
+     * Three flows for e2e/going-on.spec.ts, none active. `weekly-report` has a run that failed before its state was
+     * kept, one that went on and ended well, and one that can go on; `supplier-digest` a run that a step ended after its
+     * error branch; `newsletter` a run stopped while it waited.
+     */
+    private function wentOn(Plexus $plexus): void
+    {
+        // Imported before the first of the runs, so that none is older than its version.
+        $flow = fn (string $slug, string $name, string $note, array $nodes, array $edges): Version => $this->at('2026-12-14 06:00:00', fn () => Version::findOrFail($plexus->import(['plexus' => 1, 'flow' => ['slug' => $slug, 'name' => $name], 'version' => [
+            'note' => $note,
+            'graph' => ['schema' => 1, 'nodes' => [['id' => 'start', 'type' => 'trigger.manual', 'position' => ['x' => 0, 'y' => 80]], ...$nodes], 'edges' => $edges],
+        ]])->getKey()));
+        $tool = fn (string $id, int $x, int $y, string $text) => ['id' => $id, 'type' => 'tool', 'position' => ['x' => $x, 'y' => $y], 'config' => ['tool' => 'send_message', 'arguments' => ['text' => $text]]];
+        $agent = fn (string $id, int $x, string $instructions, array $more = []) => ['id' => $id, 'type' => 'agent', 'position' => ['x' => $x, 'y' => 80], 'config' => ['model' => 'demo-model', 'instructions' => $instructions] + $more];
+        $edge = fn (string $from, string $to, string $port = 'out') => ['from' => $from, 'port' => $port, 'to' => $to];
+
+        $report = $flow('weekly-report', 'Weekly report', 'Collects the orders of the week, writes the report and sends it.', [
+            $tool('collect', 320, 80, 'The orders of the week.'),
+            $agent('write_report', 640, 'Write the report of the week in five sentences.'),
+            $tool('send', 960, 80, '{{ nodes.write_report.text }}'),
+        ], [$edge('start', 'collect'), $edge('collect', 'write_report'), $edge('write_report', 'send')]);
+        $digest = $flow('supplier-digest', 'Supplier digest', 'Tells the editor and ends the run as failed when there is no summary.', [
+            $agent('summarize', 320, 'Summarize the news of the suppliers.', ['on_failure' => 'error']),
+            $tool('publish', 640, 0, '{{ nodes.summarize.text }}'),
+            $tool('notify_editor', 640, 160, 'The summary failed: {{ nodes.summarize.error }}'),
+            ['id' => 'give_up', 'type' => 'fail', 'position' => ['x' => 960, 'y' => 160], 'config' => ['message' => 'Summary failed: {{ nodes.summarize.error }}']],
+        ], [$edge('start', 'summarize'), $edge('summarize', 'publish'), $edge('summarize', 'notify_editor', 'error'), $edge('notify_editor', 'give_up')]);
+        $newsletter = $flow('newsletter', 'Club newsletter', 'Drafts the newsletter and waits for a person to send it.', [
+            $tool('draft', 320, 80, 'The newsletter of December.'),
+            ['id' => 'approve_post', 'type' => 'approval', 'position' => ['x' => 640, 'y' => 80], 'config' => ['question' => 'Send this newsletter?', 'show' => 'The pontoons are lifted on Saturday. Tell the desk if your boat stays for the winter.']],
+            ['id' => 'sent', 'type' => 'output', 'position' => ['x' => 960, 'y' => 0], 'config' => ['text' => 'Sent.']],
+            ['id' => 'kept', 'type' => 'output', 'position' => ['x' => 960, 'y' => 200], 'config' => ['text' => 'Not sent.']],
+        ], [
+            $edge('start', 'draft'), $edge('draft', 'approve_post'), $edge('approve_post', 'sent', 'yes'),
+            $edge('approve_post', 'kept', 'no'), $edge('approve_post', 'kept', 'none'), $edge('approve_post', 'kept', 'exhausted'),
+        ]);
+
+        // A queue that plays a job as it is handed over, so that a run waits and goes on here, with no worker.
+        app('queue')->addConnector('demo-inline', fn () => new SyncConnector);
+        $connection = config('plexus.queue.connection');
+        config(['queue.connections.demo-inline' => ['driver' => 'demo-inline'], 'plexus.queue.connection' => 'demo-inline']);
+
+        $down = fn () => throw new AgentFailed('The provider answered 529.', new Usage('anthropic', 'demo-model', 0, 0));
+        $written = new AgentResult('Forty orders came in this week, and two are still open.', null, [], 'stop', new Usage('anthropic', 'demo-model', 820, 240));
+        $failed = function (string $at, Version $version, string $asked) use ($plexus, $down): Run {
+            $this->container->instance(Caller::class, new FakeCaller($down));
+
+            return $this->at($at, fn () => $plexus->run($version->flow->slug, ['text' => $asked], version: $version));
+        };
+
+        // A report is of the week before the day it is asked for on.
+        $weekly = fn (string $at): Run => $failed($at, $report, 'Write the report of week '.Carbon::parse($at, 'UTC')->subWeek()->isoWeek().'.');
+
+        try {
+            $before = $weekly('2026-12-14 07:00:00');
+            // As a run that failed before the state of a failed run was kept.
+            Halt::query()->where('run_id', $before->getKey())->delete();
+
+            $later = $weekly('2026-12-14 07:31:00');
+            $this->container->instance(Caller::class, new FakeCaller($written));
+            $this->at('2026-12-14 07:45:00', fn () => $plexus->goOn($later, 'ada@example.com'));
+
+            $weekly('2026-12-14 08:00:00');
+            $failed('2026-12-14 09:30:00', $digest, "Send today's supplier digest.");
+
+            $waiting = $this->at('2026-12-14 10:00:00', fn () => $plexus->run('newsletter', ['text' => "Draft December's newsletter."], version: $newsletter));
+            $this->at('2026-12-14 16:40:00', fn () => $plexus->stop($waiting, 'ada@example.com', 'Not this week.'));
+        } finally {
+            config(['plexus.queue.connection' => $connection]);
+            $this->container->forgetInstance(Caller::class);
+        }
     }
 
     /** What $work answers with the clock at this time (UTC), put back at the end: a test that fixed it before seeding keeps it. */

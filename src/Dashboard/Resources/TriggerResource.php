@@ -15,11 +15,13 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\NextTimes;
 use NeuroMomentum\Plexus\Queued\Schedules;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PositiveInt;
 use NeuroMomentum\Plexus\Triggers\Mode;
@@ -175,7 +177,7 @@ final class TriggerResource
     /** An input that is an object of finite numbers and texts, as one (an empty one is `{}`); null for any other value. */
     private static function input(mixed $input): array|\stdClass|null
     {
-        if (! is_array($input) || ($input !== [] && array_is_list($input)) || ! Finite::holds($input)) {
+        if (! Json::isObject($input) || ! Finite::holds($input)) {
             return null;
         }
 
@@ -355,7 +357,7 @@ final class TriggerResource
     {
         return Run::query()
             ->whereIn('id', $ids)
-            ->select(['id', 'triggered_by', 'status', 'failure', 'caller', 'queued_at', 'started_at', 'cost_usd'])
+            ->select(['id', 'triggered_by', 'status', 'failure', 'caller', 'queued_at', 'started_at', 'cost_usd', ...(Wait::migrated() ? ['resumed_at'] : [])])
             ->withCalledModel()
             ->get();
     }

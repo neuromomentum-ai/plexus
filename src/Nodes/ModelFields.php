@@ -2,6 +2,8 @@
 
 namespace NeuroMomentum\Plexus\Nodes;
 
+use NeuroMomentum\Plexus\Support\Json;
+
 /** The fields every model call is configured with, checked in one place: for the model nodes and the evaluation's judge. */
 final class ModelFields
 {
@@ -38,7 +40,7 @@ final class ModelFields
             }
         }
         if (array_key_exists('options', $config)
-            && (! is_array($config['options']) || ($config['options'] !== [] && array_is_list($config['options'])))) {
+            && ! Json::isObject($config['options'])) {
             $problems[] = 'options must be an object';
         }
         if (array_key_exists('max_tokens', $config) && (! is_int($config['max_tokens']) || $config['max_tokens'] < 1)) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import type { ValueFieldProps } from './fieldProps'
 import { sameConfig } from '../../graph/edit'
 import { computed, onMounted, ref, shallowRef } from 'vue'
-import type { Field } from '../../types'
 import AlsoStored from './AlsoStored.vue'
 import { ANSWER, added, faults, listed, moved, reasonSentence, schemaOf, stored, withoutStored, type Answer, type StoredKey, newField, unmarked } from './answer'
 import AnswerRow, { newRow, rowsOf, withEdited, type Row } from './AnswerRow.vue'
@@ -19,15 +19,7 @@ import { isObject } from '../../plain'
  * An agent's structured answer as rows of fields three levels deep, the keys they do not draw listed under them. It sends
  * nothing until a field is edited, so a node opened and saved as it is keeps its version's hash.
  */
-const props = defineProps<{
-  field: Field
-  value: unknown
-  id: string
-  describedBy: string
-  nodeId: string
-  help: string | null
-  changed: string | null
-}>()
+const props = defineProps<ValueFieldProps>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
 /** No structured answer is an answer of no field. */

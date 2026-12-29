@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Gate;
 use Laravel\Ai\Gateway\Anthropic\Concerns\BuildsTextRequests;
 use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Engine\Prices;
+use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Models\CatalogModel;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Support\RememberedTables;
@@ -75,6 +76,23 @@ class ModelCatalogTest extends TestCase
         $this->assertSame(self::pricesOf($haiku), Prices::find('claude-haiku-4-5'));
         $this->assertSame(['input' => 1], Prices::find('m1'));
         $this->assertNull(Prices::find('not-a-model', null));
+    }
+
+    // Fails without: Prices::columns, the seven columns a step and a judge's record hold of one call
+    public function test_the_columns_of_a_call_hold_its_model_tokens_and_cost()
+    {
+        config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 2]]]);
+        $columns = fn (string $model, ?float $cost) => [
+            'provider' => 'anthropic', 'model' => $model, 'input_tokens' => 10, 'output_tokens' => 5,
+            'cache_read_tokens' => 3, 'cache_write_tokens' => 4, 'cost_usd' => $cost,
+        ];
+
+        $this->assertSame($columns('m1', (10 * 1 + 5 * 2) / 1_000_000), Prices::columns(new Usage('anthropic', 'm1', 10, 5, 3, 4)));
+        $this->assertSame($columns('not-a-model', null), Prices::columns(new Usage('anthropic', 'not-a-model', 10, 5, 3, 4)));
+        $this->assertSame([
+            'provider' => null, 'model' => null, 'input_tokens' => 0, 'output_tokens' => 0,
+            'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cost_usd' => null,
+        ], Prices::columns(null));
     }
 
     // Fails without: if (isset($prices[$id])) { return $prices[$id]; } (ModelCatalog::priceOf, the config's side)

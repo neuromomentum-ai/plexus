@@ -1,28 +1,22 @@
 <script setup lang="ts">
 import { SUBFLOWS, type ResultRow, type SubflowsForm } from '../cases/subflows'
+import type { CasePartEmits, CasePartProps } from '../cases/partProps'
 import CaseByNode from './CaseByNode.vue'
 import FieldFaults from './FieldFaults.vue'
 import { borderOf } from './fields/style'
-import { faultAria } from './fields/ids'
 import { formLabelClass, inputClass } from '../style'
 
 /** What a called flow answers at each sub-flow node, in a case's form: a choice for each call that is not played. */
-const props = defineProps<{
-  form: SubflowsForm
-  faults: Record<string, string[]>
-  idOf: (path: string) => string
-}>()
+defineProps<CasePartProps<SubflowsForm>>()
 
-const emit = defineEmits<{ typed: [path: string]; moved: [prefix: string] }>()
+const emit = defineEmits<CasePartEmits>()
 
-const errorsOf = (path: string): string[] => props.faults[path] ?? []
-const { errorId, invalid, described } = faultAria((path) => props.idOf(path), errorsOf)
 const made = (): ResultRow => ({ result: 'refused' })
 </script>
 
 <template>
   <CaseByNode
-    v-slot="{ row, path }"
+    v-slot="{ row, path, errors, errorId, invalid, described }"
     part="subflows"
     :nodes="form.nodes"
     :words="SUBFLOWS"
@@ -39,14 +33,14 @@ const made = (): ResultRow => ({ result: 'refused' })
       <select
         :id="idOf(path)"
         v-model="row.result"
-        :aria-invalid="invalid(path)"
-        :aria-describedby="described(path)"
-        :class="[inputClass, 'max-w-[180px]', borderOf(errorsOf(path).length > 0)]"
+        :aria-invalid="invalid"
+        :aria-describedby="described"
+        :class="[inputClass, 'max-w-[180px]', borderOf(errors.length > 0)]"
         @change="emit('typed', path)"
       >
         <option v-for="[value, words] in SUBFLOWS.options" :key="value" :value="value">{{ words }}</option>
       </select>
-      <FieldFaults :id="errorId(path)" :lines="errorsOf(path)" />
+      <FieldFaults :id="errorId" :lines="errors" />
     </div>
   </CaseByNode>
 </template>

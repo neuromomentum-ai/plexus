@@ -1,0 +1,13 @@
+{
+  "path": ["/package/src", "/package/resources/dashboard/src"],
+  "format": ["php", "typescript", "vue"],
+  "ignore": ["**/*.test.ts", "**/testing.ts", "**/fixture.ts"],
+  "minTokens": 70,
+  "minLines": 5,
+  "mode": "weak",
+  "ignorePattern": ["(?m)^use\\s+[^;(\\n]+;", "(?m)^namespace\\s+[^;{\\n]+;"],
+  "reporters": ["console"],
+  "noTips": true,
+  "exitCode": 1,
+  "failOnEmpty": true
+}

@@ -7,8 +7,8 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
-use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Resources\ChainResource;
+use NeuroMomentum\Plexus\Dashboard\Resources\GoOnResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Http\AddressId;
@@ -26,7 +26,7 @@ class RunsController
 {
     private const PER_PAGE = 50;
 
-    public function index(Request $request, RunResource $resource, WaitResource $waits): JsonResponse
+    public function index(Request $request, RunResource $resource, WaitResource $waits, GoOnResource $goingOn): JsonResponse
     {
         $query = Run::query();
         $page = 1;
@@ -43,7 +43,7 @@ class RunsController
         $total = (clone $query)->count();
         $runs = $query
             ->select(['id', 'flow_id', 'version_id', 'status', 'failure', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'input', 'output',
-                ...($counted ? ['failed_steps'] : [])])
+                ...($counted ? ['failed_steps'] : []), ...(Wait::migrated() ? ['resumed_at'] : [])])
             ->with(['flow:id,slug,name', 'version:id,number,hash'])
             ->withCalledModel()
             ->orderByDesc('id')
@@ -52,9 +52,10 @@ class RunsController
 
         $latest = $this->latestWaits($runs);
         $called = $waits->runs($latest);
+        $sentOn = $goingOn->of($request, $runs);
 
         return response()->json([
-            'runs' => $runs->map(fn (Run $run) => $resource->summary($run, $latest->get($run->getKey()), $called))->all(),
+            'runs' => $runs->map(fn (Run $run) => $resource->summary($run, $latest->get($run->getKey()), $called, $sentOn[$run->getKey()]))->all(),
             'page' => $page,
             'pages' => max(1, intdiv($total + self::PER_PAGE - 1, self::PER_PAGE)),
             'total' => $total,
@@ -64,14 +65,14 @@ class RunsController
     public function show(Request $request, string $id, RunResource $resource, ChainResource $chains): JsonResponse
     {
         $run = AddressId::reads($id)
-            ? Run::query()->with(['flow', 'version', 'steps'])->find((int) $id)
+            ? Run::query()->with(RunResource::DETAIL_RELATIONS)->find((int) $id)
             : null;
 
         return $run === null
             ? response()->json(['message' => 'Not found.'], 404)
             : response()->json([
-                'run' => $resource->detail($run),
-                'can' => ['approve' => Abilities::allows($request, 'approvePlexus')],
+                'run' => $resource->detail($run, $request),
+                'can' => $resource->can($request),
                 'chain' => $chains->of($run),
             ]);
     }

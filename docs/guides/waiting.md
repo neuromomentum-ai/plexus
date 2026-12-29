@@ -169,6 +169,16 @@ A run can also be stopped after its wait was answered, while no job has taken it
 
 `plexus:prune` never touches a run that waits. A stopped run is kept until `retention_days` after its stop, however long it waited.
 
+### A stopped run goes on
+
+A stopped run can be sent on with "Go on" on its page, by one whom `approvePlexus` allows, or with `Plexus::goOn()` (see [A failed run goes on](background-runs.md#a-failed-run-goes-on), which also says when a run cannot). It goes back to wait at the step it was stopped at, and the steps already done are not played again.
+
+It gets a new wait row and a new open step, made from the state its stop kept, and the old rows stay as the record of the stop. `RunWaiting` is raised, so an approval is mailed again, and a person has a new limit of the length the first had. The round stays the same. An answer given before the stop is not taken on: the question is asked again, and the old answer stays under "Earlier rounds". A `delay` keeps its time, and when that time has passed the run goes on at once. A node type of your own that waits is not run again: its `resume()` is called when the answer comes.
+
+A called run that was stopped with its caller goes back to wait with it, where it can go on. When the called run has ended meanwhile, or cannot be sent on, the caller takes its ending at once. A called run can also be sent on alone, and its ending wakes nobody while its caller is stopped.
+
+The fences are asked of it as [A run that goes on](fences.md#a-run-that-goes-on) says. The run needs a queue that plays a job later, since a job has to take it on.
+
 ### What has to be running
 
 An answer hands the run to the queue by itself. A wait that ends by its limit or its time needs the scheduler for that, so both of these have to be running:
@@ -198,7 +208,7 @@ An evaluation never waits and mails nobody. A case says what the person answers 
 
 ### If your code reads a run's status
 
-Code that shows statuses in words of its own needs two more: the status `waiting`, and the failure `stopped` of a run that was stopped. Code that retries every run that is not `done`, or reports it as a failure, has to let `waiting` through. Such a run may still end `done`, and a retry would start, and pay for, a second run while the first waits.
+Code that shows statuses in words of its own needs two more: the status `waiting`, and the failure `stopped` of a run that was stopped. Code that retries every run that is not `done`, or reports it as a failure, has to let `waiting` through. Such a run may still end `done`, and a retry would start, and pay for, a second run while the first waits. A stopped run can be sent on, and then it waits again and ends again.
 
 When a run goes on after a wait, the flow's budget, breaker and prices are checked again. If one of them refuses, the run ends `failed` with that reason (`budget`, `resting` or `unpriced`) as its failure.
 

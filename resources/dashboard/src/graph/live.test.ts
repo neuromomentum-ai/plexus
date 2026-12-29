@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { atWork, into, visits } from './live'
 
-const step = (sequence: number, node_id: string, port: string | null, duration_ms: number | null, running_ms?: number | null) => ({
+const step = (sequence: number, node_id: string, port: string | null, duration_ms: number | null, running_ms?: number | null, undone?: boolean) => ({
   sequence,
   node_id,
   port,
   duration_ms,
   ...(running_ms === undefined ? {} : { running_ms }),
+  ...(undone === undefined ? {} : { undone }),
 })
 
 const nodes = [{ id: 'start' }, { id: 'read' }, { id: 'pick' }, { id: 'facts' }, { id: 'published' }]
@@ -56,6 +57,13 @@ describe('into', () => {
     const steps = [step(1, 'pick', 'out', 1), step(2, 'facts', 'fail', 1), step(3, 'pick', null, null, 5)]
 
     expect(into(steps, edges, nodes, steps[2]!)).toBe('facts\u0000fail\u0000pick')
+  })
+
+  // Fails without: the failed step of a run that went on looked past, so that the connection into the step at work flows again.
+  it('looks past the steps a going on undid to the step that led there', () => {
+    const steps = [step(1, 'start', 'out', 0), step(2, 'read', 'out', 1), step(3, 'pick', null, 1, undefined, true), step(4, 'pick', null, null, 5)]
+
+    expect(into(steps, edges, nodes, steps[3]!)).toBe('read\u0000out\u0000pick')
   })
 
   it('is none for the first step, for a port the graph has no connection for, and with no step at work', () => {

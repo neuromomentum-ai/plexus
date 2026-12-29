@@ -4,28 +4,26 @@ namespace NeuroMomentum\Plexus\Console;
 
 use Illuminate\Console\Command;
 use NeuroMomentum\Plexus\Exceptions\InvalidSettings;
-use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 class FlowSettings extends Command
 {
+    use FindsFlow;
+
     protected $signature = 'plexus:settings {flow} {file? : A JSON file that replaces the settings} {--trigger= : Sets the active version\'s trigger on, off or trial}';
 
     protected $description = 'Print a flow\'s settings, replace them from a JSON file, or set its trigger\'s mode';
 
     public function handle(Plexus $plexus): int
     {
-        try {
-            $flow = $plexus->flow($this->argument('flow'));
-        } catch (UnknownFlow $error) {
-            $this->error($error->getMessage());
-
+        if (($flow = $this->flow($plexus)) === null) {
             return self::FAILURE;
         }
 
@@ -47,7 +45,7 @@ class FlowSettings extends Command
         }
 
         $settings = json_decode(file_get_contents($path), true);
-        if (! is_array($settings) || ($settings !== [] && array_is_list($settings))) {
+        if (! Json::isObject($settings)) {
             $this->error("The file {$path} is not a JSON object.");
 
             return self::FAILURE;

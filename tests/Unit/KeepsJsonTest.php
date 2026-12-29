@@ -46,6 +46,16 @@ class KeepsJsonTest extends TestCase
         return (string) DB::table('keeps_json_rows')->where('id', $row->id)->value($column);
     }
 
+    // Fails without: an empty array or a map read as a JSON object, and a list, a text or null as none.
+    public function test_an_object_once_decoded_is_an_empty_array_or_a_map()
+    {
+        $this->assertTrue(Json::isObject([]));
+        $this->assertTrue(Json::isObject(['a' => 1]));
+        foreach ([[1], 'x', null] as $other) {
+            $this->assertFalse(Json::isObject($other));
+        }
+    }
+
     public function test_objects_at_writes_an_empty_array_at_a_path_as_an_object()
     {
         $value = Json::objectsAt(['a' => [], 'l' => [], 'n' => ['x' => []]], ['$', 'a', 'n.*']);

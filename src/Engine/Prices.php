@@ -35,4 +35,22 @@ final class Prices
             + $usage->cacheRead * ($price['cache_read'] ?? 0)
             + $usage->cacheWrite * ($price['cache_write'] ?? 0)) / 1_000_000;
     }
+
+    /**
+     * The columns a step and a judge's record hold of one call: who answered, its tokens and its cost.
+     *
+     * @return array{provider: ?string, model: ?string, input_tokens: int, output_tokens: int, cache_read_tokens: int, cache_write_tokens: int, cost_usd: ?float}
+     */
+    public static function columns(?Usage $usage): array
+    {
+        return [
+            'provider' => $usage?->provider,
+            'model' => $usage?->model,
+            'input_tokens' => $usage->input ?? 0,
+            'output_tokens' => $usage->output ?? 0,
+            'cache_read_tokens' => $usage->cacheRead ?? 0,
+            'cache_write_tokens' => $usage->cacheWrite ?? 0,
+            'cost_usd' => self::cost($usage),
+        ];
+    }
 }

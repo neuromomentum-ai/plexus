@@ -16,10 +16,14 @@ use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
+use NeuroMomentum\Plexus\Tests\Support\EndedRuns;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class BudgetTest extends TestCase
 {
+    use EndedRuns;
     use RefreshDatabase;
 
     private function imported(?array $budget, array $prices = ['m1' => ['input' => 1, 'output' => 1]], string $model = 'm1'): Version
@@ -398,6 +402,51 @@ class BudgetTest extends TestCase
         $run->steps()->create(['sequence' => 3, 'node_id' => 'decide', 'type' => 'agent', 'model' => 'unpriced-model', 'cost_usd' => null, 'started_at' => $today->copy()->addHours(8)]);
 
         $this->assertTrue(Spend::partial($version->flow, $today));
+    }
+
+    /** A step's work that fails the first time it is done and afterwards spends 0.1 USD. */
+    private static function spendsAtTheSecondTry(): \Closure
+    {
+        $tried = false;
+
+        return function () use (&$tried) {
+            if (! $tried) {
+                $tried = true;
+                throw new \RuntimeException('no');
+            }
+
+            return ClosureNode::spends()();
+        };
+    }
+
+    // Fails without: the runs of the taken kept states among those Spend::resumed() reads
+    public function test_the_steps_of_a_run_that_went_on_days_later_count_today(): void
+    {
+        $this->travelTo('2026-12-15 12:00:00');
+        config(['plexus.queue.connection' => 'database', 'plexus.prices' => ['m1' => ['input' => 1, 'output' => 1]]]);
+        $run = $this->play($this->flow(['send' => self::spendsAtTheSecondTry()]));
+        $this->travel(3)->days();
+
+        $this->work($this->sentOn($run));
+
+        $this->assertSame(0.1, round(Spend::of($run->flow, Spend::startOf('day', now('UTC'))), 6));
+    }
+
+    // Fails without: one set of run ids for the waits and the goings on, so that a run with both is summed once
+    public function test_a_run_that_waited_and_went_on_is_summed_once(): void
+    {
+        $this->travelTo('2026-12-15 12:00:00');
+        config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 1]]]);
+        $this->waits();
+        $this->app->make(Registry::class)->node(new ClosureNode('publish', self::spendsAtTheSecondTry()));
+        $run = $this->plexus()->run('waits', ['text' => 'hi']);
+        $this->travel(3)->days();
+        $this->takenOn($run);
+
+        $this->work($this->sentOn($run->fresh()));
+
+        $this->assertSame('done', $run->fresh()->status);
+        $this->assertSame(0.1, round(Spend::of($run->flow, Spend::startOf('day', now('UTC'))), 6));
     }
 
     // Fails without: `$budget['usd_rate']` and `$budget[$period]` read as stored in Fences::budget, the day before the month

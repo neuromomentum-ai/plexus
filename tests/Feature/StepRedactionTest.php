@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
@@ -11,6 +12,7 @@ use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Facades\Plexus as PlexusFacade;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
@@ -88,6 +90,17 @@ class StepRedactionTest extends TestCase
         ]], $this->registry);
 
         return Version::draft($flow, $graph);
+    }
+
+    // Fails without: the kept state taken from the run's context, which no Redactor touches
+    public function test_the_kept_state_is_not_masked_and_the_step_is()
+    {
+        config(['plexus.redact_steps' => true]);
+
+        $run = $this->play('gives_then_fails');
+
+        $this->assertSame('Mano e-paštas jonas@example.com', Halt::sole()->context['data']['input']['text']);
+        $this->assertStringNotContainsString('jonas@example.com', self::raw($run, 'mid')['error']);
     }
 
     private function play(string $middle, ?Thread $thread = null, bool $budgeted = false): Run
@@ -234,7 +247,7 @@ class StepRedactionTest extends TestCase
         // As an agent's step: the run page reads kept skills from an agent's input alone.
         Step::query()->where('run_id', $run->getKey())->where('node_id', 'mid')->update(['type' => 'agent']);
 
-        $step = collect($this->app->make(RunResource::class)->detail($run->fresh())['steps'])->firstWhere('node_id', 'mid');
+        $step = collect($this->app->make(RunResource::class)->detail($run->fresh(), new Request)['steps'])->firstWhere('node_id', 'mid');
 
         $this->assertSame(['draft-message', 'refund-policy'], $step['kept_skills']);
         $this->assertSame('Mano numeris [phone].', $step['input']['messages'][0]['text']);
@@ -270,7 +283,7 @@ class StepRedactionTest extends TestCase
         $run = $this->play('gives');
         Step::query()->where('run_id', $run->getKey())->where('node_id', 'mid')->update(['type' => 'agent']);
 
-        $step = collect($this->app->make(RunResource::class)->detail($run->fresh())['steps'])->firstWhere('node_id', 'mid');
+        $step = collect($this->app->make(RunResource::class)->detail($run->fresh(), new Request)['steps'])->firstWhere('node_id', 'mid');
 
         $this->assertSame(['user', 'assistant', 'user'], array_column($step['input']['messages'], 'role'));
         $this->assertSame(['draft-message', 'refund-policy'], $step['input']['messages'][1]['loaded']);

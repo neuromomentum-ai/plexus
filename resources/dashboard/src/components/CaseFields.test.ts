@@ -658,6 +658,22 @@ describe('CaseFields: what a called flow answers', () => {
     expect(describing(root, box)).toBe('Result 2 is wrong.')
     expect(describing(root, root.querySelector('#case-subflows')!)).toBe('The part is wrong.')
   })
+
+  // Fails without: a row's box no longer marked invalid and described by its own error, or the error under another id.
+  it("marks and describes the box of an approval's row and of a sub-flow's row by the error under it", async () => {
+    const asked = askedAt(['review'], { note: 'Customer note' })
+    const { root } = await mountedWith(asked, { note: ['refused'] }, { 'approvals.review.0': ['The note is wrong.'], 'subflows.note.0': ['The result is wrong.'] })
+    button(root, 'Add an answer').click()
+    await settle()
+
+    for (const [box, id, sentence] of [
+      [root.querySelector('textarea#case-approvals-review-0')!, 'case-approvals-review-0-error', 'The note is wrong.'],
+      [root.querySelector('select#case-subflows-note-0')!, 'case-subflows-note-0-error', 'The result is wrong.'],
+    ] as const) {
+      expect([box.getAttribute('aria-invalid'), box.getAttribute('aria-describedby')]).toEqual(['true', id])
+      expect(words(root.querySelector(`#${id}`))).toBe(sentence)
+    }
+  })
 })
 
 describe("CaseFields: a case of a mail trigger's flow", () => {

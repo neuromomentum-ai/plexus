@@ -18,6 +18,7 @@ use NeuroMomentum\Plexus\Mail\WaitMail;
 use NeuroMomentum\Plexus\Models\Option;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Queued\HaltedRuns;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
@@ -84,6 +85,19 @@ class WaitMailTest extends TestCase
             $this->assertStringContainsString($part, $html);
         }
         $this->assertMatchesRegularExpression('#<a href="'.preg_quote($address, '#').'"[^>]*>Open run '.$run->getKey().'</a>#', $html);
+    }
+
+    // Fails without: RunWaiting raised for a stopped run that waits again
+    public function test_an_approval_asked_again_is_mailed_again()
+    {
+        Mail::fake();
+        config(['plexus.waits.to' => 'editor@example.com']);
+        $run = $this->newsRun();
+        $this->app->make(Plexus::class)->stop($run, 'bob');
+
+        $this->app->make(HaltedRuns::class)->goOn($run->fresh(), 'bob');
+
+        Mail::assertSent(WaitMail::class, 2);
     }
 
     // Fails without: the format `j M H:i T` in the application's zone.

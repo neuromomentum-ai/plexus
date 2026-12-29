@@ -9,6 +9,8 @@ export type LiveStep = {
   duration_ms: number | null
   /** How long the step at work has run, by the server's clock; absent from an older application's reply. */
   running_ms?: number | null
+  /** A going on undid what this step did. */
+  undone?: boolean
 }
 
 /**
@@ -28,10 +30,10 @@ export function atWork<S extends LiveStep>(status: string, steps: readonly S[]):
   return runs ? last : null
 }
 
-/** The connection the run took into the step at work, from the step before it; none when the graph has no such connection. */
+/** The connection the run took into the step at work, from the last step before it that no going on undid; none when the graph has no such connection. */
 export function into(steps: readonly LiveStep[], edges: readonly GraphEdge[], nodes: readonly { id: string }[], at: LiveStep | null): string | null {
   const index = at === null ? -1 : steps.indexOf(at)
-  const before = index > 0 ? steps[index - 1] : undefined
+  const before = index > 0 ? steps.slice(0, index).reverse().find((step) => step.undone !== true) : undefined
 
   if (at === null || before === undefined || before.port === null) {
     return null

@@ -81,6 +81,17 @@ class VersionCallsEndpointTest extends TestCase
         $this->assertSame(1, $version->flow->versions()->count());
     }
 
+    // Fails without: the body's type asked before the version is looked for, on a draft of its calls
+    public function test_a_body_that_is_not_json_to_a_version_that_is_not_there_is_a_415_and_a_json_one_a_404(): void
+    {
+        $this->mayEdit();
+        $uri = '/plexus/api/versions/999/calls';
+
+        $this->call('POST', $uri, [], [], [], ['CONTENT_TYPE' => 'text/plain', 'HTTP_ACCEPT' => 'application/json'], 'x=1')
+            ->assertStatus(415)->assertExactJson(['message' => 'The body must be JSON.']);
+        $this->postJson($uri)->assertNotFound()->assertExactJson(['message' => 'Not found.']);
+    }
+
     private function mayEdit(): void
     {
         Gate::define('editPlexus', fn (?Authenticatable $user) => true);

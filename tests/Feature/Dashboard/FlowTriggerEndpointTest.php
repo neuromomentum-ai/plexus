@@ -14,6 +14,7 @@ use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
@@ -693,6 +694,8 @@ class FlowTriggerEndpointTest extends TestCase
         $this->morning(on: false);
         $this->ran(['queued_at' => '2026-12-06 05:00:00', 'started_at' => '2026-12-06 05:01:00']);
         $this->travelTo('2026-12-07 05:10:00');
+        // Asked of the schema once and remembered, by whichever read asks first.
+        Wait::migrated();
         $off = $this->statements();
 
         $this->travelTo('2026-12-07 04:00:00');

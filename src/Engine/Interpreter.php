@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Engine;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Evaluation\Worker;
@@ -10,6 +11,7 @@ use NeuroMomentum\Plexus\Events\RunWaiting;
 use NeuroMomentum\Plexus\Exceptions\AgentFailed;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Jobs\ResumeRun;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
@@ -26,19 +28,26 @@ use NeuroMomentum\Plexus\Queued\WaitingRuns;
 use NeuroMomentum\Plexus\Redaction\PatternRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\HaltPlace;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Runs\WaitAnswer;
 use NeuroMomentum\Plexus\Runs\WaitKind;
+use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\Reporting;
 
 class Interpreter
 {
+    use DetectsConcurrencyErrors;
+
     /** The keys a run writes onto its output itself, over whatever the last node put there. */
     public const RUNS_OWN = ['ended_at', 'route'];
+
+    /** The keys of a kept state that are columns of plexus_halts; every other key is its `context`. */
+    private const array HALT_COLUMNS = ['place', 'node_id', 'from_step', 'after_step', 'wait_id', 'limit_seconds', 'shown'];
 
     public function __construct(private readonly Registry $registry) {}
 
@@ -96,15 +105,15 @@ class Interpreter
     }
 
     /**
-     * Plays a stored row its caller has taken as running, with the row's input and no thread. The ending is written by
+     * Plays a stored row its caller has taken as running, with the row's input and on $thread. The ending is written by
      * Run::close() only over a row still running: true when it was. False when the run stopped at a wait, or when the
      * row was found closed (by a job's failed(), by plexus:prune), and then only the steps are stored.
      */
-    public function play(Run $run, ?float $deadline = null, bool $budgeted = false): bool
+    public function play(Run $run, ?float $deadline = null, bool $budgeted = false, ?Thread $thread = null): bool
     {
         $started = hrtime(true);
 
-        return $this->execute($run, null, $run->input ?? [], null, $deadline, $budgeted, $started, true);
+        return $this->execute($run, null, $run->input ?? [], $thread, $deadline, $budgeted, $started, true);
     }
 
     /**
@@ -126,7 +135,7 @@ class Interpreter
                 $context->version = $version;
                 $context->deadline = $deadline;
                 $context->answers = $answers;
-                $max = (int) app(Options::class)->get('max_steps');
+                $max = app(Options::class)->maxSteps();
 
                 return $this->walk($run, $graph, $context, $graph->trigger()['id'], 0, [], [], null, $costs, $max, $input, $thread, $deadline, $budgeted, $started, $stored, $answers);
             } catch (\Throwable $error) {
@@ -157,56 +166,15 @@ class Interpreter
                 // The snapshot is cleared whatever comes of the going on.
                 $this->clearSnapshot($wait);
 
-                $version = $run->version;
-                $graph = $version->graph($this->registry);
-                $node = $graph->node($wait->node_id);
-                $type = $this->registry->nodeType($node['type']);
-                $failed = function (string $message, string $failure = RunFailure::NODE, ?Usage $usage = null) use ($run, $step, $started, $stepStarted, &$costs): bool {
-                    $step->update(['error' => $this->stored([], $message)['error'], 'failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spentAgain($step, $usage, $costs));
-
-                    return $this->fail($run, $message, $costs, $started, $failure, true);
-                };
-
                 if (! is_array($snapshot)) {
-                    return $failed("The wait {$wait->getKey()} holds no snapshot to go on from.");
+                    return $this->failStep($run, $step, null, $costs, $started, $stepStarted, "The wait {$wait->getKey()} holds no snapshot to go on from.");
                 }
                 if ($wait->due_at === null) {
-                    return $failed("The wait {$wait->getKey()} holds no time it was due.");
-                }
-                if (! $type instanceof Waits) {
-                    return $failed("The node {$wait->node_id} is no longer of a type that waits.");
+                    return $this->failStep($run, $step, null, $costs, $started, $stepStarted, "The wait {$wait->getKey()} holds no time it was due.");
                 }
 
-                $context = RunContext::restore($snapshot['data']);
-                $context->version = $version;
-                $context->deadline = $deadline;
-                $context->nodeId = $wait->node_id;
-                $max = (int) app(Options::class)->get('max_steps');
-                $answer = new Answer(
-                    $wait->answer,
-                    $wait->note,
-                    $wait->answered_by,
-                    $wait->answered_at === null ? null : CarbonImmutable::instance($wait->answered_at),
-                    $wait->round,
-                    CarbonImmutable::instance($wait->due_at),
-                );
-
-                // The step holds its input from before the wait.
-                $outcome = $this->completed($run, $step, $type, $node['config'], $context, $answer, $budgeted, true, null, $stepStarted, $costs);
-                if (is_array($outcome)) {
-                    return $failed(...$outcome);
-                }
-
-                $context->put($wait->node_id, $outcome->output);
-                $route = $snapshot['route'];
-                $route[] = ['node' => $wait->node_id, 'port' => $outcome->port];
-
-                return $this->walk($run, $graph, $context, $graph->next($wait->node_id, $outcome->port), $snapshot['sequence'], $route, $outcome->output, $wait->node_id, $costs, $max, $run->input ?? [], null, $deadline, $budgeted, $started, true);
+                return $this->takeAnswer($run, $step, $wait, self::answerState($wait), $costs, $started, $stepStarted, null, $deadline, $budgeted);
             } catch (\Throwable $error) {
-                $message = $error::class.': '.$error->getMessage();
-                // A waiting step still open faulted before its completion was written: closed as failed, so a failed
-                // run holds no open step. Closed by query: $step may still hold what a completion that failed gave it.
-                $this->closeWaitingStep($wait, $message, RunFailure::NODE, self::since($stepStarted));
                 // The fault may have come before the snapshot was cleared, or from its clearing.
                 try {
                     $this->clearSnapshot($wait);
@@ -214,9 +182,147 @@ class Interpreter
                     Reporting::quietly($clearing);
                 }
 
-                return $this->fail($run, $message, $costs, $started, RunFailure::NODE, true);
+                return $this->failAtOpenStep($run, $wait->step, $error, $costs, $started, $stepStarted);
             }
         });
+    }
+
+    /**
+     * Plays on a run its caller has taken as running, from the state $halt still holds. True when the ending was
+     * written; false when the row was found closed or the run waits again.
+     */
+    public function goOn(Run $run, Halt $halt, ?Thread $thread, ?float $deadline, bool $budgeted): bool
+    {
+        if ($halt->place === HaltPlace::START) {
+            return $this->play($run, $deadline, $budgeted, $thread);
+        }
+
+        return app(Playing::class)->during($run, function () use ($run, $halt, $thread, $deadline, $budgeted): bool {
+            $kept = $halt->context;
+            // The run's duration and cost count on from what was kept.
+            $started = hrtime(true) - (int) ($kept['played_ms'] ?? 0) * 1_000_000;
+            $costs = $kept['costs'] ?? [];
+            $stepStarted = hrtime(true);
+            // The step row opened for an answer, which a fault has to close.
+            $open = null;
+
+            try {
+                if (! in_array($halt->place, [HaltPlace::STEP, HaltPlace::ANSWER], true)) {
+                    throw new \LogicException("A run cannot be played on from the place {$halt->place}.");
+                }
+                $version = $run->version;
+                $graph = $version->graph($this->registry);
+                $max = app(Options::class)->maxSteps();
+                $handled = $kept['handled'] ?? null;
+
+                if ($halt->place === HaltPlace::STEP) {
+                    $context = self::restored($kept['data'], $version, $thread, $deadline);
+
+                    return $this->walk($run, $graph, $context, $halt->node_id, $halt->after_step, $kept['route'], [], null, $costs, $max, $run->input ?? [], $thread, $deadline, $budgeted, $started, true, handled: $handled);
+                }
+
+                $at = self::state(HaltPlace::ANSWER, $halt->node_id, $kept['data'], $kept['route'], $handled) + ['from_step' => $halt->from_step, 'wait_id' => $halt->wait_id];
+                $over = self::over($halt->after_step, $max, $deadline);
+                if ($over !== null) {
+                    return $this->fail($run, $over, $costs, $started, RunFailure::LIMIT, true, $at + ['after_step' => $halt->after_step]);
+                }
+                $wait = Wait::query()->useWritePdo()->findOrFail($halt->wait_id);
+                $node = $graph->node($halt->node_id);
+                $given = $run->steps()->useWritePdo()->where('sequence', $halt->from_step)->firstOrFail()->input;
+
+                $stepStarted = hrtime(true);
+                $step = $run->openStep($halt->after_step + 1, $halt->node_id, $node['type'], ['input' => $given]);
+                $open = $step->sequence;
+
+                return $this->takeAnswer($run, $step, $wait, $at, $costs, $started, $stepStarted, $thread, $deadline, $budgeted);
+            } catch (\Throwable $error) {
+                return $this->failAtOpenStep($run, $open, $error, $costs, $started, $stepStarted);
+            }
+        });
+    }
+
+    /**
+     * Gives the wait's answer to its node with $step as the open step, and walks on from that step's number. A fault
+     * is the caller's to catch, and to close $step.
+     *
+     * @param  array<string, mixed>  $at  the state at this step: `data`, `route`, `handled`, and where its wait is
+     * @param  list<float>  $costs
+     */
+    private function takeAnswer(Run $run, Step $step, Wait $wait, #[\SensitiveParameter] array $at, array &$costs, int $started, int $stepStarted, ?Thread $thread, ?float $deadline, bool $budgeted): bool
+    {
+        // A failure from here on is this step's.
+        $at = ['from_step' => $step->sequence] + $at;
+        $version = $run->version;
+        $graph = $version->graph($this->registry);
+        $node = $graph->node($wait->node_id);
+        $type = $this->registry->nodeType($node['type']);
+        // By reference: where the step's write throws, the caller's $costs still hold what the answer spent.
+        $failed = function (string $message, string $failure = RunFailure::NODE, ?Usage $usage = null) use ($run, $step, $at, $started, $stepStarted, &$costs): bool {
+            return $this->failStep($run, $step, $at, $costs, $started, $stepStarted, $message, $failure, $usage);
+        };
+
+        if (! $type instanceof Waits) {
+            return $failed("The node {$wait->node_id} is no longer of a type that waits.");
+        }
+
+        $context = self::restored($at['data'], $version, $thread, $deadline);
+        $context->nodeId = $wait->node_id;
+        $max = app(Options::class)->maxSteps();
+        $answer = new Answer(
+            $wait->answer,
+            $wait->note,
+            $wait->answered_by,
+            $wait->answered_at === null ? null : CarbonImmutable::instance($wait->answered_at),
+            $wait->round,
+            CarbonImmutable::instance($wait->due_at),
+        );
+
+        $failedBefore = $run->failedSteps();
+        // The step holds its input from before the wait.
+        $outcome = $this->completed($run, $step, $type, $node['config'], $context, $answer, $budgeted, true, null, $stepStarted, $costs);
+        if (is_array($outcome)) {
+            return $failed(...$outcome);
+        }
+
+        $context->put($wait->node_id, $outcome->output);
+        $route = $at['route'];
+        $handled = $at['handled'] ?? null;
+        // A step left by `error` holds its failure.
+        if ($step->failure !== null && $this->canEndOnPurpose($graph)) {
+            $handled = self::held($at, $costs, $started, $failedBefore);
+        }
+        $route[] = ['node' => $wait->node_id, 'port' => $outcome->port];
+
+        return $this->walk($run, $graph, $context, $graph->next($wait->node_id, $outcome->port), $step->sequence, $route, $outcome->output, $wait->node_id, $costs, $max, $run->input ?? [], $thread, $deadline, $budgeted, $started, true, handled: $handled);
+    }
+
+    /**
+     * Closes the open step as failed by its own fault and ends the run at it, keeping $at; null keeps none.
+     *
+     * @param  array<string, mixed>|null  $at
+     * @param  list<float>  $costs
+     */
+    private function failStep(Run $run, Step $step, #[\SensitiveParameter] ?array $at, array &$costs, int $started, int $stepStarted, string $message, string $failure = RunFailure::NODE, ?Usage $usage = null): bool
+    {
+        $step->update(['error' => $this->stored([], $message)['error']] + Step::failedEnding($failure, self::since($stepStarted)) + $this->spentAgain($step, $usage, $costs));
+
+        return $this->fail($run, $message, $costs, $started, $failure, true, $at === null ? null : $at + ['after_step' => $step->sequence]);
+    }
+
+    /**
+     * Ends a run taken on for a fault of the runner, which keeps no state. A step still open at $sequence is closed
+     * as failed, so a failed run holds no open step; null where none was opened.
+     *
+     * @param  list<float>  $costs
+     */
+    private function failAtOpenStep(Run $run, ?int $sequence, \Throwable $error, array $costs, int $started, int $stepStarted): bool
+    {
+        $message = $error::class.': '.$error->getMessage();
+        if ($sequence !== null) {
+            $this->closeStep($run->getKey(), $sequence, $message, RunFailure::NODE, self::since($stepStarted));
+        }
+
+        return $this->fail($run, $message, $costs, $started, RunFailure::NODE, true);
     }
 
     /**
@@ -229,11 +335,18 @@ class Interpreter
     public function closeWaitingStep(Wait $wait, string $error, string $failure, ?int $ms = null, bool $quietly = true): void
     {
         $ms ??= is_array($wait->context) && isset($wait->context['step_ms']) ? (int) $wait->context['step_ms'] : null;
+        $this->closeStep($wait->run_id, $wait->step, $error, $failure, $ms, $quietly);
+    }
+
+    /** closeWaitingStep(), for a run's step by its number, whatever wait it has. */
+    private function closeStep(int|string $run, int $sequence, string $error, string $failure, ?int $ms, bool $quietly = true): void
+    {
+        // By query: a model held may still carry what a completion that failed gave it.
         $close = fn () => Step::query()
-            ->where('run_id', $wait->run_id)
-            ->where('sequence', $wait->step)
+            ->where('run_id', $run)
+            ->where('sequence', $sequence)
             ->whereNull('finished_at')
-            ->update(['error' => $this->stored([], $error)['error'], 'failure' => $failure, 'finished_at' => now()] + ($ms === null ? [] : ['duration_ms' => $ms]));
+            ->update(['error' => $this->stored([], $error)['error']] + Step::failedEnding($failure, $ms));
 
         if (! $quietly) {
             $close();
@@ -272,27 +385,25 @@ class Interpreter
      *
      * @param  list<array{node: string, port: string}>  $route
      * @param  list<float>  $costs
+     * @param  array<string, mixed>|null  $handled  the state of the last step whose failure was handled, held beside the
+     *                                              context so no template reads it
      */
-    private function walk(Run $run, Graph $graph, RunContext $context, ?string $current, int $sequence, array $route, array $output, ?string $endedAt, array &$costs, int $max, array $input, ?Thread $thread, ?float $deadline, bool $budgeted, int $started, bool $stored, ?CaseAnswers $answers = null): bool
+    private function walk(Run $run, Graph $graph, RunContext $context, ?string $current, int $sequence, array $route, array $output, ?string $endedAt, array &$costs, int $max, array $input, ?Thread $thread, ?float $deadline, bool $budgeted, int $started, bool $stored, ?CaseAnswers $answers = null, #[\SensitiveParameter] ?array $handled = null): bool
     {
+        $holds = $this->canEndOnPurpose($graph);
         // How many times the node at $current has been tried again in this visit.
         $tried = 0;
         while ($current !== null) {
-            if ($sequence >= $max) {
-                return $this->fail($run, "The run did not end within {$max} steps.", $costs, $started, RunFailure::LIMIT, $stored);
-            }
-            if ($deadline !== null && microtime(true) >= $deadline) {
-                return $this->fail($run, 'The run did not end in time.', $costs, $started, RunFailure::LIMIT, $stored);
+            $over = self::over($sequence, $max, $deadline);
+            if ($over !== null) {
+                $next = self::state(HaltPlace::STEP, $current, $context->all(), $route, $handled) + ['from_step' => null, 'after_step' => $sequence];
+
+                return $this->fail($run, $over, $costs, $started, RunFailure::LIMIT, $stored, $next);
             }
 
             $node = $graph->node($current);
             $type = $this->registry->nodeType($node['type']);
-            $step = $run->steps()->create([
-                'sequence' => ++$sequence,
-                'node_id' => $current,
-                'type' => $node['type'],
-                'started_at' => now(),
-            ]);
+            $step = $run->openStep(++$sequence, $current, $node['type']);
 
             $context->nodeId = $current;
             $context->taken();
@@ -300,6 +411,8 @@ class Interpreter
 
             $config = FailureSettings::without($node['config']);
             $data = $context->all();
+            // Where a failure of this step leaves the run to go on from.
+            $here = self::state(HaltPlace::STEP, $current, $data, $route, $handled) + ['from_step' => $sequence];
             $thrown = null;
 
             try {
@@ -315,24 +428,28 @@ class Interpreter
                 $again = $goesOn && $tried < FailureSettings::tries($type, $node['config']) && self::mayPass($type, $thrown);
 
                 if ($again || ! $goesOn || ! FailureSettings::leaves($type, $node['config'])) {
-                    $step->update($this->stored($context->taken(), $message) + ['failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($usage, $costs));
+                    $step->update($this->stored($context->taken(), $message) + Step::failedEnding($failure, self::since($stepStarted)) + $this->spent($usage, $costs));
                     if (! $again) {
-                        return $this->fail($run, $message, $costs, $started, $failure, $stored);
+                        return $this->fail($run, $message, $costs, $started, $failure, $stored, $here + ['after_step' => $sequence]);
                     }
                     $tried++;
                     $context->rewind($data);
 
                     continue;
                 }
+                $failedBefore = $run->failedSteps();
                 $outcome = $this->handled($run, $stored, $step, $context, $data, $thrown, $message, $failure, $context->taken(), ['duration_ms' => self::since($stepStarted)] + $this->spent($usage, $costs));
+                if ($holds) {
+                    $handled = self::held($here, $costs, $started, $failedBefore);
+                }
             } elseif ($budgeted && self::unpriced($outcome->usage)) {
                 $message = self::notPriced($outcome->usage);
-                $step->update($this->stored($context->taken(), $message) + ['failure' => RunFailure::NODE, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($outcome->usage, $costs));
+                $step->update($this->stored($context->taken(), $message) + Step::failedEnding(RunFailure::NODE, self::since($stepStarted)) + $this->spent($outcome->usage, $costs));
 
-                return $this->fail($run, $message, $costs, $started, RunFailure::NODE, $stored);
+                return $this->fail($run, $message, $costs, $started, RunFailure::NODE, $stored, $here + ['after_step' => $sequence]);
             } elseif ($outcome->wait !== null) {
                 // Only an evaluation's wait goes on, answered at once from its case, its step completed by wait().
-                $outcome = $this->wait($run, $step, $node, $context, $outcome, $route, $costs, $started, $stepStarted, $thread !== null, $stored, $answers);
+                $outcome = $this->wait($run, $step, $node, $context, $outcome, $here, $route, $costs, $started, $stepStarted, $thread !== null, $stored, $answers);
                 if (! $outcome instanceof Outcome) {
                     return $outcome;
                 }
@@ -346,7 +463,10 @@ class Interpreter
             }
 
             if ($type instanceof FailNode) {
-                return $this->fail($run, $outcome->output['message'], $costs, $started, RunFailure::ENDED, $stored);
+                // The run can go on from the failure that led here; with none, the row names the step that ended it.
+                $ended = $handled ?? ['place' => HaltPlace::NONE, 'node_id' => $current];
+
+                return $this->fail($run, $outcome->output['message'], $costs, $started, RunFailure::ENDED, $stored, $ended + ['after_step' => $sequence]);
             }
 
             $context->put($current, $outcome->output);
@@ -388,16 +508,38 @@ class Interpreter
         return $written;
     }
 
+    /** Why a run whose last step is $sequence may take no other, or null. */
+    private static function over(int $sequence, int $max, ?float $deadline): ?string
+    {
+        return match (true) {
+            $sequence >= $max => "The run did not end within {$max} steps.",
+            $deadline !== null && microtime(true) >= $deadline => 'The run did not end in time.',
+            default => null,
+        };
+    }
+
+    /** The context of a run taken on again, over the data it held. */
+    private static function restored(array $data, Version $version, ?Thread $thread, ?float $deadline): RunContext
+    {
+        $context = RunContext::restore($data);
+        $context->version = $version;
+        $context->thread = $thread;
+        $context->deadline = $deadline;
+
+        return $context;
+    }
+
     /**
      * Stops the run at a node that waits: the wait and the status `waiting` are written in one transaction over a row
      * still running, and false is returned, as it is for a row found closed. On a thread, or with no queue, no Waits
      * type or no waits' table, the run fails and fail()'s answer is returned; with $answers, answered()'s.
      *
      * @param  array{type: string, config: array}  $node
+     * @param  array<string, mixed>  $here  the state to go on from where this step fails
      * @param  list<array{node: string, port: string}>  $route
      * @param  list<float>  $costs
      */
-    private function wait(Run $run, Step $step, array $node, RunContext $context, Outcome $outcome, array $route, array &$costs, int $started, int $stepStarted, bool $onAThread, bool $stored, ?CaseAnswers $answers): bool|Outcome
+    private function wait(Run $run, Step $step, array $node, RunContext $context, Outcome $outcome, #[\SensitiveParameter] array $here, array $route, array &$costs, int $started, int $stepStarted, bool $onAThread, bool $stored, ?CaseAnswers $answers): bool|Outcome
     {
         if ($answers !== null) {
             return $this->answered($run, $step, $node, $context, $outcome, $answers, $costs, $started, $stepStarted, $stored);
@@ -414,9 +556,9 @@ class Interpreter
         if ($refused !== null) {
             $this->stopCalled($run, $outcome->wait);
             [$failure, $message] = $refused;
-            $step->update($this->stored($context->taken(), $message) + ['failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spent($outcome->usage, $costs));
+            $step->update($this->stored($context->taken(), $message) + Step::failedEnding($failure, self::since($stepStarted)) + $this->spent($outcome->usage, $costs));
 
-            return $this->fail($run, $message, $costs, $started, $failure, $stored);
+            return $this->fail($run, $message, $costs, $started, $failure, $stored, $here + ['after_step' => $step->sequence]);
         }
 
         $given = $context->taken();
@@ -432,7 +574,7 @@ class Interpreter
             'costs' => $costs,
             'played_ms' => $played,
             'step_ms' => self::since($stepStarted),
-        ];
+        ] + array_intersect_key($here, ['handled' => true]);
 
         $connection = DB::connection($run->getConnectionName());
         $runBefore = $run->getAttributes();
@@ -474,9 +616,9 @@ class Interpreter
             $run->setRawAttributes($runBefore, true);
             $step->setRawAttributes($stepBefore, true);
             $message = $error::class.': '.$error->getMessage();
-            $step->update($this->stored($given, $message) + ['failure' => RunFailure::NODE, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $spent);
+            $step->update($this->stored($given, $message) + Step::failedEnding(RunFailure::NODE, self::since($stepStarted)) + $spent);
 
-            return $this->fail($run, $message, $costs, $started, RunFailure::NODE, $stored);
+            return $this->fail($run, $message, $costs, $started, RunFailure::NODE, $stored, $here + ['after_step' => $step->sequence]);
         }
 
         if ($foundClosed) {
@@ -489,16 +631,26 @@ class Interpreter
             return false;
         }
 
+        $this->raiseWaiting($run, $wait);
+
+        return false;
+    }
+
+    /**
+     * Raises RunWaiting for a wait just stored.
+     *
+     * @internal for the package's own putting of a run to wait.
+     */
+    public function raiseWaiting(Run $run, Wait $wait): void
+    {
         // Inside a transaction of the host's the event waits for its commit. Only a listener run at once, with no
         // transaction open, is caught here, and reported: the run is stored waiting, and nothing of it is to be undone.
         // Inside a host's transaction a listener that throws does so at the host's commit.
         try {
-            $connection->afterCommit(fn () => app(Playing::class)->during($run, fn () => event(new RunWaiting($run, $wait))));
+            DB::connection($run->getConnectionName())->afterCommit(fn () => app(Playing::class)->during($run, fn () => event(new RunWaiting($run, $wait))));
         } catch (\Throwable $listener) {
             Reporting::quietly($listener);
         }
-
-        return false;
     }
 
     /** Stops the run this wait was for, since $run does not wait for its end; a fault is reported. Another kind has none. */
@@ -529,7 +681,7 @@ class Interpreter
         // What the node spent before its wait, counted once and held on the step, so the going on adds to it.
         $step->fill($this->spent($outcome->usage, $costs));
         $failed = function (string $message, string $failure = RunFailure::NODE, ?Usage $usage = null) use ($run, $step, $given, $started, $stepStarted, $stored, &$costs): bool {
-            $step->update($this->stored($given, $message) + ['failure' => $failure, 'finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $this->spentAgain($step, $usage, $costs));
+            $step->update($this->stored($given, $message) + Step::failedEnding($failure, self::since($stepStarted)) + $this->spentAgain($step, $usage, $costs));
 
             return $this->fail($run, $message, $costs, $started, $failure, $stored);
         };
@@ -610,7 +762,7 @@ class Interpreter
         if ($given === null) {
             unset($stored['input']);
         }
-        $step->update($stored + ['failure' => $failure, 'port' => FailureSettings::PORT, 'output' => null, 'finished_at' => now()] + $columns);
+        $step->update($stored + ['port' => FailureSettings::PORT, 'output' => null] + Step::failedEnding($failure, null) + $columns);
         $run->countFailedStep($whileRunning);
 
         return new Outcome(FailureSettings::PORT, ['failure' => $failure, 'error' => $error->getMessage() === '' ? $error::class : $error->getMessage()]);
@@ -646,23 +798,235 @@ class Interpreter
         return ! $type->callsModel() || ($error instanceof AgentFailed && $error->kind !== 'size');
     }
 
-    private function fail(Run $run, string $error, array $costs, int $started, string $failure, bool $stored): bool
+    /**
+     * Writes a failed ending and, with it, the state to go on from; null keeps none.
+     *
+     * @param  list<float>  $costs
+     * @param  array<string, mixed>|null  $state  see keep(); its costs and time are added here
+     */
+    private function fail(Run $run, string $error, array $costs, int $started, string $failure, bool $stored, #[\SensitiveParameter] ?array $state = null): bool
     {
-        return $this->end($run, [
-            'status' => RunStatus::FAILED,
-            'error' => $error,
-            'failure' => $failure,
+        $played = self::since($started);
+        $ending = Run::failedEnding($failure, $error) + [
             'cost_usd' => $costs === [] ? null : array_sum($costs),
-            'finished_at' => now(),
-            'duration_ms' => self::since($started),
-        ], $stored);
+            'duration_ms' => $played,
+        ];
+
+        if ($state !== null && $state['place'] !== HaltPlace::NONE) {
+            $state = ['costs' => $costs, 'played_ms' => $played] + $state;
+        }
+
+        return $this->endKeeping($run, fn (): bool => $this->end($run, $ending, $stored), $state ?? ['place' => HaltPlace::NONE]);
     }
 
-    /** Writes an ending over a row still running for a stored row, unconditionally for one run() made. */
+    /**
+     * The ending $end writes, answering whether it did, and its row in one transaction. A state that cannot be stored
+     * gives way to a row with no state, and that to the ending alone, so no ending is lost for its state.
+     *
+     * @internal for the package's own endings of a run that failed.
+     *
+     * @param  \Closure(): bool  $end
+     * @param  array<string, mixed>  $state  see keep()
+     */
+    public function endKeeping(Run $run, \Closure $end, #[\SensitiveParameter] array $state): bool
+    {
+        $connection = DB::connection($run->getConnectionName());
+        $level = $connection->transactionLevel();
+        // A transaction the database ended at an earlier statement takes no savepoint: the ending is written alone.
+        if (! $this->keeps($run) || OpenTransactions::endedByTheDatabase($connection, $level)) {
+            return $end();
+        }
+        if ($state['place'] !== HaltPlace::NONE) {
+            // A state that holds a count of its own was taken before a later failure was counted: the count stays.
+            $state += ['failed_steps' => $run->failedSteps()];
+        }
+
+        $before = $run->getAttributes();
+        // A state of no place is written again as it is: it names the step that ended the run.
+        $bare = $state['place'] === HaltPlace::NONE ? $state : ['place' => HaltPlace::NONE] + array_intersect_key($state, ['after_step' => true]);
+
+        foreach ([$state, $bare] as $attempt => $kept) {
+            try {
+                return $connection->transaction(function () use ($run, $end, $kept): bool {
+                    $written = $end();
+                    if ($written) {
+                        $this->writeHalt($run, $kept);
+                    }
+
+                    return $written;
+                });
+            } catch (\Throwable $error) {
+                // The rollback undid the row but not the model: put it back as stored, so every column is written again.
+                $run->setRawAttributes($before, true);
+                if ($attempt === 0) {
+                    // The transaction's own fault may quote a statement, and one of them holds the state.
+                    Reporting::quietly(Reporting::withoutValues($error));
+                }
+                // With the caller's transaction gone, a second writing's savepoint would leave the level wrong.
+                if (OpenTransactions::endedByTheDatabase($connection, $level)) {
+                    break;
+                }
+            }
+        }
+
+        return $end();
+    }
+
+    /**
+     * Writes the row of a run's ending, once the run holds it: the column keys of $state into their columns, the rest
+     * into `context`, `after_step` being the run's last step where the state names none. An evaluation's run keeps no
+     * row, nor does any run on a host without the table. A write that fails is thrown.
+     *
+     * @internal for the package's own endings of a run that failed or was stopped.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    public function keep(Run $run, #[\SensitiveParameter] array $state): void
+    {
+        $this->withoutState(fn () => $this->writeHalt($run, $state));
+    }
+
+    /**
+     * Calls $write, which stores a kept state or a part of it. A fault is thrown without what it was to hold.
+     *
+     * @internal for the package's own writes of a kept state.
+     *
+     * @template T
+     *
+     * @param  \Closure(): T  $write
+     * @return T
+     */
+    public function withoutState(\Closure $write): mixed
+    {
+        try {
+            return $write();
+        } catch (\Throwable $error) {
+            // A deadlock or a lock timeout keeps the driver's words and code, by which the application's transaction()
+            // tries again. The driver's words hold no values; the statement's hold the state, and the trace its arguments.
+            $driver = $error->getPrevious();
+            if ($driver !== null && $this->causedByConcurrencyError($driver)) {
+                throw self::saidAgain($driver);
+            }
+            // A statement's values hold the state, which no Redactor has seen: none leaves with the fault.
+            throw Reporting::withoutValues($error);
+        }
+    }
+
+    /** The driver's fault anew: its words and its code, with a trace and a previous that hold nothing of the write. */
+    private static function saidAgain(#[\SensitiveParameter] \Throwable $driver): \PDOException
+    {
+        return new class($driver->getMessage(), $driver->getCode()) extends \PDOException
+        {
+            public function __construct(string $message, int|string $code)
+            {
+                parent::__construct($message);
+                // A SQLSTATE is a string, which the constructor does not take.
+                $this->code = $code;
+            }
+        };
+    }
+
+    /**
+     * keep() with the fault as the database gave it, by whose words Laravel tells a deadlock: for a caller that
+     * catches it and strips what it reports.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    private function writeHalt(Run $run, #[\SensitiveParameter] array $state): void
+    {
+        if (! $this->keeps($run)) {
+            return;
+        }
+
+        $columns = array_intersect_key($state, array_flip(self::HALT_COLUMNS));
+        $context = array_diff_key($state, $columns);
+
+        Halt::create($columns + [
+            'run_id' => $run->getKey(),
+            'flow_id' => $run->flow_id,
+            'failure' => $run->failure,
+            'halted_at' => $run->finished_at,
+            'after_step' => (int) ($columns['after_step'] ?? $run->steps()->max('sequence')),
+            'context' => $context === [] ? null : $context,
+        ]);
+    }
+
+    /** Whether an ending of this run keeps a row. */
+    private function keeps(Run $run): bool
+    {
+        return $run->triggered_by !== StartedBy::EVALUATION && Halt::migrated();
+    }
+
+    /**
+     * A state to go on from at a node: the context's data and the route as they were before it.
+     *
+     * @param  list<array{node: string, port: string}>  $route
+     * @param  array<string, mixed>|null  $handled
+     * @return array{place: string, node_id: string, data: array, route: list<array{node: string, port: string}>, handled?: array}
+     */
+    private static function state(string $place, string $node, array $data, array $route, ?array $handled): array
+    {
+        return ['place' => $place, 'node_id' => $node, 'data' => $data, 'route' => $route] + ($handled === null ? [] : ['handled' => $handled]);
+    }
+
+    /**
+     * The state of a run that fails at the step its wait's answer was given to: the wait's snapshot, unredacted, and
+     * where it goes on. Null for a damaged wait, which has nothing to go on from.
+     *
+     * @internal for the package's own endings of a run taken on after a wait.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function answerState(Wait $wait): ?array
+    {
+        if (! is_array($wait->context) || $wait->due_at === null) {
+            return null;
+        }
+
+        return ['place' => HaltPlace::ANSWER, 'node_id' => $wait->node_id, 'from_step' => $wait->step, 'wait_id' => $wait->getKey()] + $wait->context;
+    }
+
+    /**
+     * The state of a step whose failure was handled, as it is held for the ending: with the costs and time so far, and
+     * the count of failed steps before this one.
+     *
+     * @param  list<float>  $costs
+     */
+    private static function held(#[\SensitiveParameter] array $state, array $costs, int $started, int $failedSteps): array
+    {
+        return ['costs' => $costs, 'played_ms' => self::since($started), 'failed_steps' => $failedSteps] + $state;
+    }
+
+    /** Whether the graph has a step of the type fail: only such a run can use the state of a handled failure. */
+    private function canEndOnPurpose(Graph $graph): bool
+    {
+        foreach ($graph->nodes() as $node) {
+            if ($this->registry->nodeType($node['type']) instanceof FailNode) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Writes an ending over a row still running for a stored row, and for one run() made whatever its status. A play
+     * writes none over a run sent on since it began.
+     */
     private function end(Run $run, array $ending, bool $stored): bool
     {
         if ($stored) {
-            return $run->close($ending, RunStatus::RUNNING);
+            return $run->closeUnlessResumedSince($ending, RunStatus::RUNNING);
+        }
+        // Only a run old enough to have been closed as abandoned can have been sent on. Its row is read without naming
+        // the column, and written by the model, whose events a host hears.
+        if ($run->pastAbandonedMinutes()) {
+            $row = Run::query()->useWritePdo()->lockForUpdate()->find($run->getKey());
+            if (($row?->getAttributes()['resumed_at'] ?? null) !== null) {
+                $run->setRawAttributes($row->getAttributes(), true);
+
+                return false;
+            }
         }
 
         $run->update($ending);
@@ -748,20 +1112,12 @@ class Interpreter
      */
     private function spent(?Usage $usage, array &$costs): array
     {
-        $cost = Prices::cost($usage);
-        if ($cost !== null) {
-            $costs[] = $cost;
+        $columns = Prices::columns($usage);
+        if ($columns['cost_usd'] !== null) {
+            $costs[] = $columns['cost_usd'];
         }
 
-        return [
-            'provider' => $usage?->provider,
-            'model' => $usage?->model,
-            'input_tokens' => $usage?->input ?? 0,
-            'output_tokens' => $usage?->output ?? 0,
-            'cache_read_tokens' => $usage?->cacheRead ?? 0,
-            'cache_write_tokens' => $usage?->cacheWrite ?? 0,
-            'cost_usd' => $cost,
-        ];
+        return $columns;
     }
 
     /**

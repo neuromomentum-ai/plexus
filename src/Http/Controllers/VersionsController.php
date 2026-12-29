@@ -170,13 +170,9 @@ class VersionsController
      */
     public function activate(Request $request, string $id, VersionResource $resource, CallersResource $callers): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-
-        $version = $this->find($id, with: false);
-        if ($version === null) {
-            return response()->json(['message' => 'Not found.'], 404);
+        $version = $this->versionToWrite($request, $id);
+        if ($version instanceof JsonResponse) {
+            return $version;
         }
 
         $before = Flow::query()->whereKey($version->flow_id)->value('active_version_id');

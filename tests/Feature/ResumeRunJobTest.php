@@ -9,8 +9,10 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Exceptions\AgentFailed;
+use NeuroMomentum\Plexus\Jobs\GoOnRun;
 use NeuroMomentum\Plexus\Jobs\ResumeRun;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Run;
@@ -18,6 +20,7 @@ use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Queued\HaltedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\WaitingFlow;
@@ -385,5 +388,32 @@ class ResumeRunJobTest extends TestCase
         $this->assertSame('waiting', $run->fresh()->status);
         $this->assertNull($wait->fresh()->resumed_at);
         Exceptions::assertReported(fn (\RuntimeException $error) => $error->getMessage() === 'The database went away.');
+    }
+
+    // Fails without: abandon() leaving a run alone whose ending was kept at or after the wait's step
+    public function test_a_late_failure_of_an_earlier_round_leaves_a_run_that_went_on()
+    {
+        $this->waits();
+        [$run, $wait] = $this->waiting();
+        $done = 0;
+        $seen = null;
+        $this->app->make(Registry::class)->node(new ClosureNode('publish', function () use (&$done, &$seen, $run, $wait) {
+            if ($done++ === 0) {
+                throw new \RuntimeException('no');
+            }
+            $this->job($wait)->failed(null);
+            $seen = $run->fresh()->status;
+
+            return new Outcome('out', ['text' => 'Published.']);
+        }));
+        $this->answeredByHand($wait);
+        $this->handle($this->job($wait));
+        $this->assertSame('failed', $run->fresh()->status);
+
+        Queue::fake();
+        $this->app->make(HaltedRuns::class)->goOn($run->fresh(), 'bob');
+        $this->app->call([Queue::pushed(GoOnRun::class)->sole(), 'handle']);
+
+        $this->assertSame(['running', 'done'], [$seen, $run->fresh()->status]);
     }
 }

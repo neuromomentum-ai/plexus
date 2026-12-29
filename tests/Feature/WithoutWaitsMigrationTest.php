@@ -11,11 +11,13 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
+use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\WaitingFlow;
@@ -113,6 +115,29 @@ class WithoutWaitsMigrationTest extends TestCase
         });
 
         $this->assertSame(['failed', 'node', Wait::NOT_MIGRATED], [$run->status, $run->failure, $run->error]);
+    }
+
+    // Fails without: Wait::migrated() before what inQueue(), expired() and take() ask of resumed_at
+    public function test_a_queued_run_is_taken_and_expired_as_before_on_a_host_that_has_not_migrated()
+    {
+        $seen = $this->withoutWaitsMigration(function () {
+            $named = [];
+            DB::listen(function (QueryExecuted $query) use (&$named) {
+                if (str_contains($query->sql, 'plexus_runs') && str_contains($query->sql, 'resumed_at')) {
+                    $named[] = $query->sql;
+                }
+            });
+            $this->decide();
+            $this->fake($this->answer('Hello.'));
+            $run = $this->queued();
+            $late = $this->queued(['started_at' => now()->subMinutes(16)]);
+
+            (new RunQueued($run->getKey(), 270, time()))->handle($this->app->make(QueuedRuns::class));
+
+            return [$run->fresh()->status, $late->expire(), $named];
+        });
+
+        $this->assertSame([RunStatus::DONE, true, []], $seen);
     }
 
     // Fails without: abandon() reading resumed_at as stored, where a host with strict models throws for the missing column
@@ -223,5 +248,28 @@ class WithoutWaitsMigrationTest extends TestCase
         });
 
         $this->assertSame([[], 0, null, [], null], $seen);
+    }
+
+    // Fails without: Wait::migrated() before resumed_at is put in the select of the runs list and of a trigger's last runs
+    public function test_the_runs_selected_for_the_dashboard_name_no_column_a_host_has_not_migrated()
+    {
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+
+        $named = $this->withoutWaitsMigration(function () {
+            $this->decide();
+            $run = $this->queued();
+            $named = [];
+            DB::listen(function (QueryExecuted $query) use (&$named) {
+                if (str_contains($query->sql, 'plexus_runs') && str_contains($query->sql, 'resumed_at')) {
+                    $named[] = $query->sql;
+                }
+            });
+            $this->getJson('/plexus/api/runs')->assertOk();
+            TriggerResource::runsOf([$run->getKey()]);
+
+            return $named;
+        });
+
+        $this->assertSame([], $named);
     }
 }

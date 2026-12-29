@@ -283,7 +283,7 @@ A flow trigger starts a flow when a run of the flow it names ends. This one list
 }}
 ```
 
-`flow` is the slug of the flow it listens to. `on` lists one to three endings: `done`, `failed` and `refused`. A run that was stopped, or that waited on the queue past its minutes, has ended `failed`. A run in which a step failed and was left by its port `error` and that reached its end is `done`, so it starts a flow that listens for `done`, and the input says nothing of that step. A run that a step of the type `fail` ended is `failed`, with `ended` as its `failure`. `fields` lists what may go of the ended run's output, at most 20 paths. [Node types](../reference/node-types.md#triggerflow) has every setting.
+`flow` is the slug of the flow it listens to. `on` lists one to three endings: `done`, `failed` and `refused`. A run that was stopped, or that waited on the queue past its minutes, has ended `failed`. A run in which a step failed and was left by its port `error` and that reached its end is `done`, so it starts a flow that listens for `done`, and the input says nothing of that step. A run that a step of the type `fail` ended is `failed`, with `ended` as its `failure`. A run that is sent on ends again, and the flow starts at each ending (see [A failed run goes on](background-runs.md#a-failed-run-goes-on)). `fields` lists what may go of the ended run's output, at most 20 paths. [Node types](../reference/node-types.md#triggerflow) has every setting.
 
 This is the input of the run it starts:
 
@@ -303,10 +303,10 @@ Every stored run of the named flow counts when it ends, whatever started it: you
 
 - a run that an evaluation plays;
 - a refusal that was not stored, such as that of a chat's turn (see [A refused run](fences.md#a-refused-run));
-- a run of `Plexus::run()` that never waited and that `plexus:prune` closes as abandoned;
+- a run of `Plexus::run()` that `plexus:prune` closes as abandoned, if it never waited and was never sent on;
 - a run that ends inside `Plexus::withoutTriggers()`.
 
-The other runs that `plexus:prune` closes, those of a queue and those taken on after a wait, count as `failed`. The command can therefore start runs of a flow that listens to that ending.
+The other runs that `plexus:prune` closes, those of a queue, those taken on after a wait and those sent on, count as `failed`. The command can therefore start runs of a flow that listens to that ending.
 
 A new flow trigger only watches until a person turns it on, as any trigger does (see [A new trigger only watches](#a-new-trigger-only-watches)). It may name a flow that is not here yet. A version with such a trigger can be activated, and its trigger can be turned on once a flow has that slug.
 

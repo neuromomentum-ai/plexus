@@ -11,7 +11,7 @@ use NeuroMomentum\Plexus\Triggers\RecordSource;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /** Starts a run when an application hands over a mail for a mailbox it registered. */
-class MailTrigger extends Node
+class MailTrigger extends TriggerNode
 {
     /** The texts a mail holds, under `fields`. */
     public const FIELDS = ['from', 'to', 'subject', 'text'];
@@ -27,16 +27,6 @@ class MailTrigger extends Node
     public function type(): string
     {
         return 'trigger.mail';
-    }
-
-    public function ports(array $config): array
-    {
-        return ['out'];
-    }
-
-    public function trigger(): bool
-    {
-        return true;
     }
 
     public function uses(array $config): array

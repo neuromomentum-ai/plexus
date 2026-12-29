@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Firing;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Message;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
@@ -149,6 +150,25 @@ class PruneTest extends TestCase
 
         $this->assertNull(Step::find($step->getKey()));
         $this->assertSame(0, DB::table('plexus_steps')->whereNotNull('input')->count());
+    }
+
+    // Fails without: the delete of plexus_halts in Prune, before the one of plexus_runs
+    public function test_a_runs_kept_states_are_deleted_before_it()
+    {
+        config(['plexus.retention_days' => 30]);
+        $run = $this->ran('failed', now()->subDays(31));
+        $run->halts()->create(['flow_id' => $run->flow_id, 'place' => 'step']);
+        $deletes = [];
+        DB::listen(function (QueryExecuted $query) use (&$deletes) {
+            if (preg_match('/^delete from .(plexus_halts|plexus_runs)./', $query->sql, $table) === 1) {
+                $deletes[] = $table[1];
+            }
+        });
+
+        $this->artisan('plexus:prune')->assertExitCode(0);
+
+        $this->assertSame(['plexus_halts', 'plexus_runs'], array_slice($deletes, 0, 2));
+        $this->assertSame(0, Halt::query()->count());
     }
 
     public function test_messages_and_empty_threads_older_than_the_retention_are_deleted()
@@ -1171,6 +1191,19 @@ class PruneTest extends TestCase
         Event::assertDispatched(RunEnded::class, fn (RunEnded $event) => $event->run->is($queued));
     }
 
+    // Fails without: the one-by-one close asking again whether the run is abandoned
+    public function test_a_run_that_went_on_as_the_sweep_ran_is_not_closed()
+    {
+        $first = $this->asked('running', now()->subMinutes(16));
+        $second = $this->asked('running', now()->subMinutes(16));
+        // As a listener of the first run's ending lets time pass, in which the second is sent on and taken.
+        Event::listen(RunEnded::class, fn () => $second->fresh()->forceFill(['resumed_at' => now()])->save());
+
+        $this->artisan('plexus:prune')->expectsOutput('Marked 1 abandoned run(s).')->assertExitCode(0);
+
+        $this->assertSame(['failed', 'running'], [$first->fresh()->status, $second->fresh()->status]);
+    }
+
     public function test_a_run_a_queue_made_that_has_run_fourteen_minutes_is_left_alone()
     {
         Event::fake([RunEnded::class]);
@@ -1304,5 +1337,28 @@ class PruneTest extends TestCase
 
         $this->assertNull(Run::find($old->getKey()));
         Event::assertDispatchedTimes(RunEnded::class, 1);
+    }
+
+    // Fails without: the run's ending asked again where its rows are deleted
+    public function test_a_run_sent_on_between_the_look_and_the_delete_keeps_its_rows(): void
+    {
+        config(['plexus.retention_days' => 30]);
+        $run = $this->ran('failed', now()->subDays(31));
+        Halt::create(['run_id' => $run->getKey(), 'flow_id' => $run->flow_id, 'place' => 'start', 'after_step' => 1]);
+        $thread = $this->app->make(Plexus::class)->thread('decide', 'kept');
+        Message::create(['thread_id' => $thread->getKey(), 'run_id' => $run->getKey(), 'role' => 'user', 'text' => 'Hi']);
+        $sent = false;
+        DB::listen(function (QueryExecuted $query) use ($run, &$sent) {
+            // The deleting sweep's first look, and none of the closing sweeps': the ids older than the line.
+            if (! $sent && preg_match('/^select .id. from .plexus_runs. where .started_at. < /', $query->sql) === 1) {
+                $sent = true;
+                DB::table('plexus_runs')->where('id', $run->getKey())->update(['status' => 'queued', 'resumed_at' => now()]);
+            }
+        });
+
+        $this->artisan('plexus:prune')->expectsOutput('Deleted 0 run(s) with their steps.')->assertExitCode(0);
+
+        $this->assertTrue($sent);
+        $this->assertSame([1, 1, 1, 1], [Run::count(), Step::count(), Halt::count(), Message::count()]);
     }
 }

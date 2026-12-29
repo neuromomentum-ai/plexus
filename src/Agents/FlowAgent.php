@@ -28,6 +28,7 @@ use Laravel\Ai\Skills\Skill;
 use Laravel\Ai\Tools\LoadSkill;
 use Laravel\Ai\Tools\Request;
 use Laravel\Ai\Tools\ToolNameResolver;
+use NeuroMomentum\Plexus\Support\Json;
 
 /**
  * A laravel/ai agent made from one AgentSpec. Its instructions are the same for every run of a version, so they are
@@ -251,7 +252,7 @@ final class FlowAgent implements Agent, Conversational, HasProviderOptions, HasS
         $failed = [];
 
         foreach (self::properties($schema) as $name => [$definition, $required]) {
-            if (! is_array($definition) || ($definition !== [] && array_is_list($definition))) {
+            if (! Json::isObject($definition)) {
                 $failed[$name] = "output.properties.{$name} must be a JSON Schema object";
 
                 continue;

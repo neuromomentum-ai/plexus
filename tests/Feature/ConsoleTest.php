@@ -373,6 +373,14 @@ class ConsoleTest extends TestCase
         $this->artisan('plexus:run', ['flow' => 'decide', 'version' => 9])->expectsOutputToContain('has no version 9')->assertExitCode(1);
     }
 
+    // Fails without: the sentence that names the unknown flow, printed by plexus:export and plexus:eval.
+    public function test_export_and_eval_name_an_unknown_flow()
+    {
+        foreach (['plexus:export', 'plexus:eval'] as $command) {
+            $this->artisan($command, ['flow' => 'ghost'])->expectsOutputToContain('There is no flow ghost.')->assertExitCode(1);
+        }
+    }
+
     public function test_activate_prints_the_problems_of_a_stored_graph_that_no_longer_validates()
     {
         $registry = $this->app->make(Registry::class);
@@ -416,7 +424,7 @@ class ConsoleTest extends TestCase
     {
         $this->imported();
 
-        $this->artisan('plexus:settings', ['flow' => 'ghost'])->assertExitCode(1);
+        $this->artisan('plexus:settings', ['flow' => 'ghost'])->expectsOutputToContain('There is no flow ghost.')->assertExitCode(1);
         $this->artisan('plexus:settings', ['flow' => 'decide', 'file' => '/nonexistent.json'])->expectsOutputToContain('does not exist')->assertExitCode(1);
         $this->artisan('plexus:settings', ['flow' => 'decide', 'file' => $this->tmp('[1]')])->expectsOutputToContain('not a JSON object')->assertExitCode(1);
     }

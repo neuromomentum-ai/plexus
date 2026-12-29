@@ -28,7 +28,7 @@ final class ChainResource
     /** What a row says of a run, and what tells when it was asked for and whether it reads as expired. */
     private const COLUMNS = [
         'id', 'origin_run_id', 'origin_depth', 'flow_id', 'status', 'failure', 'triggered_by', 'caller',
-        'queued_at', 'started_at', 'finished_at', 'duration_ms', 'cost_usd',
+        'queued_at', 'started_at', 'resumed_at', 'finished_at', 'duration_ms', 'cost_usd',
     ];
 
     /**
@@ -98,14 +98,15 @@ final class ChainResource
             .' sum(case when origin_run_id = ? then 1 else 0 end) as started,'
             .' sum(case when status = ? then 1 else 0 end) as playing,'
             .' sum(case when status = ? then 1 else 0 end) as held,'
-            .' max(case when status = ? then started_at end) as last_queued',
-            [$run->getKey(), RunStatus::RUNNING, RunStatus::WAITING, RunStatus::QUEUED],
+            .' max(case when status = ? then started_at end) as last_queued,'
+            .' max(case when status = ? then resumed_at end) as last_sent_on',
+            [$run->getKey(), RunStatus::RUNNING, RunStatus::WAITING, RunStatus::QUEUED, RunStatus::QUEUED],
         )->first();
     }
 
     /**
      * The first of running, waiting and queued that a run of the chain is, or null when none is. Of the queued ones the
-     * last tells for all: where it has waited its minutes, every other has.
+     * latest clock tells for all: where it has waited its minutes, every other has.
      */
     private static function unended(object $sums): ?string
     {
@@ -113,7 +114,7 @@ final class ChainResource
             $sums->playing > 0 => RunStatus::RUNNING,
             $sums->held > 0 => RunStatus::WAITING,
             $sums->last_queued !== null
-                && ! RunResource::readsExpired(new Run(['status' => RunStatus::QUEUED, 'started_at' => $sums->last_queued])) => RunStatus::QUEUED,
+                && ! RunResource::readsExpired(new Run(['status' => RunStatus::QUEUED, 'started_at' => $sums->last_queued, 'resumed_at' => $sums->last_sent_on])) => RunStatus::QUEUED,
             default => null,
         };
     }

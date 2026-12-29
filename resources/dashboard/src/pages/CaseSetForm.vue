@@ -17,7 +17,7 @@ import CaseRefused from '../components/CaseRefused.vue'
 import AlsoStored from '../components/fields/AlsoStored.vue'
 import StoredOnly from '../components/fields/StoredOnly.vue'
 import { alsoStored, ALSO_STORED } from '../components/fields/values'
-import { borderOf, offClass } from '../components/fields/style'
+import { borderOf, checkClass, offClass } from '../components/fields/style'
 import { checkPlaces } from '../cases/checks'
 import { useRefusedSummary } from '../cases/refused'
 import { useCaseNodes } from '../cases/nodes'
@@ -459,7 +459,7 @@ function judgeStoredRemoved(path: string[]): void {
 
             <FormSection :id="`${ids}-judge-heading`" :heading="CASES.judge">
               <label class="flex min-h-7 cursor-pointer items-center gap-2">
-                <input v-model="form.set.judge.on" type="checkbox" class="m-0 size-4 flex-none cursor-pointer accent-ink" />
+                <input v-model="form.set.judge.on" type="checkbox" :class="checkClass" />
                 <span>{{ CASES.judgeOn }}</span>
               </label>
               <template v-if="form.set.judge.on">

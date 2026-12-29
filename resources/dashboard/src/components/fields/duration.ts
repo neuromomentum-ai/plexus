@@ -1,10 +1,11 @@
 /** A length of time as a node's config writes it, read and written by the server's rule (`Duration.php`). */
+import { phpTrim } from '../../plain'
+
 export type Unit = 'minute' | 'hour' | 'day'
 
 export const UNITS: Unit[] = ['minute', 'hour', 'day']
 
-// PHP's trim() and PCRE's \s, which take only these characters as space.
-const TRIMMED = /^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g
+// eslint-disable-next-line no-control-regex -- the set PCRE's \s matches, and only that is space here
 const RULE = /^([1-9][0-9]{0,5})[ \t\n\x0B\f\r]+(minute|hour|day)s?$/
 
 /** A whole number from 1 of at most six digits, as the rule takes it. */
@@ -16,7 +17,7 @@ export function parsed(text: unknown): { count: number; unit: Unit } | null {
     return null
   }
 
-  const match = RULE.exec(text.replace(TRIMMED, ''))
+  const match = RULE.exec(phpTrim(text))
 
   return match === null ? null : { count: Number(match[1]), unit: match[2] as Unit }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="Row, Node extends { id: string; rows: Row[] }">
 import FieldFaults from './FieldFaults.vue'
 import FormSection from './FormSection.vue'
+import type { CaseFaultProps, CasePartEmits } from '../cases/partProps'
 import { focusAfter, focusControlAfter } from '../navigation'
 import { faultAria } from './fields/ids'
 import { formButtonClass, linkButtonClass, wrapClass } from '../style'
@@ -10,7 +11,7 @@ import { formButtonClass, linkButtonClass, wrapClass } from '../style'
  * with "Remove", and the button that adds one. The slot draws a row's fields at its `path`. The form is the page's,
  * changed in place; `faults`, `idOf`, `typed` and `moved` are as in CaseFields.
  */
-const props = defineProps<{
+const props = defineProps<CaseFaultProps & {
   /** The case's key, which every path of the part begins with. */
   part: 'approvals' | 'subflows'
   nodes: Node[]
@@ -20,17 +21,19 @@ const props = defineProps<{
   legendOf: (n: number, row: Row) => string
   /** A row as "Add" makes it. */
   made: () => Row
-  faults: Record<string, string[]>
-  idOf: (path: string) => string
 }>()
 
-const emit = defineEmits<{ typed: [path: string]; moved: [prefix: string] }>()
+const emit = defineEmits<CasePartEmits>()
 
-defineSlots<{ default: (row: { row: Row; path: string }) => unknown }>()
+defineSlots<{
+  default: (row: { row: Row; path: string; errors: string[]; errorId: string; invalid: 'true' | undefined; described: string | undefined }) => unknown
+}>()
 
 const pathOf = (node: string, at: number): string => `${props.part}.${node}.${at}`
 const errorsOf = (path: string): string[] => props.faults[path] ?? []
-const { errorId, described } = faultAria((path) => props.idOf(path), errorsOf)
+const { errorId, invalid, described } = faultAria((path) => props.idOf(path), errorsOf)
+/** What the slot draws a row's field by. */
+const fieldAt = (path: string) => ({ path, errors: errorsOf(path), errorId: errorId(path), invalid: invalid(path), described: described(path) })
 const rowId = (node: string, at: number) => `${props.idOf(pathOf(node, at))}-row`
 const partId = (node: string, part: 'node' | 'add') => `${props.idOf(`${props.part}.${node}`)}-${part}`
 
@@ -65,7 +68,7 @@ function remove(node: Node, at: number): void {
         :class="['m-0 flex min-w-0 flex-col gap-2 border-0 p-0', at > 0 ? 'border-t border-solid border-line pt-3' : '']"
       >
         <legend class="float-left mb-1 w-full p-0 font-semibold">{{ legendOf(at + 1, row) }}</legend>
-        <slot :row="row" :path="pathOf(node.id, at)" />
+        <slot :row="row" v-bind="fieldAt(pathOf(node.id, at))" />
         <div>
           <button type="button" :aria-label="words.removeLabel(at + 1, node.id)" :class="linkButtonClass" @click="remove(node, at)">{{ words.remove }}</button>
         </div>

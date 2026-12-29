@@ -5,23 +5,20 @@ namespace NeuroMomentum\Plexus\Console;
 use Illuminate\Console\Command;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
-use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 
 class Cases extends Command
 {
+    use FindsFlow;
+
     protected $signature = 'plexus:cases {flow} {file? : A JSON file that replaces the flow\'s case set} {--out= : A file to write the flow\'s case set to}';
 
     protected $description = 'Print a flow\'s case set, write it to a file, or validate and store one from a JSON file';
 
     public function handle(Plexus $plexus): int
     {
-        try {
-            $flow = $plexus->flow($this->argument('flow'));
-        } catch (UnknownFlow $error) {
-            $this->error($error->getMessage());
-
+        if (($flow = $this->flow($plexus)) === null) {
             return self::FAILURE;
         }
 

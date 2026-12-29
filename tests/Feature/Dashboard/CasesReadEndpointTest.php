@@ -391,4 +391,15 @@ class CasesReadEndpointTest extends TestCase
         Gate::define('viewPlexus', fn (?Authenticatable $user) => false);
         $this->getJson('/plexus/api/flows/decide/cases')->assertForbidden();
     }
+
+    // Fails without: the abilities asked before the flow is looked for, so a 404 does not tell which slugs exist
+    public function test_one_without_the_ability_is_refused_for_an_unknown_flow_and_not_told_it_is_not_there(): void
+    {
+        $this->withCases(export: false, change: false);
+
+        foreach (['/plexus/api/flows/nowhere/cases', '/plexus/api/flows/nowhere/case-changes'] as $uri) {
+            $this->getJson($uri)->assertForbidden()->assertExactJson(['message' => self::REFUSED]);
+        }
+        $this->postJson('/plexus/api/flows/nowhere/cases/try', [])->assertForbidden()->assertExactJson(['message' => self::REFUSED]);
+    }
 }

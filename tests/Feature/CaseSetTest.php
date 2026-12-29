@@ -605,7 +605,7 @@ class CaseSetTest extends TestCase
 
     public function test_the_cases_command_fails_plainly_for_an_unknown_flow_or_a_bad_file()
     {
-        $this->artisan('plexus:cases', ['flow' => 'ghost'])->assertExitCode(1);
+        $this->artisan('plexus:cases', ['flow' => 'ghost'])->expectsOutputToContain('There is no flow ghost.')->assertExitCode(1);
 
         $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
         $this->artisan('plexus:cases', ['flow' => 'decide', 'file' => '/nonexistent.json'])->assertExitCode(1);

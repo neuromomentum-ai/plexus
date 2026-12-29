@@ -13,9 +13,12 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
+use NeuroMomentum\Plexus\Queued\WaitingRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
+use NeuroMomentum\Plexus\Runs\WaitKind;
 use NeuroMomentum\Plexus\Tests\Support\DraftsCallers;
 use NeuroMomentum\Plexus\Tests\Support\ListeningFlow;
 use NeuroMomentum\Plexus\Tests\Support\Order;
@@ -78,6 +81,25 @@ class AdmissionOutsideATransactionTest extends TestCase
         $breaker->report($this->flow, $run);
 
         $this->assertTrue($breaker->resting($this->flow));
+    }
+
+    // Fails without: useWritePdo() on the read of which run a wait is for
+    public function test_a_wait_for_a_going_run_stays_open_beside_a_replica_that_does_not_hold_it(): void
+    {
+        $this->decide([]);
+        $columns = ['flow_id' => $this->flow->getKey(), 'version_id' => $this->version->getKey(), 'triggered_by' => 'api', 'status' => 'waiting', 'input' => [], 'started_at' => now()];
+        $caller = Run::create($columns);
+        $wait = Wait::create([
+            'run_id' => $caller->getKey(), 'flow_id' => $this->flow->getKey(), 'node_id' => 'decide', 'step' => 1,
+            'kind' => WaitKind::RUN, 'round' => 1, 'shown' => (string) Run::create($columns)->getKey(), 'due_at' => now(),
+        ]);
+        $replica = new \PDO('sqlite::memory:');
+        $replica->exec('create table plexus_waits (id integer, kind text, shown text)');
+        DB::connection()->setReadPdo($replica);
+
+        $this->app->make(WaitingRuns::class)->closeIfOver($wait);
+
+        $this->assertNull(Wait::query()->useWritePdo()->sole()->answer);
     }
 
     // Fails without: useWritePdo() on the question for the run that holds the key, asked after a refusal

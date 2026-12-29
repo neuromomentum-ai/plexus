@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Skills;
 
 use Illuminate\Database\QueryException;
 use NeuroMomentum\Plexus\Models\Skill;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\SaveTime;
 use Symfony\Component\Yaml\Yaml;
@@ -296,7 +297,7 @@ class Library
         } catch (Throwable $e) {
             return [$skill, ['the front matter is not YAML: '.$e->getMessage()]];
         }
-        if (! is_array($front) || ($front !== [] && array_is_list($front))) {
+        if (! Json::isObject($front)) {
             return [$skill, ['the front matter must be keys and values']];
         }
 

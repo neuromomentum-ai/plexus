@@ -5,7 +5,6 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Exceptions\CannotBeDrafted;
 use NeuroMomentum\Plexus\Exceptions\SourceUnreadable;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
@@ -26,13 +25,9 @@ trait DraftsStoredVersions
      */
     private function draftOf(Request $request, string $id, \Closure $drafts, \Closure $refuses, \Closure $held): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-
-        $version = $this->find($id, with: false);
-        if ($version === null) {
-            return response()->json(['message' => 'Not found.'], 404);
+        $version = $this->versionToWrite($request, $id);
+        if ($version instanceof JsonResponse) {
+            return $version;
         }
 
         try {

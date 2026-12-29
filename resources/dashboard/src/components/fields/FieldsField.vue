@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { ValueFieldProps } from './fieldProps'
 import { computed, onMounted, ref } from 'vue'
-import type { Field } from '../../types'
 import FieldGroup from './FieldGroup.vue'
 import InputFieldRow, { type Row } from './InputFieldRow.vue'
 import { fieldProblems, fieldsFrom, fieldsToStore, newField, typeChoices, withTypeChoice, type InputField } from './inputFields'
@@ -21,14 +21,7 @@ import { wrapClass } from '../../style'
  * The fields a trigger's input holds, a row each, a group's own rows inside it. Every edit is sent, with `invalid` while
  * the rows have a problem; nothing is sent until a row is edited, so a version nobody edits keeps its hash.
  */
-const props = defineProps<{
-  field: Field
-  value: unknown
-  id: string
-  describedBy: string
-  nodeId: string
-  help: string | null
-  changed: string | null
+const props = defineProps<ValueFieldProps & {
   /** A chat trigger: its text is drawn first, fixed, and no field may be named text. */
   chat: boolean
   /** The server's sentences of this setting, said beside a stored value rows cannot draw. */

@@ -111,7 +111,7 @@ final class Settings
         foreach ($schedules as $index => $entry) {
             $at = ['schedules', $index];
             // [] is what {} reads as: an object that lacks all five.
-            if (! is_array($entry) || ($entry !== [] && array_is_list($entry))) {
+            if (! Json::isObject($entry)) {
                 $faults[] = self::fault($at, 'must be an object');
 
                 continue;
@@ -136,7 +136,7 @@ final class Settings
             }
 
             $input = $entry['input'] ?? null;
-            if (! is_array($input) || ($input !== [] && array_is_list($input))) {
+            if (! Json::isObject($input)) {
                 $faults[] = self::fault([...$at, 'input'], 'must be an object');
             }
 
@@ -295,7 +295,7 @@ final class Settings
     private static function trigger(mixed $trigger): array
     {
         // [] is what {} reads as: an object that lacks both.
-        if (! is_array($trigger) || ($trigger !== [] && array_is_list($trigger))) {
+        if (! Json::isObject($trigger)) {
             return [self::fault(['trigger'], 'must be an object')];
         }
 

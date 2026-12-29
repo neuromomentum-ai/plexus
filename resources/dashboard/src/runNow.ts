@@ -1,7 +1,7 @@
 import { leastSpent } from './format'
 import { RUN_STATUS } from './runs/names'
 import type { RunNowRead } from './types'
-import { endedWords, FLOW_GONE, messageOf, under, writeRefusal } from './api'
+import { endedWords, FLOW_GONE, messageOf, reasonOf, under, writeRefusal } from './api'
 import { sentencesByKey } from './plain'
 
 /** The words of "Run now": pure functions of what the flow's answer and the route's answers hold. */
@@ -96,7 +96,7 @@ export function runOutcome(status: number, body: unknown): RunOutcome {
   }
 
   // The route's own refusals all carry a reason; a message without one is a proxy's or the framework's, not the route's.
-  const reasoned = typeof (body as { reason?: unknown } | null)?.reason === 'string'
+  const reasoned = reasonOf(body) !== null
 
   if ((status === 409 || status === 429 || status === 503) && message !== null && reasoned) {
     return { run: null, alert: message, refused: true, again: false }

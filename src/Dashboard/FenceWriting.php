@@ -2,10 +2,9 @@
 
 namespace NeuroMomentum\Plexus\Dashboard;
 
-use NeuroMomentum\Plexus\Exceptions\HostRefusedSettings;
-use NeuroMomentum\Plexus\Exceptions\InvalidSettings;
 use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Support\Json;
 
 /**
  * Saves a flow's fences, and nothing else of the flow: in one transaction that reads the flow's row again for
@@ -72,14 +71,9 @@ final class FenceWriting
             }
 
             $row->settings = $merged;
-            try {
-                $row->save();
-            } catch (HostRefusedSettings $refused) {
-                // The host's own check refused them: its sentences, told apart from the package's faults.
-                return [422, ['message' => self::APPLICATION, 'problems' => ['application' => $refused->problems()]]];
-            } catch (InvalidSettings $invalid) {
-                // A fault of a kept value, stored past the check: the model refuses the whole, and nothing is written.
-                return [422, ['message' => self::OTHERS, 'problems' => ['settings' => $invalid->problems()]]];
+            $refused = SettingsRefusals::of(fn () => $row->save(), self::APPLICATION, self::OTHERS);
+            if ($refused !== null) {
+                return $refused;
             }
 
             return [200, ['saved' => true, 'stamp' => self::stamp($row->refresh())]];
@@ -99,7 +93,7 @@ final class FenceWriting
         if (! is_array($sent) || ! is_array($stored)) {
             return $sent;
         }
-        $listed = fn (array $value) => $value !== [] && array_is_list($value);
+        $listed = fn (array $value) => ! Json::isObject($value);
         if ($listed($sent) || $listed($stored)) {
             if (! $listed($sent) || ! $listed($stored)) {
                 return $sent;
@@ -133,7 +127,7 @@ final class FenceWriting
      */
     public static function problems(mixed $fences): array
     {
-        if (! is_array($fences) || ($fences !== [] && array_is_list($fences))) {
+        if (! Json::isObject($fences)) {
             return ['fences' => ['fences must be an object']];
         }
 

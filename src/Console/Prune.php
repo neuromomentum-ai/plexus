@@ -5,6 +5,8 @@ namespace NeuroMomentum\Plexus\Console;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
@@ -13,6 +15,7 @@ use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Message;
 use NeuroMomentum\Plexus\Models\Run;
@@ -71,7 +74,7 @@ class Prune extends Command
     /** Closes the runs left running, and says how many. */
     private function closeAbandonedRuns(bool $queued): void
     {
-        // Only a database that has run the waits' migration can hold a run taken on after a wait.
+        // Only a database that has run the waits' migration can hold a run taken on after a wait or sent on.
         $waits = Wait::migrated();
         // First, so that a run abandoned long ago is closed and then, if old enough, deleted in the same sweep.
         $abandoned = Run::query()
@@ -80,14 +83,14 @@ class Prune extends Command
             ->when($waits, fn ($query) => $query->whereNull('resumed_at'))
             ->update(Run::abandonedEnding());
         if ($queued || $waits) {
-            // What a queue made, and what was taken on after a wait, is closed one by one: whoever's write ends the row
+            // Runs a queue made, taken on after a wait or sent on are closed one by one: whoever's write ends the row
             // raises the event, and a job that ends it first is left its ending.
             $abandoned += $this->sweep(
                 Run::query()->abandoned()->where(fn ($made) => $made
                     ->when($queued, fn ($query) => $query->whereNotNull('queued_at'))
                     ->when($waits, fn ($query) => $query->orWhereNotNull('resumed_at'))),
                 function (Run $run) use ($waits): bool {
-                    if (! $run->close(Run::abandonedEnding(), RunStatus::RUNNING)) {
+                    if (! $run->closeAbandoned()) {
                         return false;
                     }
                     if ($waits && $run->resumed_at !== null) {
@@ -163,39 +166,87 @@ class Prune extends Command
     }
 
     /**
-     * Deletes the runs older than the line with their steps, waits and messages; returns the messages deleted.
-     * A run that waits is kept at any age; one taken on after a wait goes once that is older too, a stopped
-     * run once its finished_at is (the stop writes it in the transaction that ends the run).
+     * Deletes the runs older than the line with their steps, waits, kept states and messages; returns the messages
+     * deleted. A run that waits is kept at any age; one taken on after a wait or sent on goes once that is older too,
+     * a stopped run once its finished_at is.
      */
     private function deleteRuns(CarbonInterface $line): int
     {
         // Only a database that has run the waits' migration holds a run that waits, a wait, or a run taken on after one.
         $waits = Wait::migrated();
-        // Steps, waits and messages go first, a chunk of runs at a time, because a database may have no cascading foreign
-        // key. A run's messages go by the run, not by their own time, so its question and its answer go together.
+        $halts = Halt::migrated();
+        // Steps, waits, kept states and messages go first, a chunk of runs at a time, because a database may have no
+        // cascading foreign key. A run's messages go by the run, not by their own time, so its question and its answer
+        // go together.
         $runs = 0;
         $undigested = 0;
         $messages = 0;
+        // Measured on MariaDB 11.4, 6000 runs: a full scan (type ALL), where the start alone scanned the (flow_id, started_at) index only; both estimate every row, read once a day, off the chat path.
+        $aged = fn () => Run::query()
+            ->where('started_at', '<', $line)
+            ->when($waits, fn ($query) => $query->where('status', '!=', RunStatus::WAITING)
+                ->where(fn ($taken) => $taken->whereNull('resumed_at')->orWhere('resumed_at', '<', $line))
+                ->where(fn ($stopped) => $stopped->whereNull('failure')->orWhere('failure', '!=', RunFailure::STOPPED)->orWhere('finished_at', '<', $line)));
         do {
-            // Measured on MariaDB 11.4, 6000 runs: a full scan (type ALL), where the start alone scanned the (flow_id, started_at) index only; both estimate every row, read once a day, off the chat path.
-            $ids = Run::query()
-                ->where('started_at', '<', $line)
-                ->when($waits, fn ($query) => $query->where('status', '!=', RunStatus::WAITING)
-                    ->where(fn ($taken) => $taken->whereNull('resumed_at')->orWhere('resumed_at', '<', $line))
-                    ->where(fn ($stopped) => $stopped->whereNull('failure')->orWhere('failure', '!=', RunFailure::STOPPED)->orWhere('finished_at', '<', $line)))
-                ->limit(self::CHUNK)->pluck('id');
-            $undigested += Run::query()->whereIn('id', $ids)->undigested()->count();
-            Step::query()->whereIn('run_id', $ids)->delete();
-            if ($waits) {
-                Wait::query()->whereIn('run_id', $ids)->delete();
-            }
-            $messages += Message::query()->whereIn('run_id', $ids)->delete();
-            $runs += Run::query()->whereIn('id', $ids)->delete();
-        } while ($ids->isNotEmpty());
+            $found = $aged()->limit(self::CHUNK)->pluck('id');
+            // Read ahead of the transaction, which begins with a write: SQLite does not let one that reads first wait.
+            $states = $halts ? Halt::query()->useWritePdo()->whereIn('run_id', $found)->pluck('id') : $found->take(0);
+            $sweep = function () use ($aged, $found, $states, $waits, $halts): array {
+                $ids = $found;
+                if ($halts) {
+                    // The kept states first, the order a press and its job hold them in. By their own ids, one by one,
+                    // as deleteByOwnIds() takes them.
+                    $hold = ['turn' => DB::raw('turn')];
+                    $states->each(fn (int $id) => Halt::query()->whereKey($id)->update($hold));
+                    if ($states->isEmpty()) {
+                        // SQLite's write first, which holds nothing elsewhere.
+                        Halt::query()->whereIn('id', [])->update($hold);
+                    }
+                    // Asked again and held: a run sent on since it was found keeps its rows. One by one, here and at
+                    // the delete: for a list of ids MySQL and MariaDB may read a small table whole and hold every row.
+                    $ids = $found->filter(fn (int $id) => $aged()->whereKey($id)->lockForUpdate()->value('id') !== null)->values();
+                }
+                $undigested = Run::query()->whereIn('id', $ids)->undigested()->count();
+                // Waits and kept states, taken by their own ids, go first: a play's next step then waits less.
+                if ($halts) {
+                    if ($waits) {
+                        $this->deleteByOwnIds(Wait::query(), $ids);
+                    }
+                    $this->deleteByOwnIds(Halt::query(), $ids);
+                }
+                Step::query()->whereIn('run_id', $ids)->delete();
+                if ($waits && ! $halts) {
+                    Wait::query()->whereIn('run_id', $ids)->delete();
+                }
+                $messages = Message::query()->whereIn('run_id', $ids)->delete();
+                $deleted = $halts
+                    ? $ids->sum(fn (int $id) => Run::query()->whereKey($id)->delete())
+                    : Run::query()->whereIn('id', $ids)->delete();
+
+                return [$deleted, $undigested, $messages];
+            };
+            // Without the kept states no run can be sent on, and a transaction would begin with a read, which SQLite
+            // does not let wait. A deadlocked sweep is tried again, and only what was committed is counted.
+            [$deleted, $unread, $gone] = $halts ? (new Run)->getConnection()->transaction($sweep, 3) : $sweep();
+            $runs += $deleted;
+            $undigested += $unread;
+            $messages += $gone;
+        } while ($found->isNotEmpty());
         $this->line("Deleted {$runs} run(s) with their steps.");
         $this->line("{$undigested} of them had not been digested.");
 
         return $messages;
+    }
+
+    /**
+     * Deletes these runs' rows of the query's table one by one, each by its own id: by run id MySQL and MariaDB hold
+     * gaps, or a whole small table, and a stop or a run that begins to wait deadlocks with the sweep.
+     *
+     * @param  Collection<int, int>  $runs
+     */
+    private function deleteByOwnIds(Builder $query, Collection $runs): void
+    {
+        (clone $query)->whereIn('run_id', $runs)->pluck('id')->each(fn (int $id) => (clone $query)->whereKey($id)->delete());
     }
 
     /** Deletes the firings kept since before the line, by their own time; returns how many. */

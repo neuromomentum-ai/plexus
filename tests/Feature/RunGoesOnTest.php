@@ -529,4 +529,25 @@ class RunGoesOnTest extends TestCase
         $this->assertSame(['failed', 'RuntimeException: The database is away.'], [$stored->status, $stored->error]);
         $this->assertNotContains('publish', $run->steps()->pluck('node_id')->all());
     }
+
+    // Fails without: $costs taken by reference where the answer's failure closes its step
+    public function test_a_run_counts_a_billed_answer_whose_failed_step_cannot_be_written()
+    {
+        config(['plexus.prices' => ['m1' => ['input' => 1, 'output' => 1]]]);
+        $this->waits();
+        $this->failsAfterItsWait();
+        [$run, $wait] = $this->waiting();
+        $this->answeredByHand($wait);
+        Step::updating(function (Step $step) {
+            if ($step->failure !== null) {
+                throw new \RuntimeException('The database is away.');
+            }
+        });
+
+        $this->assertTrue($this->interpreter()->resume($this->claimedByHand($wait), $wait));
+
+        $stored = $run->fresh();
+        $this->assertSame(['failed', 'RuntimeException: The database is away.'], [$stored->status, $stored->error]);
+        $this->assertEqualsWithDelta(0.0011 + 0.0022, (float) $stored->cost_usd, 1e-9);
+    }
 }

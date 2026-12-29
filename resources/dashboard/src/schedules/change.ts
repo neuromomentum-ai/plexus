@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import type { LostWords } from '../api'
+import { type LostWords, wordsAfterReading } from '../api'
 import type { AskSend, AskWords } from '../components/AskFirst.vue'
 import { deleteTimeWords, saidOf, switched, TIMES_LOST, withoutTime } from '../triggerWrite'
 import type { InputTakes } from '../types'
@@ -59,11 +59,9 @@ export async function foundMade(read: () => Promise<boolean> | null, wasMade: ()
 
 /** What a write with no answer came to, by what the page read again shows of it: done, not in it, or not known. */
 function lookedAgain(outcome: Outcome, words: LostWords, made: boolean | null): Outcome {
-  if (made === true) {
-    return { done: true, stale: false, alert: null }
-  }
+  const alert = wordsAfterReading(words, made)
 
-  return { ...outcome, alert: made === null ? words.unread : words.unshown }
+  return alert === null ? { done: true, stale: false, alert } : { ...outcome, alert }
 }
 
 /**

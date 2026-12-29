@@ -79,6 +79,19 @@ class QueuedRowTest extends TestCase
         $this->assertSame('queued', $run->fresh()->status);
     }
 
+    // Fails without: inQueue() and expired() reading the later of started_at and resumed_at
+    public function test_a_run_sent_on_waits_on_the_queue_from_then()
+    {
+        $this->freezeSecond();
+        $run = $this->queued(['queued_at' => now()->subHour(), 'started_at' => now()->subHour()]);
+        $run->forceFill(['resumed_at' => now()])->save();
+        $counted = fn () => [Run::query()->inQueue()->count(), Run::query()->expired()->count()];
+
+        $this->assertSame([1, 0], $counted());
+        $this->travel(15)->minutes();
+        $this->assertSame([0, 1], $counted());
+    }
+
     public function test_only_a_queued_run_is_expired()
     {
         foreach (['running', 'done', 'refused'] as $status) {

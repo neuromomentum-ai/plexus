@@ -764,10 +764,11 @@ test('the list says under the word what each waiting run waits for, and a late o
     'Waiting for a person · round 1 of 4 · until 11 Dec, 07:00 late: should have gone on 7 minutes ago',
   ].entries()) {
     const cells = rows.nth(row).getByRole('cell')
-    await expect(cells.nth(3)).toHaveText(words, { useInnerText: true })
-    await expect(cells.nth(4)).toHaveText('')
+    // The first cell holds the box of a run that can go on.
+    await expect(cells.nth(4)).toHaveText(words, { useInnerText: true })
+    await expect(cells.nth(5)).toHaveText('')
     // Seen empty: the words are for a screen reader, as of a run being played.
-    await expect(cells.nth(7)).toHaveText('not known yet')
+    await expect(cells.nth(8)).toHaveText('not known yet')
   }
   await scan(page)
 })
@@ -919,8 +920,10 @@ for (const width of [375, 1280]) {
   test(`a row that goes while its link has the focus leaves the focus in the list, with no scroll, ${width} px wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 400 })
     const { runs } = (await (await page.request.get('/plexus/api/runs')).json()) as { runs: Row[] }
-    const [first, second, third] = runs as [Row, Row, Row]
-    let rows = [first, second, third]
+    // Rows below the one that goes: without them the page, shorter by a row, ends above where it stood, and the browser
+    // moves it there itself.
+    const [first, second, third, ...more] = runs.slice(0, 8) as [Row, Row, Row, ...Row[]]
+    let rows = [first, second, third, ...more]
     await page.route('**/plexus/api/runs?status=waiting', (route) => route.fulfill({ json: { runs: rows, page: 1, pages: 1, total: rows.length } }))
     const next = await withWaits(page, '/plexus/runs?status=waiting')
     const list = page.getByRole('region', { name: 'The runs' })
@@ -928,14 +931,14 @@ for (const width of [375, 1280]) {
 
     const outside = page.getByRole('link', { name: 'Clear the status', exact: true })
     await outside.focus()
-    rows = [second, third]
+    rows = [second, third, ...more]
     await next([listed(2, 2048)])
     await expect(linkOf(first)).toHaveCount(0)
     await expect(outside).toBeFocused()
 
     await linkOf(second).focus()
     const at = await page.evaluate(() => window.scrollY)
-    rows = [third]
+    rows = [third, ...more]
     await next([listed(3, 2048)])
     await expect(linkOf(second)).toHaveCount(0)
     await expect(list).toBeFocused()

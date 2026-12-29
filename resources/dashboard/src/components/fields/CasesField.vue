@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Graph } from '../../graph/edit'
-import type { Field, TypedName } from '../../types'
 import { casesFrom, casesToStore, COMPARES, comparesFor, kindFor, kindOf, type CaseRow, type Compare, type Compared, type Kind } from '../../values/cases'
 import { said } from '../../values/editor'
 import { pieceState, sourcesFor, type Offered } from '../../values/offered'
@@ -9,6 +7,7 @@ import { goneLines, pathWords } from '../../values/path'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
 import { neverEqualLines, rowLines } from './compared'
+import type { GraphFieldProps } from './fieldProps'
 import FieldGroup from './FieldGroup.vue'
 import { typeName } from './inputFields'
 import { useKeyedRows, type KeyedRow } from './keyedRows'
@@ -24,19 +23,7 @@ import ErrorLine from '../ErrorLine.vue'
  * A condition's cases, a row a case in the order they are tried. Nothing is sent until a row is changed, and then the
  * cases are written as a list; a stored value rows cannot draw is shown as stored. `readOnly` draws each case as words.
  */
-const props = defineProps<{
-  field: Field
-  value: unknown
-  id: string
-  describedBy: string
-  nodeId: string
-  help: string | null
-  changed: string | null
-  graph: Graph
-  problems: string[]
-  kept?: TypedName[]
-  readOnly?: boolean
-}>()
+const props = defineProps<GraphFieldProps>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
 const COMPARE_WORDS: Record<Compare, string> = { equals: 'is', in: 'is one of', matches: 'matches the pattern', exists: 'is there', missing: 'is not there' }

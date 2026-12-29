@@ -2,40 +2,15 @@
 
 namespace NeuroMomentum\Plexus\Nodes;
 
-use NeuroMomentum\Plexus\Engine\RunContext;
-use NeuroMomentum\Plexus\Graph\InputFields;
-
-class ChatTrigger extends Node
+class ChatTrigger extends InputTrigger
 {
     public function type(): string
     {
         return 'trigger.chat';
     }
 
-    public function ports(array $config): array
-    {
-        return ['out'];
-    }
-
-    public function trigger(): bool
+    protected function chat(): bool
     {
         return true;
-    }
-
-    /** @return list<array{key: string, label: string, kind: string, help: string}> */
-    public function form(): array
-    {
-        return InputFields::form();
-    }
-
-    /** @return ?list<array{path: string, type: string, list?: true}> */
-    public function gives(array $config): ?array
-    {
-        return InputFields::gives($config['input'] ?? null, true);
-    }
-
-    public function run(array $config, RunContext $context): Outcome
-    {
-        return new Outcome('out', $context->get('input', []));
     }
 }

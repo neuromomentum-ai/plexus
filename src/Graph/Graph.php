@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\Json;
 
 final class Graph
 {
@@ -131,7 +132,7 @@ final class Graph
             $nodeType = is_string($type) && $registry->has($type) ? $registry->nodeType($type) : null;
             $held[$id] = [
                 'type' => $type,
-                'config' => is_array($config) && ($config === [] || ! array_is_list($config)) ? $config : [],
+                'config' => Json::isObject($config) ? $config : [],
                 'node' => $nodeType instanceof Node ? $nodeType : null,
             ];
         }
@@ -151,6 +152,50 @@ final class Graph
         foreach (is_array($graph) && is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [] as $node) {
             if (is_array($node) && is_string($node['id'] ?? null)) {
                 $nodes[] = ['id' => $node['id'], 'type' => $node['type'] ?? null, 'config' => is_array($node['config'] ?? null) ? $node['config'] : []];
+            }
+        }
+
+        return $nodes;
+    }
+
+    /**
+     * The edges of a raw graph that have a from, a port and a to, in their order, a repeated one each time. With
+     * $listed, a graph whose edges have keys of their own has none, as a page draws it.
+     *
+     * @return list<array{from: string, port: string, to: string}>
+     */
+    public static function storedEdges(mixed $graph, bool $listed = false): array
+    {
+        $stored = self::list(is_array($graph) ? ($graph['edges'] ?? null) : null);
+
+        $edges = [];
+        foreach ($listed && ! array_is_list($stored) ? [] : $stored as $edge) {
+            if (is_array($edge) && is_string($edge['from'] ?? null) && is_string($edge['port'] ?? null) && is_string($edge['to'] ?? null)) {
+                $edges[] = ['from' => $edge['from'], 'port' => $edge['port'], 'to' => $edge['to']];
+            }
+        }
+
+        return $edges;
+    }
+
+    /**
+     * The nodes of a raw graph as a page draws them, by id, the first of a repeated id winning: a type that is no string
+     * is empty, and so is a config that is no object. Nodes with keys of their own are none.
+     *
+     * @return array<int|string, array{type: string, config: array<string, mixed>}>
+     */
+    public static function storedNodes(mixed $graph): array
+    {
+        $stored = self::list(is_array($graph) ? ($graph['nodes'] ?? null) : null);
+
+        $nodes = [];
+        foreach (array_is_list($stored) ? $stored : [] as $node) {
+            if (is_array($node) && is_string($node['id'] ?? null) && ! isset($nodes[$node['id']])) {
+                $config = $node['config'] ?? null;
+                $nodes[$node['id']] = [
+                    'type' => is_string($node['type'] ?? null) ? $node['type'] : '',
+                    'config' => Json::isObject($config) ? $config : [],
+                ];
             }
         }
 
@@ -205,7 +250,7 @@ final class Graph
                 continue;
             }
             $config = $raw['config'] ?? [];
-            $config = is_array($config) && ($config === [] || ! array_is_list($config)) ? $config : [];
+            $config = Json::isObject($config) ? $config : [];
 
             $sentences = InputFields::problems($config['input'] ?? null, $type === 'trigger.chat');
             if ($sentences !== []) {
@@ -276,7 +321,7 @@ final class Graph
             }
 
             $config = $raw['config'] ?? [];
-            if (! is_array($config) || ($config !== [] && array_is_list($config))) {
+            if (! Json::isObject($config)) {
                 $problems[] = [$id, 'config must be an object'];
                 $config = [];
             }
@@ -555,6 +600,19 @@ final class Graph
     private static function ports(Registry $registry, array $node): array
     {
         return FailureSettings::ports($registry->nodeType($node['type']), $node['config']);
+    }
+
+    /**
+     * The ids a run can come to from the node $from of a stored graph, $from among them, when it leaves that node by
+     * any port but $not; an edge that does not read is passed over.
+     *
+     * @return array<int|string, true>
+     */
+    public static function reachedBut(mixed $graph, string $from, string $not): array
+    {
+        $edges = array_filter(self::storedEdges($graph), fn (array $edge) => $edge['from'] !== $from || $edge['port'] !== $not);
+
+        return self::reach($from, $edges);
     }
 
     /** @return array<string, true> */

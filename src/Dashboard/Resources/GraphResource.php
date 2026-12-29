@@ -23,48 +23,27 @@ final class GraphResource
      */
     public static function of(mixed $stored, Registry $registry, ?array $pieces = null): array
     {
-        $nodes = is_array($stored) && is_array($stored['nodes'] ?? null) && array_is_list($stored['nodes']) ? $stored['nodes'] : [];
-        $edges = self::edges($stored);
+        $edges = Graph::storedEdges($stored, listed: true);
         $pieces ??= (new Pieces($registry))->of($stored);
 
         $built = [];
-        foreach ($nodes as $node) {
-            if (! is_array($node) || ! is_string($node['id'] ?? null) || isset($built[$node['id']])) {
-                continue;
-            }
-            $built[$node['id']] = self::node($node['id'], $node, $edges, $registry, $pieces);
+        foreach (Graph::storedNodes($stored) as $id => $node) {
+            $built[$id] = self::node((string) $id, $node, $edges, $registry, $pieces);
         }
         uksort($built, fn ($a, $b) => strcmp((string) $a, (string) $b));
 
         return ['nodes' => array_values($built), 'edges' => $edges];
     }
 
-    /** @return list<array{from: string, port: string, to: string}> */
-    private static function edges(mixed $stored): array
-    {
-        $listed = is_array($stored) && is_array($stored['edges'] ?? null) && array_is_list($stored['edges']) ? $stored['edges'] : [];
-
-        $edges = [];
-        foreach ($listed as $edge) {
-            if (is_array($edge) && is_string($edge['from'] ?? null) && is_string($edge['port'] ?? null) && is_string($edge['to'] ?? null)) {
-                $edges[] = ['from' => $edge['from'], 'port' => $edge['port'], 'to' => $edge['to']];
-            }
-        }
-
-        return $edges;
-    }
-
     /**
-     * @param  array<string, mixed>  $node
+     * @param  array{type: string, config: array<string, mixed>}  $node
      * @param  list<array{from: string, port: string, to: string}>  $edges
      * @param  array{gives: array<int|string, ?list<array<string, mixed>>>, states: array<int|string, array<string, string>>}  $pieces
      * @return array<string, mixed>
      */
     private static function node(string $id, array $node, array $edges, Registry $registry, array $pieces): array
     {
-        $type = is_string($node['type'] ?? null) ? $node['type'] : '';
-        $config = $node['config'] ?? null;
-        $config = is_array($config) && ($config === [] || ! array_is_list($config)) ? $config : [];
+        ['type' => $type, 'config' => $config] = $node;
 
         $known = null;
         if ($type !== '' && $registry->has($type)) {

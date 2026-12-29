@@ -32,7 +32,7 @@ interface ListPage<Written> {
 }
 
 /** Gives the focus to the list, or to the page's heading when no list takes it. */
-export function focusList(list: FocusedList | null, how?: FocusOptions): void {
+export function focusList(list: Pick<FocusedList, 'focusList'> | null, how?: FocusOptions): void {
   if (list?.focusList(how) !== true) {
     void focusHeading()
   }

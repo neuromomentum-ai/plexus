@@ -927,6 +927,38 @@ class KnowledgeWritingEndpointTest extends TestCase
             ->assertStatus(422)->assertExactJson(['message' => 'The knowledge has problems.', 'problems' => ['documents' => ['documents must be a list of at least one document']]]);
     }
 
+    // Fails without: the 415 asked before the address on each write that names one
+    public function test_a_body_that_is_not_json_to_a_malformed_address_is_a_415_and_not_a_404(): void
+    {
+        foreach ([
+            ['PUT', '/plexus/api/knowledge/Not_A_Name'],
+            ['DELETE', '/plexus/api/knowledge/Not_A_Name'],
+            ['POST', '/plexus/api/knowledge/Not_A_Name/documents'],
+            ['PUT', '/plexus/api/knowledge/Not_A_Name/order'],
+            ['PUT', '/plexus/api/knowledge/faq/documents/abc'],
+            ['DELETE', '/plexus/api/knowledge/faq/documents/abc'],
+            ['PUT', '/plexus/api/knowledge-rows/abc/name'],
+            ['DELETE', '/plexus/api/knowledge-rows/abc'],
+        ] as [$method, $uri]) {
+            $this->send($method, $uri, 'whatever', 'text/plain')->assertStatus(415)->assertExactJson(self::NOT_JSON);
+        }
+    }
+
+    // Fails without: the address asked before the delete's body on each of the three deletes
+    public function test_a_delete_of_a_malformed_address_with_a_body_that_is_no_object_is_a_404_and_not_a_422(): void
+    {
+        foreach (['/plexus/api/knowledge/Not_A_Name', '/plexus/api/knowledge/faq/documents/abc', '/plexus/api/knowledge-rows/abc'] as $uri) {
+            $this->send('DELETE', $uri, '[1]')->assertNotFound()->assertExactJson(self::NOT_FOUND);
+        }
+    }
+
+    // Fails without: the address asked before half of a character, on the order and the added documents
+    public function test_half_of_a_character_to_a_malformed_address_of_the_order_or_the_documents_is_a_404(): void
+    {
+        $this->send('PUT', '/plexus/api/knowledge/Not_A_Name/order', '{"order":[],"name":"\ud800"}')->assertNotFound()->assertExactJson(self::NOT_FOUND);
+        $this->send('POST', '/plexus/api/knowledge/Not_A_Name/documents', '{"documents":[{"name":"\ud800","text":"x"}]}')->assertNotFound()->assertExactJson(self::NOT_FOUND);
+    }
+
     public static function longBodies(): array
     {
         return [

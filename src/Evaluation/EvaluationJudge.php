@@ -109,17 +109,6 @@ final class EvaluationJudge
 
     private static function opinionOf(?string $verdict, ?string $quote, string $why, ?Usage $usage): array
     {
-        return [
-            'verdict' => $verdict,
-            'quote' => $quote,
-            'why' => $why,
-            'provider' => $usage?->provider,
-            'model' => $usage?->model,
-            'input_tokens' => $usage?->input ?? 0,
-            'output_tokens' => $usage?->output ?? 0,
-            'cache_read_tokens' => $usage?->cacheRead ?? 0,
-            'cache_write_tokens' => $usage?->cacheWrite ?? 0,
-            'cost_usd' => Prices::cost($usage),
-        ];
+        return ['verdict' => $verdict, 'quote' => $quote, 'why' => $why] + Prices::columns($usage);
     }
 }

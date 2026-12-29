@@ -26,6 +26,7 @@ use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Sources;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Triggers\Listeners;
 use NeuroMomentum\Plexus\Triggers\Trigger;
@@ -534,7 +535,7 @@ class Version extends Model
     public static function copyProblems(int|string $name, mixed $copy): array
     {
         $name = (string) $name;
-        if (! is_array($copy) || ($copy !== [] && array_is_list($copy))) {
+        if (! Json::isObject($copy)) {
             return ["skill \"{$name}\": a copy must be an object of description, instructions and tools"];
         }
 

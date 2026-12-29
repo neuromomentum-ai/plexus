@@ -1,9 +1,9 @@
 import { duration, figure, plural, shortDate } from '../format'
 import { endedWords, failureOf, gotNoAnswer, messageOf, writeRefusal } from '../api'
-import { NOTE_TOO_LONG, noteTooLong, trimmed } from '../notes'
+import { NOTE_TOO_LONG, noteTooLong } from '../notes'
 import { RUN_STATUS } from './names'
 import type { CalledRun, RunListWait, RunWait, WaitListed } from '../types'
-import { isObject } from '../plain'
+import { isObject, phpTrim } from '../plain'
 
 /** What the server says to a no without a note (`Wait::NO_NOTE`). */
 export const NO_NOTE = 'A no needs a note that says what should change.'
@@ -37,7 +37,8 @@ export const WAIT = {
   no: 'No',
   stop: 'Stop this run',
   stopHelp: 'Stopping ends the run as failed. It asks once before it stops.',
-  stopAsk: (id: number) => `Stop run ${id}? It ends as failed and cannot go on.`,
+  /** `goOn`: whether the application keeps what a stopped run goes on from. */
+  stopAsk: (id: number, goOn: boolean) => `Stop run ${id}? It ends as failed${goOn ? '. You can let it go on later.' : ' and cannot go on.'}`,
   stopsToo: (id: number) => `Run ${id}, which it waits for, is stopped too.`,
   stopButton: 'Stop the run',
   keep: 'Keep waiting',
@@ -80,7 +81,7 @@ export const WAIT = {
  * server counts them; else null.
  */
 export function answerProblem(yes: boolean, note: string): string | null {
-  if (!yes && trimmed(note) === '') {
+  if (!yes && phpTrim(note) === '') {
     return NO_NOTE
   }
 
@@ -94,7 +95,7 @@ export function stopProblem(note: string): string | null {
 
 /** The body of an answer or a stop: the note only when it is not blank. */
 export function noted(note: string): { note?: string } {
-  return trimmed(note) === '' ? {} : { note }
+  return phpTrim(note) === '' ? {} : { note }
 }
 
 /** The run a wait waits for, by its number: "for run 5411". */
@@ -119,14 +120,14 @@ function closedFirst(wait: RunWait): string {
  * first; null when no note was sent, or the wait holds it or was not read.
  */
 export function noteNotKept(sent: string, stored: RunWait | undefined): Refusal | null {
-  const note = trimmed(sent)
+  const note = phpTrim(sent)
 
   return note === '' || stored === undefined || stored.note === note ? null : { sentence: WAIT.noteNotKept(closedFirst(stored)), readAgain: true, kept: false }
 }
 
 /** The same of a stop, whose note is kept only when the stop itself closed the wait. */
 export function stopNoteNotKept(sent: string, stored: RunWait | undefined): Refusal | null {
-  return trimmed(sent) === '' || stored === undefined || stored.answer === 'stopped' ? null : { sentence: WAIT.stopNoteNotKept(closedFirst(stored)), readAgain: true, kept: false }
+  return phpTrim(sent) === '' || stored === undefined || stored.answer === 'stopped' ? null : { sentence: WAIT.stopNoteNotKept(closedFirst(stored)), readAgain: true, kept: false }
 }
 
 /** The run's last wait while the run waits; null otherwise. */
@@ -190,14 +191,14 @@ export function earlierRounds(waits: readonly RunWait[], shown: RunWait | null):
 }
 
 /**
- * The wait closed by a stop, said as closedWords() says it, with its note. A run stopped after its answer has none: the
- * wait keeps the answer, and the line says when the run ended (`finishedAt`). Null when there is neither.
+ * The stop of the last wait, said as closedWords() says it, with its note. A run stopped after that wait's answer says
+ * when the run ended (`finishedAt`). Null when there is neither.
  */
 export function stoppedLine(waits: readonly RunWait[], finishedAt: string | null = null): { said: string; note: string | null } | null {
-  const stopped = [...waits].reverse().find((wait) => wait.answer === 'stopped')
+  const last = waits.at(-1)
 
-  if (stopped !== undefined) {
-    return { said: closedWords(stopped), note: noteOf(stopped) }
+  if (last?.answer === 'stopped') {
+    return { said: closedWords(last), note: noteOf(last) }
   }
 
   const at = shortDate(finishedAt, false)

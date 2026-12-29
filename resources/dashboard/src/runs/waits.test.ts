@@ -74,6 +74,16 @@ describe('a wait for a run that the node called', () => {
   })
 })
 
+describe('the question before a stop', () => {
+  // Fails without: each of the two questions.
+  it.each([
+    [true, 'Stop run 829? It ends as failed. You can let it go on later.'],
+    [false, 'Stop run 829? It ends as failed and cannot go on.'],
+  ])('says, where a going on is kept: %s, %s', (goOn, question) => {
+    expect(WAIT.stopAsk(829, goOn)).toBe(question)
+  })
+})
+
 describe('nothingYetWords', () => {
   // Fails without: the words of a person's and of a time's wait beside those of a run's.
   it('says what a step without an output waits for', () => {
@@ -173,6 +183,14 @@ describe('earlierRounds and stoppedLine', () => {
   it('says when the run ended if no wait holds the stop', () => {
     expect(stoppedLine([noted1], '2026-12-11T09:13:00Z')).toEqual({ said: 'Stopped 11 Dec 09:13', note: null })
     expect(stoppedLine([wait({ answer: 'stopped', answered_by: 'ada', answered_at: '2026-12-11T09:12:00Z' })], '2026-12-11T09:13:00Z')?.said).toBe('Stopped by ada, 11 Dec 09:12')
+  })
+
+  // Fails without: a run stopped, sent on, answered and stopped again is told by its first stop.
+  it('looks only at the last wait for the stop', () => {
+    const first = wait({ id: 5, answer: 'stopped', note: 'Enough.', answered_by: 'ada', answered_at: '2026-12-10T09:12:00Z' })
+    const answered = wait({ id: 7, answer: 'yes', answered_by: 'ada', answered_at: '2026-12-11T09:12:00Z' })
+
+    expect(stoppedLine([first, answered], '2026-12-11T09:13:00Z')).toEqual({ said: 'Stopped 11 Dec 09:13', note: null })
   })
 })
 

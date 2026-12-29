@@ -14,6 +14,7 @@ use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Agents\FlowAgent;
 use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
+use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
@@ -21,15 +22,21 @@ use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Queued\HaltedRuns;
+use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
+use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
+use NeuroMomentum\Plexus\Tests\Support\EndedRuns;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutForeignKeys;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -38,6 +45,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 class RunsEndpointTest extends TestCase
 {
     use ApprovalFlow;
+    use EndedRuns;
     use RefreshDatabase;
     use WithoutChainMigration;
     use WithoutForeignKeys;
@@ -184,6 +192,30 @@ class RunsEndpointTest extends TestCase
         $this->assertSame([true, null, null, Run::expiredSentence()], [$read['expired'], $read['expires_at'], $read['expired_error'], $read['error']]);
     }
 
+    // Fails without: Run::clockFrom() behind what the list, the page and its chain say, and resumed_at in their selects
+    public function test_a_run_that_just_went_on_reads_queued_and_says_until_when(): void
+    {
+        $version = $this->decide();
+        $this->travelTo('2026-12-07 08:20:00');
+        $first = $this->addRun($version);
+        $sent = $this->addRun($version, ['status' => 'queued', 'queued_at' => '2026-12-07 07:00:00', 'started_at' => '2026-12-07 07:00:00', 'resumed_at' => '2026-12-07 08:20:00'] + Origin::of($first)->columns());
+
+        $row = collect($this->getJson('/plexus/api/runs')->assertOk()->json('runs'))->keyBy('id')[$sent->getKey()];
+        $this->assertSame(['queued', false], [$row['status'], $row['expired']]);
+
+        $read = $this->getJson('/plexus/api/runs/'.$sent->getKey())->assertOk();
+        $this->assertSame([false, '2026-12-07T08:35:00+00:00', null], [$read->json('run.expired'), $read->json('run.expires_at'), $read->json('run.expired_error')]);
+        $chained = collect($read->json('chain.rows'))->keyBy('id')[$sent->getKey()];
+        $this->assertSame(['queued', false], [$read->json('chain.unended'), $chained['expired']]);
+        // As the last run of a trigger it is read from columns of its own.
+        $this->assertFalse(TriggerResource::lastRun(TriggerResource::runsOf([$sent->getKey()])->first(), new \DateTimeZone('UTC'))['expired']);
+
+        // Taken by its job: the time at work counts from then.
+        $sent->forceFill(['status' => 'running'])->save();
+        $this->travelTo('2026-12-07 08:21:00');
+        $this->assertSame(60_000, $this->getJson('/plexus/api/runs/'.$sent->getKey())->assertOk()->json('run.running_ms'));
+    }
+
     public function test_reads_expired_agrees_with_the_scope_to_the_second(): void
     {
         $version = $this->decide();
@@ -241,9 +273,10 @@ class RunsEndpointTest extends TestCase
      * The `tried_again` of each step of a run of `decide` whose node may be tried twice again.
      *
      * @param  list<array{0: string, 1: ?string, 2: ?string}>  $rows  the node, the port it was left by and the failure
+     * @param  list<int>  $wentOnAfter  the number of the last row before each time the run went on
      * @return list<?array{number: int, of: int}>
      */
-    private function triedAgain(array $rows): array
+    private function triedAgain(array $rows, array $wentOnAfter = []): array
     {
         $file = $this->file();
         foreach ($file['version']['graph']['nodes'] as $index => $node) {
@@ -254,6 +287,12 @@ class RunsEndpointTest extends TestCase
         $run = $this->addRun($this->app->make(Plexus::class)->import($file));
         foreach ($rows as $index => [$node, $port, $failure]) {
             Step::create(['run_id' => $run->getKey(), 'sequence' => $index + 1, 'node_id' => $node, 'type' => 'agent', 'port' => $port, 'failure' => $failure, 'started_at' => '2026-11-28 08:00:00']);
+        }
+        foreach ($wentOnAfter as $last) {
+            (new Halt)->forceFill([
+                'run_id' => $run->getKey(), 'flow_id' => $run->flow_id, 'failure' => 'node', 'halted_at' => now(), 'place' => 'step',
+                'from_step' => $last, 'after_step' => $last, 'went_on_at' => now(), 'taken_at' => now(),
+            ])->save();
         }
 
         return array_column($this->getJson('/plexus/api/runs/'.$run->getKey())->assertOk()->json('run.steps'), 'tried_again');
@@ -586,8 +625,10 @@ class RunsEndpointTest extends TestCase
         $version = $this->decide();
         $connection = (new Run)->getConnection();
         $counts = [];
-        // Asked of the schema once and remembered: not a query of the list.
+        // Asked of the schema once and remembered: not queries of the list.
         Run::countsFailedSteps();
+        Wait::migrated();
+        Halt::migrated();
 
         foreach ([1, 50] as $total) {
             while (Run::count() < $total) {
@@ -606,8 +647,8 @@ class RunsEndpointTest extends TestCase
             $this->assertStringContainsString('exists', $steps[0]);
         }
 
-        // The total, the runs, their flows and their versions.
-        $this->assertSame([4, 4], $counts);
+        // The total, the runs, their flows, their versions and their kept states.
+        $this->assertSame([5, 5], $counts);
     }
 
     private function thread(Version $version, ?array $meta = null): Thread
@@ -661,6 +702,7 @@ class RunsEndpointTest extends TestCase
         // Whether the waits' and the listeners' tables are there is asked of the schema once and remembered, so it is asked before counting.
         Wait::migrated();
         Listener::migrated();
+        Halt::migrated();
 
         foreach ([1, 30] as $length) {
             $thread = $this->thread($version);
@@ -675,9 +717,9 @@ class RunsEndpointTest extends TestCase
             $this->assertCount($length, $read->json('run.thread.runs'));
         }
 
-        // The run with its flow, version and steps; its waits; the result naming it; the thread's meta; the thread's runs;
-        // the sums of its chain, which say that it is in none.
-        $this->assertSame([10, 10], $counts);
+        // The run with its flow, version and steps; its waits; its kept states; the result naming it; the thread's meta;
+        // the thread's runs; the sums of its chain, which say that it is in none.
+        $this->assertSame([11, 11], $counts);
     }
 
     public function test_runs_are_filtered_by_thread_and_by_evaluation(): void
@@ -790,8 +832,10 @@ class RunsEndpointTest extends TestCase
         $version = $this->decide();
         $connection = (new Run)->getConnection();
         $counts = [];
-        // Asked of the schema once and remembered: not a query of the list.
+        // Asked of the schema once and remembered: not queries of the list.
         Run::countsFailedSteps();
+        Wait::migrated();
+        Halt::migrated();
 
         foreach ([1, 40] as $total) {
             while (Run::count() < $total) {
@@ -804,7 +848,7 @@ class RunsEndpointTest extends TestCase
             $counts[] = count($connection->getQueryLog());
         }
 
-        $this->assertSame([4, 4], $counts);
+        $this->assertSame([5, 5], $counts);
     }
 
     public function test_a_run_says_whether_it_called_a_model(): void
@@ -866,8 +910,8 @@ class RunsEndpointTest extends TestCase
         $detail = $response->json('run');
         $this->assertSame([
             'id', 'status', 'failure', 'flow', 'version', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'asked', 'answered', 'ended_at',
-            'called_model', 'expired', 'failed_steps', 'wait', 'finished_at', 'input', 'output', 'error', 'fixed', 'caller', 'tag', 'thread_id', 'thread', 'evaluation', 'steps',
-            'queued_at', 'expires_at', 'expired_error', 'running_ms', 'abandoned', 'waits', 'late', 'awaited_by',
+            'called_model', 'expired', 'failed_steps', 'wait', 'go_on', 'went_on', 'finished_at', 'input', 'output', 'error', 'fixed', 'caller', 'tag', 'thread_id', 'thread', 'evaluation', 'steps',
+            'queued_at', 'expires_at', 'expired_error', 'running_ms', 'abandoned', 'waits', 'late', 'awaited_by', 'halts',
         ], array_keys($detail));
         $this->assertSame(['slug' => 'decide', 'name' => Flow::where('slug', 'decide')->value('name')], $detail['flow']);
         $this->assertSame(['id' => $version->getKey(), 'number' => 1, 'hash' => $version->hash], $detail['version']);
@@ -887,7 +931,7 @@ class RunsEndpointTest extends TestCase
 
         $this->assertSame($steps->pluck('sequence')->all(), array_column($detail['steps'], 'sequence'));
         $this->assertSame($steps->pluck('node_id')->all(), array_column($detail['steps'], 'node_id'));
-        $keys = ['sequence', 'node_id', 'type', 'port', 'duration_ms', 'cost_usd', 'provider', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'input', 'output', 'error', 'failure', 'loaded_skills', 'turns', 'kept_skills', 'running_ms', 'called', 'said', 'tried_again'];
+        $keys = ['sequence', 'node_id', 'type', 'port', 'duration_ms', 'cost_usd', 'provider', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'input', 'output', 'error', 'failure', 'loaded_skills', 'turns', 'kept_skills', 'running_ms', 'called', 'said', 'tried_again', 'undone'];
         foreach ($detail['steps'] as $step) {
             $this->assertSame($keys, array_keys($step));
         }
@@ -942,7 +986,7 @@ class RunsEndpointTest extends TestCase
         $this->assertSame(
             ['sequence' => 1, 'node_id' => 'start', 'type' => 'trigger.manual', 'port' => null, 'duration_ms' => null, 'cost_usd' => null, 'provider' => null, 'model' => null,
                 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'input' => null, 'output' => null, 'error' => null, 'failure' => null,
-                'loaded_skills' => [], 'turns' => null, 'kept_skills' => [], 'running_ms' => 5000, 'called' => null, 'said' => false, 'tried_again' => null],
+                'loaded_skills' => [], 'turns' => null, 'kept_skills' => [], 'running_ms' => 5000, 'called' => null, 'said' => false, 'tried_again' => null, 'undone' => false],
             $detail['steps'][0],
         );
     }
@@ -1369,6 +1413,8 @@ class RunsEndpointTest extends TestCase
     {
         $this->addRun($this->decide());
         $connection = (new Run)->getConnection();
+        // Asked of the schema once and remembered: not a read of the waits.
+        Wait::migrated();
         $connection->flushQueryLog();
         $connection->enableQueryLog();
 
@@ -1409,5 +1455,360 @@ class RunsEndpointTest extends TestCase
 
         $this->assertSame([$mailed->getKey()], $this->ids('?triggered_by=mail'));
         $this->assertSame([$mailed->getKey()], $this->ids('?triggered_by=unattended'));
+    }
+
+    /** Gives the reader these of the two abilities that send a run on, on a queue that plays outside the request. */
+    private function maySendOn(string ...$abilities): void
+    {
+        config(['plexus.queue.connection' => 'database']);
+        foreach (['runPlexus', 'approvePlexus'] as $ability) {
+            Gate::define($ability, fn (?Authenticatable $user) => in_array($ability, $abilities, true));
+        }
+    }
+
+    /** @return array<string, mixed> the run's row of the list */
+    private function listed(Run $run): array
+    {
+        return collect($this->getJson('/plexus/api/runs')->assertOk()->json('runs'))->keyBy('id')[$run->getKey()];
+    }
+
+    /** @return array<string, mixed> the run as its page reads it */
+    private function read(Run $run): array
+    {
+        return $this->getJson('/plexus/api/runs/'.$run->getKey())->assertOk()->json('run');
+    }
+
+    /** A step's work that fails the first $times it is done. */
+    private static function failsFirst(int $times = 1): \Closure
+    {
+        $done = 0;
+
+        return function () use (&$done, $times) {
+            if ($done++ < $times) {
+                throw new \RuntimeException('no');
+            }
+
+            return new Outcome('out', ['text' => 'sent']);
+        };
+    }
+
+    // Fails without: go_on of the list and of the page, from the run's verdict.
+    public function test_a_failed_run_says_whether_it_can_go_on(): void
+    {
+        $this->maySendOn('runPlexus');
+        $limited = $this->atTheLimitOfSteps(3);
+        $able = $this->aStepFailsAtThe(2);
+
+        $offer = ['can' => true, 'stopped' => false, 'place' => 'step', 'failed_step' => true, 'reason' => null];
+        $this->assertEquals($offer, $this->listed($able)['go_on']);
+        $this->assertFalse($this->listed($able)['went_on']);
+        $this->assertEquals($offer + ['sentence' => null, 'step' => 'send', 'not_again' => [], 'next' => null], $this->read($able)['go_on']);
+        $this->assertSame([], $this->read($able)['halts']);
+        $this->assertTrue($this->getJson('/plexus/api/runs/'.$able->getKey())->json('can.goOn'));
+
+        $this->assertEquals(['can' => false, 'stopped' => false, 'place' => 'step', 'failed_step' => false, 'reason' => 'limit'], $this->listed($limited)['go_on']);
+        $this->assertSame('This run reached the limit of 3 steps. Raise the limit in Settings and it can go on.', $this->read($limited)['go_on']['sentence']);
+    }
+
+    // Fails without: the queue's and the host's sentence in the list's row, the host's reason asked ahead of the queue.
+    public function test_a_row_the_queue_or_the_host_stands_in_the_way_of_says_why(): void
+    {
+        $this->maySendOn('runPlexus');
+        $run = $this->aStepFails();
+
+        config(['plexus.queue.connection' => 'sync']);
+        $said = $this->listed($run)['go_on'];
+        $this->assertSame(['queue', "Nothing can be run from here: this host's queue would play the run inside the request."], [$said['reason'], $said['sentence']]);
+
+        $this->app->make(Plexus::class)->unableToQueue(fn () => 'No worker runs here.');
+        $said = $this->listed($run)['go_on'];
+        $this->assertSame([false, 'host', 'No worker runs here.'], [$said['can'], $said['reason'], $said['sentence']]);
+        $this->assertSame('No worker runs here.', $this->read($run)['go_on']['sentence']);
+    }
+
+    // Fails without: go_on null for one whom the ability the run takes does not allow.
+    public function test_a_person_without_the_ability_is_offered_nothing(): void
+    {
+        $this->maySendOn('runPlexus');
+        $failed = $this->aStepFails();
+        $stopped = $this->stopped();
+
+        foreach (['runPlexus' => [$failed, $stopped], 'approvePlexus' => [$stopped, $failed]] as $ability => [$offered, $not]) {
+            $this->maySendOn($ability);
+
+            $this->assertNotNull($this->listed($offered)['go_on'], $ability);
+            $this->assertNotNull($this->read($offered)['go_on'], $ability);
+            $this->assertNull($this->listed($not)['go_on'], $ability);
+            $this->assertNull($this->read($not)['go_on'], $ability);
+        }
+    }
+
+    // Fails without: the goings on in `halts`, and `went_on` once the run has ended since.
+    public function test_a_run_that_went_on_says_when(): void
+    {
+        $this->maySendOn('runPlexus');
+        $this->travelTo('2026-12-13 12:31:00');
+        $run = $this->play($this->flow(['send' => self::failsFirst()]));
+        $this->travelTo('2026-12-13 14:05:00');
+        $job = $this->sentOn($run);
+        $halt = ['failure' => 'node', 'halted_at' => '2026-12-13T12:31:00+00:00', 'went_on_at' => '2026-12-13T14:05:00+00:00', 'after_step' => 2];
+
+        $this->assertSame([$halt], $this->read($run)['halts']);
+        $this->assertSame([false, false], [$this->read($run)['went_on'], $this->listed($run)['went_on']]);
+
+        $this->work($job);
+
+        $this->assertSame([$halt], $this->read($run)['halts']);
+        $this->assertSame([true, true], [$this->read($run)['went_on'], $this->listed($run)['went_on']]);
+    }
+
+    // Fails without: a going on that was refused before it was taken left out of `halts`.
+    public function test_a_going_on_refused_before_it_was_taken_is_none(): void
+    {
+        $this->maySendOn('runPlexus');
+        $run = $this->refusedAsItWentOn();
+
+        $this->assertSame(['failed', []], [$this->read($run)['status'], $this->read($run)['halts']]);
+        $this->assertFalse($this->listed($run)['went_on']);
+    }
+
+    // Fails without: `next`, from the wait the stop ended, and `own` told by the step's type.
+    public function test_a_stopped_wait_says_what_it_waits_for_and_whose_type_it_is(): void
+    {
+        $this->maySendOn('approvePlexus');
+        $own = $this->stopped();
+        $this->travelTo('2026-12-15 09:00:00');
+        $this->later();
+        $delayed = $this->plexus()->stop($this->plexus()->run('later', []), 'bob');
+        $this->asks();
+        $this->thanks();
+        $caller = $this->plexus()->stop($this->thank(), 'bob');
+        $called = $this->calledBy($caller);
+        $approval = $this->plexus()->stop($this->plexus()->run('customer-note', []), 'bob');
+
+        $person = ['kind' => 'person', 'due_at' => null, 'passed' => false, 'run' => null, 'goes_on' => false];
+        $this->assertSame($person + ['own' => true], $this->read($own)['go_on']['next']);
+        $this->assertSame($person + ['own' => false], $this->read($approval)['go_on']['next']);
+        $this->assertSame(
+            ['kind' => 'time', 'due_at' => '2026-12-15T11:00:00+00:00', 'passed' => false, 'run' => null, 'goes_on' => false, 'own' => false],
+            $this->read($delayed)['go_on']['next'],
+        );
+        $next = ['kind' => 'run', 'due_at' => null, 'passed' => false, 'run' => $called->getKey(), 'goes_on' => true, 'own' => false];
+        $this->assertSame($next, $this->read($caller)['go_on']['next']);
+
+        $this->travelTo('2026-12-15 12:00:00');
+        $this->assertTrue($this->read($delayed)['go_on']['next']['passed']);
+        // Stopped with its caller it goes on with it; so does one that waits or plays; one that has ended does not.
+        foreach (['queued' => true, 'running' => true, 'waiting' => true, 'done' => false, 'failed' => false] as $status => $goesOn) {
+            Run::query()->whereKey($called->getKey())->update(['status' => $status, 'failure' => $status === 'failed' ? 'node' : null]);
+
+            $this->assertSame($goesOn, $this->read($caller)['go_on']['next']['goes_on'], $status);
+        }
+    }
+
+    // Fails without: `undone` from the step gone on from to the last one played before that ending, and on no other.
+    public function test_a_failure_the_run_went_on_from_is_undone_and_an_earlier_one_is_not(): void
+    {
+        $this->maySendOn('runPlexus');
+        $later = $this->aLaterStepFailed();
+        $this->sentOn($later);
+
+        $this->assertSame([false, false, true], array_column($this->read($later)['steps'], 'undone'));
+    }
+
+    // Fails without: the rows of every going on marked, and each going on listed.
+    public function test_each_of_two_goings_on_undoes_its_own_failure(): void
+    {
+        $this->maySendOn('runPlexus');
+        $run = $this->play($this->flow(['send' => self::failsFirst(2)]));
+        $this->work($this->sentOn($run));
+        $this->work($this->sentOn($run->refresh()));
+
+        $this->assertSame([false, true, true, false], array_column($this->read($run)['steps'], 'undone'));
+        $this->assertSame([2, 3], array_column($this->read($run)['halts'], 'after_step'));
+    }
+
+    // Fails without: `failed_step` for a run that failed after its step took the answer.
+    public function test_a_run_that_failed_after_an_answer_failed_at_a_step(): void
+    {
+        $this->maySendOn('runPlexus');
+        $run = $this->failsAfterItsAnswer();
+
+        $said = $this->read($run)['go_on'];
+
+        $this->assertSame(['answer', true, 'pause'], [$said['place'], $said['failed_step'], $said['step']]);
+    }
+
+    // Fails without: the tries counted anew where a going on stands between two rows of one step.
+    public function test_a_step_before_a_going_on_is_not_tried_again_by_the_row_after_it(): void
+    {
+        $rows = [['start', 'out', null], ['decide', null, 'node'], ['decide', null, 'node'], ['decide', 'judged', null]];
+
+        $this->assertSame([null, null, ['number' => 2, 'of' => 3], null], $this->triedAgain($rows, wentOnAfter: [2]));
+    }
+
+    // Fails without: the tries counted anew at each going on, not at the last one alone.
+    public function test_two_goings_on_each_start_the_count_of_tries_anew(): void
+    {
+        $rows = [['start', 'out', null], ...array_fill(0, 5, ['decide', null, 'node']), ['decide', 'judged', null]];
+        $second = ['number' => 2, 'of' => 3];
+
+        $this->assertSame([null, $second, null, $second, null, $second, null], $this->triedAgain($rows, wentOnAfter: [3, 5]));
+    }
+
+    /**
+     * Plays a flow whose `summarize` is left by `error` and which a step `give_up` of the type fail ends, and returns
+     * what its page says is not played again.
+     *
+     * @param  list<array{0: string, 1: string, 2: string}>  $edges  from, port, to
+     * @return list<string>
+     */
+    private function notAgain(array $edges, int $failures = 1): array
+    {
+        $registry = $this->app->make(Registry::class);
+        $registry->node(new ClosureNode('does-summarize', self::failsFirst($failures)));
+        $checks = 0;
+        $registry->node(new ClosureNode('does-check', function () use (&$checks) {
+            return new Outcome($checks++ === 0 ? 'again' : 'done', []);
+        }, ['again', 'done'], ['again']));
+        $registry->node(new ClosureNode('does-step', fn () => new Outcome('out', [])));
+        $ids = array_values(array_unique(array_merge(...array_map(fn (array $edge) => [$edge[0], $edge[2]], $edges))));
+        $version = $this->activated('not-again', array_map(fn (string $id) => match ($id) {
+            'start' => ['id' => $id, 'type' => 'trigger.manual'],
+            'summarize' => ['id' => $id, 'type' => 'does-summarize', 'config' => ['on_failure' => 'error']],
+            'check' => ['id' => $id, 'type' => 'does-check'],
+            'give_up' => ['id' => $id, 'type' => 'fail'],
+            default => ['id' => $id, 'type' => 'does-step'],
+        }, $ids), array_map(fn (array $edge) => ['from' => $edge[0], 'port' => $edge[1], 'to' => $edge[2]], $edges));
+        $run = $this->play($version->fresh());
+        $this->assertSame('ended', $run->failure);
+
+        return $this->read($run)['go_on']['not_again'];
+    }
+
+    // Fails without: the steps after the failed one named, where only its port `error` leads to them.
+    public function test_the_steps_of_the_error_branch_alone_are_not_played_again(): void
+    {
+        $this->maySendOn('runPlexus');
+
+        $this->assertSame(['notify_editor'], $this->notAgain([
+            ['start', 'out', 'summarize'],
+            ['summarize', 'out', 'publish'],
+            ['summarize', 'error', 'notify_editor'],
+            ['notify_editor', 'out', 'give_up'],
+        ]));
+    }
+
+    // Fails without: a step that the failed one also leads to by another port left out of `not_again`.
+    public function test_a_step_where_branches_meet_again_may_be_played_again(): void
+    {
+        $this->maySendOn('runPlexus');
+
+        $this->assertSame(['notify_editor'], $this->notAgain([
+            ['start', 'out', 'summarize'],
+            ['summarize', 'out', 'publish'],
+            ['summarize', 'error', 'notify_editor'],
+            ['notify_editor', 'out', 'publish'],
+            ['publish', 'out', 'give_up'],
+        ]));
+    }
+
+    // Fails without: a step that a loop leads back to left out of `not_again`.
+    public function test_a_step_a_loop_leads_back_to_may_be_played_again(): void
+    {
+        $this->maySendOn('runPlexus');
+
+        $this->assertSame([], $this->notAgain([
+            ['start', 'out', 'tidy'],
+            ['tidy', 'out', 'summarize'],
+            ['summarize', 'out', 'check'],
+            ['summarize', 'error', 'check'],
+            ['check', 'again', 'tidy'],
+            ['check', 'done', 'give_up'],
+        ]));
+    }
+
+    // Fails without: the context and `shown` of a kept state left out of every answer.
+    public function test_no_answer_holds_the_kept_state(): void
+    {
+        $this->maySendOn('approvePlexus');
+        $run = $this->stopped();
+        Halt::query()->sole()->update(['context' => ['secret' => 'quokka'], 'shown' => 'quokka']);
+
+        foreach (['/plexus/api/runs', '/plexus/api/runs/'.$run->getKey()] as $address) {
+            $this->assertStringNotContainsString('quokka', $this->getJson($address)->assertOk()->getContent(), $address);
+        }
+    }
+
+    // Fails without: the verdicts and the kept states asked once a page, not once a row.
+    public function test_the_list_asks_the_same_of_one_failed_run_and_of_many(): void
+    {
+        $this->maySendOn('runPlexus');
+        $version = $this->decide();
+        $connection = (new Run)->getConnection();
+        $counts = [];
+        $this->app->make(HaltedRuns::class)->verdicts(collect([$this->addRun($version, ['status' => 'failed'])]));
+
+        foreach ([1, 40] as $total) {
+            while (Run::count() < $total) {
+                $this->addRun($version, ['status' => 'failed']);
+            }
+            Run::query()->get()->each(fn (Run $run) => Step::query()->firstOrCreate(
+                ['run_id' => $run->getKey(), 'sequence' => 1],
+                ['node_id' => 'decide', 'type' => 'agent', 'started_at' => now()],
+            ));
+            $connection->flushQueryLog();
+            $connection->enableQueryLog();
+            $this->getJson('/plexus/api/runs?flow=decide')->assertOk();
+            $counts[] = count($connection->getQueryLog());
+            $connection->disableQueryLog();
+        }
+
+        $this->assertSame($counts[0], $counts[1]);
+    }
+
+    // Fails without: the verdicts, the kept states, the callers and the threads each asked for once a page.
+    public function test_the_list_asks_the_same_of_a_mixed_page_whatever_its_length(): void
+    {
+        $this->maySendOn('runPlexus', 'approvePlexus');
+        $kept = $this->flow(['send' => self::fails()]);
+        $this->asks();
+        $this->thanks();
+        $this->chatFlow();
+        $connection = (new Run)->getConnection();
+        $counts = [];
+
+        foreach ([1, 4] as $of) {
+            for ($i = count($counts) === 0 ? 0 : 1; $i < $of; $i++) {
+                $this->play($kept);
+                $this->plexus()->stop($this->thank(), 'bob');
+                $this->thank();
+                $this->say($this->plexus()->thread('chat', "room-{$i}"), 'boom');
+            }
+            $this->getJson('/plexus/api/runs')->assertOk();
+            $connection->flushQueryLog();
+            $connection->enableQueryLog();
+            $this->getJson('/plexus/api/runs')->assertOk();
+            $counts[] = count($connection->getQueryLog());
+            $connection->disableQueryLog();
+        }
+
+        $this->assertSame($counts[0], $counts[1]);
+    }
+
+    // Fails without: the verdict's kept states used for the page, not read again.
+    public function test_a_failed_runs_page_reads_the_kept_states_once(): void
+    {
+        $this->maySendOn('runPlexus');
+        $run = $this->aStepFails();
+        $connection = (new Run)->getConnection();
+        Halt::migrated();
+        $connection->flushQueryLog();
+        $connection->enableQueryLog();
+
+        $this->read($run);
+
+        $asked = array_filter(array_column($connection->getQueryLog(), 'query'), fn (string $sql) => str_contains($sql, 'plexus_halts'));
+        $this->assertCount(1, $asked);
     }
 }

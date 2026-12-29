@@ -53,7 +53,7 @@ const boxId = (row: Row): string => `${props.id}-value-${row.key}`
 const faultOf = (row: Row): string | null => props.fault?.(row.text) ?? null
 const full = (): boolean => props.disabled === true || (props.most !== undefined && rows.value.length >= props.most)
 
-function add(): void {
+function addRow(): void {
   if (full()) {
     return
   }
@@ -93,7 +93,7 @@ function remove(index: number): void {
       <ErrorLine v-if="faultOf(row) !== null" :id="`${boxId(row)}-error`">{{ faultOf(row) }}</ErrorLine>
     </div>
     <div>
-      <button :id="`${id}-add-value`" type="button" :aria-label="named === undefined ? undefined : `${props.add ?? 'Add a value'} to ${named}`" :aria-disabled="full() ? 'true' : undefined" :class="full() ? rowButtonOffClass : rowButtonClass" @click="add">{{ props.add ?? 'Add a value' }}</button>
+      <button :id="`${id}-add-value`" type="button" :aria-label="named === undefined ? undefined : `${props.add ?? 'Add a value'} to ${named}`" :aria-disabled="full() ? 'true' : undefined" :class="full() ? rowButtonOffClass : rowButtonClass" @click="addRow">{{ props.add ?? 'Add a value' }}</button>
     </div>
   </div>
 </template>

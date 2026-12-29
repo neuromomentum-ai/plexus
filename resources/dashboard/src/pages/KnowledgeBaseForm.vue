@@ -3,12 +3,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { get, post, put } from '../api'
 import CrumbSlash from '../components/CrumbSlash.vue'
-import AlertLine from '../components/AlertLine.vue'
-import KeptFields from '../components/KeptFields.vue'
-import KeptFoot from '../components/KeptFoot.vue'
-import KeptPage from '../components/KeptPage.vue'
-import StaleRow from '../components/StaleRow.vue'
-import SaveFoot from '../components/SaveFoot.vue'
+import WritingForm from '../components/WritingForm.vue'
 import { useKeptForm } from '../drafts/form'
 import { useSaveState } from '../saveState'
 import { focusFirstProblem } from '../navigation'
@@ -28,11 +23,9 @@ import {
 import { sentence, withoutSaid } from '../plain'
 import { brokenNamed, hasPage, keptName, nameRefusal, savedSentence, whoseName } from '../writing'
 import type { BaseAnswer, KnowledgeAnswer, WriteAnswer } from '../types'
-import { wrapClass } from '../style'
-import InfoNote from '../components/InfoNote.vue'
 import NameInput from '../components/NameInput.vue'
-import LibraryBack from '../components/LibraryBack.vue'
 import DescriptionField from '../components/DescriptionField.vue'
+import NameCrumb from '../components/NameCrumb.vue'
 
 /**
  * The form of a new base at `/knowledge/new`, and of a base's description at `/knowledge/:name/edit`. The server says each
@@ -115,7 +108,7 @@ const whose = computed(() => whoseName(answer.value?.actor, 'it'))
 
 const nameInput = ref<InstanceType<typeof NameInput> | null>(null)
 const lineInput = ref<InstanceType<typeof DescriptionField> | null>(null)
-const alertBox = ref<InstanceType<typeof AlertLine> | null>(null)
+const writing = ref<InstanceType<typeof WritingForm> | null>(null)
 
 /** A field typed in again loses what was said of it. */
 function typed(field: Field): void {
@@ -123,7 +116,7 @@ function typed(field: Field): void {
 }
 
 function focusFirst(): void {
-  focusFirstProblem(FIELDS, problems.value, { name: () => nameInput.value, description: () => lineInput.value }, alertBox.value?.$el ?? null)
+  focusFirstProblem(FIELDS, problems.value, { name: () => nameInput.value, description: () => lineInput.value }, writing.value?.alertElement() ?? null)
 }
 
 /** What a refused save says: under the fields and in the alert, the focus on the first. */
@@ -225,49 +218,36 @@ function cancel(): void {
 </script>
 
 <template>
-  <!-- The form keeps to the skill form's measure (880 px) from the frame's left edge, as the library keeps to its own. -->
-  <div class="flex w-full max-w-[880px] min-w-0 flex-col gap-5">
-    <div class="flex flex-col gap-1.5">
-      <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
-        <RouterLink to="/knowledge" class="text-muted no-underline">Knowledge</RouterLink>
+  <WritingForm
+    ref="writing"
+    :kept="kept"
+    :place="place"
+    :heading="editing ? WRITE.editHeading : WRITE.newBase"
+    :note="editing ? WRITE.editNote : WRITE.newNote"
+    :alert="alert"
+    :stale="stale"
+    :page-href="pageHref"
+    :busy="busy"
+    :overwriting="overwriting"
+    :whose="whose"
+    :save-words="WRITE"
+    :stale-words="WRITE"
+    :back="blocked ? { to: '/knowledge', text: WRITE.backToLibrary } : null"
+    @submit="submit()"
+    @overwrite="overwrite"
+    @cancel="kept.cancel(cancel)"
+  >
+    <template #crumbs>
+      <RouterLink to="/knowledge" class="text-muted no-underline">Knowledge</RouterLink>
+      <CrumbSlash />
+      <template v-if="name !== undefined">
+        <NameCrumb :name="name" :to="hasPage(name) ? basePageRoute(name) : null" />
         <CrumbSlash />
-        <template v-if="name !== undefined">
-          <!-- A base named `new` has no page (its address is the form's): its name stands as text. -->
-          <RouterLink v-if="hasPage(name)" :to="basePageRoute(name)" class="font-mono text-[13px] text-muted no-underline" :class="wrapClass">{{ name }}</RouterLink>
-          <span v-else class="font-mono text-[13px] text-muted" :class="wrapClass">{{ name }}</span>
-          <CrumbSlash />
-        </template>
-      </nav>
-      <h1 class="m-0 text-2xl font-bold leading-8">{{ editing ? WRITE.editHeading : WRITE.newBase }}</h1>
-    </div>
+      </template>
+    </template>
 
-    <KeptPage :form="kept" :state="place.state" :missing="place.sentence" :forbidden="place.sentence">
-      <form v-if="!kept.alone.value" :key="kept.drawn.value" class="m-0 min-w-0" novalidate @submit.prevent="submit()">
-        <KeptFields :form="kept">
-          <div class="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-surface px-6 py-5 max-sm:px-4">
-            <NameInput ref="nameInput" v-model="draft.name" :ids="ids" :editing="editing" :name="name" :faults="problems.name" :words="WRITE" @typed="typed('name')" />
+    <NameInput ref="nameInput" v-model="draft.name" :ids="ids" :editing="editing" :name="name" :faults="problems.name" :words="WRITE" @typed="typed('name')" />
 
-            <DescriptionField ref="lineInput" v-model="draft.description" :ids="ids" :words="WRITE" :count="count" :faults="problems.description" @typed="typed('description')" />
-          </div>
-
-          <!-- What a save changes, and what it does not: no version, whatever holds the base. -->
-          <InfoNote>{{ editing ? WRITE.editNote : WRITE.newNote }}</InfoNote>
-
-          <AlertLine v-if="alert !== null" ref="alertBox">{{ alert }}</AlertLine>
-
-          <!-- After a save refused because another saved meanwhile: the base as it is now, in a new tab, and the way to save
-               this description over it. Beside the alert, not in it: the alert is said once, these stay to be used. -->
-          <StaleRow v-if="stale" :href="pageHref" :busy="busy" :overwriting="overwriting" :words="WRITE" @overwrite="overwrite" />
-
-          <template #foot>
-            <SaveFoot :off="kept.waits.value" :busy="busy" :overwriting="overwriting" :whose="whose" :words="WRITE" @cancel="kept.cancel(cancel)">
-              <KeptFoot :form="kept" />
-            </SaveFoot>
-          </template>
-        </KeptFields>
-      </form>
-    </KeptPage>
-
-    <LibraryBack v-if="blocked" to="/knowledge" :text="WRITE.backToLibrary" />
-  </div>
+    <DescriptionField ref="lineInput" v-model="draft.description" :ids="ids" :words="WRITE" :count="count" :faults="problems.description" @typed="typed('description')" />
+  </WritingForm>
 </template>

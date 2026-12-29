@@ -1,6 +1,12 @@
 import { ref } from 'vue'
 import { ApiError, failureOf } from './api'
 
+/** The words of a writing form's foot. */
+export type SaveWords = { saving: string; save: string; cancel: string }
+
+/** The words of the row after a save refused because another saved meanwhile. */
+export type StaleWords = { readNow: string; newTab: string; saving: string; saveOver: string }
+
 /**
  * The state of a library form's save: the alert it says, whether a request is in flight or the save goes over another's, and
  * whether the stale refusal's two ways (read it again, save over it) stand.

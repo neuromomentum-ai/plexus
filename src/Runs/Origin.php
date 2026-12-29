@@ -7,6 +7,9 @@ use NeuroMomentum\Plexus\Models\Run;
 /** The run that starts another: its id, its own depth, and the first run of its chain. */
 final class Origin
 {
+    /** The columns of a run's row that say its origin. */
+    public const array COLUMNS = ['origin_run_id', 'origin_depth', 'chain_run_id'];
+
     public function __construct(public readonly int $run, public readonly int $depth, public readonly int $chain) {}
 
     /** Of a stored run: its id, its origin_depth (0 when absent), and its chain_run_id (its own id where null). */

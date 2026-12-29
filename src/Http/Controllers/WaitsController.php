@@ -103,7 +103,7 @@ class WaitsController
             return response()->json(['message' => self::NO_NAME], 409);
         }
 
-        return $this->written($resource, fn () => $plexus->answer($wait, $yes, $by, $note));
+        return $this->written($request, $resource, fn () => $plexus->answer($wait, $yes, $by, $note));
     }
 
     /**
@@ -147,8 +147,8 @@ class WaitsController
             return response()->json(['message' => self::NO_NAME_TO_STOP], 409);
         }
 
-        return $this->written($resource, function () use ($plexus, $run, $by, $note, $named) {
-            if ($named !== null && Wait::query()->useWritePdo()->where('run_id', $run->getKey())->where('id', '>', $named->getKey())->exists()) {
+        return $this->written($request, $resource, function () use ($plexus, $run, $by, $note, $named) {
+            if ($named !== null && Wait::madeAfter($run->getKey(), $named->getKey())) {
                 throw WaitAnswered::of(Wait::query()->useWritePdo()->find($named->getKey()) ?? $named);
             }
 
@@ -162,7 +162,7 @@ class WaitsController
      *
      * @param  \Closure(): Run  $write
      */
-    private function written(RunResource $resource, \Closure $write): JsonResponse
+    private function written(Request $request, RunResource $resource, \Closure $write): JsonResponse
     {
         try {
             $run = $write();
@@ -177,9 +177,7 @@ class WaitsController
             return response()->json(['message' => $refused->getMessage()], 409);
         }
 
-        $read = Run::query()->useWritePdo()->with(['flow', 'version', 'steps'])->findOrFail($run->getKey());
-
-        return response()->json(['run' => $resource->detail($read), 'can' => ['approve' => true]]);
+        return response()->json($resource->answered($run, $request));
     }
 
     private function missing(): JsonResponse

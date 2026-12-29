@@ -55,6 +55,9 @@ export const offClass = 'off:cursor-not-allowed off:border-line-strong off:bg-ba
 export const rowButtonClass = `h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4 ${buttonOnClass}`
 export const rowButtonOffClass = `h-7 flex-none rounded-md border border-solid border-line-strong px-2 text-[12px] font-medium leading-4 ${buttonOffClass}`
 
+/** A checkbox of 16 px in a line of a form or a list. */
+export const checkClass = 'm-0 size-4 flex-none cursor-pointer accent-ink'
+
 /** The border's colour: one of two classes, never both, so the order of the stylesheet decides nothing. */
 export const borderOf = (refused: boolean): string => (refused ? 'border-fail' : 'border-line-strong')
 

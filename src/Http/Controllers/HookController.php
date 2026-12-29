@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\RunNow;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Fences\Refusal;
@@ -122,7 +123,7 @@ class HookController
         } catch (\Throwable $thrown) {
             report($thrown);
 
-            return $this->answer(['message' => 'The run could not be asked for.'], 500);
+            return $this->answer(['message' => RunNow::NOT_ASKED], 500);
         }
     }
 

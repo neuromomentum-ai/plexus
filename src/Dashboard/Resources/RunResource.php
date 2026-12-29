@@ -4,9 +4,13 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
+use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
@@ -26,7 +30,10 @@ final class RunResource
     /** The characters of a text a list shows before it is cut. */
     public const CUT = 200;
 
-    public function __construct(private readonly WaitResource $waits) {}
+    /** The relations of a run that detail() needs loaded. */
+    public const array DETAIL_RELATIONS = ['flow', 'version', 'steps'];
+
+    public function __construct(private readonly WaitResource $waits, private readonly GoOnResource $goingOn) {}
 
     /**
      * The list's row. It needs the run's flow and version loaded, and of the run only the columns it shows and its
@@ -34,9 +41,10 @@ final class RunResource
      * own query, or from the steps when they are loaded. `$latest` is the run's latest wait, read by the caller.
      *
      * @param  array<int, array<string, mixed>>  $called  as WaitResource::runs() answers them of that wait
+     * @param  ?array{go_on: ?array<string, mixed>, went_on: bool}  $sentOn  as GoOnResource::of() says of the run
      * @return array<string, mixed>
      */
-    public function summary(Run $run, ?Wait $latest = null, array $called = []): array
+    public function summary(Run $run, ?Wait $latest = null, array $called = [], ?array $sentOn = null): array
     {
         $input = $run->input;
         $output = $run->output;
@@ -69,13 +77,15 @@ final class RunResource
                 'late_minutes' => WaitResource::minutesLate($run, $latest),
                 'run' => $called[$latest->awaited() ?? 0] ?? null,
             ] : null,
+            'go_on' => $sentOn['go_on'] ?? null,
+            'went_on' => $sentOn['went_on'] ?? false,
         ];
     }
 
     /**
      * Whether a run reads as expired: one already closed as expired, or one still `queued` that has waited the minutes
-     * or more, by the rule of `Run::expired()` and the server's clock. Said, never done: the row is left as it is. It
-     * reads only the status, the failure and the start, which the list already holds.
+     * or more, by the rule of `Run::waitedTooLong()`. Said, never done: the row is left as it is. It
+     * reads only the status, the failure and the two times of `Run::clockFrom()`, which the list already holds.
      */
     public static function readsExpired(Run $run): bool
     {
@@ -83,19 +93,39 @@ final class RunResource
             return $run->failure === RunFailure::EXPIRED;
         }
 
-        return $run->status === RunStatus::QUEUED
-            && $run->started_at !== null
-            && $run->started_at->lessThanOrEqualTo(now()->subMinutes(Config::expireMinutes()));
+        return $run->waitedTooLong();
+    }
+
+    /**
+     * What a write on a run answers: the run read again, as its page reads it, and the reader's `can`.
+     *
+     * @return array{run: array, can: array{approve: bool, goOn: bool}}
+     */
+    public function answered(Run $run, Request $request): array
+    {
+        $read = Run::query()->useWritePdo()->with(self::DETAIL_RELATIONS)->findOrFail($run->getKey());
+
+        return ['run' => $this->detail($read, $request), 'can' => $this->can($request)];
+    }
+
+    /**
+     * The reader's `can` of a run's page; `goOn` says whether the host has the table a run goes on from.
+     *
+     * @return array{approve: bool, goOn: bool}
+     */
+    public function can(Request $request): array
+    {
+        return ['approve' => Abilities::allows($request, 'approvePlexus'), 'goOn' => Halt::migrated()];
     }
 
     /**
      * The summary and what the page of one run shows. Its steps are one query, its waits one, the runs these
-     * called or wait for at most two and the evaluation link at most two; a database the waits' migration has not reached
-     * is not asked for waits.
+     * called or wait for at most two, the evaluation link at most two, and then its kept states, with a failed or queued
+     * run's verdict and a stopped run's wait and called run; an unmigrated database is asked for neither waits nor states.
      *
      * @return array<string, mixed>
      */
-    public function detail(Run $run): array
+    public function detail(Run $run, Request $request): array
     {
         $waits = Wait::migrated() ? $run->waits()->get(WaitResource::COLUMNS) : new EloquentCollection;
         $latest = $waits->last();
@@ -104,12 +134,15 @@ final class RunResource
         $called = $this->waits->runs($waits, array_values($calls));
         $output = $run->output;
         $allowed = self::turnsAllowed($run->version->graph);
-        $again = self::triedAgain($run->steps, $run->version->graph);
+        $sentOn = $this->goingOn->of($request, new Collection([$run]), page: true)[$run->getKey()];
+        $halts = $sentOn['halts'];
+        $again = self::triedAgain($run->steps, $run->version->graph, $halts->pluck('after_step')->all());
         $abandoned = self::abandoned($run);
         // Being played: running, and not for longer than a run is let run. An abandoned run says no time at work.
         $played = $run->status === RunStatus::RUNNING && ! $abandoned;
 
-        return $this->summary($run, $latest, $called) + [
+        // The page's offer says more than the list's.
+        return array_replace($this->summary($run, $latest, $called, $sentOn), ['go_on' => $this->goingOn->detail($run, $sentOn)]) + [
             'finished_at' => EvaluationResource::date($run->finished_at),
             'input' => $run->input,
             'output' => $output,
@@ -127,21 +160,27 @@ final class RunResource
             ],
             'evaluation' => $this->evaluation($run),
             'steps' => $run->steps->map(fn (Step $step) => $this->step($step, $allowed, $played, $called[$calls[$step->getKey()] ?? 0] ?? null)
-                + ['tried_again' => $again[$step->getKey()] ?? null])->all(),
+                + ['tried_again' => $again[$step->getKey()] ?? null, 'undone' => self::undone($step, $halts)])->all(),
             'queued_at' => EvaluationResource::date($run->queued_at),
             // Until when a waiting run may wait: the rule of `Run::inQueue()`, said as a time.
-            'expires_at' => $run->status === RunStatus::QUEUED && $run->started_at !== null
-                ? EvaluationResource::date($run->started_at->copy()->addMinutes(Config::expireMinutes()))
+            'expires_at' => $run->status === RunStatus::QUEUED
+                ? EvaluationResource::date($run->clockFrom()?->copy()->addMinutes(Config::expireMinutes()))
                 : null,
             // What closing it would store; a run already closed carries it in `error`.
-            'expired_error' => $run->status === RunStatus::QUEUED && self::readsExpired($run) ? Run::expiredSentence() : null,
+            'expired_error' => $run->status === RunStatus::QUEUED && self::readsExpired($run) ? Run::expiredSentence($run->queuedToGoOn()) : null,
             // How long a run being played has run so far, by the server's clock, so a page need not trust its own.
-            'running_ms' => $played ? self::since($run->started_at) : null,
+            'running_ms' => $played ? self::since($run->clockFrom()) : null,
             'abandoned' => $abandoned,
             'waits' => $waits->map(fn (Wait $wait) => $this->waits->row($wait, $run->version->graph, $run->steps, $called))->all(),
             'late' => WaitResource::lateness($run, $latest),
             // The run that called this one and waits for it.
             'awaited_by' => $awaiting === null ? null : (int) $awaiting->run_id,
+            'halts' => $halts->map(fn (Halt $halt) => [
+                'failure' => $halt->failure,
+                'halted_at' => EvaluationResource::date($halt->halted_at),
+                'went_on_at' => EvaluationResource::date($halt->went_on_at),
+                'after_step' => $halt->after_step,
+            ])->all(),
         ];
     }
 
@@ -282,19 +321,21 @@ final class RunResource
 
     /**
      * The try that followed each failed row of a step that was tried again, by the id of the failed row. Such a row
-     * was left by no port, and the next row is of the same node.
+     * was left by no port, and the next row is of the same node, with no going on between them.
      *
      * @param  EloquentCollection<int, Step>  $steps  in the order of the run
+     * @param  list<int>  $ends  the last step's number at each ending the run went on from
      * @return array<int, array{number: int, of: int}>
      */
-    private static function triedAgain(EloquentCollection $steps, mixed $graph): array
+    private static function triedAgain(EloquentCollection $steps, mixed $graph, array $ends): array
     {
         $configs = array_column(Graph::stored($graph), 'config', 'id');
         $again = [];
         $try = 1;
         $before = null;
         foreach ($steps as $step) {
-            if ($before !== null && $before->node_id === $step->node_id && $before->failure !== null && $before->port === null) {
+            if ($before !== null && $before->node_id === $step->node_id && $before->failure !== null && $before->port === null
+                && ! array_filter($ends, fn (int $end) => $before->sequence <= $end && $end < $step->sequence)) {
                 $try++;
                 $asked = FailureSettings::asked($configs[$step->node_id] ?? []);
                 if ($asked > 0) {
@@ -307,6 +348,16 @@ final class RunResource
         }
 
         return $again;
+    }
+
+    /**
+     * Whether a going on undid what the step did: it is the step gone on from, or came after it before that ending.
+     *
+     * @param  Collection<int, Halt>  $halts  those the run went on from
+     */
+    private static function undone(Step $step, Collection $halts): bool
+    {
+        return $halts->contains(fn (Halt $halt) => $halt->from_step !== null && $step->sequence >= $halt->from_step && $step->sequence <= $halt->after_step);
     }
 
     /**

@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use NeuroMomentum\Plexus\Evaluation\Overruling;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
-use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Runs\WaitKind;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\RememberedTables;
@@ -55,10 +54,11 @@ class Wait extends Model
      */
     public static function waitingFor(Run $called): ?self
     {
-        if ($called->triggered_by !== StartedBy::SUBFLOW || $called->origin_run_id === null) {
+        $caller = $called->calledBy();
+        if ($caller === null) {
             return null;
         }
-        $wait = self::query()->useWritePdo()->where('run_id', $called->origin_run_id)->where('kind', WaitKind::RUN)->whereNull('answer')
+        $wait = self::query()->useWritePdo()->where('run_id', $caller)->where('kind', WaitKind::RUN)->whereNull('answer')
             ->first(['id', 'run_id', 'flow_id', 'kind', 'shown']);
 
         return $wait?->awaited() === $called->getKey() ? $wait : null;
@@ -147,6 +147,12 @@ class Wait extends Model
 
     /** The key in the container of what migrated() answers for the request or the queued job. */
     public const MIGRATED = 'plexus.waits-migrated';
+
+    /** Whether the run has a wait made after the wait $wait, read from the writer. */
+    public static function madeAfter(int $run, int $wait): bool
+    {
+        return self::query()->useWritePdo()->where('run_id', $run)->where('id', '>', $wait)->exists();
+    }
 
     /**
      * Whether the waits' migration has run: the table plexus_waits is there. The answer, yes or no, is held for the

@@ -7,11 +7,13 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\PageStamp;
 use NeuroMomentum\Plexus\Dashboard\Resources\KnowledgeResource;
 use NeuroMomentum\Plexus\Exceptions\KnowledgeRefused;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\KnowledgeDocument;
+use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 
 /**
@@ -25,8 +27,6 @@ class KnowledgeController
     private const DEPTH = 64;
 
     private const HALF = 'The body is not valid JSON: a text in it holds half of a character.';
-
-    private const STAMP = 'stamp must be the stamp the page read';
 
     /**
      * What a stamp that is no stamp of a page is handed to the engine as: no row has it, so the engine says `stale` at the
@@ -88,11 +88,8 @@ class KnowledgeController
      */
     public function store(Request $request): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-        if (($half = $this->undecodable($request)) !== null) {
-            return $half;
+        if (($refused = $this->refusedWrite($request)) !== null) {
+            return $refused;
         }
 
         $body = $this->body($request);
@@ -110,26 +107,11 @@ class KnowledgeController
     /** Saves a description over the base's, from the stamp the page read; one left out is none. */
     public function update(Request $request, string $name): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-        if (! $this->named($name)) {
-            return $this->missing();
-        }
-        if (($half = $this->undecodable($request)) !== null) {
-            return $half;
-        }
-
-        $body = $this->body($request);
-        [$stamp, $shaped] = $this->stampOf($body);
-
-        try {
+        return $this->fromStamp($request, $name, $this->named($name), function (array $body, ?int $stamp) use ($request, $name) {
             (new KnowledgeLibrary)->describe($name, $this->described($body), $stamp, Actor::of($request), $this->idOf($body));
-        } catch (KnowledgeRefused $refusal) {
-            return $this->refused($refusal, $shaped);
-        }
 
-        return $this->written($name);
+            return [];
+        });
     }
 
     /**
@@ -139,28 +121,11 @@ class KnowledgeController
      */
     public function destroy(Request $request, string $name): JsonResponse
     {
-        if ($request->getContent() !== '' && ! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-        if (! $this->named($name)) {
-            return $this->missing();
-        }
-        if (($notObject = $this->deleteBodyRefused($request)) !== null) {
-            return $notObject;
-        }
-
-        $body = $this->body($request);
-        [$stamp, $shaped] = $this->deleteStampOf($body);
-        $id = $this->idOf($body);
-        $actor = Actor::of($request);
-
-        try {
-            SettingsAuthor::as('dashboard', $actor, fn () => (new KnowledgeLibrary)->deleteBase($name, $stamp, $id));
-        } catch (KnowledgeRefused $refusal) {
-            return $this->refused($refusal, $shaped);
-        }
-
-        return response()->json(['deleted' => true]);
+        return $this->deleting(
+            $request,
+            $this->named($name),
+            fn (array $body, int|false|null $stamp) => (new KnowledgeLibrary)->deleteBase($name, $stamp, $this->idOf($body)),
+        ) ?? response()->json(['deleted' => true]);
     }
 
     /**
@@ -170,14 +135,8 @@ class KnowledgeController
      */
     public function addDocuments(Request $request, string $name): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-        if (! $this->named($name)) {
-            return $this->missing();
-        }
-        if (($half = $this->undecodable($request)) !== null) {
-            return $half;
+        if (($refused = $this->refusedWrite($request, $this->named($name))) !== null) {
+            return $refused;
         }
 
         $documents = $this->body($request)['documents'] ?? null;
@@ -200,27 +159,14 @@ class KnowledgeController
      */
     public function order(Request $request, string $name): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-        if (! $this->named($name)) {
-            return $this->missing();
-        }
-        if (($half = $this->undecodable($request)) !== null) {
-            return $half;
-        }
+        return $this->fromStamp($request, $name, $this->named($name), function (array $body, ?int $stamp) use ($request, $name) {
+            $order = $body['order'] ?? null;
+            $order = is_array($order) && array_is_list($order) ? $order : [null];
 
-        $body = $this->body($request);
-        [$stamp, $shaped] = $this->stampOf($body);
-        $order = $body['order'] ?? null;
+            (new KnowledgeLibrary)->order($name, $order, $stamp, Actor::of($request), $this->idOf($body));
 
-        try {
-            (new KnowledgeLibrary)->order($name, is_array($order) && array_is_list($order) ? $order : [null], $stamp, Actor::of($request), $this->idOf($body));
-        } catch (KnowledgeRefused $refusal) {
-            return $this->refused($refusal, $shaped);
-        }
-
-        return $this->written($name);
+            return [];
+        });
     }
 
     /**
@@ -230,20 +176,9 @@ class KnowledgeController
      */
     public function saveDocument(Request $request, string $name, string $id): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-        if (! $this->named($name) || ! AddressId::strict($id)) {
-            return $this->missing();
-        }
-        if (($half = $this->undecodable($request)) !== null) {
-            return $half;
-        }
+        $addressed = $this->named($name) && AddressId::strict($id);
 
-        $body = $this->body($request);
-        [$stamp, $shaped] = $this->stampOf($body);
-
-        try {
+        return $this->fromStamp($request, $name, $addressed, function (array $body, ?int $stamp) use ($request, $name, $id) {
             $saved = (new KnowledgeLibrary)->saveDocument(
                 (int) $id,
                 is_string($body['name'] ?? null) ? $body['name'] : '',
@@ -252,11 +187,9 @@ class KnowledgeController
                 Actor::of($request),
                 $name,
             );
-        } catch (KnowledgeRefused $refusal) {
-            return $this->refused($refusal, $shaped);
-        }
 
-        return $this->written($name, ['document' => $this->entry($saved)]);
+            return ['document' => $this->entry($saved)];
+        });
     }
 
     /**
@@ -265,26 +198,11 @@ class KnowledgeController
      */
     public function deleteDocument(Request $request, string $name, string $id): JsonResponse
     {
-        if ($request->getContent() !== '' && ! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-        if (! $this->named($name) || ! AddressId::strict($id)) {
-            return $this->missing();
-        }
-        if (($notObject = $this->deleteBodyRefused($request)) !== null) {
-            return $notObject;
-        }
-
-        [$stamp, $shaped] = $this->deleteStampOf($this->body($request));
-        $actor = Actor::of($request);
-
-        try {
-            SettingsAuthor::as('dashboard', $actor, fn () => (new KnowledgeLibrary)->deleteDocument((int) $id, $actor, $name, $stamp));
-        } catch (KnowledgeRefused $refusal) {
-            return $this->refused($refusal, $shaped);
-        }
-
-        return $this->written($name, ['deleted' => true]);
+        return $this->deleting(
+            $request,
+            $this->named($name) && AddressId::strict($id),
+            fn (array $body, int|false|null $stamp, ?string $actor) => (new KnowledgeLibrary)->deleteDocument((int) $id, $actor, $name, $stamp),
+        ) ?? $this->written($name, ['deleted' => true]);
     }
 
     /**
@@ -294,14 +212,8 @@ class KnowledgeController
      */
     public function rename(Request $request, string $id): JsonResponse
     {
-        if (! $request->isJson()) {
-            return JsonBody::notJson();
-        }
-        if (! AddressId::strict($id)) {
-            return $this->missing();
-        }
-        if (($half = $this->undecodable($request)) !== null) {
-            return $half;
+        if (($refused = $this->refusedWrite($request, AddressId::strict($id))) !== null) {
+            return $refused;
         }
 
         $body = $this->body($request);
@@ -309,10 +221,9 @@ class KnowledgeController
         [$stamp, $shaped] = $this->stampOf($body);
         $actor = Actor::of($request);
 
-        try {
-            SettingsAuthor::as('dashboard', $actor, fn () => (new KnowledgeLibrary)->renameBase((int) $id, $name, $stamp, $actor));
-        } catch (KnowledgeRefused $refusal) {
-            return $this->refused($refusal, $shaped);
+        $rename = fn () => (new KnowledgeLibrary)->renameBase((int) $id, $name, $stamp, $actor);
+        if (($refused = $this->recorded($actor, $shaped, $rename)) !== null) {
+            return $refused;
         }
 
         return $this->written($name);
@@ -325,26 +236,80 @@ class KnowledgeController
      */
     public function destroyById(Request $request, string $id): JsonResponse
     {
+        return $this->deleting(
+            $request,
+            AddressId::strict($id),
+            fn (array $body, int|false|null $stamp) => (new KnowledgeLibrary)->deleteBaseById((int) $id, $stamp),
+        ) ?? response()->json(['deleted' => true]);
+    }
+
+    /** What a write with a body is refused with before it is read; `$addressed` is whether the address can name a row. */
+    private function refusedWrite(Request $request, bool $addressed = true): ?JsonResponse
+    {
+        if (! $request->isJson()) {
+            return JsonBody::notJson();
+        }
+
+        return $addressed ? $this->undecodable($request) : $this->missing();
+    }
+
+    /**
+     * A write from the stamp the page read; `$write` makes the library's call and answers what the write adds.
+     *
+     * @param  \Closure(array<string, mixed>, ?int): array<string, mixed>  $write
+     */
+    private function fromStamp(Request $request, string $name, bool $addressed, \Closure $write): JsonResponse
+    {
+        if (($refused = $this->refusedWrite($request, $addressed)) !== null) {
+            return $refused;
+        }
+
+        $body = $this->body($request);
+        [$stamp, $shaped] = $this->stampOf($body);
+
+        try {
+            $more = $write($body, $stamp);
+        } catch (KnowledgeRefused $refusal) {
+            return $this->refused($refusal, $shaped);
+        }
+
+        return $this->written($name, $more);
+    }
+
+    /**
+     * A delete recorded under the actor, which needs no body; null when the library did it.
+     *
+     * @param  \Closure(array<string, mixed>, int|false|null, ?string): mixed  $delete
+     */
+    private function deleting(Request $request, bool $addressed, \Closure $delete): ?JsonResponse
+    {
         if ($request->getContent() !== '' && ! $request->isJson()) {
             return JsonBody::notJson();
         }
-        if (! AddressId::strict($id)) {
+        if (! $addressed) {
             return $this->missing();
         }
         if (($notObject = $this->deleteBodyRefused($request)) !== null) {
             return $notObject;
         }
 
-        [$stamp, $shaped] = $this->deleteStampOf($this->body($request));
+        $body = $this->body($request);
+        [$stamp, $shaped] = $this->deleteStampOf($body);
         $actor = Actor::of($request);
 
+        return $this->recorded($actor, $shaped, fn () => $delete($body, $stamp, $actor));
+    }
+
+    /** Runs a write that is recorded under the actor; null when the library did it. */
+    private function recorded(?string $actor, bool $stamped, \Closure $write): ?JsonResponse
+    {
         try {
-            SettingsAuthor::as('dashboard', $actor, fn () => (new KnowledgeLibrary)->deleteBaseById((int) $id, $stamp));
+            SettingsAuthor::as('dashboard', $actor, $write);
         } catch (KnowledgeRefused $refusal) {
-            return $this->refused($refusal, $shaped);
+            return $this->refused($refusal, $stamped);
         }
 
-        return response()->json(['deleted' => true]);
+        return null;
     }
 
     /** @return array{edit: bool} whether the reader may write the library: the page draws its controls by it */
@@ -374,7 +339,7 @@ class KnowledgeController
     {
         $body = json_decode($request->getContent(), true, self::DEPTH);
 
-        return is_array($body) && ! array_is_list($body) ? $body : [];
+        return Json::isObject($body) ? $body : [];
     }
 
     /**
@@ -480,7 +445,7 @@ class KnowledgeController
     private function refused(KnowledgeRefused $refusal, bool $stamped = true): JsonResponse
     {
         if (! $stamped && in_array($refusal->reason, ['unsound', 'stale'], true)) {
-            return $this->unsound([...$refusal->problems, 'stamp' => [self::STAMP]], 'The knowledge has problems.');
+            return $this->unsound([...$refusal->problems, 'stamp' => [PageStamp::REFUSED]], 'The knowledge has problems.');
         }
 
         return match ($refusal->reason) {

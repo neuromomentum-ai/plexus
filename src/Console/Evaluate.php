@@ -11,7 +11,6 @@ use NeuroMomentum\Plexus\Exceptions\ComponentsChanged;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Exceptions\NotReplayable;
 use NeuroMomentum\Plexus\Exceptions\TurnsDoNotFit;
-use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Models\Evaluation;
@@ -23,6 +22,7 @@ use NeuroMomentum\Plexus\Registry;
 
 class Evaluate extends Command
 {
+    use FindsFlow;
     use PrintsGate;
     use PrintsUnreadableCases;
 
@@ -32,11 +32,7 @@ class Evaluate extends Command
 
     public function handle(Plexus $plexus, Evaluator $evaluator, Registry $registry): int
     {
-        try {
-            $flow = $plexus->flow($this->argument('flow'));
-        } catch (UnknownFlow $error) {
-            $this->error($error->getMessage());
-
+        if (($flow = $this->flow($plexus)) === null) {
             return self::FAILURE;
         }
 

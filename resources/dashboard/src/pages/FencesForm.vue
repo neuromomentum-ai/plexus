@@ -9,7 +9,7 @@ import KeptFields from '../components/KeptFields.vue'
 import KeptFoot from '../components/KeptFoot.vue'
 import KeptPage from '../components/KeptPage.vue'
 import RefusedSummary from '../components/RefusedSummary.vue'
-import { borderOf, offClass } from '../components/fields/style'
+import { borderOf, checkClass, offClass } from '../components/fields/style'
 import { useKeptForm } from '../drafts/form'
 import { afterReadAgain, FENCES_SHAPE, FENCE_WORDS, fencesOutcome, newLimit, REASONS, toForm, toSettings, type FencesForm, type FencesOutcome, type LimitForm } from '../fences/form'
 import { announceFencesSaved, FENCES, fieldSentence, problemPlace, refusalLine, summarySentence } from '../fences/page'
@@ -211,7 +211,6 @@ async function submit(): Promise<void> {
  */
 const readAgain = (): Promise<void> => kept.readAgain(() => readAgainAfterStale(data, reload, outcome, afterReadAgain))
 
-const checkClass = 'm-0 size-4 flex-none cursor-pointer accent-ink'
 const gridClass = 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] items-start gap-x-3 gap-y-2.5'
 </script>
 

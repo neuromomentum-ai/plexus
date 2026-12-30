@@ -12,10 +12,6 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 This stage covers what happens when a step or a run fails, and adds two nodes that shape the work between steps.
 
-### v0.6.4: A transform node
-
-- **Transform node.** It reshapes a step's output for the next step without a model call.
-
 ### v0.6.5: A loop over a list
 
 - **Loop over a list.** "Do this for each item", with an upper bound, so that a loop cannot spend without end. Today a graph goes back only where a judge or an approval sends the work to be done again.

@@ -1,7 +1,8 @@
 import type { GraphEdge, GraphNode } from '../types'
-import { BUILT_IN_TYPES, TRANSFORM } from './builtIn'
+import { BUILT_IN_TYPES, FOR_EACH, TRANSFORM } from './builtIn'
 import { compare, NOT_SET, sentence, strings } from '../plain'
 import { wordsOf } from '../lineParts'
+import { pathWords } from '../values/path'
 import { shapedNames } from '../values/shaped'
 import { callLine } from './calls'
 
@@ -10,6 +11,9 @@ export { NOT_SET }
 
 /** The port a failed step is left by, and the value of `on_failure` that says so. */
 export const FAILURE_PORT = 'error'
+
+/** The port a loop leads each item to its steps by. */
+export const EACH_PORT = 'each'
 
 /** Top-left corners, as Vue Flow and the API hold them. */
 export type Positions = Record<string, { x: number; y: number }>
@@ -104,6 +108,13 @@ function valuesLine(node: Pick<GraphNode, 'type' | 'config'>): string | null {
   return node.type === TRANSFORM ? sentence(shapedNames(node.config.values).join(', ')) : null
 }
 
+/** The list a loop repeats its steps for, in words; null for another type, or where none is chosen. */
+function loopLine(node: Pick<GraphNode, 'type' | 'config'>): string | null {
+  const list = node.type === FOR_EACH ? sentence(node.config.list) : null
+
+  return list === null ? null : pathWords(list)
+}
+
 /** What the line under a card's header says, if it has one. A node that calls a flow always has one. */
 export function cardLine(node: Pick<GraphNode, 'type' | 'known' | 'calls_model' | 'config' | 'call'>): string | null {
   if (!node.known) {
@@ -116,7 +127,7 @@ export function cardLine(node: Pick<GraphNode, 'type' | 'known' | 'calls_model' 
     return wordsOf(called.parts)
   }
 
-  return modelOf(node) ?? valuesLine(node) ?? triggerLine(node.type, node.config)
+  return modelOf(node) ?? valuesLine(node) ?? loopLine(node) ?? triggerLine(node.type, node.config)
 }
 
 export function cardSize(node: Pick<GraphNode, 'type' | 'known' | 'ports' | 'calls_model' | 'config' | 'call'>): { width: number; height: number } {

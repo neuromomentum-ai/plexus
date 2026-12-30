@@ -145,6 +145,16 @@ describe('CheckOptions: left_by', () => {
     expect(written()).toEqual([])
   })
 
+  // Fails without: the port `error` offered of a step that its loop skips, as the route offers it.
+  it('offers the port error of a step whose loop skips a failed item', async () => {
+    const loop = portedNode('each_item', 'foreach', ['each', 'done'], { item_fails: 'skip' })
+    const graph = { nodes: [loop, { ...portedNode('summarize', 'agent'), loop: 'each_item' }], edges: [] } as Graph
+    const { root } = await drawn({ use: 'left_by', node: 'summarize', port: 'error' }, LEFT_BY, { graph })
+    const port = control(root, 'Port') as HTMLSelectElement
+
+    expect([port.value, choicesOf(port)]).toEqual(['error', ['Choose a port', 'out', 'error']])
+  })
+
   // Fails without: a stored node of an older version dropped, or offered as one of the newest.
   it('keeps a stored node the version lacks and says so', async () => {
     const { root, written } = await drawn({ use: 'left_by', node: 'old', port: 'x' }, LEFT_BY)

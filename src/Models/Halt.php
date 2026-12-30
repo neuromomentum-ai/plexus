@@ -121,6 +121,23 @@ class Halt extends Model
     }
 
     /**
+     * The run's kept states whose going on counts, as goneOn() answers them; none where their table is not there.
+     *
+     * @return Collection<int, Halt>
+     */
+    public static function takenOn(Run $run): Collection
+    {
+        $run->loadMissing(self::standingRelations());
+        if (! self::migrated()) {
+            return new Collection;
+        }
+        /** @var Collection<int, Halt> $kept */
+        $kept = $run->halts->toBase();
+
+        return self::goneOn($run, $kept);
+    }
+
+    /**
      * The run's steps by sequence whose doing stands: without the step each going on went on from and those after it
      * up to that ending.
      *
@@ -128,15 +145,9 @@ class Halt extends Model
      */
     public static function standing(Run $run): Collection
     {
-        $run->loadMissing(self::standingRelations());
+        $goneOn = self::takenOn($run);
         /** @var Collection<int, Step> $steps */
         $steps = $run->steps->toBase();
-        if (! self::migrated()) {
-            return $steps;
-        }
-        /** @var Collection<int, Halt> $kept */
-        $kept = $run->halts->toBase();
-        $goneOn = self::goneOn($run, $kept);
 
         return $steps->reject(fn (Step $step) => self::undid($goneOn, $step))->values();
     }

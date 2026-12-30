@@ -12,6 +12,9 @@ final class FailureSettings
     /** The port a failed step is left by, and the value of `on_failure` that says so. */
     public const string PORT = 'error';
 
+    /** The label of the choice, in a form, by which a failure ends the run. */
+    public const string ENDS_THE_RUN = 'End the run as failed';
+
     /** The numbers of further tries that `try_again` may hold. */
     private const array TRIES = [1, 2, 3];
 
@@ -73,7 +76,7 @@ final class FailureSettings
         }
 
         if (self::canFail($type)) {
-            $fields[] = ['key' => self::ON_FAILURE, 'label' => 'Then', 'kind' => 'choice', 'help' => 'The next step is given what failed: failure and error.', 'options' => ['end' => 'End the run as failed', self::PORT => 'Leave by the port error'], 'default' => 'end'];
+            $fields[] = ['key' => self::ON_FAILURE, 'label' => 'Then', 'kind' => 'choice', 'help' => 'The next step is given what failed: failure and error.', 'options' => ['end' => self::ENDS_THE_RUN, self::PORT => 'Leave by the port error'], 'default' => 'end'];
         }
 
         return $fields;

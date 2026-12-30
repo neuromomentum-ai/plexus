@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Runs\CannotGoOn;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\EndedRuns;
+use NeuroMomentum\Plexus\Tests\Support\LoopingFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -28,6 +29,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 class CanGoOnTest extends TestCase
 {
     use EndedRuns;
+    use LoopingFlow;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -100,6 +102,42 @@ class CanGoOnTest extends TestCase
 
         config(['plexus.max_steps' => 60]);
         $this->assertNull($this->verdict($limited)['why']);
+    }
+
+    // Fails without: the steps of a loop left out of the count, or the states of a page's runs held in memory together
+    public function test_runs_that_failed_after_a_long_loop_can_go_on(): void
+    {
+        $version = $this->looping(
+            array_fill_keys(self::fillers(4), null),
+            after: ['tidy' => null, 'check' => null, 'send' => self::fails()],
+        );
+        $runs = collect([$this->over(11, $version), $this->over(11, $version)]);
+        $this->assertSame([60, 60], $runs->map(fn (Run $run) => $run->steps()->count())->all());
+
+        $statements = [];
+        DB::listen(function (QueryExecuted $query) use (&$statements) {
+            $statements[] = $query->sql;
+        });
+        $verdicts = $this->app->make(HaltedRuns::class)->verdicts($runs);
+
+        $this->assertSame([null, null], array_column($verdicts, 'why'));
+        $this->assertCount(2, array_filter($statements, fn (string $sql) => str_contains($sql, 'context')));
+    }
+
+    // Fails without: the steps around a loop counted
+    public function test_a_run_with_a_loop_that_reached_the_limit_cannot_go_on(): void
+    {
+        $run = $this->over(11, $this->looping(['write' => null], after: array_fill_keys(self::fillers(49), null)));
+
+        $this->assertSame('This run reached the limit of 50 steps. Raise the limit in Settings and it can go on.', $this->sentence($run));
+    }
+
+    // Fails without: a step of a loop that goes on when the count is at the limit
+    public function test_a_run_that_failed_in_a_loop_begun_at_the_limit_can_go_on(): void
+    {
+        config(['plexus.max_steps' => 2]);
+
+        $this->assertNull($this->verdict($this->over(3, $this->looping(['write' => self::fails()])))['why']);
     }
 
     // Fails without: the look at the caller's kept state

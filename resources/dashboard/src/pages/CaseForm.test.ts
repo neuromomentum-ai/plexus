@@ -415,14 +415,16 @@ describe('a new case keeps its edits', () => {
   })
 })
 
-const RUN = (id: number) => ({
+/** What the run of the address did: `fetch` left by its port `error`. */
+const FAILED = { node_id: 'fetch', port: 'error', failure: 'node' }
+const RUN = (id: number, steps: object[]) => ({
   run: { id, started_at: '2026-12-13T12:31:00Z', version: 7, status: 'done' },
   turns: [{ order: `Asked in ${id}` }],
   earlier: [],
   answer: { text: 'Three items.' },
   approvals: {},
   subflows: {},
-  steps: [],
+  steps,
 })
 const UNMARKED = 'Say whether the answer of run 812 is a good or a bad example.'
 
@@ -436,6 +438,7 @@ describe('a new case filled from a run', () => {
   }
   const turn = (root: ParentNode): string | undefined => [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].find((box) => box.value.startsWith('Asked'))?.value
   let pruned = false
+  let steps: object[] = []
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -443,6 +446,7 @@ describe('a new case filled from a run', () => {
     configuredAt('/plexus', 'anna')
     cases = answer()
     pruned = false
+    steps = []
     route.query = { run: '812' }
     const others = get.getMockImplementation()!
     get.mockImplementation(async (path: string) => {
@@ -456,7 +460,7 @@ describe('a new case filled from a run', () => {
         throw new ApiError(404)
       }
 
-      return RUN(Number(run[1]))
+      return RUN(Number(run[1]), steps)
     })
     post.mockResolvedValue({ saved: true, stamp: 'c' })
   })
@@ -551,6 +555,45 @@ describe('a new case filled from a run', () => {
     await pressed(discarded, 'Discard')
 
     expect([idBox(discarded)!.value, turn(discarded)]).toEqual(['', 'Asked in 812'])
+  })
+
+  // Fails without: a draft kept by 0.6.3 or 0.6.4 opened as it was left, with its sentence, or called an edit once nothing in it differs.
+  it('goes on with a draft in the form of the versions before, and drops it once it holds no edit', async () => {
+    steps = [FAILED]
+    await typeIn(idBox(await open())!, 'mine')
+    await vi.advanceTimersByTimeAsync(2000)
+    const entry = read('case', 'f/new')!
+    const { form, unsent } = entry.held as { form: { from: { answer: unknown } }; unsent: unknown }
+    const from = {
+      run: { id: 812, started_at: '2026-12-13T12:31:00Z', version: 7 },
+      before: 0, handled: ['fetch'], none: null, answer: form.from.answer, side: null, approvals: false, subflows: false,
+    }
+    write({ ...entry, shape: 2, held: { form: { ...form, from }, unsent } })
+
+    const root = await open()
+    await pressed(root, 'Continue')
+
+    expect([idBox(root)!.value, turn(root)]).toEqual(['mine', 'Asked in 812'])
+    expect(note(root)).toContain('In this run the step fetch failed and the run went on by its port error.')
+
+    await typeIn(idBox(root)!, '')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(read('case', 'f/new')).toBeNull()
+  })
+
+  // Fails without: the sentence of a skipped step kept with the draft, beside that of a port `error`, each once.
+  it('goes on with a draft of a run that skipped a step with both its sentences', async () => {
+    steps = [FAILED, { ...FAILED, node_id: 'sum', item: { loop: 'each_item', number: 7, of: 12 }, skipped: true }]
+    await typeIn(idBox(await open())!, 'mine')
+    await vi.advanceTimersByTimeAsync(2000)
+
+    const root = await open()
+    await pressed(root, 'Continue')
+
+    expect([...root.querySelectorAll('form [role="note"] p > span.block')].map(words)).toEqual([
+      'In this run the step fetch failed and the run went on by its port error.',
+      'In this run the step sum failed at item 7 of 12 and the loop each_item skipped it.',
+    ])
   })
 
   // Fails without: the run's data is lost on a flow whose set is not made yet.

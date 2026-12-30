@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bracketedCode, failedNodes, failureReason, failureWords, reasonWords, shortReason } from './failures'
+import { bracketedCode, failedNodes, failureReason, failureWords, reasonWords, shortReason, wentOnFrom } from './failures'
 
 describe('failureWords', () => {
   it.each([
@@ -99,6 +99,14 @@ describe('failedNodes', () => {
     expect([...failedNodes('failed', steps)]).toEqual(['summarize', 'notify'])
     expect([...failedNodes('running', steps)]).toEqual(['summarize'])
     expect([...failedNodes('failed', [steps[2]!, step('give_up', '', null)])]).toEqual(['summarize'])
+  })
+
+  // Fails without: a step its loop skipped kept on the map, though the sentence of the port `error` is not said of it.
+  it('marks a step that its loop skipped, which went on by no port', () => {
+    const steps = [{ ...step('summarize', 'error', 'provider'), skipped: true as const }, step('fetch', 'error', 'provider')]
+
+    expect([...failedNodes('done', steps)]).toEqual(['fetch', 'summarize'])
+    expect(wentOnFrom('done', steps)).toEqual(['fetch'])
   })
 
   // Fails without: the step of a stopped run left unmarked, the steps gone on from before it still marked.

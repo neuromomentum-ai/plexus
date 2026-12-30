@@ -16,6 +16,7 @@ const DRAWS: Partial<Record<Field['kind'], (value: unknown) => boolean>> = {
   arguments: named,
   values: named,
   shaped: (value) => shapedRows(value) !== null,
+  value: (value) => value === undefined || typeof value === 'string',
   given: (value) => groupFrom(value) !== null,
 }
 
@@ -33,8 +34,9 @@ const SAYS_HELP: ReadonlySet<Field['kind']> = new Set([
   'classes',
   'returns',
   'given',
+  'value',
 ] as const)
 
-/** Whether a field says its help itself, under its label, so the form draws none under it; a text with values does. */
+/** Whether a field says its help itself, so the form draws none under it; a text with values does. */
 export const saysOwnHelp = (field: Field): boolean =>
   SAYS_HELP.has(field.kind) || (field.kind === 'long_text' && field.template === true)

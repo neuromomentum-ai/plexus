@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import type { GraphNode } from '../types'
+import type { Field, GraphNode } from '../types'
 import type { Graph } from './edit'
 import { connected, disconnected, idProblem, isId, layoutToSave, nextId, renamed, sameGraph, withConfig, withNode, withNodes, withPortsMoved, withoutConnections, withoutNode, withoutNodes } from './shapeEdit'
 import { edge, judgeForm, noForm, routeToForm } from './testing'
+import { NEWS } from '../values/testing'
+
+const LOOP_FORM: Field[] = [
+  { key: 'list', label: 'The list', kind: 'value', only: 'list' },
+  { key: 'gives', label: 'Each item gives', kind: 'value', from: 'loop' },
+]
 
 function node(id: string, type = 'agent', config: Record<string, unknown> = {}): GraphNode {
   return { id, type, known: true, trigger: false, calls_model: true, ports: ['out'], config }
@@ -147,6 +153,24 @@ describe('renamed', () => {
     const given = graph()
 
     expect(renamed(given, 'zzz', 'x', noForm).graph).toBe(given)
+  })
+
+  // Fails without: a step of a loop kept to the loop's old id until the next check answers.
+  it('moves the loop its steps stand in', () => {
+    const next = renamed(NEWS, 'each_item', 'each_story', noForm).graph
+
+    expect(next.nodes.filter((one) => one.loop === 'each_story').map((one) => one.id)).toEqual(['summarize', 'translate'])
+  })
+
+  // Fails without: the bare paths of a loop's own settings moved by the kinds its form names.
+  it("moves the paths of a loop's list and of what each item gives", () => {
+    const form = (type: string): Field[] => (type === 'foreach' ? LOOP_FORM : [])
+    const config = { list: 'nodes.pick_news.structured.stories', gives: 'nodes.translate.text' }
+    const given: Graph = { ...NEWS, nodes: NEWS.nodes.map((one) => (one.id === 'each_item' ? { ...one, config } : one)) }
+    const configOf = (moved: Graph): unknown => moved.nodes.find((one) => one.id === 'each_item')!.config
+
+    expect(configOf(renamed(given, 'pick_news', 'pick', form).graph)).toEqual({ ...config, list: 'nodes.pick.structured.stories' })
+    expect(configOf(renamed(given, 'translate', 'in_english', form).graph)).toEqual({ ...config, gives: 'nodes.in_english.text' })
   })
 
   it('does not look at the new id: the check is idProblem', () => {

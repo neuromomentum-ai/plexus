@@ -1,5 +1,7 @@
 import type { Graph } from '../graph/edit'
+import { FAILURE_PORT } from '../graph/shape'
 import { compare, isObject } from '../plain'
+import type { GraphNode } from '../types'
 import { givenOf, rowsOf as rowsGiven, type Source } from '../values/offered'
 
 export function nodesOf(graph: Graph | null): { outputs: string[]; others: string[] } {
@@ -13,8 +15,20 @@ export function nodesOf(graph: Graph | null): { outputs: string[]; others: strin
 export const lacksNode = (nodes: { outputs: string[]; others: string[] } | string[], node: string): boolean =>
   node !== '' && !(Array.isArray(nodes) ? nodes : [...nodes.outputs, ...nodes.others]).includes(node)
 
+/** Whether the node is a step of a loop that skips a failed item: a step that failed there left by the port `error`. */
+function maySkip(graph: Graph, { loop }: GraphNode): boolean {
+  return loop !== undefined && graph.nodes.some(({ id, config }) => id === loop && config.item_fails === 'skip')
+}
+
+/** The ports a run may have left the node by; none of a node that ends a run. */
 export function portsOf(graph: Graph | null, node: string): string[] {
-  return graph?.nodes.find((candidate) => candidate.id === node)?.ports ?? []
+  const found = graph?.nodes.find((candidate) => candidate.id === node)
+
+  if (graph === null || found === undefined || found.ports.length === 0) {
+    return []
+  }
+
+  return maySkip(graph, found) ? [...new Set([...found.ports, FAILURE_PORT])] : found.ports
 }
 
 /** The names the output node `ended` names in its data; with none, or one that is no output, those of every output node. */

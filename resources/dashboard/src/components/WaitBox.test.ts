@@ -200,6 +200,15 @@ describe('WaitBox: what it draws', () => {
     expect([...root.querySelectorAll('h2 path')].map((one) => one.getAttribute('d'))).toEqual([path])
   })
 
+  // Fails without: the item of a loop the run waits in, whatever it waits for and once it is answered.
+  it.each<[string, RunWait, string]>([
+    ['a person', wait(), 'Publish this?'],
+    ['a run', forRun(), 'Run 5411'],
+    ['nothing more', wait(ANSWERED), 'The run goes on within a minute.'],
+  ])('names the item of a run that waits for %s', (_, waits, next) => {
+    inOrder(draw({ wait: { ...waits, item: { loop: 'each_item', number: 3, of: 12 } } }).root, ['At item 3 of 12 of the loop each_item.', next])
+  })
+
   // Fails without: the late line in place of a promise that the run goes on within a minute.
   it('draws the late line of an answered run in place of the words that it goes on', () => {
     const { root } = draw({ wait: wait(ANSWERED), late: LATE })

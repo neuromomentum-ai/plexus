@@ -6,6 +6,31 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A step `For each` repeats steps for each item of a list.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. There is no migration.
+
+### Before you update
+
+- `foreach` is now one of Plexus's step types, as [Updating to 0.6.0](docs/reference/installation.md#updating-to-060) said it would be. A node type of your own registered as `foreach` goes on running in its place, and the dashboard shows it with the words and the mark of Plexus's step. Where it has a port `each`, the rules of a loop are asked of it at each run too, so a stored version that breaks one, such as a version whose steps after `each` do not come back to it, no longer runs, and a run of it that waits fails when it goes on. A setting that its `form()` does not describe can no longer be edited in the dashboard, only removed. So register the type under another name while the version you have now is still installed, by [the steps for a taken name](docs/reference/installation.md#the-versions-that-are-still-in-use).
+- "Go on" and `Plexus::goOn()` now take a run in which a step failed, the run went on by the port `error`, and an "End as failed" step then ended it as the last step `max_steps` allows. They refused such a run before, and still refuse one that ended before the update. The run goes on from the step that failed, so that step and the ones after it are played again and may spend money.
+- The steps of a loop do not count in `max_steps`. The `foreach` step counts once each time its loop begins. A run may then have more steps than `max_steps`, so code that reads a run's steps should not take that setting for their greatest number. What bounds a loop is its own limit of items and the run's time limit, where it has one. A budget does not stop a run that has started.
+- Each item is stored as it came in the output of the loop's step, which `plexus.redact_steps` does not mask. A secret in the list is stored with it.
+- The mail about a failed run names the item where the run failed in a loop. If your application has views of its own for that mail, copied from the package's, they go on working and leave the item out. To say it, hand the new variable `$at_item` to `FailedMail::lead()` as its fourth argument, as the package's views do.
+- The dashboard's answers have new keys. A step of a run, also in `GET api/flows/{slug}/runs/{id}/case`, has `item` where it was played for an item, and `skipped` where its failure ended the item. A run has `loops`, how far each of its loops came, and its `go_on` and its waits have `item`. In the graph of a version and in the answer of the graph's check, a step of a loop has `loop`, and a row that only the loop's steps read has `inside`.
+- If you go back to 0.6.4 later, first activate versions without a `foreach` step: 0.6.4 cannot run a version that holds one. See [Going back to 0.6.4](docs/reference/installation.md#going-back-to-064).
+
+### Added
+
+- The step `For each` plays the steps between its port `each` and itself once for each item of a list, one item after another, and leaves by `done` with a list of what each item gave. It takes up to 100 items, 20 unless you set another number, and an item that fails either ends the run or is skipped. See [`foreach`](docs/reference/node-types.md#foreach).
+- A run's page puts the steps of each item in a group of their own, and says which item was skipped and why. A run that failed or waits in a loop names the item. See [The dashboard](docs/guides/dashboard.md).
+- A run that failed in a loop goes on in the same item, with what the earlier items gave.
+- A setting of your node type may have the kind `value`, one value of the run chosen from the list. See [Extending](docs/reference/extending.md#extending).
+
+### Fixed
+
+- On SQLite, saving a version while another process wrote to the same database, such as a queue worker storing a run, could fail with "database is locked" and save nothing. The save is tried again now.
+
 ## [0.6.4] - 2026-12-30
 
 A step `Transform` gives the next steps named values, made from what earlier steps gave, without a model call.

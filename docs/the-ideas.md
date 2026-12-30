@@ -38,7 +38,8 @@ An **edge** joins a **port** of one node to another node. A port is a named exit
 - most nodes have one port, `out`;
 - a condition has one per case, and `else`;
 - a judge has `pass`, `fail` and `exhausted`;
-- a classifier has one per label of the class it routes by.
+- a classifier has one per label of the class it routes by;
+- a step that repeats others for each item of a list has `each` and `done`.
 
 A run follows the single edge that leaves the port a node chose. It ends when that port has no edge, or the node has no ports.
 

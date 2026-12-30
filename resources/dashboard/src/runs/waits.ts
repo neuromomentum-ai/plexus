@@ -1,6 +1,7 @@
 import { duration, figure, plural, shortDate } from '../format'
 import { endedWords, failureOf, gotNoAnswer, messageOf, writeRefusal } from '../api'
 import { NOTE_TOO_LONG, noteTooLong } from '../notes'
+import { itemTitle } from './items'
 import { RUN_STATUS } from './names'
 import type { CalledRun, RunListWait, RunWait, WaitListed } from '../types'
 import { isObject, phpTrim } from '../plain'
@@ -178,14 +179,14 @@ const noteOf = (wait: RunWait) => (wait.note === null || wait.note === '' ? null
 /**
  * The closed waits but `shown` and a stopped one, oldest first as given: a line each and the note, for a line of its
  * own. A round counts the waits of one node, so a line of a person's wait begins with it, and with the node's id when
- * the waits are of more than one node; a wait for a time or for a run has no round.
+ * the waits are of more than one node; a wait for a time or for a run has no round. In a loop its item opens it.
  */
 export function earlierRounds(waits: readonly RunWait[], shown: RunWait | null): { said: string; note: string | null }[] {
   const closed = waits.filter((wait) => wait.answer !== null && wait.answer !== 'stopped' && wait.id !== shown?.id)
   const several = new Set(closed.map((wait) => wait.node_id)).size > 1
 
   return closed.map((wait) => ({
-    said: [several ? wait.node_id : null, roundWords({ ...wait, rounds: null }), closedWords(wait)].filter((part) => part !== null).join(' · '),
+    said: [wait.item ? itemTitle(wait.item) : null, several ? wait.node_id : null, roundWords({ ...wait, rounds: null }), closedWords(wait)].filter((part) => part !== null).join(' · '),
     note: noteOf(wait),
   }))
 }

@@ -92,6 +92,9 @@ export function calledWords(step: RunStep, ownCost: number | null): { parts: Lin
   }
 }
 
+/** Whether a step called a model. */
+export const callsModel = (step: RunStep): boolean => step.model !== null
+
 /** Under USD, the run that holds the cost of a call; null of a step that called none. */
 export const usdCell = (step: RunStep): string | null => (step.called ? `in run ${step.called.id}` : null)
 

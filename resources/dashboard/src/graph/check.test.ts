@@ -85,6 +85,14 @@ describe('withChecked', () => {
     expect(merged.nodes[0]!.config).toEqual({ prompt: '{{ nodes.b.text }}' })
   })
 
+  // Fails without: the loop a step stands in taken from the answer.
+  it('takes the loop a node stands in from the answer, also where it stands in none', () => {
+    const drawn = graphOf(nodeWith('a'), nodeWith('b', { loop: 'each_item' }))
+    const merged = withChecked(drawn, answerOf([{ ...nodeWith('a', { loop: 'each_item' }), problems: [] }, { ...nodeWith('b'), problems: [] }]))
+
+    expect(merged.nodes.map((node) => node.loop)).toEqual(['each_item', undefined])
+  })
+
   it('keeps a node the answer does not hold as it was, and the edges as they were', () => {
     const stored: Graph = { nodes: [nodeWith('a', { problems: ['old'] }), nodeWith('b')], edges: [{ from: 'a', port: 'out', to: 'b' }] }
     const merged = withChecked(stored, answerOf([{ ...nodeWith('b', { ports: [] }), problems: [] }]))

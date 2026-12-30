@@ -180,6 +180,22 @@ final class Graph
     }
 
     /**
+     * The node that the first of these edges to leave $id by $port leads to, or null where none does.
+     *
+     * @param  list<array{from: string, port: string, to: string}>  $edges  a graph's own, or those of storedEdges()
+     */
+    public static function leadsTo(array $edges, string $id, string $port): ?string
+    {
+        foreach ($edges as $edge) {
+            if ($edge['from'] === $id && $edge['port'] === $port) {
+                return $edge['to'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The nodes of a raw graph as a page draws them, by id, the first of a repeated id winning: a type that is no string
      * is empty, and so is a config that is no object. Nodes with keys of their own are none.
      *
@@ -429,24 +445,13 @@ final class Graph
             $seen[$key] = true;
         }
 
-        if (count($triggers) === 1) {
-            $reached = self::reach($triggers[0], $edges);
-            foreach (array_keys($nodes) as $id) {
-                if (! isset($reached[$id])) {
-                    $problems[] = [(string) $id, 'no edge reaches this node from the trigger'];
-                }
-            }
-        }
-
         $bounded = [];
         foreach ($nodes as $id => $node) {
             if (self::knows($registry, $node)) {
                 $bounded[$id] = $strings($ask((string) $id, fn () => $registry->nodeType($node['type'])->bounds(), []));
             }
         }
-        if (self::hasCycleWithout($bounded, $nodes, $edges)) {
-            $problems[] = [null, 'a cycle passes through no port that bounds it'];
-        }
+        array_push($problems, ...self::astray($nodes, $edges, $triggers, $bounded, $registry));
 
         return [
             'problems' => $problems,
@@ -457,6 +462,37 @@ final class Graph
             'callsModel' => $callsModel,
             'uses' => $uses,
         ];
+    }
+
+    /**
+     * What is wrong with the ways through a graph: a node no edge reaches, a cycle that may never end, and a loop that
+     * cannot be played.
+     *
+     * @param  array<int|string, array{id: string, type: mixed, config: array<string, mixed>}>  $nodes
+     * @param  list<array{from: string, port: string, to: string}>  $edges
+     * @param  list<string>  $triggers
+     * @param  array<int|string, list<string>>  $bounded  each node's bounding ports
+     * @return list<array{?string, string}>
+     */
+    private static function astray(
+        array $nodes,
+        array $edges,
+        array $triggers,
+        array $bounded,
+        Registry $registry,
+    ): array {
+        $problems = [];
+        if (count($triggers) === 1) {
+            foreach (array_keys(array_diff_key($nodes, self::reach($triggers[0], $edges))) as $id) {
+                $problems[] = [(string) $id, 'no edge reaches this node from the trigger'];
+            }
+        }
+        if (self::hasCycleWithout($bounded, $nodes, $edges)) {
+            $problems[] = [null, 'a cycle passes through no port that bounds it'];
+        }
+        $ports = fn (string $id) => self::portsRead($registry, $nodes[$id]);
+
+        return [...$problems, ...LoopSteps::problems(['nodes' => array_values($nodes), 'edges' => $edges], $ports)];
     }
 
     /** The trigger node: ['id', 'type', 'config']. */
@@ -473,13 +509,7 @@ final class Graph
     /** The node the edge from that port leads to, or null. */
     public function next(string $id, string $port): ?string
     {
-        foreach ($this->edges as $edge) {
-            if ($edge['from'] === $id && $edge['port'] === $port) {
-                return $edge['to'];
-            }
-        }
-
-        return null;
+        return self::leadsTo($this->edges, $id, $port);
     }
 
     /** @return list<array> sorted by id */
@@ -614,6 +644,19 @@ final class Graph
         $edges = array_filter(self::storedEdges($graph), fn (array $edge) => $edge['from'] !== $from || $edge['port'] !== $not);
 
         return self::reach($from, $edges);
+    }
+
+    /**
+     * The ids a run can come to from the node $from of a stored graph when it leaves that node by $port, without passing
+     * it again and without $from itself; an edge that does not read is passed over.
+     *
+     * @return array<int|string, true>
+     */
+    public static function reachedBy(mixed $graph, string $from, string $port): array
+    {
+        $edges = array_filter(self::storedEdges($graph), fn (array $edge) => $edge['from'] !== $from || $edge['port'] === $port);
+
+        return array_diff_key(self::reach($from, $edges), [$from => true]);
     }
 
     /** @return array<string, true> */

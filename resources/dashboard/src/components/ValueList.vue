@@ -12,9 +12,9 @@ import { wrapClass, menuSearchClass } from '../style'
 /**
  * The list a value is chosen from: a box that finds, then rows for each source, placed by `at` in its positioned parent, or in
  * the flow for null. A source's rows are a `listbox` the box controls, so the box of a key stands under it and outside every
- * one. With `field`, a value of a type the field does not take is pale and is not chosen.
+ * one. With `field`, a value of a type the field does not take is pale and is not chosen; with `lists`, one that is no list.
  */
-const props = defineProps<{ id: string; sources: Source[]; at: { left: number; top: number } | null; field?: InputField }>()
+const props = defineProps<{ id: string; sources: Source[]; at: { left: number; top: number } | null; field?: InputField; lists?: boolean }>()
 const emit = defineEmits<{ choose: [path: string]; close: [] }>()
 
 const NOTHING_FOUND = 'No value is named so.'
@@ -38,8 +38,12 @@ const found = computed((): Offered[] => shown.value.flatMap((part) => part.rows.
 /** Nothing found: the search leaves no row, or no source has a row or a key to offer. */
 const none = computed(() => found.value.length === 0 && (words.value.trim() !== '' || shown.value.length === 0))
 
-/** Whether the value is of a type the field does not take. */
-const unfit = (row: Offered): boolean => props.field !== undefined && !fits(row, props.field)
+/** Whether the value is known to be no list. */
+const single = (row: Offered): boolean => !row.list && row.type !== 'any'
+
+/** Whether the value is of a type the field does not take, or no list where one is asked for. */
+const unfit = (row: Offered): boolean =>
+  (props.field !== undefined && !fits(row, props.field)) || (props.lists === true && single(row))
 
 /** The index of the row the arrows stand at, across every group; -1 for none. */
 const active = ref(-1)
@@ -102,7 +106,7 @@ const listId = (place: number): string => `${props.id}-list-${place}`
 const headingId = (place: number): string => `${props.id}-source-${place}`
 const keyId = (place: number): string => `${props.id}-key-${place}`
 
-const lists = computed(() => shown.value.filter((part) => part.rows.length > 0).map((part) => listId(part.place)).join(' '))
+const controlled = computed(() => shown.value.filter((part) => part.rows.length > 0).map((part) => listId(part.place)).join(' '))
 
 /** The key typed under each source that asks for one, by the source's heading, which no two sources share. */
 const keys = reactive<Record<string, string>>({})
@@ -204,9 +208,9 @@ const button = 'h-8 flex-none rounded-md border border-solid border-line-strong 
         placeholder="Find a value"
         autocomplete="off"
         spellcheck="false"
-        :aria-expanded="lists === '' ? 'false' : 'true'"
+        :aria-expanded="controlled === '' ? 'false' : 'true'"
         aria-autocomplete="list"
-        :aria-controls="lists === '' ? undefined : lists"
+        :aria-controls="controlled === '' ? undefined : controlled"
         :aria-activedescendant="active < 0 ? undefined : optionId(active)"
         :class="SEARCH_FIELD"
         @keydown="walk"

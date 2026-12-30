@@ -62,8 +62,8 @@ function stubResizeObserver(): void {
 }
 
 describe('GraphCanvas', () => {
-  // Fails without: the triangle of the prop `failed` above a map's node, and the room it needs inside the fitted view.
-  it('draws the triangle above a failed step and keeps its count', async () => {
+  // Fails without: the triangle of the prop `failed` above a map's node, the line of a loop under one, each with its room in the fitted view.
+  it('draws the triangle above a failed step and what a run says of each', async () => {
     stubResizeObserver()
     slotted.on = true
     const root = document.createElement('div')
@@ -71,7 +71,7 @@ describe('GraphCanvas', () => {
     const positions = { a: { x: 0, y: 0 }, b: { x: 320, y: 0 } }
     const app = createApp({
       render: () =>
-        h(GraphCanvas, { graph, positions, mode: 'map', movable: false, connectable: false, chosen: [], lit: null, openKey: null, visits: new Map([['b', 3]]), failed: new Set(['b']) }),
+        h(GraphCanvas, { graph, positions, mode: 'map', movable: false, connectable: false, chosen: [], lit: null, openKey: null, visits: new Map<string, number | string>([['a', 'item 7 of 12'], ['b', 3]]), failed: new Set(['b']) }),
     })
 
     app.mount(root)
@@ -82,8 +82,51 @@ describe('GraphCanvas', () => {
 
     expect(of('a').querySelector('svg')).toBeNull()
     expect(of('b').querySelector('svg.stroke-fail-ink')).not.toBeNull()
+    expect(of('a').textContent).toContain('item 7 of 12')
     expect(of('b').textContent).toContain('3×')
-    expect(drawn.filter((it) => it.type === 'room').map((room) => room.position.y < Math.min(...drawn.filter((it) => it.type !== 'room').map((card) => card.position.y)))).toEqual([true])
+    expect(drawn.filter((it) => it.type === 'room').map((room) => room.position.y < Math.min(...drawn.filter((it) => it.type !== 'room').map((card) => card.position.y))).sort()).toEqual([false, true])
+    app.unmount()
+  })
+
+  // Fails without: the line under a loop's card counted among what a connection back goes under.
+  it('leads a connection back under the line of its loop', async () => {
+    stubResizeObserver()
+    const edges = [{ from: 'b', port: 'out', to: 'a' }]
+    const graph = { nodes: [node('a'), node('b')], edges }
+    const positions = { a: { x: 0, y: 0 }, b: { x: 320, y: 0 } }
+    const lowest = async (said: number | string): Promise<number> => {
+      const app = createApp({
+        render: () => h(GraphCanvas, { graph, positions, mode: 'map', movable: false, connectable: false, chosen: [], lit: null, openKey: null, visits: new Map([['a', said]]) }),
+      })
+
+      app.mount(document.createElement('div'))
+      await nextTick()
+      app.unmount()
+
+      return Math.max(...(handed.at(-1) as { position: { y: number } }[]).map(({ position }) => position.y))
+    }
+
+    expect((await lowest('12 of 12')) - (await lowest(12))).toBe(27)
+  })
+
+  // Fails without: what hangs under the cards reckoned from strings and a boolean; each read of a run would draw the map again.
+  it('hands Vue Flow the same list of nodes when only the words of a run change', async () => {
+    stubResizeObserver()
+    const state = reactive({ at: 7 })
+    const graph = { nodes: [node('a'), node('b')], edges: [{ from: 'b', port: 'out', to: 'a' }] }
+    const positions = { a: { x: 0, y: 0 }, b: { x: 320, y: 0 } }
+    const app = createApp({
+      render: () => h(GraphCanvas, { graph, positions, mode: 'map', movable: false, connectable: false, chosen: [], lit: null, openKey: null, visits: new Map([['a', `item ${state.at} of 12`]]), running: { node: 'b', words: `running ${state.at} s` } }),
+    })
+
+    app.mount(document.createElement('div'))
+    await nextTick()
+    const first = handed.at(-1)
+
+    state.at = 8
+    await nextTick()
+
+    expect(handed.at(-1)).toBe(first)
     app.unmount()
   })
 

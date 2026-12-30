@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { waitingPorts, type CheckForm, type CheckSaid } from '../cases/checks'
-import { nodesOf } from '../cases/graph'
+import { nodesOf, portsOf } from '../cases/graph'
 import { CASES } from '../cases/page'
 import { withoutAt, type Graph } from '../graph/edit'
 import type { OptionContext } from '../registry'
@@ -49,11 +49,13 @@ const drawsRows = computed(() => rows.value.length > 0 || adds.value || props.sa
 const keptPart = (): Part => partOfCheck(fields.value, drawsRows.value)
 const entries = computed<StoredEntry[]>(() => stray.value.map((key) => ({ path: [key], value: options.value[key] })))
 
-/** The nodes as the choice lists them: the output nodes first, each part by id. */
+/** The nodes as the choices list them: the output nodes first, each part by id, each with the ports a run may leave it by. */
 const inOrder = computed(() => {
   const { outputs, others } = nodesOf(props.graph)
 
-  return [...outputs, ...others].flatMap((id) => props.graph?.nodes.filter((node) => node.id === id) ?? [])
+  return [...outputs, ...others].flatMap((id) =>
+    (props.graph?.nodes ?? []).filter((node) => node.id === id).map((node) => ({ ...node, ports: portsOf(props.graph, id) })),
+  )
 })
 
 const context = computed<OptionContext>(() => ({

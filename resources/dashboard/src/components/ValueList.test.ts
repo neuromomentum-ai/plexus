@@ -7,7 +7,7 @@ import type { Given, GraphNode } from '../types'
 import { sourcesFor, type Source } from '../values/offered'
 import ValueList from './ValueList.vue'
 import { button, mountsApps, type } from '../testing'
-import { AGENT } from '../values/testing'
+import { AGENT, NEWS } from '../values/testing'
 import { givingNode, link } from '../graph/testing'
 
 /** A line of trigger, agent `sort` and agent `write`. */
@@ -25,7 +25,7 @@ const silent = (start: GraphNode): Graph => ({
 const { mount, unmount } = mountsApps()
 
 /** Mounts the list as a field opens it: a choice or a close is kept, and a close takes the list away. */
-async function shown(sources: Source[], field?: InputField): Promise<{ root: HTMLElement; chosen: string[]; closed: () => number }> {
+async function shown(sources: Source[], field?: InputField, lists?: boolean): Promise<{ root: HTMLElement; chosen: string[]; closed: () => number }> {
   const held = reactive({ open: true })
   const chosen: string[] = []
   let closes = 0
@@ -37,6 +37,7 @@ async function shown(sources: Source[], field?: InputField): Promise<{ root: HTM
             sources,
             at: null,
             field,
+            lists,
             onChoose: (path: string) => chosen.push(path),
             onClose: () => {
               closes++
@@ -503,5 +504,16 @@ describe('the list of values for a field', () => {
     const { root } = await shown(own())
 
     expect(pale(root)).toEqual([])
+  })
+
+  // Fails without: a value of a known type that is no list shown pale where a list is asked for, and one of no known type left to choose.
+  it('lets a list be chosen where one is asked for, or a value of no known type', async () => {
+    const { root, chosen } = await shown(sourcesFor(NEWS, 'each_item').filter((source) => source.key === 'pick_news'), undefined, true)
+
+    expect(pale(root)).toEqual(['text', 'structured', 'turns'])
+    rowOf(root, 'text').click()
+    rowOf(root, 'structured › stories').click()
+
+    expect(chosen).toEqual(['nodes.pick_news.structured.stories'])
   })
 })

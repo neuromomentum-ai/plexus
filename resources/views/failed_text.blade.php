@@ -2,9 +2,9 @@
 @use('NeuroMomentum\Plexus\Mail\Pages')
 @use('NeuroMomentum\Plexus\Models\Run')
 {!! FailedMail::heading($flow_name, $again) !!}
-@if (FailedMail::lead($step, $ended_by_step, $went_on_from) !== null)
+@if (FailedMail::lead($step, $ended_by_step, $went_on_from, $at_item) !== null)
 
-{!! FailedMail::lead($step, $ended_by_step, $went_on_from) !!}
+{!! FailedMail::lead($step, $ended_by_step, $went_on_from, $at_item) !!}
 @endif
 
 @include('plexus::mail.facts_text', ['facts' => FailedMail::facts($flow_name, $failed_at, $step, $failure, $tried, $started_by, $run)])

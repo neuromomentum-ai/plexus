@@ -8,7 +8,7 @@ import { namedMap, namedTexts } from './values'
 import ValueText from './ValueText.vue'
 import { keyMaker, patched } from '../../plain'
 import { focusAfter, removeRow } from '../../navigation'
-import { invalidSaid } from './faults'
+import { invalidSaid, problemsOf } from './faults'
 import { useStored } from './stored'
 import { heldFrom, heldText, rowsWith, useUnsent } from './unsent'
 
@@ -73,7 +73,7 @@ function add(): void {
 </script>
 
 <template>
-  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problems.filter((problem) => problem.startsWith(`${field.key} `))" @restart="restart" />
+  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems, field.key)" @restart="restart" />
 
   <NamedTextsRead v-else-if="readOnly" :label="field.label" :rows="read" :node="node" />
 

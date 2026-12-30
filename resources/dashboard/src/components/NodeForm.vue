@@ -23,7 +23,7 @@ import { fieldsSaid, useCalledForm } from './fields/calledForm'
 import { changesOf, type Change } from './fields/changes'
 import ClassesField from './fields/ClassesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
-import DataField from './fields/DataField.vue'
+import { DATA_FIELDS } from './fields/dataFields'
 import { drawsField, saysOwnHelp } from './fields/drawn'
 import DurationField from './fields/DurationField.vue'
 import FieldsField from './fields/FieldsField.vue'
@@ -41,7 +41,6 @@ import PortField from './fields/PortField.vue'
 import ReturnsField from './fields/ReturnsField.vue'
 import RowsField from './fields/RowsField.vue'
 import SchemaField from './fields/SchemaField.vue'
-import ShapedField from './fields/ShapedField.vue'
 import TextField from './fields/TextField.vue'
 import ValueText from './fields/ValueText.vue'
 import ToggleField from './fields/ToggleField.vue'
@@ -614,7 +613,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
             :help="helpOf(field)"
             :changed="slots.get(field)!.line"
             :chat="node.type === CHAT_TRIGGER"
-            :sentences="problems.filter((problem) => problem.startsWith(`${field.key} `) || problem.startsWith(`${field.key}.`))"
+            :problems="problems"
             @update="set(field, $event)"
             @invalid="flag(field.key, $event)"
           />
@@ -651,8 +650,8 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @seal="emit('seal')"
           />
           <component
-            :is="field.kind === 'shaped' ? ShapedField : DataField"
-            v-else-if="field.kind === 'values' || field.kind === 'shaped'"
+            :is="DATA_FIELDS[field.kind]"
+            v-else-if="DATA_FIELDS[field.kind] !== undefined"
             :field="field"
             :value="valueOf(field.key)"
             :id="slots.get(field)!.id"

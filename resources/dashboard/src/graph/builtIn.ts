@@ -10,6 +10,9 @@ export interface BuiltInType {
 /** The type of the step that shapes values. */
 export const TRANSFORM = 'transform'
 
+/** The type of the loop, the step that repeats steps for each item of a list. */
+export const FOR_EACH = 'foreach'
+
 /** The built-in node types, in the palette's order: its groups in order, and each group's types in order. */
 export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'agent', words: 'Agent', group: 'A model decides', line: 'Answers a message' },
@@ -20,6 +23,7 @@ export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'tool', words: 'Tool', group: 'Code decides', line: "Calls your app's tool" },
   { type: 'subflow', words: 'Sub-flow', group: 'Code decides', line: 'Calls another flow' },
   { type: TRANSFORM, words: 'Transform', group: 'Code decides', line: 'Shapes values for the next steps' },
+  { type: FOR_EACH, words: 'For each', group: 'Code decides', line: 'Repeats steps for each item of a list' },
   { type: 'trigger.chat', words: 'Chat trigger', group: 'Start and end', line: 'A message starts a run' },
   { type: 'trigger.manual', words: 'Manual trigger', group: 'Start and end', line: 'A run started by hand' },
   { type: 'trigger.schedule', words: 'Schedule trigger', group: 'Start and end', line: 'Times set on the flow start a run' },

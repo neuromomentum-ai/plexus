@@ -148,13 +148,12 @@ trait CallsTheModel
     private function timeout(array $config, RunContext $context): ?int
     {
         $own = isset($config['timeout']) ? (int) $config['timeout'] : null;
-        if ($context->deadline === null) {
+        $left = $context->secondsLeft();
+        if ($left === null) {
             return $own;
         }
 
-        $left = max(1, (int) floor($context->deadline - microtime(true)));
-
-        return $own === null ? $left : min($own, $left);
+        return max(1, $own === null ? $left : min($own, $left));
     }
 
     /** The temperature the call sends, or none; the catalog is asked only where a number is stored. */

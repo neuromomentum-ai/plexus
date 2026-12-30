@@ -7,10 +7,15 @@ use NeuroMomentum\Plexus\Evaluation\RunAnswers;
 use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
+use NeuroMomentum\Plexus\Runs\LoopItems;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Support\Json;
 
-/** What a case takes from a run: its turns, its answer, and what was answered and called in it. */
+/**
+ * What a case takes from a run: its turns, its answer, and what was answered and called in it.
+ *
+ * @phpstan-import-type Item from LoopItems
+ */
 final class RunCaseResource
 {
     /** What an output holds that is no part of an answer: the way the run went, and an example's earlier answers. */
@@ -27,7 +32,7 @@ final class RunCaseResource
      *   answer: ?object,
      *   approvals: object,
      *   subflows: object,
-     *   steps: list<array{node_id: string, port: ?string, failure: ?string}>
+     *   steps: list<array{node_id: string, port: ?string, failure: ?string, item?: Item, skipped?: true}>
      * }
      */
     public function of(Run $run): array
@@ -48,12 +53,30 @@ final class RunCaseResource
             'answer' => $run->status === RunStatus::DONE ? self::answer($run) : null,
             'approvals' => $answered['approvals'],
             'subflows' => $answered['subflows'],
-            'steps' => Halt::standing($run)
-                ->map(fn (Step $step) => [
-                    'node_id' => $step->node_id, 'port' => $step->port, 'failure' => $step->failure,
-                ])
-                ->all(),
+            'steps' => self::steps($run),
         ];
+    }
+
+    /**
+     * The steps whose doing stands, each with its item, told from every row of the run.
+     *
+     * @return list<array{node_id: string, port: ?string, failure: ?string, item?: Item, skipped?: true}>
+     */
+    private static function steps(Run $run): array
+    {
+        $graph = $run->version?->getAttribute('graph');
+        $standing = Halt::standing($run);
+        /** @var iterable<Step> $steps */
+        $steps = $run->steps;
+        $items = LoopItems::of($steps, Halt::takenOn($run), $graph);
+
+        $said = [];
+        foreach ($standing as $step) {
+            $said[] = ['node_id' => $step->node_id, 'port' => $step->port, 'failure' => $step->failure]
+                + RunResource::inLoop($step, $items[$step->sequence] ?? null, $graph);
+        }
+
+        return $said;
     }
 
     /**

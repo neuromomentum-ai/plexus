@@ -5,8 +5,8 @@ import { computed } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { TypedName } from '../../types'
 import { said } from '../../values/editor'
-import { offeredByPath, pieceState, sourcesFor } from '../../values/offered'
-import { pathWords, sourceOf } from '../../values/path'
+import { mayNotRunAt, mayNotRunWords, offeredByPath, pieceState, sourcesFor } from '../../values/offered'
+import { pathWords } from '../../values/path'
 import ValueList from '../ValueList.vue'
 import { typeName, type InputField } from './inputFields'
 import { useListButton } from './listButton'
@@ -30,20 +30,23 @@ const props = defineProps<{
   refused?: boolean
   /** The field the value is for: a value of a type it does not take is offered pale. */
   field?: InputField
+  /** Whether a list is asked for: a value that is none is offered pale. */
+  lists?: boolean
+  /** Where the value is from: the run, or what the loop `node` and its steps give one item. */
+  from?: 'run' | 'loop'
 }>()
 const emit = defineEmits<{ update: [path: string] }>()
 
-const sources = computed(() => sourcesFor(props.graph, props.node, props.kept ?? []))
+const sources = computed(() => sourcesFor(props.graph, props.node, props.kept ?? [], props.from))
 const offered = computed(() => offeredByPath(sources.value).get(props.path) ?? null)
 const state = computed(() => pieceState(props.graph.nodes.find((one) => one.id === props.node), props.path, offered.value !== null))
 const words = computed(() => pathWords(props.path))
 
-/** Where the node the path reads is one not every run passes before this one. */
+/** Where the node the path reads is one not every run passes before this one; nothing of a step inside the loop. */
 const note = computed(() => {
-  const source = sourceOf(props.path)
-  const mayNotRun = source.kind === 'node' && sources.value.some((one) => one.key === source.id && one.mayNotRun)
+  const missed = props.from === 'loop' ? null : mayNotRunAt(sources.value, props.path)
 
-  return props.path !== '' && mayNotRun ? `Not every run passes ${source.id} before this node; where it has not run, this is empty.` : null
+  return missed === null ? null : mayNotRunWords(missed)
 })
 
 const listId = `${props.id}-values`
@@ -84,7 +87,7 @@ const described = computed(() => ariaDescribedBy(props.path === '' ? '' : saidId
     </div>
     <!-- The name says what is seen; what the piece is, and its state, is said as its description. -->
     <span v-if="path !== ''" :id="saidId" class="sr-only">{{ said({ words, state }) }}</span>
-    <ValueList v-if="open" :id="listId" :sources="sources" :at="null" :field="field" @choose="choose" @close="closed" />
+    <ValueList v-if="open" :id="listId" :sources="sources" :at="null" :field="field" :lists="lists" @choose="choose" @close="closed" />
     <p v-if="note !== null" :id="noteId" :class="[noteClass, 'text-muted']">{{ note }}</p>
   </div>
 </template>

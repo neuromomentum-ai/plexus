@@ -225,6 +225,23 @@ class NodeGivesTest extends TestCase
             'subflow' => ['subflow', [], [['path' => 'run', 'type' => 'integer'], ['path' => 'output', 'type' => 'any'], ['path' => 'failure', 'type' => 'string'], ['path' => 'error', 'type' => 'string']]],
             // Fails without: a Transform with no values giving nothing.
             'transform' => ['transform', [], []],
+            // Fails without: ForEachNode::gives() naming what its two ports put out, results only where a value is chosen.
+            'foreach' => ['foreach', [], [
+                ['path' => 'item', 'type' => 'any'],
+                ['path' => 'number', 'type' => 'integer'],
+                ['path' => 'skipped', 'type' => 'integer'],
+            ]],
+            'foreach with a value chosen' => ['foreach', ['gives' => 'nodes.a.text'], [
+                ['path' => 'item', 'type' => 'any'],
+                ['path' => 'number', 'type' => 'integer'],
+                ['path' => 'results', 'type' => 'any', 'list' => true],
+                ['path' => 'skipped', 'type' => 'integer'],
+            ]],
+            'foreach with a value that is no text' => ['foreach', ['gives' => ['nodes.a.text']], [
+                ['path' => 'item', 'type' => 'any'],
+                ['path' => 'number', 'type' => 'integer'],
+                ['path' => 'skipped', 'type' => 'integer'],
+            ]],
             'output with data' => ['output', ['data' => ['title' => '{{ last.text }}', 'link' => 'x']], [
                 $text,
                 ['path' => 'fixed', 'type' => 'boolean'],

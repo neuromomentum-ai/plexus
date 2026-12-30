@@ -5,11 +5,13 @@ import { ApiError, post } from '../api'
 import { stopLimit } from '../evaluation'
 import { shortDate, timeLeft } from '../format'
 import { awaitedWords, calledLink, endsWords } from '../runs/called'
+import { atItemParts } from '../runs/items'
 import { RUN_STATUS } from '../runs/names'
 import { answerProblem, closedWords, noted, noteNotKept, refusalOf, roundWords, stopNoteNotKept, stopProblem, WAIT, type Does, type Refusal } from '../runs/waits'
 import type { RunAnswer, RunWait } from '../types'
 import { ariaDescribedBy } from './fields/ids'
 import FaultLine from './FaultLine.vue'
+import LineParts from './LineParts.vue'
 import WaitMark from './WaitMark.vue'
 import WarningNote from './WarningNote.vue'
 import { wrapClass, boldIconClass } from '../style'
@@ -257,6 +259,7 @@ defineExpose({ focus: focusHeading })
         <p v-if="wait.note" class="m-0 max-w-[80ch] whitespace-pre-wrap [overflow-wrap:anywhere]">"{{ wait.note }}"</p>
       </template>
 
+      <p v-if="wait.item" class="m-0 text-muted"><LineParts :parts="atItemParts(wait.item)" /></p>
       <WarningNote v-if="late !== null" max="80ch"><template v-for="(part, at) in late.split(COMMAND)" :key="at"><span v-if="at > 0" class="font-mono text-[13px]">{{ COMMAND }}</span>{{ part }}</template></WarningNote>
       <p v-else-if="!open && wait.answer !== 'stopped'" class="m-0 text-muted">{{ WAIT.goesOn }}</p>
 

@@ -4,9 +4,50 @@ import { stopLimit } from '../evaluation'
 import { REASONS } from '../fences/form'
 import { count, shortDate, statusWord } from '../format'
 import { joinedParts, type LinePart, namesInCode } from '../lineParts'
-import type { GoOnNext, RunAnswer, RunDetail, RunSummary } from '../types'
+import type { RunAnswer, RunDetail, RunSummary } from '../types'
 import { CHAIN_REFUSALS, failureWords, STOPPED } from './failures'
+import { itemWords, type RunItem } from './items'
 import { RUN_STATUS, unended } from './names'
+
+/** What a run that failed or was stopped offers: whether it can go on. */
+export interface GoOn {
+  can: boolean
+  stopped: boolean
+  /** Where it would go on, as its kept state says: `start`, `step`, `answer`, `wait` or `none`; null where no usable state is kept. */
+  place: string | null
+  /** Whether it ended at a step that failed. */
+  failed_step: boolean
+  /** The code of why it cannot go on; null when it can. */
+  reason: string | null
+}
+
+/** The offer on a run's page. */
+export interface GoOnDetail extends GoOn {
+  /** Why it cannot go on, in words; null when it can. */
+  sentence: string | null
+  /** The step it goes on from, or the one that ended it. */
+  step: string | null
+  /** The item of a loop that step stands in; absent where it stands in none. */
+  item?: RunItem
+  /** The steps after that one, which are not played again. */
+  not_again: string[]
+  /** What a stopped run goes back to wait for; null of one that only failed. */
+  next: GoOnNext | null
+}
+
+export interface GoOnNext {
+  /** The kind of its wait: `person`, `time` or `run`. */
+  kind: string
+  due_at: string | null
+  /** Whether `due_at` had passed when the server read it. */
+  passed: boolean
+  /** The id of the run it waits for; null of another kind of wait. */
+  run: number | null
+  /** Whether that run goes on or still plays; false when it has ended, so the wait is over at once. */
+  goes_on: boolean
+  /** Whether the step's type is the application's own. */
+  own: boolean
+}
 
 /** The words of "Go on", said from what a run's answer and the route's answers hold. */
 export const GO_ON = {
@@ -64,6 +105,13 @@ function waitingAgain(next: GoOnNext | null): string {
   return ' The approval is asked again.'
 }
 
+/** The sentence of the items before the one a run goes on in, which it leaves as they are; empty at the first. */
+function itemsDone(item: RunItem | undefined): string {
+  const done = (item?.number ?? 1) - 1
+
+  return done === 0 ? '' : done === 1 ? ' The 1 item already done stays.' : ` The ${done} items already done stay.`
+}
+
 /** What a press of "Go on" will do with a run that can go on. */
 export function goesOnWords(run: RunDetail): LinePart[] {
   const offer = run.go_on
@@ -72,11 +120,13 @@ export function goesOnWords(run: RunDetail): LinePart[] {
     return []
   }
 
+  const { item } = offer
   const version = `, with version ${run.version.number}.`
+  const at = `${item === undefined ? '' : ` at ${itemWords(item)}`}${version}`
   const step: LinePart = { code: offer.step ?? '' }
 
   if (offer.stopped) {
-    return joinedParts(['Go on puts this run back to wait at the step ', step, `${version}${waitingAgain(offer.next)} The steps already done are not played again.`])
+    return joinedParts(['Go on puts this run back to wait at the step ', step, `${at}${waitingAgain(offer.next)} The steps already done are not played again.`])
   }
 
   if (offer.place === 'start') {
@@ -90,7 +140,7 @@ export function goesOnWords(run: RunDetail): LinePart[] {
         ? [' The step ', ...namesInCode(offer.not_again), ' is not played again.']
         : [' The steps ', ...namesInCode(offer.not_again), ' are not played again.']
 
-  return joinedParts(['Go on plays this run on from the step ', step, version, ...kept])
+  return joinedParts(['Go on plays this run on from the step ', step, `${at}${itemsDone(item)}`, ...kept])
 }
 
 /** Why a run cannot go on, in the server's words, with the step's id as an id. */

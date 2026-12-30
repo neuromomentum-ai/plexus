@@ -6,6 +6,7 @@ use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Nodes\EventTrigger;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\ForEachNode;
 use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\RecordTrigger;
@@ -15,11 +16,10 @@ use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
  * What each node of a raw graph gives, and whether each path a node reads is known, not said or gone. Only a source
- * that says what it gives can make a path gone. A run never asks.
+ * that says what it gives can make a path gone. A run never asks. A row marked `inside` is for a loop's steps alone;
+ * one marked `loose` may hold a key no row names, and hands the mark on with its value. The mark is never answered.
  *
- * A row marked `loose` may hold a key no row names, and hands the mark on with its value. The mark is never answered.
- *
- * @phpstan-type Row array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>, added?: true, loose?: true}
+ * @phpstan-type Row array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>, added?: true, loose?: true, inside?: true}
  */
 final class Pieces
 {
@@ -77,8 +77,9 @@ final class Pieces
                 $trigger = $id;
             }
         }
-        $shaped = (new ShapedSteps($held, $own, $leaving, $trigger))->all();
-        $own = array_replace($own, array_map(fn (array $said) => $said['rows'], $shaped));
+        $loops = self::loops($graph, $held);
+        $shaped = new ShapedSteps($held, $own, $leaving, $trigger, $loops);
+        $own = array_replace($own, $shaped->rows());
 
         // A node's own rows, with the failure's after them where its port is on.
         $gives = $own;
@@ -87,26 +88,26 @@ final class Pieces
         }
         $ownNamed = array_map(self::named(...), $own);
         $givesNamed = array_map(self::named(...), $gives);
-        // The node and port each node's edges come from, by the node they lead to.
-        $before = [];
-        foreach (Graph::storedEdges($graph) as ['from' => $from, 'port' => $port, 'to' => $to]) {
-            $before[$to][] = [$from, $port];
-        }
+        $before = self::before($graph, $loops);
+        $within = LoopSteps::within($graph);
 
         $states = [];
         $gone = [];
         foreach ($held as $id => $node) {
             $states[$id] = [];
+            $said = [];
             foreach ($node['node'] === null ? [] : Graph::reads($node['node'], $node['config']) as $path) {
-                [$state, $sentence] = $this->judge((string) $id, $path, $held, $ownNamed, $givesNamed, $leaving, $trigger, $before);
-                $states[$id][$path] = $state;
-                if ($sentence !== null && ! in_array($sentence, $gone[$id] ?? [], true)) {
-                    $gone[$id][] = $sentence;
-                }
+                [$states[$id][$path], $said[]] = self::acrossALoop((string) $id, $path, $loops, $within, $givesNamed)
+                    ?? $this->judge((string) $id, $path, $held, $ownNamed, $givesNamed, $leaving, $trigger, $before);
             }
-            $more = $node['type'] === 'tool' ? $this->unnamed($node['config']) : $shaped[$id]['problems'] ?? [];
-            if ($more !== []) {
-                $gone[$id] = [...$gone[$id] ?? [], ...$more];
+            $said = [
+                ...array_unique(array_filter($said)),
+                ...$node['type'] === 'tool'
+                    ? $this->unnamed($node['config'])
+                    : $shaped->problems($id, array_keys($states[$id], self::GONE, true)),
+            ];
+            if ($said !== []) {
+                $gone[$id] = $said;
             }
         }
 
@@ -186,13 +187,75 @@ final class Pieces
     }
 
     /**
+     * The steps of each loop that is Plexus's own, by its id.
+     *
+     * @param  array<int|string, array{type: mixed, config: array<string, mixed>, node: ?Node}>  $held
+     * @return array<int|string, list<string>>
+     */
+    private static function loops(mixed $graph, array $held): array
+    {
+        $isLoop = fn (int|string $id) => Looped::isLoop($held[$id]['node'] ?? null);
+
+        return array_filter(LoopSteps::of($graph), $isLoop, ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * The node and port each node's edges come from, by the node they lead to; a loop's own steps are not before it.
+     *
+     * @param  array<int|string, list<string>>  $loops
+     * @return array<int|string, list<array{string, string}>>
+     */
+    private static function before(mixed $graph, array $loops): array
+    {
+        $before = [];
+        foreach (Graph::storedEdges($graph) as ['from' => $from, 'port' => $port, 'to' => $to]) {
+            if (! in_array($from, $loops[$to] ?? [], true)) {
+                $before[$to][] = [$from, $port];
+            }
+        }
+
+        return $before;
+    }
+
+    /**
+     * The state and the sentence of a path read on the wrong side of a loop; null of any other, and of what a loop
+     * reads of itself and of its own steps.
+     *
+     * @param  array<int|string, list<string>>  $loops
+     * @param  array<int|string, list<string>>  $within  as LoopSteps::within() answers them
+     * @param  array<int|string, ?array<int|string, list<Row>>>  $gives  each node's as named() holds them
+     * @return ?array{string, string}
+     */
+    private static function acrossALoop(string $reader, string $path, array $loops, array $within, array $gives): ?array
+    {
+        [$id, $key] = self::source($path, null) ?? [null, null];
+        $first = explode('.', $key ?? '', 2)[0];
+        $isInside = ForEachNode::isInside($first);
+
+        foreach ($loops as $loop => $steps) {
+            $loop = (string) $loop;
+            if ($reader === $loop) {
+                continue;
+            }
+            if (! in_array($reader, $steps, true) && (in_array($id, $steps, true) || ($id === $loop && $isInside))) {
+                return [self::GONE, Looped::readsInside($path, $loop)];
+            }
+            if ($id === $loop && ! $isInside && in_array($reader, $within[$loop], true) && isset($gives[$loop][$first])) {
+                return [self::GONE, "reads {$path}, which {$loop} gives when its loop has ended"];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The state of one path a node reads, and the sentence where it is gone.
      *
      * @param  array<int|string, array{type: mixed, config: array<string, mixed>, node: ?Node}>  $held
      * @param  array<int|string, ?array<int|string, list<Row>>>  $own  each node's as named() holds them
      * @param  array<int|string, ?array<int|string, list<Row>>>  $gives  the same
      * @param  array<int|string, true>  $leaving  the nodes whose failure's port is on
-     * @param  array<string, list<array{string, string}>>  $before
+     * @param  array<int|string, list<array{string, string}>>  $before
      * @return array{0: string, 1: ?string}
      */
     private function judge(string $reader, string $path, array $held, array $own, array $gives, array $leaving, int|string|null $trigger, array $before): array
@@ -299,11 +362,11 @@ final class Pieces
 
     /**
      * `last.{key}`: known only where every node the step before stops at gives the key; never gone. A node that gives
-     * nothing is passed through to the nodes before it, each once. Over a failure's port a node gives the failure alone.
+     * nothing is passed through to the nodes before it, each once by a port.
      *
      * @param  array<int|string, ?array<int|string, list<Row>>>  $own  each node's as named() holds them
      * @param  array<int|string, true>  $leaving
-     * @param  array<string, list<array{string, string}>>  $before
+     * @param  array<int|string, list<array{string, string}>>  $before
      */
     private static function last(string $reader, string $key, array $own, array $leaving, array $before): string
     {
@@ -312,12 +375,11 @@ final class Pieces
         $walk = $before[$reader] ?? [];
         while ($walk !== []) {
             [$id, $port] = array_shift($walk);
-            $failed = $port === FailureSettings::PORT && isset($leaving[$id]);
-            if (isset($passed[$id][$failed])) {
+            if (isset($passed[$id][$port])) {
                 continue;
             }
-            $passed[$id][$failed] = true;
-            $given = $failed ? self::named(self::FAILURE) : ($own[$id] ?? null);
+            $passed[$id][$port] = true;
+            $given = self::left($own[$id] ?? null, $port, isset($leaving[$id]));
             if ($given === []) {
                 array_push($walk, ...($before[$id] ?? []));
             } else {
@@ -332,6 +394,27 @@ final class Pieces
         }
 
         return $stops === [] ? self::UNSAID : self::KNOWN;
+    }
+
+    /**
+     * What a node gives the step after it by one of its ports: over a failure's port the failure alone, and of a loop
+     * the rows of its steps by `each` and its other rows by `done`.
+     *
+     * @param  ?array<int|string, list<Row>>  $own  as named() holds them
+     * @return ?array<int|string, list<Row>>
+     */
+    private static function left(?array $own, string $port, bool $leaves): ?array
+    {
+        if ($leaves && $port === FailureSettings::PORT) {
+            return self::named(self::FAILURE);
+        }
+
+        $inside = array_filter($own ?? [], fn (array $rows) => isset($rows[0]['inside']));
+        if ($inside === []) {
+            return $own;
+        }
+
+        return $port === ForEachNode::EACH ? $inside : array_diff_key($own, $inside);
     }
 
     /**

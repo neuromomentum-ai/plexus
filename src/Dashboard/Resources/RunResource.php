@@ -18,6 +18,7 @@ use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Queued\Config;
+use NeuroMomentum\Plexus\Runs\LoopItems;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\Tries;
@@ -26,6 +27,8 @@ use NeuroMomentum\Plexus\Skills\Loads;
 /**
  * A run as the dashboard shows it. Read, never written; and what is stored is data, not a shape to trust: a run's
  * input or output may be null, empty or lack what the page looks for, and then there is nothing to show, not an error.
+ *
+ * @phpstan-import-type Item from LoopItems
  */
 final class RunResource
 {
@@ -133,22 +136,29 @@ final class RunResource
      */
     public function detail(Run $run, Request $request): array
     {
+        /** @var EloquentCollection<int, Wait> $waits */
         $waits = Wait::migrated() ? $run->waits()->get(WaitResource::COLUMNS) : new EloquentCollection;
         $latest = $waits->last();
         $awaiting = Wait::migrated() ? Wait::waitingFor($run) : null;
         $calls = self::calls($run, $waits);
         $called = $this->waits->runs($waits, array_values($calls));
         $output = $run->output;
-        $allowed = self::turnsAllowed($run->version->graph);
+        $graph = $run->version->graph;
+        $allowed = self::turnsAllowed($graph);
         $sentOn = $this->goingOn->of($request, new Collection([$run]), page: true)[$run->getKey()];
         $halts = $sentOn['halts'];
-        $again = self::triedAgain($run->steps, $run->version->graph, $halts->pluck('after_step')->all());
+        /** @var EloquentCollection<int, Step> $steps */
+        $steps = $run->steps;
+        $again = self::triedAgain($steps, $graph, $halts->pluck('after_step')->all());
+        [$items, $loops] = LoopItems::read($steps, $halts, $graph);
         $abandoned = self::abandoned($run);
         // Being played: running, and not for longer than a run is let run. An abandoned run says no time at work.
         $played = $run->status === RunStatus::RUNNING && ! $abandoned;
 
         // The page's offer says more than the list's.
-        return array_replace($this->summary($run, $latest, $called, $sentOn), ['go_on' => $this->goingOn->detail($run, $sentOn)]) + [
+        $goOn = ['go_on' => $this->goingOn->detail($run, $sentOn, $items, $loops)];
+
+        return array_replace($this->summary($run, $latest, $called, $sentOn), $goOn) + [
             'finished_at' => EvaluationResource::date($run->finished_at),
             'input' => $run->input,
             'output' => $output,
@@ -158,15 +168,14 @@ final class RunResource
             'caller' => $run->caller,
             'tag' => $run->tag,
             'thread_id' => $run->thread_id,
-            'thread' => $run->thread_id === null ? null : [
-                'id' => $run->thread_id,
-                // Null when the thread's row is gone, or it holds no key.
-                'key' => Thread::query()->whereKey($run->thread_id)->value('thread_key'),
-                'runs' => self::ofThread($run->thread_id, withStart: true),
-            ],
+            'thread' => $run->thread_id === null ? null : self::thread($run->thread_id),
             'evaluation' => $this->evaluation($run),
-            'steps' => $run->steps->map(fn (Step $step) => $this->step($step, $allowed, $played, $called[$calls[$step->getKey()] ?? 0] ?? null)
-                + ['tried_again' => $again[$step->getKey()] ?? null, 'undone' => Halt::undid($halts, $step)])->all(),
+            'steps' => $steps->map(fn (Step $step) => $this
+                ->step($step, $allowed, $played, $called[$calls[$step->getKey()] ?? 0] ?? null)
+                + ['tried_again' => $again[$step->getKey()] ?? null, 'undone' => Halt::undid($halts, $step)]
+                + self::inLoop($step, $items[$step->sequence] ?? null, $graph))->all(),
+            // An object also where there is none: a page reads it by the loop's id.
+            'loops' => (object) $loops,
             'queued_at' => EvaluationResource::date($run->queued_at),
             // Until when a waiting run may wait: the rule of `Run::inQueue()`, said as a time.
             'expires_at' => $run->status === RunStatus::QUEUED
@@ -177,16 +186,45 @@ final class RunResource
             // How long a run being played has run so far, by the server's clock, so a page need not trust its own.
             'running_ms' => $played ? self::since($run->clockFrom()) : null,
             'abandoned' => $abandoned,
-            'waits' => $waits->map(fn (Wait $wait) => $this->waits->row($wait, $run->version->graph, $run->steps, $called))->all(),
+            'waits' => $waits->map(fn (Wait $wait) => $this->waits->row($wait, $graph, $steps, $called)
+                + LoopItems::said($items[$wait->step] ?? null))->all(),
             'late' => WaitResource::lateness($run, $latest),
             // The run that called this one and waits for it.
             'awaited_by' => $awaiting === null ? null : (int) $awaiting->run_id,
-            'halts' => $halts->map(fn (Halt $halt) => [
-                'failure' => $halt->failure,
-                'halted_at' => EvaluationResource::date($halt->halted_at),
-                'went_on_at' => EvaluationResource::date($halt->went_on_at),
-                'after_step' => $halt->after_step,
-            ])->all(),
+            'halts' => $halts->map(self::halt(...))->all(),
+        ];
+    }
+
+    /**
+     * What a step says of its loop: its item, and that it was skipped; nothing outside a loop.
+     *
+     * @param  ?Item  $item
+     * @return array{item?: Item, skipped?: true}
+     */
+    public static function inLoop(Step $step, ?array $item, mixed $graph): array
+    {
+        return LoopItems::said($item) + (LoopItems::skipped($step, $item, $graph) ? ['skipped' => true] : []);
+    }
+
+    /** @return array<string, mixed> a state the run was sent on from */
+    private static function halt(Halt $halt): array
+    {
+        return [
+            'failure' => $halt->failure,
+            'halted_at' => EvaluationResource::date($halt->halted_at),
+            'went_on_at' => EvaluationResource::date($halt->went_on_at),
+            'after_step' => $halt->after_step,
+        ];
+    }
+
+    /** @return array<string, mixed> the thread of a run, with its runs */
+    private static function thread(string $id): array
+    {
+        return [
+            'id' => $id,
+            // Null when the thread's row is gone, or it holds no key.
+            'key' => Thread::query()->whereKey($id)->value('thread_key'),
+            'runs' => self::ofThread($id, withStart: true),
         ];
     }
 

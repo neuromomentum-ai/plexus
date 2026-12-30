@@ -7,6 +7,7 @@ import { noteCodeClass, bareSetOf } from '../../style'
 import type { Field } from '../../types'
 import LineParts from '../LineParts.vue'
 import WarnLine from '../WarnLine.vue'
+import { problemsOf } from './faults'
 import { ariaDescribedBy } from './ids'
 import StoredOnly from './StoredOnly.vue'
 import { useStored } from './stored'
@@ -84,7 +85,7 @@ function readAgain(): void {
 </script>
 
 <template>
-  <StoredOnly v-if="asStored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problems.filter((problem) => problem.startsWith(`${field.key} `))" @restart="restart" />
+  <StoredOnly v-if="asStored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems, field.key)" @restart="restart" />
 
   <div v-else-if="readOnly" ref="frame" tabindex="-1" class="flex min-w-0 flex-col gap-1.5">
     <ul role="list" :aria-label="field.label" class="m-0 flex min-w-0 list-none flex-col rounded-lg border border-line bg-ground px-3 py-1">

@@ -4,7 +4,7 @@ The node types a flow's graph is made of: the rules a graph keeps, then each typ
 
 ## Node types
 
-Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most types, a `config` object. A graph needs exactly one trigger, every node must be reachable from it, and at most one edge may leave a port. A cycle must leave a judge by its `fail` port or an approval by its `no` port, which they count, so that the cycle ends. A cycle back through a judge's `pass` port or an approval's `yes`, or through neither of the two, is refused. A graph with a `trigger.chat` may hold no `approval`, `delay` or other node that waits: each is named with "a flow with a chat trigger may hold no node that waits". A file that breaks any of these is refused, with every problem named, and nothing is stored.
+Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most types, a `config` object. A graph needs exactly one trigger, every node must be reachable from it, and at most one edge may leave a port. A cycle must leave a judge by its `fail` port, an approval by its `no` port or a `foreach` node by its `each` port, so that the cycle ends: the first two are counted, and the third runs out with its list. A cycle back through a judge's `pass` port, an approval's `yes` or a `foreach` node's `done`, or through none of the three, is refused. A graph with a `trigger.chat` may hold no `approval`, `delay` or other node that waits: each is named with "a flow with a chat trigger may hold no node that waits". A file that breaks any of these is refused, with every problem named, and nothing is stored.
 
 | Type | Ports | Calls a model | Purpose |
 | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most ty
 | `tool` | `out` | no | Runs a registered tool itself, outside any model call. |
 | `subflow` | `out`, `failed`, `refused` | no | Calls another flow and goes on when its run has ended. |
 | `transform` | `out` | no | Shapes values for the next steps. |
+| `foreach` | `each`, `done` | no | Repeats steps for each item of a list. |
 | `output` | none | no | Ends the run with text. |
 | `fail` | none | no | Ends the run as failed with its author's message. |
 
@@ -225,7 +226,7 @@ A `fail` takes the `fail` port until the judge has failed `retries` times in the
 | `rubric` | string, required | | The judge's instructions. The documents of `knowledge` are appended. |
 | `subject` | template | `{{ last.text }}` | The reply to check. |
 | `retries` | int, 0 to 5 | `1` | How many failures go to `fail` before `exhausted`. |
-| `feedback_for` | node id | none | The id of an agent node that gets the feedback. The form offers the graph's agent nodes, and "Nobody" for none. |
+| `feedback_for` | node id | none | The id of an agent node that gets the feedback. An agent in a [`foreach`](#foreach) loop can be named only by a step of the same loop. The form offers the graph's agent nodes, and "Nobody" for none. |
 | `knowledge` | list of names | `[]` | Knowledge bases whose documents go after the rubric: the version's own, and the library's (see [Knowledge in the library](../guides/knowledge.md)). |
 | `provider`, `model`, `max_tokens`, `timeout`, `temperature`, `options` | | | As for `agent`. |
 
@@ -361,7 +362,7 @@ Output: `answer`, `note`, `by` (who answered; null when no one did), `at` (when,
 | `show` | template, required | | What the person reads before answering. |
 | `limit` | string | `3 days` | How long it waits, a whole number and a unit: `5 hours`, `3 days`. From 1 hour to 30 days. The form asks for a number and a unit: hours or days. |
 | `rounds` | int, 1 to 10 | `3` | How many times a no leads back before `exhausted`. |
-| `feedback_for` | node id | none | The id of an agent node that gets the shown text and the note as feedback. The form offers the graph's agent nodes, and "Nobody" for none. |
+| `feedback_for` | node id | none | The id of an agent node that gets the shown text and the note as feedback. An agent in a loop can be named only by a step of the same loop, as for a judge. The form offers the graph's agent nodes, and "Nobody" for none. |
 
 ### `tool`
 
@@ -480,6 +481,55 @@ A config that breaks a rule is a problem of the graph:
 
 [What a node gives](#what-a-node-gives) says how the values are typed and what else the check says of them.
 
+### `foreach`
+
+Repeats steps for each item of a list. The port `each` leads to the steps of the loop, and `done` to the steps after it.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `list` | string | none | The list, a path of the run without braces, as `nodes.pick_news.structured.stories`. It must be chosen. |
+| `at_most` | integer | `20` | The most items the list may have, from 1 to 100. The steps of the loop do not count in the run's limit of steps. |
+| `gives` | string | none | What each item gives: a value of the loop's steps, a path without braces, as `nodes.translate.text`. After the loop, `results` is the list of what each item gave. Left out, the loop collects nothing. |
+| `item_fails` | string | none | What an item's failure does, for a step in the loop that has no `error` port of its own. `skip` skips the item and goes on. Left out, the run ends as failed. |
+
+**The steps of a loop.** They are the steps a run can come to from `each` without passing the loop again. At least one of them leads back to the `foreach` node, which then starts the next item, and leaves by `done` after the last. Every port of a step in the loop leads to a step or back to the loop. No edge leads into the loop's steps from outside it. The loop may hold a condition, a judge with its rounds, an approval, a `delay` and a call of a flow. It may hold a `fail` node, which ends the run as failed, whatever `item_fails` says. It may not hold an `output` or another `foreach`. To repeat steps inside a loop, put the inner loop into a flow of its own and call that flow with a `subflow` node.
+
+**What it gives.** Each time it leaves by `each`, the node gives `item`, the item as the list holds it, `number`, its place counted from 1, and `of`, how many items there are. A step in the loop reads them as `{{ nodes.each_story.item.title }}` and `{{ nodes.each_story.number }}`. `of` is for the run's page: no row of [What a node gives](#what-a-node-gives) names it, so the dashboard refuses a setting that reads it. By `done` the node gives `skipped`, the number of items that were skipped, and, where `gives` is set, `results`. An item whose way passed round the step that `gives` reads adds nothing to `results` and is not counted in `skipped`, so `results` may be shorter than the list.
+
+An empty list leaves by `done` at once, with `skipped` 0 and, where `gives` is set, an empty `results`. A list with more items than `at_most` fails the `foreach` step before any item is played: `RuntimeException: The list has 25 items, more than the step's limit of 20.` A value that is not there or is no list fails it too: `RuntimeException: The value chosen as the list is no list.` These are failures of the `foreach` step itself, so its `on_failure` applies to them and `item_fails` does not (see [When a step fails](#when-a-step-fails)). The list may be read from `last`. It is then held as it was when the loop began, since the steps of the loop change what `last` holds.
+
+**Each item starts anew.** When an item starts, the run forgets what the loop's steps gave and counted for the item before: their outputs, a judge's attempts and its feedback, an approval's rounds. So a step reads nothing of an earlier item from them, and only `gives` carries a value out of the loop. A loop that a cycle of the graph enters again starts from its first item, with nothing collected.
+
+**When a step in the loop fails.** Its own settings come first: it is tried again as `try_again` says, and with `on_failure` set to `error` it is left by that port, inside the same item. A failure that remains ends the run, and the run can be sent on from that step of that item, with what the earlier items gave (see [A failed run goes on](../guides/background-runs.md#a-failed-run-goes-on)). With `item_fails` set to `skip`, the failure ends the item alone: the item gives nothing, `skipped` rises by one and the next item starts. The failed step's row has the port `error` though no edge leaves it there. A failure in the last second of the run's time is not skipped, since it may be the time's and no fault of the item. It ends the run, and "Go on" plays the item from that step. What ends a run whatever the step's settings say ends it in a loop that skips too (see [When a step fails](#when-a-step-fails)).
+
+**What is counted.** The `foreach` step counts towards `max_steps` once each time the loop begins, however many items follow. Its later visits, the steps in the loop and their tries do not count, and the limit never stops a run inside a loop. What bounds a loop is `at_most` and the run's time limit, where it has one. A budget does not stop a run that has started (see [Budget](../guides/fences.md#budget)), so set `at_most` to the longest list you mean to pay for. A run can therefore have more step rows than `max_steps`.
+
+**A wait in the loop.** An approval or a `delay` in a loop waits in each item that comes to it. The run then goes on in the same item, with what the earlier items gave.
+
+**What is stored.** The step's row for each item holds the item as it came, in its output, which `plexus.redact_steps` does not mask. A secret in the list is stored with it (see [What a run records](run-records.md)).
+
+A flow that ends at a `foreach` node returns `skipped` and, where `gives` is set, `results`. It has no `text`, so on a thread it says nothing.
+
+A config that breaks a rule is a problem of the graph:
+
+- `list has no value chosen`: `list` is left out or empty.
+- `list must be a path of the run`: `list` is no path, or a path in braces.
+- `at_most must be a whole number from 1 to 100`
+- `gives must be a path of the run`
+- `item_fails must be skip or left out`
+
+So is a loop that cannot be played. The sentence stands after the id of the node it is about, for a loop `each_story`:
+
+- `the port each leads nowhere`
+- `the steps of the loop do not come back to it`
+- `the port out leads nowhere. A step of the loop each_story leads on to a step or back to each_story.`
+- `a loop cannot stand inside the loop each_story. Put it into a flow of its own and call that flow with a Sub-flow step.`
+- `an Output step ends the run, so it cannot stand in the loop each_story. Put it after the loop.`
+- `is reached both from inside the loop each_story and from outside it`
+- `feedback_for names sum_up, a step of the loop each_story. No note passes into a loop.`: said of a `judge` or an `approval` that is not a step of that loop.
+
+[What a node gives](#what-a-node-gives) says how an item and the results are typed, and what the check says of a path read on the wrong side of a loop.
+
 ### `output`
 
 Ends the run. A run's output is the output of the last node that ran, so an output node decides what the caller gets: `text`, and a key for each entry of `data`.
@@ -508,13 +558,13 @@ A step whose own work can fail has two settings beside its type's, in its `confi
 | Key | Values | Types that show it | Meaning |
 | --- | --- | --- | --- |
 | `try_again` | `1`, `2` or `3` | `agent`, `judge`, `classify`, `tool` | How many more times a failed step is tried. Absent: it is not tried again. |
-| `on_failure` | `error` | `agent`, `judge`, `classify`, `guard`, `approval`, `tool`, `transform` | The failed step is left by the port `error` and the run goes on. Absent: the run ends as failed. |
+| `on_failure` | `error` | `agent`, `judge`, `classify`, `guard`, `approval`, `tool`, `transform`, `foreach` | The failed step is left by the port `error` and the run goes on. Absent: the run ends as failed. |
 
 A trigger, a `condition`, a `delay`, an `output` and a `fail` cannot fail, and a `subflow` node already leaves by `failed` when the run it called fails, so none of them shows either setting. A key on a type that does not show it does nothing. For a node type of your application, see [Extending](extending.md#extending).
 
-**What is tried again.** A failure thrown while the step runs. In a step that calls a model, that is a provider's error (`provider`) or an answer not in the shape asked for (`structure`). A text too large to send (`size`) and any other error are not tried again. A tool's failure is tried again whatever it is, so a tool that already did part of its work does it again. An agent is asked again from its first turn, so a tool it had already called may be called again. Nothing is tried again once a wait is over. A try follows at once and starts from what the run held before the step. It is a step of its own: it counts towards `max_steps` and the run's deadline, and what it spends counts in the run's cost and budget. When the provider breaks a call off, the turns that had ended are counted with their tokens, and the turn that broke off is counted without any.
+**What is tried again.** A failure thrown while the step runs. In a step that calls a model, that is a provider's error (`provider`) or an answer not in the shape asked for (`structure`). A text too large to send (`size`) and any other error are not tried again. A tool's failure is tried again whatever it is, so a tool that already did part of its work does it again. An agent is asked again from its first turn, so a tool it had already called may be called again. Nothing is tried again once a wait is over. A try follows at once and starts from what the run held before the step. It is a step of its own: it counts towards `max_steps`, except in a loop, whose steps do not, and towards the run's deadline, and what it spends counts in the run's cost and budget. When the provider breaks a call off, the turns that had ended are counted with their tokens, and the turn that broke off is counted without any.
 
-**What leaves by `error`.** A failure the step's type throws while it runs, after its last try, or as it goes on after a wait: `provider`, `structure`, `size` or `node`. The next node reads `{{ nodes.<id>.failure }}`, the code, and `{{ nodes.<id>.error }}`, the message without the name of the exception's class (the class name when the message is empty), and `last` holds the same two. An approval that no one answers in time still leaves by `none`, whatever `on_failure` says.
+**What leaves by `error`.** A failure the step's type throws while it runs, after its last try, or as it goes on after a wait: `provider`, `structure`, `size` or `node`. The next node reads `{{ nodes.<id>.failure }}`, the code, and `{{ nodes.<id>.error }}`, the message without the name of the exception's class (the class name when the message is empty), and `last` holds the same two. An approval that no one answers in time still leaves by `none`, whatever `on_failure` says. In a loop whose `item_fails` is `skip`, the same failures end the item where the step's own `on_failure` is not set (see [`foreach`](#foreach)).
 
 **What ends the run whatever the step's settings say.** A limit of steps or time, a model call that cannot be priced under a budget (a failed one is not tried again either), a wait that is refused or asked for a second time, a step that cannot be taken on after its wait, a wait in an evaluation that the case does not answer, a fault while Plexus writes the run, a stop, and a run that the queue gave up or that was abandoned.
 
@@ -525,7 +575,7 @@ A trigger, a `condition`, a `delay`, an `output` and a `fail` cannot fail, and a
 - `on_failure must be error`
 - `this step already has a port error of its own, so a failure cannot leave by it`
 
-A run that went on by `error` and reached its end is `done`, and `failed_steps` counts the failures it handled (see [What a run records](run-records.md#what-a-run-records)).
+A run that went on by `error`, or skipped an item of a loop, and reached its end is `done`, and `failed_steps` counts the failures it handled (see [What a run records](run-records.md#what-a-run-records)).
 
 ## What a node gives
 
@@ -553,10 +603,11 @@ A path below is read as `nodes.<id>.<path>`. A trigger's paths are also the run'
 | `tool` | `result` (string) | nothing more |
 | `subflow` | `run` (integer), `output` (any), `failure` (string), `error` (string) | `output` as a `group` with `output.<path>` for each thing the called version returns, where it says so |
 | `transform` | nothing | each of its `values` by its name, typed by what it reads and by its actions |
+| `foreach` | `item` (any), `number` (integer), `skipped` (integer) | `results` (list of any) where its `gives` names a value |
 | `output` | `text` (string), `fixed` (boolean) | a `string` for each name of its `data` |
 | `fail` | `message` (string) | nothing more |
 
-A row of a list of groups may also hold `fields`, the rows of one item, with their paths from the item down. An agent's structured answer and a trigger's `input` say them, and a called flow's return and a `transform` node's values pass them on. They make no path known, since a path past a list is not said.
+A row of a list of groups may also hold `fields`, the rows of one item, with their paths from the item down. An agent's structured answer and a trigger's `input` say them, and a called flow's return, a `transform` node's values and a loop's `results` pass them on. They make no path known, since a path past a list is not said.
 
 A node may give less in one run than its row says: an agent that stopped gives `text` and `finish`, and `turns` where they were counted. The row is what a setting may read.
 
@@ -576,7 +627,19 @@ A value that passes on the `input` of a manual, chat, schedule or webhook trigge
 
 A flow that ends in a `transform` node returns its values as the step's settings alone type them, so a value read from the run without actions returns as `any`. A type of your application that extends `TransformNode` keeps its own `gives()`: its values are typed by that method, and neither sentence is said of them.
 
-**What is refused.** A gone path is one of a node's problems, said in one of these sentences:
+**The values of a loop.** In a graph, a `foreach` node's `item` has the type of the list's items, and where these are groups with known `fields`, each field is a path of its own, `item.title`. A field of the items that nothing names is not said where the list may hold more than it names, and gone otherwise. Where the list's type is not known, `item` is `any`. `results` is a list of the type of the value `gives` reads, and a list of `any` where that value is itself a list or is not known.
+
+`item` and `number` are for the steps of the loop, `results` and `skipped` for the steps after it, and what a loop's step gives is for the steps of the same loop. A path read on the wrong side is gone. A step after the loop also finds none of the loop's steps through `last`: `last` is then what the loop gives by `done`. The check says, for a loop `each_story`:
+
+- `reads nodes.each_story.item.title, which only the steps of the loop each_story are given`, of a step outside the loop. The same is said of a value of any step in the loop.
+- `reads nodes.each_story.results, which each_story gives when its loop has ended`, of a step in the loop.
+- `list reads nodes.pick_news.text, which is no list`
+- `list reads nodes.summarize.text, which only the steps of the loop each_story are given`, where a loop reads its list from its own steps.
+- `gives reads nodes.pick_news.text, which no step of the loop each_story gives`
+
+A flow that ends at a loop returns its values as the step's settings alone type them, so its `results` return as a list of `any`. A type of your application that extends `ForEachNode` keeps its own `gives()`.
+
+**What is refused.** A gone path is one of a node's problems, said in one of these sentences or of those above:
 
 - `reads nodes.answer.text, and the graph has no node answer`
 - `reads nodes.sort.txt, and sort gives no txt`
@@ -586,4 +649,4 @@ A `tool` node whose `arguments` hold a name the tool does not take has this prob
 
 The dashboard's live check names each such problem, and its save refuses a draft until each is mended (see [Building a flow](../guides/building-a-flow.md)). An import still imports the file and notes each one (see [The flow file](flow-file.md)). `Version::draft()` does not ask, and neither does a run, so a stored version runs as it ran. It meets the check when a person next saves a draft made from it.
 
-**In the dashboard.** A setting that reads the run is a text in which each value of the run stands as one piece, and a version stores it as the placeholder, `{{ nodes.sort.text }}`. A tool's `arguments`, an output's `data`, a condition's `cases` and the `when` of a record, event, flow or mail trigger are filled as rows (see [Building a flow](../guides/building-a-flow.md)). A `transform` node's `values` are rows too (see [The dashboard](../guides/dashboard.md)). A setting drawn as rows is written only when a row is changed. So a keyed `cases` map stays a map until a case is changed, and is then written as a list in the order of the rows.
+**In the dashboard.** A setting that reads the run is a text in which each value of the run stands as one piece, and a version stores it as the placeholder, `{{ nodes.sort.text }}`. A tool's `arguments`, an output's `data`, a condition's `cases` and the `when` of a record, event, flow or mail trigger are filled as rows (see [Building a flow](../guides/building-a-flow.md)). A `transform` node's `values` are rows too, and a `foreach` node's `list` and `gives` are each one value chosen from the run (see [The dashboard](../guides/dashboard.md)). A setting drawn as rows is written only when a row is changed. So a keyed `cases` map stays a map until a case is changed, and is then written as a list in the order of the rows.

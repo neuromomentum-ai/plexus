@@ -72,16 +72,19 @@ export function unlisted(given: readonly Given[]): Given[] {
   return given.filter((row) => !lists.some((list) => row.path.startsWith(list)))
 }
 
-/** The start of the server's sentence of a gone piece, with its path. */
-const READS = /^reads (\S+), and /
+/** The start of the server's sentence of a value that cannot be read there, with its path. */
+const READS = /^reads (\S+), (?=(?:and|which) )/
 
-/** The server's sentence of a gone piece, `reads {path}, and …`, with the path in words; others as they are. */
+/** The server's sentence of such a value, `reads {path}, and …` or `…, which …`, with the path in words; others as they are. */
 export function inWords(sentence: string): string {
-  return sentence.replace(READS, (_whole, path: string) => `reads ${pathWords(path)}, and `)
+  return sentence.replace(READS, (_whole, path: string) => `reads ${pathWords(path)}, `)
 }
 
-/** The sentences of the problems that name one of the `paths`, each said of the field `name` with the path in words. */
-export function goneLines(name: string, paths: Iterable<string>, problems: readonly string[]): string[] {
+/**
+ * The sentences of the problems that name one of the `paths`, each said of the field `name` with the path in words;
+ * with no name, for a sentence that stands right under the field's label, each begins with "Reads".
+ */
+export function goneLines(name: string | null, paths: Iterable<string>, problems: readonly string[]): string[] {
   const read = new Set(paths)
 
   return problems
@@ -90,5 +93,5 @@ export function goneLines(name: string, paths: Iterable<string>, problems: reado
 
       return path !== undefined && read.has(path)
     })
-    .map((problem) => `${name} ${inWords(problem)}`)
+    .map((problem) => (name === null ? inWords(problem).replace(/^r/, 'R') : `${name} ${inWords(problem)}`))
 }

@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
 use NeuroMomentum\Plexus\Nodes\AgentNode;
 use NeuroMomentum\Plexus\Nodes\DelayNode;
+use NeuroMomentum\Plexus\Nodes\ForEachNode;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Registry;
@@ -259,6 +260,43 @@ class GraphCheckTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage("{$method} broke");
         Graph::fromArray($graph, $registry);
+    }
+
+    /** The problems of a graph whose loop is followed by a step at each port, each of which leads as given. */
+    private function looped(string $fromBody, string $fromAfter): array
+    {
+        $registry = GraphTest::registry();
+        $registry->node(new ForEachNode);
+
+        return Graph::check([
+            'schema' => 1,
+            'nodes' => [
+                GraphTest::node('start', 'trigger.manual'),
+                GraphTest::node('each_item', ForEachNode::TYPE, ['list' => 'input.rows']),
+                GraphTest::node('body', 'plain'),
+                GraphTest::node('after', 'plain'),
+                GraphTest::node('end', 'output'),
+            ],
+            'edges' => [
+                GraphTest::edge('start', 'out', 'each_item'),
+                GraphTest::edge('each_item', ForEachNode::EACH, 'body'),
+                GraphTest::edge('body', 'out', $fromBody),
+                GraphTest::edge('each_item', ForEachNode::DONE, 'after'),
+                GraphTest::edge('after', 'out', $fromAfter),
+            ],
+        ], $registry);
+    }
+
+    // Fails without: the port each of a loop bounding the cycle its steps make
+    public function test_the_steps_of_a_loop_may_come_back_to_it(): void
+    {
+        $this->assertSame(['nodes' => [], 'graph' => []], $this->looped('each_item', 'end'));
+    }
+
+    // Fails without: `done` left out of the ports that bound a cycle, as a way back from it starts the loop anew
+    public function test_a_way_back_from_done_is_a_cycle_without_a_bound(): void
+    {
+        $this->assertContains('a cycle passes through no port that bounds it', $this->looped('end', 'each_item')['graph']);
     }
 
     // Fails without: decision 1, named under the node and not under the graph.

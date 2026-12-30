@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Queued\HaltedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\CannotGoOn;
 use NeuroMomentum\Plexus\Runs\HaltPlace;
+use NeuroMomentum\Plexus\Runs\LoopItems;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\WaitKind;
 
@@ -26,6 +27,9 @@ use NeuroMomentum\Plexus\Runs\WaitKind;
  * What runs' answers say of going on: what each offers the reader and when it was sent on. No kept context and no kept
  * `shown` is read. A host that has not migrated offers nothing and no statement is made. Read from the writer, as an
  * answer to a press is made here too.
+ *
+ * @phpstan-import-type Item from LoopItems
+ * @phpstan-import-type Pass from LoopItems
  */
 final class GoOnResource
 {
@@ -86,13 +90,15 @@ final class GoOnResource
     }
 
     /**
-     * The run's `go_on` as its page says it: the list's, with the sentence, the step, the steps not played again and
-     * what a stopped run goes back to wait for. Needs the run's version and steps loaded.
+     * The run's `go_on` as its page says it: the list's, with the sentence, the step and its item, the steps not played
+     * again and what a stopped run goes back to wait for. Needs the run's version and steps loaded.
      *
      * @param  array{go_on: ?array<string, mixed>, verdict: ?array, sentence: ?string, last: ?Halt}  $said  what of() says of the run
+     * @param  array<int, Item>  $items  as LoopItems::read() answers them of the run
+     * @param  array<int|string, Pass>  $loops  the same
      * @return array<string, mixed>|null
      */
-    public function detail(Run $run, array $said): ?array
+    public function detail(Run $run, array $said, array $items, array $loops): ?array
     {
         $verdict = $said['verdict'];
         if ($verdict === null) {
@@ -101,13 +107,21 @@ final class GoOnResource
 
         $node = $verdict['node'];
         // A step the failed one leads to by another port than `error` may be played again.
-        $again = $node === null ? [] : Graph::reachedBut($run->version->graph, $node, FailureSettings::PORT);
+        $graph = $run->version->graph;
+        $again = $node === null ? [] : Graph::reachedBut($graph, $node, FailureSettings::PORT);
+        $from = $said['last']?->from_step;
+        // A limit leaves no row of the step to go on from: its item is the one the run is in.
+        $item = match (true) {
+            $node === null => null,
+            $from !== null => $items[$from] ?? null,
+            default => LoopItems::next($node, $loops, $graph),
+        };
 
         return ['sentence' => $said['sentence']] + $said['go_on'] + [
             'step' => $node,
             'not_again' => array_values(array_filter($verdict['not_again'], fn (string $id) => ! isset($again[$id]))),
             'next' => $verdict['place'] === HaltPlace::WAIT ? $this->next($run, $said['last']) : null,
-        ];
+        ] + LoopItems::said($item);
     }
 
     /**

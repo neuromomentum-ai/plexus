@@ -4,6 +4,7 @@ import { afterRemoved, caseFromRun, FROM_RUN, marked, noteLead, owesChoice, type
 import { caseBody, newCase, newExample, toCase, type CaseForm } from './form'
 import { writeExample } from './examples'
 import { askedAt } from './testing'
+import { wordsOf } from '../lineParts'
 
 const fields = (...list: Record<string, unknown>[]): InputField[] => fieldsFrom(list)!
 
@@ -89,13 +90,20 @@ it.each([
   expect([form.from!.none, form.from!.answer, owesChoice(form)]).toEqual([none, null, false])
 })
 
-// Fails without: the note names a step twice, or names one under a run that ended failed.
-it('names each step the run went on from once, and none of a failed run', () => {
+// Fails without: the note names a step twice, says a skipped one went on by its port, or names one under a run that ended failed.
+it('says of each step the run went on from how, once, and nothing of a failed run', () => {
   const step = { node_id: 'fetch', port: 'error', failure: 'node' }
-  const steps = [step, step, { node_id: 'ask', port: 'out', failure: null }]
+  const skipped = (number: number) => ({ ...step, node_id: 'sum', item: { loop: 'each_item', number, of: 12 }, skipped: true as const })
+  const steps = [step, step, skipped(2), skipped(7), { node_id: 'ask', port: 'out', failure: null }]
+  const { from } = made({ steps })
 
-  expect(made({ steps }).from!.handled).toEqual(['fetch'])
-  expect(made({ steps, run: { ...run().run, status: 'failed' }, answer: null }).from!.handled).toEqual([])
+  expect(from!.handled).toEqual(['fetch'])
+  expect(from!.skipped!.map(wordsOf)).toEqual(['In this run the step sum failed at items 2 and 7 of 12 and the loop each_item skipped them.'])
+
+  const failed = made({ steps, run: { ...run().run, status: 'failed' }, answer: null }).from!
+
+  expect(failed.handled).toEqual([])
+  expect(failed).not.toHaveProperty('skipped')
 })
 
 // Fails without: the note counts the turns before wrongly, or the set's form says what a new case's says.

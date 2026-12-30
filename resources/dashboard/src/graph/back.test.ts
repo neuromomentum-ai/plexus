@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BACK_CLEAR, BACK_GAP, BACK_LANE, BACK_OUT, backBelow, backPath, backSegments, goesBack, lanes, liveBoxes } from './back'
+import { BACK_CLEAR, BACK_GAP, BACK_LANE, BACK_OUT, backBelow, backGap, backPath, backRoom, backSegments, goesBack, lanes, liveBoxes, type Box } from './back'
 
 const box = (x: number, y = 0, width = 240, height = 56) => ({ x, y, width, height })
 
@@ -84,6 +84,33 @@ describe('backBelow, in a lane', () => {
 
     expect(backBelow(box(800, 0), box(500, 0), [other], BACK_GAP, 0)).toBe(56 + BACK_GAP)
     expect(backBelow(box(800, 0), box(500, 0), [other], BACK_GAP, 1)).toBe(90 + BACK_GAP)
+  })
+})
+
+describe('the lanes of one pair of cards', () => {
+  const heights = (map: boolean, others: Box[] = []) =>
+    [0, 1, 2, 3].map((lane) => backBelow(box(800), box(500), others, backGap(lane, map), lane))
+  const apart = (all: number[]) => all.slice(1).map((below, i) => below - all[i]!)
+
+  // Fails without: runs back as far apart as a port's name is high, on the map and on the canvas.
+  it.each([[true, 30], [false, 16]])('keep room for the name on each (map: %s)', (map, room) => {
+    expect(apart(heights(map))).toEqual([room, room, room])
+  })
+
+  // Fails without: every lane led round a box that the first of them meets; the outer ones would run where the first does.
+  it('stay as far apart under a box in their way', () => {
+    const [first, ...rest] = heights(true, [box(500, 57, 240, 30)])
+
+    expect(first).toBe(87 + BACK_GAP)
+    expect(apart([first!, ...rest])).toEqual([30, 30, 30])
+  })
+})
+
+describe('backRoom', () => {
+  // Fails without: the view fitted to the foot of the name, and to a lane's ends as far out as the lane takes them alone.
+  it('holds the name, and the two ends of a line in a lane further out', () => {
+    expect(backRoom(box(800), box(500), 100, 0)).toEqual([{ x: 770, y: 128 }])
+    expect(backRoom(box(800), box(500), 100, 3).map(({ x }) => x)).toEqual([770, 500 - 3 * BACK_LANE, 1040 + 3 * BACK_LANE])
   })
 })
 

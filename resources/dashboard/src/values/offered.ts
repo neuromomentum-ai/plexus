@@ -1,11 +1,11 @@
 /** What can be chosen at a node: the run's input, each node that can have run before it and the step before, by the graph alone. */
 import { CHAT_TRIGGER } from '../components/fields/inputFields'
 import { ON_FAILURE } from '../components/fields/values'
-import { FAILURE_PORT } from '../graph/shape'
+import { FOR_EACH } from '../graph/builtIn'
 import type { Graph } from '../graph/edit'
-import { nodeIds, typeWords } from '../graph/shape'
+import { EACH_PORT, FAILURE_PORT, nodeIds, typeWords } from '../graph/shape'
 import type { Given, GraphNode, TypedName } from '../types'
-import { unlisted } from './path'
+import { sourceOf, unlisted } from './path'
 
 /** Whether a path a node reads is known, not said or gone. */
 export type PieceState = 'known' | 'unsaid' | 'gone'
@@ -73,6 +73,11 @@ function ownOf(node: GraphNode | undefined): Given[] | null {
   return givenOf(node)?.filter((row) => row.added !== true) ?? null
 }
 
+/** Of what a loop gives, the rows for the steps it repeats, or those for the steps after its last item; all where it marks none. */
+function sideOf(given: Given[] | null, inside: boolean): Given[] | null {
+  return given?.some((row) => row.inside === true) ? given.filter((row) => (row.inside === true) === inside) : given
+}
+
 /** The ids each id can be reached from in one step, or reaches in one step, in the edges' order. */
 function neighbours(graph: Graph, back: boolean): Map<string, string[]> {
   const next = new Map<string, string[]>()
@@ -104,9 +109,16 @@ function reached(next: Map<string, string[]>, start: string, without: string | n
   return seen
 }
 
-/** Every node `id` can be reached from, `id` itself where it stands in a loop, in the graph's order. */
+/** The graph without the edges by which a loop's own steps go back to it: an item starts with nothing that they gave. */
+function withoutReturns(graph: Graph): Graph {
+  const loops = new Map(graph.nodes.map((node) => [node.id, node.loop]))
+
+  return { ...graph, edges: graph.edges.filter((edge) => loops.get(edge.from) !== edge.to) }
+}
+
+/** Every node that `id` can be reached from within one item, `id` itself where a way leads back to it, in the graph's order. */
 export function ranBefore(graph: Graph, id: string): string[] {
-  const before = reached(neighbours(graph, true), id)
+  const before = reached(neighbours(withoutReturns(graph), true), id)
 
   return [...nodeIds(graph.nodes)].filter((node) => before.has(node))
 }
@@ -122,16 +134,37 @@ export function onEveryWay(graph: Graph, node: string, id: string): boolean {
   return !reached(neighbours(graph, false), trigger.id, node).has(id)
 }
 
-/** A node the step before stops at, and whether it is reached by its failure. */
+/** Whether an item can pass `id` round on its way from the loop's port `each` back to the loop. */
+function passedRound(graph: Graph, loop: string, id: string): boolean {
+  const edges = graph.edges.filter((edge) => edge.from !== loop || edge.port === EACH_PORT)
+
+  return reached(neighbours({ ...graph, edges }, false), loop, id).has(loop)
+}
+
+/** A node the step before stops at, the port it is left by, and whether that is its failure. */
 export interface Stop {
   id: string
   failed: boolean
+  port: string
 }
 
-/** The nodes the step before stops at: walking back, a node that gives nothing is passed through, each node once for each side. */
+/** What a node gives the step after it by the port it is left by; null where its type says nothing. */
+function givenBy(node: GraphNode | undefined, stop: Stop): Given[] | null {
+  if (stop.failed) {
+    return FAILURE
+  }
+
+  return node?.type === FOR_EACH ? sideOf(ownOf(node), stop.port === EACH_PORT) : ownOf(node)
+}
+
+/**
+ * The nodes the step before stops at: walking back, a node that gives nothing is passed through, each node once for each
+ * side. A loop is walked back from by what leads to it, never by its own steps.
+ */
 export function stepBefore(graph: Graph, id: string): Stop[] {
-  const into = (at: string) => graph.edges.filter((edge) => edge.to === at)
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
+  const { edges } = withoutReturns(graph)
+  const into = (at: string) => edges.filter((edge) => edge.to === at)
   const passed = new Set<string>()
   const stops: Stop[] = []
   const walk = into(id)
@@ -140,7 +173,8 @@ export function stepBefore(graph: Graph, id: string): Stop[] {
     const edge = walk.shift()!
     const node = nodes.get(edge.from)
     const failed = edge.port === FAILURE_PORT && leaves(node)
-    const side = `${edge.from} ${failed}`
+    const stop = { id: edge.from, failed, port: edge.port }
+    const side = `${edge.from} ${node?.type === FOR_EACH ? edge.port : failed}`
 
     if (passed.has(side)) {
       continue
@@ -148,10 +182,10 @@ export function stepBefore(graph: Graph, id: string): Stop[] {
 
     passed.add(side)
 
-    if (!failed && ownOf(node)?.length === 0) {
+    if (givenBy(node, stop)?.length === 0) {
       walk.push(...into(edge.from))
     } else {
-      stops.push({ id: edge.from, failed })
+      stops.push(stop)
     }
   }
 
@@ -198,8 +232,8 @@ function lastOf(graph: Graph, id: string, trigger: GraphNode | null): Source | n
   const source = { key: 'last', heading: 'The step before', mayNotRun: false }
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
   const stops = stepBefore(graph, id)
-  const givenBy = (stop: Stop): Given[] | null => (stop.failed ? FAILURE : ownOf(nodes.get(stop.id)))
-  const silent = stops.find((stop) => givenBy(stop) === null)
+  const givenAt = (stop: Stop): Given[] | null => givenBy(nodes.get(stop.id), stop)
+  const silent = stops.find((stop) => givenAt(stop) === null)
 
   if (stops.length === 0) {
     return null
@@ -211,7 +245,7 @@ function lastOf(graph: Graph, id: string, trigger: GraphNode | null): Source | n
     return { ...source, rows: [], byHand: { sentence, prefix: 'last.' } }
   }
 
-  const [first, ...others] = stops.map((stop) => unlisted(givenBy(stop)!))
+  const [first, ...others] = stops.map((stop) => unlisted(givenAt(stop)!))
   const rows = first!.flatMap((row): Given[] => {
     const same = others.map((given) => given.find((other) => other.path === row.path))
 
@@ -230,39 +264,65 @@ function lastOf(graph: Graph, id: string, trigger: GraphNode | null): Source | n
   return { ...source, rows: rowsOf(rows, 'last.'), byHand: null }
 }
 
+/** What `node` offers of `given`, under its id and its type; none where it gives nothing. */
+function nodeSource(node: GraphNode, given: Given[] | null, mayNotRun: boolean): Source[] {
+  if (given?.length === 0) {
+    return []
+  }
+
+  const prefix = `nodes.${node.id}.`
+
+  // A type that says nothing still gives its failure; one that says it has the two rows from the check.
+  const rows = given ?? (leaves(node) ? FAILURE : [])
+
+  return [
+    {
+      key: node.id,
+      heading: `${node.id}, ${aType(node.type)}`,
+      rows: rowsOf(rows, prefix),
+      byHand: given === null ? { sentence: SAYS_NOTHING, prefix } : null,
+      mayNotRun,
+    },
+  ]
+}
+
+/** What `node` gives the step `reader`: of a loop, what its side of the loop is given; none of a step in another loop. */
+function givenTo(node: GraphNode, reader: GraphNode | undefined): Given[] | null {
+  const elsewhere = node.loop !== undefined && node.loop !== reader?.loop
+
+  if (elsewhere || (node.type === FOR_EACH && node.id === reader?.id)) {
+    return []
+  }
+
+  return node.type === FOR_EACH ? sideOf(givenOf(node), reader?.loop === node.id) : givenOf(node)
+}
+
+/** What each item of the loop `id` can give: what the loop gives an item, then each of its steps in the graph's order. */
+function sourcesInside(graph: Graph, id: string): Source[] {
+  const loop = graph.nodes.find((node) => node.id === id)
+  const steps = graph.nodes.filter((node) => node.loop === id)
+
+  return [
+    ...(loop === undefined ? [] : nodeSource(loop, sideOf(ownOf(loop), true), false)),
+    ...steps.flatMap((step) => nodeSource(step, givenOf(step), passedRound(graph, id, step.id))),
+  ]
+}
+
 /**
  * What can be chosen at node `id`: what the run is given where a trigger stands, each node that can have run before it
  * that gives something, then the step before where a node stands before it. `kept` is what the flow's newest kept
- * start of an event names.
+ * start of an event names. From `loop`, what the loop `id` and its steps give an item, and nothing else.
  */
-export function sourcesFor(graph: Graph, id: string, kept: readonly TypedName[] = []): Source[] {
+export function sourcesFor(graph: Graph, id: string, kept: readonly TypedName[] = [], from: 'run' | 'loop' = 'run'): Source[] {
+  if (from === 'loop') {
+    return sourcesInside(graph, id)
+  }
+
   const trigger = triggerOf(graph)
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
-
   const before = ranBefore(graph, id)
     .filter((at) => at !== trigger?.id)
-    .flatMap((at): Source[] => {
-      const node = nodes.get(at)!
-      const given = givenOf(node)
-
-      // A type that says nothing still gives its failure; one that says it has the two rows from the check.
-      const rows = given ?? (leaves(node) ? FAILURE : [])
-
-      if (given !== null && given.length === 0) {
-        return []
-      }
-
-      return [
-        {
-          key: at,
-          heading: `${at}, ${aType(node.type)}`,
-          rows: rowsOf(rows, `nodes.${at}.`),
-          byHand: given === null ? { sentence: SAYS_NOTHING, prefix: `nodes.${at}.` } : null,
-          mayNotRun: at === id || !onEveryWay(graph, at, id),
-        },
-      ]
-    })
-
+    .flatMap((at) => nodeSource(nodes.get(at)!, givenTo(nodes.get(at)!, nodes.get(id)), at === id || !onEveryWay(graph, at, id)))
   const last = lastOf(graph, id, trigger)
 
   return [...(trigger === null ? [] : [inputOf(trigger, kept)]), ...before, ...(last === null ? [] : [last])]
@@ -280,3 +340,14 @@ export function offeredByPath(sources: readonly Source[]): Map<string, Offered> 
 
   return offered
 }
+
+/** The node a path reads, where the sources say that it may not have run; else null. */
+export function mayNotRunAt(sources: readonly Source[], path: string): string | null {
+  const { kind, id } = sourceOf(path)
+
+  return kind === 'node' && sources.some((source) => source.key === id && source.mayNotRun) ? id : null
+}
+
+/** What a field says under a value of the node `id`, which may not have run before the field's own. */
+export const mayNotRunWords = (id: string): string =>
+  `Not every run passes ${id} before this node; where it has not run, this is empty.`

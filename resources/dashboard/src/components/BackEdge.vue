@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { BaseEdge } from '@vue-flow/core'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { onFontsLoaded } from '../fonts'
 import { backBelow, backPath, type Box } from '../graph/back'
 
 /**
@@ -43,11 +44,16 @@ const below = computed(() => {
 })
 
 const drawn = computed(() => backPath(props.sourceX, props.sourceY, props.targetX, props.targetY, below.value, props.data.lane))
+
+/** Vue Flow measures a name when it draws it and not again, so the edge is made anew for each load of web fonts. */
+const loads = ref(0)
+onFontsLoaded(() => (loads.value += 1))
 </script>
 
 <template>
   <!-- Vue Flow draws a label only where both its numbers are true: a name standing at 0 is moved by a hair. -->
   <BaseEdge
+    :key="loads"
     :id="id"
     :path="drawn.path"
     :label="data.port"

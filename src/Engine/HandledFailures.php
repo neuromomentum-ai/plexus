@@ -57,6 +57,9 @@ final class HandledFailures
     private static function difference(#[\SensitiveParameter] array $state, #[\SensitiveParameter] array $later): array
     {
         $data = self::changed($state['data'], $later['data']);
+        if (isset($data['was'][Loops::KEY])) {
+            $data['was'][Loops::KEY] = Loops::shortened($data['was'][Loops::KEY], $later['data'][Loops::KEY]);
+        }
         foreach ($data['was'] as $key => $value) {
             if (self::isByNode($key, $value) && self::isByNode($key, $later['data'][$key] ?? null)) {
                 $data['by_node'][$key] = self::changed($value, $later['data'][$key]);
@@ -69,11 +72,11 @@ final class HandledFailures
 
     /**
      * Whether a key of the data holds an entry for each node, as `nodes` and `asked` do, so that only the entries that
-     * differ are held. `last` is one node's output, and a list has an order to keep.
+     * differ are held. `last` is one node's output, the loops' state is held by Loops, and a list has an order to keep.
      */
     private static function isByNode(int|string $key, #[\SensitiveParameter] mixed $value): bool
     {
-        return $key !== 'last' && is_array($value) && ! array_is_list($value);
+        return ! in_array($key, ['last', Loops::KEY], true) && is_array($value) && ! array_is_list($value);
     }
 
     /** The state that $difference was taken of, from the state after it. */
@@ -84,6 +87,9 @@ final class HandledFailures
         $data = self::changedBack($difference['data'], $later['data']);
         foreach ($difference['data']['by_node'] ?? [] as $key => $changed) {
             $data[$key] = self::changedBack($changed, $later['data'][$key]);
+        }
+        if (isset($difference['data']['was'][Loops::KEY])) {
+            $data[Loops::KEY] = Loops::lengthened($data[Loops::KEY], $later['data'][Loops::KEY]);
         }
 
         return self::placeOf($difference)

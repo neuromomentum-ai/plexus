@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createApp, h, nextTick, shallowRef } from 'vue'
 import { BACK_GAP, backPath, type Box } from '../graph/back'
 import BackEdge from './BackEdge.vue'
@@ -121,5 +121,31 @@ describe('BackEdge', () => {
     expect([parent, own, drawn.length]).toEqual([1, 1, 2])
     expect(drawn.at(-1)!.labelY).toBe(130 + BACK_GAP)
     app.unmount()
+  })
+
+  // Fails without: the edge made anew once a font has loaded; Vue Flow measures a name when it is made, in the face of
+  // that moment, and its box would stay too narrow or too wide for the name.
+  it('is made anew once a web font has loaded, so that its name is measured in it, until it is gone', async () => {
+    const fonts = new EventTarget()
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts })
+    onTestFinished(() => void Reflect.deleteProperty(document, 'fonts'))
+    const boxes = new Map([['judge', box(1100, 0)], ['agent', box(500, 0)]])
+    const root = document.createElement('div')
+    const data = { port: 'fail', map: false, lane: 0, gap: BACK_GAP, extra: [], below: 0 }
+    const app = createApp({ render: () => h('svg', [h(BackEdge, { ...edge, data, boxes: () => boxes })]) })
+    app.mount(root)
+    const first = root.querySelector('g')
+
+    await nextTick()
+    expect(root.querySelector('g')).toBe(first)
+
+    fonts.dispatchEvent(new Event('loadingdone'))
+    await nextTick()
+    expect(root.querySelectorAll('g')).toHaveLength(1)
+    expect(root.querySelector('g')).not.toBe(first)
+
+    const taken = vi.spyOn(fonts, 'removeEventListener')
+    app.unmount()
+    expect(taken).toHaveBeenCalledOnce()
   })
 })

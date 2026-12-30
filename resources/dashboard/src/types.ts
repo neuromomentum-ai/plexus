@@ -1,6 +1,8 @@
 /** The API's shapes, as the resource classes under src/Dashboard/Resources give them. Dates are ISO 8601 in UTC, money decimal strings. */
 
 import type { SourceKind } from './graph/shape'
+import type { GoOn, GoOnDetail } from './runs/goingOn'
+import type { RunItem, RunLoop } from './runs/items'
 import type { Is } from './values/conditions'
 import type { PieceState } from './values/offered'
 
@@ -327,6 +329,8 @@ export interface RunWait {
   waiting_since: string | null
   /** The run it waits for; null of any other kind than `run`. */
   run: CalledRun | null
+  /** The item of a loop the run waits in, on the run's page; absent where it waits in none. */
+  item?: RunItem
 }
 
 /** A wait in the list of what waits: its run and flow beside it, with `shown` cut. */
@@ -401,44 +405,6 @@ export interface RunAnswer {
   can?: { approve: boolean; goOn?: boolean; case?: boolean }
   /** Null of a run that nothing started and that started nothing; absent from an older application's reply and from the reply to an answer. */
   chain?: RunChain | null
-}
-
-/** What a run that failed or was stopped offers: whether it can go on. */
-export interface GoOn {
-  can: boolean
-  stopped: boolean
-  /** Where it would go on, as its kept state says: `start`, `step`, `answer`, `wait` or `none`; null where no usable state is kept. */
-  place: string | null
-  /** Whether it ended at a step that failed. */
-  failed_step: boolean
-  /** The code of why it cannot go on; null when it can. */
-  reason: string | null
-}
-
-/** The offer on a run's page. */
-export interface GoOnDetail extends GoOn {
-  /** Why it cannot go on, in words; null when it can. */
-  sentence: string | null
-  /** The step it goes on from, or the one that ended it. */
-  step: string | null
-  /** The steps after that one, which are not played again. */
-  not_again: string[]
-  /** What a stopped run goes back to wait for; null of one that only failed. */
-  next: GoOnNext | null
-}
-
-export interface GoOnNext {
-  /** The kind of its wait: `person`, `time` or `run`. */
-  kind: string
-  due_at: string | null
-  /** Whether `due_at` had passed when the server read it. */
-  passed: boolean
-  /** The id of the run it waits for; null of another kind of wait. */
-  run: number | null
-  /** Whether that run goes on or still plays; false when it has ended, so the wait is over at once. */
-  goes_on: boolean
-  /** Whether the step's type is the application's own. */
-  own: boolean
 }
 
 /** One time a run ended and was sent on. */
@@ -522,6 +488,10 @@ export interface RunStep {
   tried_again?: { number: number; of: number } | null
   /** Whether a going on undid what this step did: it is the step gone on from, or came after it. */
   undone?: boolean
+  /** The item of a loop the step was played for; absent of a step in none. */
+  item?: RunItem
+  /** Whether the step failed with no error port on and its loop skipped the item. */
+  skipped?: true
 }
 
 export interface StepTurns {
@@ -567,6 +537,8 @@ export interface RunDetail extends RunSummary {
   go_on?: GoOnDetail | null
   /** Each time the run was sent on, oldest first. */
   halts?: Halt[]
+  /** The loops the run passed, by their ids, each as its last pass left it. Absent from an older application's reply. */
+  loops?: Record<string, RunLoop>
 }
 
 export interface PlaySummary {
@@ -711,6 +683,8 @@ export interface Given {
   fields?: Given[]
   /** A row of the step's failure, which the type does not give itself. */
   added?: true
+  /** A row a loop gives the steps it repeats, and no step after it. */
+  inside?: true
 }
 
 /** A node of a stored graph, read from the JSON itself, so a node of a type this application does not register is shown too. */
@@ -734,6 +708,8 @@ export interface GraphNode {
   gives?: Given[] | null
   /** The state of each path the node reads, by the path; absent until the API answers. */
   states?: Record<string, PieceState>
+  /** The id of the loop that repeats the node; absent on a node in none, and on the loop itself. */
+  loop?: string
   /** As stored: any value may come, and a nested empty object arrives as []. */
   config: Record<string, unknown>
   /** What a check of the graph found wrong with this node; absent on a graph the API did not check. */
@@ -822,7 +798,7 @@ export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowle
 export interface Field {
   key: string
   label: string
-  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions' | 'list' | 'duration' | 'pattern' | 'node' | 'port' | 'group' | 'rows' | 'classes' | 'returns' | 'given' | 'shaped'
+  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions' | 'list' | 'duration' | 'pattern' | 'node' | 'port' | 'group' | 'rows' | 'classes' | 'returns' | 'given' | 'shaped' | 'value'
   help?: string
   /** Only on a `choice` and on `names`: a source's name, a fixed list of values, or values with their labels. */
   options?: OptionSource | string[] | Record<string, string>
@@ -846,6 +822,10 @@ export interface Field {
   fields?: Field[]
   /** Only on a `list` and on `rows`: the words of the button that adds a row. */
   add?: string
+  /** Only on a `value`: a list is taken and no other value. */
+  only?: 'list'
+  /** Only on a `value`: what is offered is what the loop gives an item and what its steps give. */
+  from?: 'loop'
 }
 
 export interface RegistryNode {
@@ -1141,13 +1121,6 @@ export interface DraftedVersion {
   version: { id: number; number: number; hash: string; state: string }
   created: boolean
   notes?: string[]
-}
-
-/** A graph as the server reads it from the interface. */
-export interface GraphToSend {
-  schema: 1
-  nodes: { id: string; type: string; config: Record<string, unknown>; position?: { x: number; y: number } }[]
-  edges: GraphEdge[]
 }
 
 /** How many versions hold a skill under its name, of how many flows (the flow's name when one), and how many of their copies differ from the library's. */

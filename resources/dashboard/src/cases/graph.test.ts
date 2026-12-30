@@ -33,6 +33,19 @@ describe('the nodes and ports of a graph', () => {
     expect(portsOf(null, 'sort')).toEqual([])
   })
 
+  // Fails without: `error` among the ports of a step whose loop skips a failed item, once, and of no other step.
+  it.each<[string, Partial<GraphNode>, Record<string, unknown>, string[]]>([
+    ['whose loop skips a failed item', { loop: 'each_item', ports: ['out'] }, { item_fails: 'skip' }, ['out', 'error']],
+    ['with a port error of its own', { loop: 'each_item', ports: ['out', 'error'] }, { item_fails: 'skip' }, ['out', 'error']],
+    ['that ends the run and has no port', { loop: 'each_item', ports: [] }, { item_fails: 'skip' }, []],
+    ['whose loop ends the run', { loop: 'each_item', ports: ['out'] }, {}, ['out']],
+    ['of no loop', { ports: ['out'] }, { item_fails: 'skip' }, ['out']],
+  ])('gives the ports of a step %s', (_, step, config, ports) => {
+    const nodes = [node('each_item', 'foreach', { ports: ['each', 'done'], config }), node('summarize', 'agent', step)]
+
+    expect(portsOf({ nodes, edges: [] }, 'summarize')).toEqual(ports)
+  })
+
   // Fails without: dataNames reading the data of the output node it ended at, and of every output otherwise.
   it('names the data of the output it ended at, or of every output, each name once', () => {
     expect(dataNames(graph, 'done')).toEqual(['reason', 'score'])

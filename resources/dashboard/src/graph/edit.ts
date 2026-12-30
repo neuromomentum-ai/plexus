@@ -1,5 +1,5 @@
 import { computed, shallowRef } from 'vue'
-import type { Field, GraphEdge, GraphNode, GraphToSend } from '../types'
+import type { Field, GraphEdge, GraphNode } from '../types'
 import type { FormOf } from './readers'
 import type { Positions } from './shape'
 import { connected, disconnected, idProblem, nextId, renamed, sameGraph, withConfig, withNode, withNodes, withoutConnections, withoutNode, withoutNodes, withPortsMoved } from './shapeEdit'
@@ -9,6 +9,13 @@ type Config = Record<string, unknown>
 
 export interface Graph {
   nodes: GraphNode[]
+  edges: GraphEdge[]
+}
+
+/** A graph as the server reads it from the interface. */
+export interface GraphToSend {
+  schema: 1
+  nodes: { id: string; type: string; config: Record<string, unknown>; position?: { x: number; y: number } }[]
   edges: GraphEdge[]
 }
 

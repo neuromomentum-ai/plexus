@@ -89,7 +89,7 @@ php artisan queue:restart
 
 - Registering a type whose `form()` has a field of one of the two keys throws, and so does registering such a guard. Where a service provider registers it in `boot()`, the application does not start: every request and every command fails, `php artisan migrate` among them.
 - A method of your class that does not match `canFail(): bool` or `canTryAgain(): bool` is a fatal error when the class is loaded. One that matches is asked by Plexus whether the step can fail or be tried again.
-- A type registered as `fail` goes on running in place of Plexus's "End as failed", and the dashboard shows it with the words and the mark of that step. A type registered as `transform` goes on running in place of Plexus's "Transform", a step from 0.6.4, in the same way. With either name, a setting that the type's `form()` does not describe can no longer be edited in the dashboard, only removed, so register the type under another name before the update that brings the step. `foreach` is kept for 0.6.5.
+- A type registered as `fail` goes on running in place of Plexus's "End as failed", and the dashboard shows it with the words and the mark of that step. A type registered as `transform` goes on running in place of Plexus's "Transform", a step from 0.6.4, in the same way. One registered as `foreach` does so in place of Plexus's "For each", a step from 0.6.5. It repeats steps as Plexus's does only where it extends `ForEachNode`, but the rules of a loop are asked of it wherever it has a port `each`, at each run too. A stored version that breaks one, such as a version whose steps after `each` do not come back to it, no longer runs, and a run of it that waits fails when it goes on. With any of the three names, a setting that the type's `form()` does not describe can no longer be edited in the dashboard, only removed, so register the type under another name before the update that brings the step.
 - A type whose form does not name the two keys no longer gets them. A stored version that holds one with a value Plexus does not take, such as an `on_failure` other than `error`, or `error` with no edge from that port, cannot be run. Where the value is one Plexus takes, Plexus acts on it.
 
 **How to find what to change.** Look in your code for the names above. In the stored flows, search the files of [the versions that are still in use](#the-versions-that-are-still-in-use) for your type's or guard's name and for the two keys.
@@ -106,6 +106,12 @@ An active version is not the only one that can run. An older version is still us
 4. Only then take the old name out of your code and update the package.
 
 After the update, do not activate one of the older versions again.
+
+## Going back to 0.6.4
+
+0.6.4 has no node type `foreach`, so a version with such a step does not run there: a run of it fails, and so does one that waits when you go back. A save that holds the step is refused with `unknown type "foreach"`. A node type of your own registered under that name plays the step in its place. While 0.6.5 is still installed, take the three steps of [Going back to 0.5.9](#going-back-to-059) for every version that holds a `foreach` step.
+
+After you go back, run `php artisan view:clear`, `php artisan plexus:install` and `php artisan queue:restart`. The views that Blade compiled from 0.6.5 are newer than the files of 0.6.4, so Blade goes on using them. Those of the mail about a failed run read the variable `$at_item`, which 0.6.4 does not give them, so that mail can fail until you clear them. If you have a `failed.blade.php` or a `failed_text.blade.php` of your own that you began as a copy of the file of 0.6.5, put back the one you had with 0.6.4.
 
 ## Going back to 0.6.3
 

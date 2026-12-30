@@ -24,4 +24,9 @@ describe('TypeIcon', () => {
   it('draws two rows and an arrow for transform', () => {
     expect(shapes('transform')).toEqual(['rect', 'rect', 'path'])
   })
+
+  // Fails without: For each drawn with the mark of a host's own type: an arrow that turns round a dot.
+  it('draws an arrow round a dot for foreach', () => {
+    expect(shapes('foreach')).toEqual(['path', 'path', 'circle'])
+  })
 })

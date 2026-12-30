@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { TRANSFORM } from '../graph/builtIn'
+import { FOR_EACH, TRANSFORM } from '../graph/builtIn'
 
 /**
  * A small drawn mark of a node's type: one for each built-in type and one for any other (a
@@ -35,6 +35,12 @@ defineProps<{ type: string }>()
       <rect x="3" y="1.8" width="12" height="3" rx="1" class="stroke-ink" />
       <rect x="3" y="13.2" width="12" height="3" rx="1" class="stroke-ink" />
       <path d="M9 6.8v4M7 9L9 11l2 -2" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
+    </template>
+    <!-- An arrow that turns round a dot: the steps it leads to are repeated for each item. -->
+    <template v-else-if="type === FOR_EACH">
+      <path d="M15.2 9a6.2 6.2 0 1 1 -1.9 -4.5" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
+      <path d="M13.8 1.5v3.4h-3.4" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
+      <circle cx="9" cy="9" r="1" class="stroke-ink" />
     </template>
     <path v-else-if="type === 'trigger.chat'" d="M5 3.5l9 5.5l-9 5.5z" class="fill-ink stroke-none" />
     <!-- A manual trigger: the chat trigger's mark, outlined, so the two read as kin. -->

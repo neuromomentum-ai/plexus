@@ -187,7 +187,7 @@ class TransformNode extends Node
     private static function wrong(string $at, mixed $from, mixed $then): array
     {
         if ($from === self::UNCHOSEN) {
-            return ["{$at} has no value chosen"];
+            return [Entry::unchosen($at)];
         }
         $form = Entry::form($from);
         if ($form === null || $form === Entry::FIELDS) {

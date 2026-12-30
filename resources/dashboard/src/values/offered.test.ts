@@ -4,7 +4,7 @@ import type { Graph } from '../graph/edit'
 import type { Given, GraphNode } from '../types'
 import { offeredByPath, onEveryWay, ranBefore, sourcesFor, stepBefore, type Source } from './offered'
 import { givingNode, link } from '../graph/testing'
-import { AGENT } from './testing'
+import { AGENT, NEWS, NEWS_PASSED_ROUND } from './testing'
 
 const manual = (gives: Given[] | null = [{ path: 'order', type: 'string' }]): GraphNode => givingNode('start', 'trigger.manual', gives, true)
 
@@ -353,8 +353,78 @@ describe('a step that is left by its failure', () => {
 describe('stepBefore', () => {
   // Fails without: the walk back stopping at the nearest nodes that give something.
   it('is the nearest nodes before that give something', () => {
-    expect(stepBefore(branch, 'end')).toEqual([{ id: 'a', failed: false }, { id: 'b', failed: false }])
-    expect(stepBefore(branch, 'a')).toEqual([{ id: 'sort', failed: false }])
+    expect(stepBefore(branch, 'end')).toEqual([{ id: 'a', failed: false, port: 'out' }, { id: 'b', failed: false, port: 'out' }])
+    expect(stepBefore(branch, 'a')).toEqual([{ id: 'sort', failed: false, port: 'out' }])
     expect(stepBefore(line, 'start')).toEqual([])
+  })
+})
+
+describe('sourcesFor around a loop', () => {
+  const words = (sources: Source[], key: string): string[] | undefined => sources.find((found) => found.key === key)?.rows.map((row) => row.words)
+  const ITEM = ['item', 'item › title', 'item › url', 'item › body', 'number']
+
+  // Fails without: a step of a loop offered what the loop gives an item, and not what it gives after its last.
+  it('offers a step of the loop the item, its fields and its number', () => {
+    const sources = sourcesFor(NEWS, 'summarize')
+
+    expect(words(sources, 'each_item')).toEqual(ITEM)
+    expect(words(sources, 'last')).toEqual(ITEM)
+    expect(source(sources, 'each_item').mayNotRun).toBe(false)
+  })
+
+  // Fails without: the way a loop goes back for its next item left out of what ran before, since what its steps gave is gone then.
+  it.each<[string, Graph, string, string[]]>([
+    ['the first step nothing of the loop but the item', NEWS, 'summarize', []],
+    ['the second step the first', NEWS, 'translate', ['summarize']],
+    ['the first step what a way back between the steps leads over', { ...NEWS, edges: [...NEWS.edges, link('translate', 'summarize', 'again')] }, 'summarize', ['summarize', 'translate']],
+  ])('offers %s', (_, graph, id, steps) => {
+    expect(sourcesFor(graph, id).map((found) => found.key)).toEqual(['input', 'pick_news', 'each_item', ...steps, 'last'])
+  })
+
+  // Fails without: the steps of a loop, and the rows of one item, kept from a step after it.
+  it('offers a step after the loop its results and none of its steps', () => {
+    const sources = sourcesFor(NEWS, 'reshape')
+
+    expect(sources.map((found) => found.key)).toEqual(['input', 'pick_news', 'each_item', 'last'])
+    expect(words(sources, 'each_item')).toEqual(['results', 'skipped'])
+    expect(words(sources, 'last')).toEqual(['results', 'skipped'])
+  })
+
+  // Fails without: a loop, its steps and their way back left out of what the loop's own list is chosen from.
+  it("offers the loop's list neither the loop nor its steps", () => {
+    const sources = sourcesFor(NEWS, 'each_item')
+
+    expect(sources.map((found) => found.key)).toEqual(['input', 'pick_news', 'last'])
+    expect(words(sources, 'last')).toEqual(words(sources, 'pick_news'))
+  })
+
+  // Fails without: what each item gives chosen from the loop's item and the loop's steps alone.
+  it('offers from the loop its item and its steps, and nothing before it', () => {
+    const sources = sourcesFor(NEWS, 'each_item', [], 'loop')
+
+    expect(sources.map((found) => [found.key, found.mayNotRun])).toEqual([['each_item', false], ['summarize', false], ['translate', false]])
+    expect(words(sources, 'each_item')).toEqual(ITEM)
+  })
+
+  // Fails without: the ways of one item looked at to say that a step may be passed round.
+  it('marks a step of the loop that an item can pass round', () => {
+    const marked = sourcesFor(NEWS_PASSED_ROUND, 'each_item', [], 'loop').map((found) => [found.key, found.mayNotRun])
+
+    expect(marked).toEqual([['each_item', false], ['summarize', false], ['translate', true]])
+  })
+
+  // Fails without: a loop that has nothing for the step after it passed through to what stands before it, and not to its own steps.
+  it('passes through a loop that gives nothing by its port', () => {
+    const silent: Graph = { ...NEWS, nodes: NEWS.nodes.map((node) => (node.id === 'each_item' ? { ...node, gives: node.gives!.filter((row) => row.inside) } : node)) }
+
+    expect(stepBefore(silent, 'reshape')).toEqual([{ id: 'pick_news', failed: false, port: 'out' }])
+  })
+
+  // Fails without: the rows of a loop of the application's own, which marks none, offered on both of its sides.
+  it('offers all that a loop gives where it marks no row for its steps', () => {
+    const unmarked: Graph = { ...NEWS, nodes: NEWS.nodes.map((node) => (node.id === 'each_item' ? { ...node, gives: node.gives!.map(({ path, type }) => ({ path, type })) } : node)) }
+
+    expect(words(sourcesFor(unmarked, 'summarize'), 'each_item')).toEqual([...ITEM, 'results', 'skipped'])
+    expect(words(sourcesFor(unmarked, 'reshape'), 'each_item')).toEqual([...ITEM, 'results', 'skipped'])
   })
 })

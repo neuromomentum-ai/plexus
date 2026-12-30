@@ -9,7 +9,7 @@ import { noteClass, rowButtonClass } from './style'
 import { useRereads } from './rereads'
 import { keyMaker, patched, removedAt, swapped } from '../../plain'
 import { focusAfter } from '../../navigation'
-import { invalidSaid } from './faults'
+import { invalidSaid, problemsOf } from './faults'
 import { ariaDescribedBy, rowControlId } from './ids'
 import { useStored } from './stored'
 import { keyedFields } from './keyedRows'
@@ -24,8 +24,8 @@ import { wrapClass } from '../../style'
 const props = defineProps<ValueFieldProps & {
   /** A chat trigger: its text is drawn first, fixed, and no field may be named text. */
   chat: boolean
-  /** The server's sentences of this setting, said beside a stored value rows cannot draw. */
-  sentences?: string[]
+  /** The server's problems of the step; those of this setting are said beside a stored value rows cannot draw. */
+  problems?: string[]
 }>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
@@ -131,7 +131,7 @@ const inner = typeChoices(true)
 </script>
 
 <template>
-  <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="sentences ?? []" @restart="restart" />
+  <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems ?? [], field.key, true)" @restart="restart" />
 
   <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
     <p v-if="chat" class="m-0 rounded-lg border border-solid border-line bg-ground px-3 py-2 text-[13px] leading-[18px] text-muted" :class="wrapClass">

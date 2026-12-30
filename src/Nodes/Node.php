@@ -80,7 +80,7 @@ abstract class Node implements NodeType
      * kinds of field and the keys each takes. With no fields the config is edited as JSON.
      * A `choice` with a list of its own stands on its `default` while the key is absent.
      *
-     * @return list<array{key: string, label: string, kind: string, help?: string, options?: string|list<string>|array<string, string>, also?: list<string>|array<string, string>, template?: true, default?: string, of?: string, add?: string, units?: list<string>, required?: true, types?: list<string>, none?: string, fields?: list<array>}>
+     * @return list<array{key: string, label: string, kind: string, help?: string, options?: string|list<string>|array<string, string>, also?: list<string>|array<string, string>, template?: true, default?: string, of?: string, add?: string, units?: list<string>, required?: true, types?: list<string>, none?: string, fields?: list<array>, only?: string, from?: string}>
      */
     public function form(): array
     {

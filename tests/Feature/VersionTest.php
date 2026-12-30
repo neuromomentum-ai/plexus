@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
@@ -24,11 +25,13 @@ use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Tests\Support\OnASqliteFile;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class VersionTest extends TestCase
 {
+    use OnASqliteFile;
     use RefreshDatabase;
 
     private Registry $registry;
@@ -1082,5 +1085,27 @@ class VersionTest extends TestCase
         $this->assertSame([], $version->host);
         $this->assertSame(hash('sha256', Canonical::json(['graph' => $graph->toArray(), 'knowledge' => [], 'host' => []])), $version->hash);
         $this->assertFalse($version->fresh()->componentsChanged());
+    }
+
+    // Fails without: the save tried again where SQLite refuses its insert, as another process wrote since it read
+    public function test_a_version_is_saved_on_sqlite_where_another_connection_saves_one_just_before_its_insert(): void
+    {
+        $writer = $this->onAFile();
+        $flow = $this->flow();
+        $written = false;
+        DB::connection('plexus_file')->beforeExecuting(function (string $sql) use ($writer, $flow, &$written) {
+            if (! $written && preg_match('/^insert .*plexus_versions"/', $sql) === 1) {
+                $written = $writer->table('plexus_versions')->insert([
+                    'flow_id' => $flow->id, 'number' => 1, 'graph' => '{}', 'layout' => '{}', 'knowledge' => '[]', 'host' => '{}',
+                    'hash' => 'other', 'state' => 'draft',
+                ]);
+            }
+        });
+
+        $version = Version::draft($flow, $this->graph());
+
+        $this->assertTrue($written);
+        $this->assertSame(2, $version->number);
+        $this->assertSame(2, $flow->versions()->count());
     }
 }

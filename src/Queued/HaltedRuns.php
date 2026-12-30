@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\Loops;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
@@ -61,6 +62,7 @@ class HaltedRuns
         $awaited = $this->awaitedByStoppedCallers($halts->toBase()->only($callers->values()->all()));
         $later = $this->latestTurns($ended->pluck('thread_id')->filter()->unique()->values()->all());
         $max = app(Options::class)->maxSteps();
+        $counted = self::counted($last, $halts, $max);
         $works = [];
 
         $verdicts = [];
@@ -78,7 +80,7 @@ class HaltedRuns
                 $run->triggered_by === StartedBy::EVALUATION => CannotGoOn::evaluation(),
                 $caller !== null && ($awaited[$caller] ?? null) !== $id => CannotGoOn::taken($caller),
                 self::hasLaterTurn($run, $later) => CannotGoOn::conversation(),
-                default => $played === null ? null : $this->whyNotFromAStep($run, $halt, $played, $max),
+                default => $played === null ? null : $this->whyNotFromAStep($run, $halt, $counted[$id], $max),
             };
             if ($why === null) {
                 // A stopped run goes back to wait and its answer's job takes it on; any other has a job of its own.
@@ -675,8 +677,27 @@ class HaltedRuns
         return $run->thread_id !== null && ($latest[$run->thread_id] ?? 0) > $run->getKey();
     }
 
-    /** Why a run that has step rows cannot go on from its kept state, or null. $played is its last step's number. */
-    private function whyNotFromAStep(Run $run, ?Halt $halt, int $played, int $max): ?CannotGoOn
+    /**
+     * How many steps of each run count in the limit where it would go on, by run id. The kept state is read only of the
+     * runs whose last step's number has reached $max, one at a time, as a state may be large; for any other it is that
+     * number.
+     *
+     * @param  Collection<int, int>  $last  the number of each run's last step row
+     * @param  Collection<int, Halt>  $halts  the latest state of each run
+     * @return Collection<int, int>
+     */
+    private static function counted(Collection $last, Collection $halts, int $max): Collection
+    {
+        return $last->map(function (int $played, int $id) use ($halts, $max): int {
+            $halt = $played < $max ? null : $halts->get($id);
+            $state = $halt === null ? null : Halt::query()->useWritePdo()->whereKey($halt->id)->value('context');
+
+            return isset($state['data']) ? Loops::counted($state['data'], $halt->node_id, $played) : $played;
+        });
+    }
+
+    /** Why a run that has step rows cannot go on from its kept state, or null. $counted is counted()'s number of it. */
+    private function whyNotFromAStep(Run $run, ?Halt $halt, int $counted, int $max): ?CannotGoOn
     {
         return match (true) {
             // A taken state is that of an earlier ending: the run broke off after it went on.
@@ -688,7 +709,7 @@ class HaltedRuns
                 $run->failedSteps() > 0 => CannotGoOn::keptNone(),
                 default => CannotGoOn::ended($halt->node_id),
             },
-            $played >= $max => CannotGoOn::limit($max),
+            $counted >= $max => CannotGoOn::limit($max),
             default => null,
         };
     }

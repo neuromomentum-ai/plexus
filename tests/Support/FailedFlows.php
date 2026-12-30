@@ -135,11 +135,11 @@ trait FailedFlows
         });
     }
 
-    /** Plays the run's answered wait as its job does. */
-    private function takenOn(Run $run): void
+    /** Answers the run's wait and plays it on as its job does. */
+    private function takenOn(Run $run, string $answer = 'yes'): void
     {
         $wait = $this->waitOf($run);
-        $this->answeredByHand($wait);
+        $this->answeredByHand($wait, $answer);
         $this->app->make(WaitingRuns::class)->resume($wait->getKey(), 270);
     }
 }

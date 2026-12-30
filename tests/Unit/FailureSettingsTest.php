@@ -19,7 +19,7 @@ class FailureSettingsTest extends TestCase
         $types = array_map($registry->nodeType(...), $registry->types());
         $names = fn (callable $holds) => array_values(array_map(fn (NodeType $type) => $type->type(), array_filter($types, $holds)));
 
-        $this->assertEqualsCanonicalizing(['agent', 'judge', 'classify', 'guard', 'approval', 'tool', 'transform'], $names(FailureSettings::canFail(...)));
+        $this->assertEqualsCanonicalizing(['agent', 'judge', 'classify', 'guard', 'approval', 'tool', 'transform', 'foreach'], $names(FailureSettings::canFail(...)));
         $this->assertEqualsCanonicalizing(['agent', 'judge', 'classify', 'tool'], $names(FailureSettings::canTryAgain(...)));
     }
 

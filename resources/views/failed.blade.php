@@ -4,8 +4,8 @@
 @use('NeuroMomentum\Plexus\Models\Run')
 @component('plexus::mail.layout', ['pill' => 'Run failed', 'why' => FailedMail::WHY, 'app_name' => $app_name, 'message' => $message ?? null])
 <div style="{{ Look::HEADING }}">{{ FailedMail::heading($flow_name, $again) }}</div>
-@if (FailedMail::lead($step, $ended_by_step, $went_on_from) !== null)
-<div style="{{ Look::LEAD }}">{{ FailedMail::lead($step, $ended_by_step, $went_on_from) }}</div>
+@if (FailedMail::lead($step, $ended_by_step, $went_on_from, $at_item) !== null)
+<div style="{{ Look::LEAD }}">{{ FailedMail::lead($step, $ended_by_step, $went_on_from, $at_item) }}</div>
 @endif
 @include('plexus::mail.facts', ['facts' => FailedMail::facts($flow_name, $failed_at, $step, $failure, $tried, $started_by, $run)])
 @if ($error !== null)

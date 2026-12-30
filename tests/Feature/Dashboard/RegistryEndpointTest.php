@@ -208,7 +208,7 @@ class RegistryEndpointTest extends TestCase
         $this->assertSame('Each try counts in the run\'s budget. A tool that already did part of its work does it again.', $nodes['tool']['failure'][0]['help']);
         $this->assertNotSame($nodes['tool']['failure'][0]['help'], $nodes['agent']['failure'][0]['help']);
         $this->assertSame($nodes['judge']['failure'][0]['help'].' A tool the agent already called may be called again.', $nodes['agent']['failure'][0]['help']);
-        foreach (['guard', 'approval', 'transform', 'host.plain'] as $type) {
+        foreach (['guard', 'approval', 'transform', 'foreach', 'host.plain'] as $type) {
             $this->assertSame(['on_failure'], $shown($type), $type);
         }
         $this->assertSame([], $nodes['host.plain']['form']);

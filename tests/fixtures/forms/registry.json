@@ -355,6 +355,57 @@
             "failure": []
         },
         {
+            "type": "foreach",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "list",
+                    "label": "The list",
+                    "kind": "value",
+                    "help": "Only a list can be chosen.",
+                    "only": "list"
+                },
+                {
+                    "key": "at_most",
+                    "label": "At most",
+                    "kind": "number",
+                    "help": "From 1 to 100; 20 when left empty. The steps of the loop do not count in the run's limit of steps."
+                },
+                {
+                    "key": "gives",
+                    "label": "Each item gives",
+                    "kind": "value",
+                    "help": "A value of the loop's steps. After the loop, results is the list of what each item gave. Left empty, the loop collects nothing.",
+                    "from": "loop"
+                },
+                {
+                    "key": "item_fails",
+                    "label": "When an item fails",
+                    "kind": "choice",
+                    "help": "For a step in the loop that has no error port of its own.",
+                    "options": {
+                        "end": "End the run as failed",
+                        "skip": "Skip the item and go on"
+                    },
+                    "default": "end"
+                }
+            ],
+            "failure": [
+                {
+                    "key": "on_failure",
+                    "label": "Then",
+                    "kind": "choice",
+                    "help": "The next step is given what failed: failure and error.",
+                    "options": {
+                        "end": "End the run as failed",
+                        "error": "Leave by the port error"
+                    },
+                    "default": "end"
+                }
+            ]
+        },
+        {
             "type": "guard",
             "trigger": false,
             "calls_model": false,

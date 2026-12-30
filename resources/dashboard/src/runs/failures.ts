@@ -1,6 +1,7 @@
 import { FAILURE_PORT } from '../graph/shape'
 import type { LinePart } from '../lineParts'
 import { has } from '../plain'
+import type { RunStep } from '../types'
 import { RUN_STATUS } from './names'
 
 /** The failure code of a run a person stopped, and of the step it was stopped at. */
@@ -71,11 +72,12 @@ export function shortReason(reason: string): string {
   return `${cut}…`
 }
 
-type FailedStep = { node_id: string; port: string | null; failure: string | null }
+/** What tells how a step ended. */
+export type FailedStep = Pick<RunStep, 'node_id' | 'port' | 'failure' | 'skipped'>
 
-/** The ids of the steps whose failure the run went on from by the port `error`, each once, in the order of the run. */
+/** The ids of the steps whose failure the run went on from by the port `error`, each once, in the order of the run; none that its loop skipped. */
 export function handledNodes(steps: readonly FailedStep[]): string[] {
-  return [...new Set(steps.filter((step) => step.failure !== null && step.port === FAILURE_PORT).map((step) => step.node_id))]
+  return [...new Set(steps.filter((step) => step.failure !== null && step.port === FAILURE_PORT && step.skipped !== true).map((step) => step.node_id))]
 }
 
 /** The nodes whose failure a run went on from, of its standing steps; a run that ended failed has none. */
@@ -83,12 +85,17 @@ export function wentOnFrom(status: string, standing: readonly FailedStep[]): str
   return status === RUN_STATUS.failed ? [] : handledNodes(standing)
 }
 
-/** The ids a map marks as failed: those gone on from, and the one a failed run failed at, unless a person stopped it there. */
+/** Whether a step failed, and no person stopped the run there. */
+export const failedItself = (step: FailedStep): boolean => step.failure !== null && step.failure !== STOPPED
+
+/** The ids a map marks as failed: those gone on from, those a loop skipped, and the one a failed run failed at, unless a person stopped it there. */
 export function failedNodes(status: string, steps: readonly FailedStep[]): Set<string> {
   const last = steps.at(-1)
-  const at = status === RUN_STATUS.failed && last !== undefined && last.failure !== null && last.failure !== STOPPED ? [last.node_id] : []
+  const at = status === RUN_STATUS.failed && last !== undefined && failedItself(last) ? [last.node_id] : []
 
-  return new Set([...handledNodes(steps), ...at])
+  const skipped = steps.filter((step) => step.skipped === true).map((step) => step.node_id)
+
+  return new Set([...handledNodes(steps), ...skipped, ...at])
 }
 
 /** The sentence of a step the run went on from, opened by the caller's words and naming the step and the port. */

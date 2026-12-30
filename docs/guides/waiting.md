@@ -66,6 +66,14 @@ Once the called run has ended, the wait is closed with the answer `ended`, and a
 
 When the calling run cannot wait, because it is on a thread for one, it fails and the called run is stopped.
 
+### A wait in a loop
+
+An [`approval`](../reference/node-types.md#approval) or a `delay` among the steps of a [loop](../reference/node-types.md#foreach) waits once for each item that comes to it. The run waits for one item at a time, and the next item starts when this one is done. When the wait is over, the run goes on in the same item with what the earlier items gave.
+
+An approval asks anew for each item: its rounds begin at 1, and the noes given for an earlier item do not count. Its `feedback_for` may name an agent of the same loop. An approval outside the loop that names one is refused with `feedback_for names draft, a step of the loop each_story. No note passes into a loop.` Each wait for a person is mailed to the addresses of `waits.to`, so an approval in a loop over 20 items can send 20 mails or more. A run that is stopped in a loop and sent on goes back to wait in the same item.
+
+The box of the wait on the run's page says which item it is about, as in `At item 3 of 12 of the loop each_story.` Under "Earlier rounds" the line of such a wait opens with its item: `Item 1 of 5 · Round 1 · Answered yes by editor@example.com, 13 Dec 09:12`.
+
 ### Who answers
 
 In the dashboard, a person whom the gates `viewPlexus` and `approvePlexus` both allow answers a wait or stops a waiting run, on the run's page or over the API. A yes may start whatever the flow does next, so no other gate stands in for `approvePlexus`. Outside the `local` environment nobody can answer there until your application defines it (see [Who may open it](dashboard.md#who-may-open-it)). The routes are described in [What waits](dashboard.md#what-waits).
@@ -171,7 +179,7 @@ A run can also be stopped after its wait was answered, while no job has taken it
 
 ### A stopped run goes on
 
-A stopped run can be sent on with "Go on" on its page, by one whom `approvePlexus` allows, or with `Plexus::goOn()` (see [A failed run goes on](background-runs.md#a-failed-run-goes-on), which also says when a run cannot). It goes back to wait at the step it was stopped at, and the steps already done are not played again.
+A stopped run can be sent on with "Go on" on its page, by one whom `approvePlexus` allows, or with `Plexus::goOn()` (see [A failed run goes on](background-runs.md#a-failed-run-goes-on), which also says when a run cannot). It goes back to wait at the step it was stopped at, and the steps already done are not played again. For a run stopped in a loop the line under the button names the item, as in `Go on puts this run back to wait at the step approve_post at item 3 of 12, with version 10.`
 
 It gets a new wait row and a new open step, made from the state its stop kept, and the old rows stay as the record of the stop. `RunWaiting` is raised, so an approval is mailed again, and a person has a new limit of the length the first had. The round stays the same. An answer given before the stop is not taken on: the question is asked again, and the old answer stays under "Earlier rounds". A `delay` keeps its time, and when that time has passed the run goes on at once. A node type of your own that waits is not run again: its `resume()` is called when the answer comes.
 

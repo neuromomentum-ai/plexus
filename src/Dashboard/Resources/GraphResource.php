@@ -3,6 +3,7 @@
 namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Graph\LoopSteps;
 use NeuroMomentum\Plexus\Graph\Pieces;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Registry;
@@ -16,7 +17,8 @@ final class GraphResource
 {
     /**
      * What each node gives and the state of each path it reads are Pieces' answer, made here unless one is given. A
-     * node whose id Pieces does not hold, one outside [A-Za-z0-9_-]+, gives null and has no state.
+     * node whose id Pieces does not hold, one outside [A-Za-z0-9_-]+, gives null and has no state. A step of a loop
+     * names it in `loop`, and no other node has that key.
      *
      * @param  ?array{gives: array<int|string, ?list<array<string, mixed>>>, states: array<int|string, array<string, string>>, gone: array<int|string, list<string>>}  $pieces
      * @return array{nodes: list<array<string, mixed>>, edges: list<array{from: string, port: string, to: string}>}
@@ -25,10 +27,12 @@ final class GraphResource
     {
         $edges = Graph::storedEdges($stored, listed: true);
         $pieces ??= (new Pieces($registry))->of($stored);
+        $loopOf = LoopSteps::loopOf($stored);
 
         $built = [];
         foreach (Graph::storedNodes($stored) as $id => $node) {
-            $built[$id] = self::node((string) $id, $node, $edges, $registry, $pieces);
+            $built[$id] = self::node((string) $id, $node, $edges, $registry, $pieces)
+                + (isset($loopOf[$id]) ? ['loop' => $loopOf[$id]] : []);
         }
         uksort($built, fn ($a, $b) => strcmp((string) $a, (string) $b));
 

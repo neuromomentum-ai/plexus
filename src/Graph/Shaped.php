@@ -172,9 +172,23 @@ final class Shaped
             return null;
         }
 
-        return ['path' => '', 'type' => $found[0]['type'], 'list' => true]
-            + ($found[0]['type'] === 'group' ? ['fields' => array_slice($found, 1)] : [])
-            + array_intersect_key($list, ['loose' => true]);
+        return self::listOf($found) + array_intersect_key($list, ['loose' => true]);
+    }
+
+    /**
+     * The list whose items are each what at() answers: of a group its rows are the `fields`, and only the list itself
+     * is marked loose.
+     *
+     * @param  non-empty-list<Row>  $source
+     * @return Row
+     */
+    public static function listOf(array $source): array
+    {
+        $fields = array_map(fn (array $row) => array_diff_key($row, ['loose' => true]), array_slice($source, 1));
+
+        return ['path' => '', 'type' => $source[0]['type'], 'list' => true]
+            + ($source[0]['type'] === 'group' ? ['fields' => $fields] : [])
+            + array_intersect_key($source[0], ['loose' => true]);
     }
 
     /**

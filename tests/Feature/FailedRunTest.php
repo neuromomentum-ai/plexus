@@ -32,7 +32,7 @@ class FailedRunTest extends TestCase
 
     /** The facts of a run of which nothing is known. */
     private const array NOTHING = [
-        'step' => null, 'endedByStep' => false, 'again' => false,
+        'step' => null, 'item' => null, 'endedByStep' => false, 'again' => false,
         'wentOnFrom' => null, 'tried' => 1, 'canGoOn' => false,
     ];
 

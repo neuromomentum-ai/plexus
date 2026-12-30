@@ -70,7 +70,7 @@ export function withoutNodes(graph: Graph, ids: readonly string[]): Graph {
 
 /**
  * The graph with the node's id changed, the ends of every connection that named it, and each setting that reads it (the
- * node's own too), with how many settings were rewritten. The new id is not checked: see `idProblem`.
+ * node's own too), and the loop a step names, with how many settings were rewritten. The new id is not checked: see `idProblem`.
  */
 export function renamed(graph: Graph, from: string, to: string, formOf: FormOf): { graph: Graph; changed: number } {
   if (!has(graph, from) || from === to) {
@@ -84,7 +84,11 @@ export function renamed(graph: Graph, from: string, to: string, formOf: FormOf):
     const read = rereadNode(node, ids, formOf)
     changed += read.changed
 
-    return node.id === from ? { ...read.node, id: to } : read.node
+    if (node.id === from) {
+      return { ...read.node, id: to }
+    }
+
+    return node.loop === from ? { ...read.node, loop: to } : read.node
   })
 
   return {

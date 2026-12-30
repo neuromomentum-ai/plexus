@@ -2,6 +2,7 @@ import type { LinePart } from '../lineParts'
 import { shortDate } from '../format'
 import { removedAt, same } from '../plain'
 import { wentOnFrom, wentOnParts } from '../runs/failures'
+import { skippedLines, type PlayedStep } from '../runs/items'
 import { RUN_STATUS } from '../runs/names'
 import { approvalsForm } from './approvals'
 import { exampleForm, type ExampleForm } from './examples'
@@ -10,9 +11,12 @@ import { subflowsForm } from './subflows'
 
 /** The form of a case made from a run: its words, how it is filled, and the choice of what the run's answer is. */
 
+/** What opens the note's sentence of a step the run went on from. */
+const OPENING = 'In this run the step '
+
 export const FROM_RUN = {
-  /** A line of the note for a step the run went on from. */
-  wentOn: (node: string): LinePart[] => wentOnParts('In this run the step ', node),
+  /** A line of the note for a step the run went on from by its port. */
+  wentOn: (node: string): LinePart[] => wentOnParts(OPENING, node),
   legend: (id: number): string => `The answer of run ${id}`,
   good: 'A good example',
   bad: 'A bad example',
@@ -38,7 +42,8 @@ export interface RunCase {
   answer: Record<string, unknown> | null
   approvals: Record<string, unknown>
   subflows: Record<string, unknown>
-  steps: { node_id: string; port: string | null; failure: string | null }[]
+  /** Those a going on did not undo. */
+  steps: PlayedStep[]
 }
 
 /** Why a run has no answer to mark. */
@@ -49,8 +54,10 @@ export interface RunFill {
   run: { id: number; started_at: string | null; version: number | null }
   /** How many turns before the run's own the form was given. */
   before: number
-  /** The nodes whose failure the run went on from. */
+  /** The nodes whose failure the run went on from by the port `error`. */
   handled: string[]
+  /** The sentence of each step that its loop skipped; absent of a run that skipped none. */
+  skipped?: LinePart[][]
   /** Why the run has no answer to mark; null where it has one. */
   none: NoAnswer | null
   /** The run's answer while neither side is chosen; null once it stands in an example, and where the run has none. */
@@ -85,6 +92,7 @@ export function caseFromRun(read: RunCase, made: CaseForm): CaseForm {
   const subflows = subflowsForm(drawn(read.subflows, subflowNodes), subflowNodes)
   const answer = read.answer === null ? null : { ...read.answer, ...(read.earlier.length > 0 ? { earlier: read.earlier } : {}) }
   const { id, started_at, version, status } = read.run
+  const skipped = skippedLines(status, read.steps, OPENING)
 
   return {
     ...made,
@@ -95,6 +103,7 @@ export function caseFromRun(read: RunCase, made: CaseForm): CaseForm {
       run: { id, started_at, version },
       before: read.turns.length - 1,
       handled: wentOnFrom(status, read.steps),
+      ...(skipped.length > 0 ? { skipped } : {}),
       none: noAnswer(status),
       answer: answer === null ? null : exampleForm(answer),
       side: null,

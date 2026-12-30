@@ -166,6 +166,22 @@ class DemoSeeder extends Seeder
         ['name' => 'Services.md', 'text' => 'The office issues berth permits and answers questions about the tides, the lock and the fuel quay.'],
     ];
 
+    /** The stories `pick_news` of `morning-stories` answers with, each with what `translate` makes of its title. */
+    private const STORIES = [
+        ['title' => 'The ferry gets a winter timetable', 'url' => 'https://news.example/ferry', 'body' => 'From January the ferry runs every forty minutes.', 'translated' => 'Keltas gauna žiemos tvarkaraštį.'],
+        ['title' => 'The library opens a reading room', 'url' => 'https://news.example/library', 'body' => 'The reading room of the library is open until nine in the evening.', 'translated' => 'Biblioteka atidaro skaityklą.'],
+        ['title' => 'The cycle path reaches the park', 'url' => 'https://news.example/cycle-path', 'body' => 'Since Monday cyclists can ride from the station to the park.', 'translated' => 'Dviračių takas pasiekė parką.'],
+        ['title' => 'The night market returns', 'url' => 'https://news.example/market', 'body' => 'The night market is back on the square every Saturday.', 'translated' => 'Grįžta naktinis turgus.'],
+        ['title' => 'The school gets a new roof', 'url' => 'https://news.example/school', 'body' => 'Work on the roof of the school ends before the spring.', 'translated' => 'Mokykla gauna naują stogą.'],
+        ['title' => 'The swimming pool shuts for repairs', 'url' => 'https://news.example/pool', 'body' => 'The pool is shut for two weeks while its pumps are replaced.', 'translated' => 'Baseinas uždaromas remontui.'],
+        ['title' => 'The museum shows old maps', 'url' => 'https://news.example/museum', 'body' => 'Forty maps of the harbour hang in the museum until March.', 'translated' => 'Muziejus rodo senus žemėlapius.'],
+        ['title' => 'The council approved the new tram line', 'url' => 'https://news.example/tram', 'body' => 'The council approved the new tram line on Friday.', 'translated' => 'Taryba pritarė naujai tramvajaus linijai.'],
+        ['title' => 'The street lamps are replaced', 'url' => 'https://news.example/lamps', 'body' => 'The old lamps of twelve streets are replaced before the holidays.', 'translated' => 'Keičiami gatvių žibintai.'],
+        ['title' => 'The theatre names its season', 'url' => 'https://news.example/theatre', 'body' => 'The theatre plays six new pieces this season.', 'translated' => 'Teatras paskelbė sezono repertuarą.'],
+        ['title' => 'The bridge opens to walkers', 'url' => 'https://news.example/bridge', 'body' => 'Walkers can cross the old bridge again.', 'translated' => 'Tiltas vėl atviras pėstiesiems.'],
+        ['title' => 'Snow is expected at the weekend', 'url' => 'https://news.example/snow', 'body' => 'The first snow of the winter is expected on Sunday.', 'translated' => 'Savaitgalį laukiama sniego.'],
+    ];
+
     /** The id of the conversation of `assistant` that has no key: the pages name it by its first eight characters. */
     public const KEYLESS_THREAD = '8f3c2d10-5b7e-4a91-9c3e-1d2f3a4b5a91';
 
@@ -219,9 +235,10 @@ class DemoSeeder extends Seeder
 
         $this->chained($plexus, (new Flow)->getConnection());
 
-        // After `chained`, whose run ids the pictures of the documentation name, and before `conversed` and `fenced`,
-        // whose runs stay the first listed.
+        // Both after `chained`, whose run ids the pictures of the documentation name, and before `conversed` and
+        // `fenced`, whose runs stay the first listed.
         $this->transformed($plexus);
+        $this->priced(fn () => $this->looped($plexus));
 
         // Before `fenced`, whose chat run must stay the first run listed.
         $this->conversed($plexus, (new Flow)->getConnection());
@@ -503,7 +520,7 @@ class DemoSeeder extends Seeder
             ['id' => 'answer', 'type' => 'output', 'position' => ['x' => 960, 'y' => 160], 'config' => ['text' => 'The news digest was not written today. The editors were told.']],
         ], [['from' => 'summarize', 'port' => 'error', 'to' => 'notify'], ['from' => 'notify', 'port' => 'out', 'to' => 'answer']]);
 
-        $down = fn () => throw new AgentFailed('The provider answered 529.', new Usage('anthropic', 'demo-model', 0, 0));
+        $down = $this->down();
         // The run that went on is played last: of the two it is listed first.
         foreach ([$ended, $told] as $played) {
             $this->container->instance(Caller::class, new FakeCaller($down, $down, $down));
@@ -549,15 +566,9 @@ class DemoSeeder extends Seeder
             $edge('approve_post', 'kept', 'no'), $edge('approve_post', 'kept', 'none'), $edge('approve_post', 'kept', 'exhausted'),
         ]);
 
-        // A queue that plays a job as it is handed over, so that a run waits and goes on here, with no worker.
-        app('queue')->addConnector('demo-inline', fn () => new SyncConnector);
-        $connection = config('plexus.queue.connection');
-        config(['queue.connections.demo-inline' => ['driver' => 'demo-inline'], 'plexus.queue.connection' => 'demo-inline']);
-
-        $down = fn () => throw new AgentFailed('The provider answered 529.', new Usage('anthropic', 'demo-model', 0, 0));
         $written = new AgentResult('Forty orders came in this week, and two are still open.', null, [], 'stop', new Usage('anthropic', 'demo-model', 820, 240));
-        $failed = function (string $at, Version $version, string $asked) use ($plexus, $down): Run {
-            $this->container->instance(Caller::class, new FakeCaller($down));
+        $failed = function (string $at, Version $version, string $asked) use ($plexus): Run {
+            $this->container->instance(Caller::class, new FakeCaller($this->down()));
 
             return $this->at($at, fn () => $plexus->run($version->flow->slug, ['text' => $asked], version: $version));
         };
@@ -565,7 +576,7 @@ class DemoSeeder extends Seeder
         // A report is of the week before the day it is asked for on.
         $weekly = fn (string $at): Run => $failed($at, $report, 'Write the report of week '.Carbon::parse($at, 'UTC')->subWeek()->isoWeek().'.');
 
-        try {
+        $this->playedHere(function () use ($plexus, $weekly, $failed, $written, $digest, $newsletter): void {
             $before = $weekly('2026-12-14 07:00:00');
             // As a run that failed before the state of a failed run was kept.
             Halt::query()->where('run_id', $before->getKey())->delete();
@@ -579,6 +590,30 @@ class DemoSeeder extends Seeder
 
             $waiting = $this->at('2026-12-14 10:00:00', fn () => $plexus->run('newsletter', ['text' => "Draft December's newsletter."], version: $newsletter));
             $this->at('2026-12-14 16:40:00', fn () => $plexus->stop($waiting, 'ada@example.com', 'Not this week.'));
+        });
+    }
+
+    /** What a faked caller answers where the provider fails: a call that costs nothing. */
+    private function down(): \Closure
+    {
+        return fn () => throw new AgentFailed('The provider answered 529.', new Usage('anthropic', 'demo-model', 0, 0));
+    }
+
+    /**
+     * Plays $work with a queue that plays a job as it is handed over, so that a run waits and goes on here, with no
+     * worker. The connection is put back at the end, and the caller $work may have faked is gone.
+     */
+    private function playedHere(\Closure $work): void
+    {
+        app('queue')->addConnector('demo-inline', fn () => new SyncConnector);
+        $connection = config('plexus.queue.connection');
+        config([
+            'queue.connections.demo-inline' => ['driver' => 'demo-inline'],
+            'plexus.queue.connection' => 'demo-inline',
+        ]);
+
+        try {
+            $work();
         } finally {
             config(['plexus.queue.connection' => $connection]);
             $this->container->forgetInstance(Caller::class);
@@ -624,6 +659,128 @@ class DemoSeeder extends Seeder
                 'day' => '29 December',
             ]);
         });
+    }
+
+    /**
+     * The flow `morning-stories`: the loop `each_item` plays two agents for each of twelve stories. Version 1 ends the
+     * run at a failed item, version 2 skips it; neither is active. The provider fails at item 7 of every run: the first
+     * went on from there to its end, the second can go on, and the third, of version 2, skipped it.
+     */
+    private function looped(Plexus $plexus): void
+    {
+        [$ending, $skipping] = $this->at('2026-12-14 05:10:00', fn () => [
+            $this->looping($plexus, 'Ends the run as failed when an item fails.', []),
+            $this->looping($plexus, 'Skips an item that fails and goes on with the next.', ['item_fails' => 'skip']),
+        ]);
+
+        $answers = fn (AgentResult|\Closure ...$answers) => $this->container->instance(Caller::class, new FakeCaller(...$answers));
+        $run = fn (string $at, Version $version): Run => $this->at($at, fn () => $plexus->run('morning-stories', ['day' => '14 Dec', 'language' => 'lt'], version: $version));
+
+        // The story of the tram is the seventh in the runs of version 1 and the eighth in the run of version 2.
+        $stories = self::STORIES;
+        [$stories[6], $stories[7]] = [$stories[7], $stories[6]];
+
+        $this->playedHere(function () use ($plexus, $ending, $skipping, $answers, $run, $stories): void {
+            $untilSeven = [$this->picked($stories), ...$this->worded(array_slice($stories, 0, 6)), $this->down()];
+
+            $answers(...$untilSeven);
+            $failed = $run('2026-12-14 05:20:00', $ending);
+            $answers(...$this->worded(array_slice($stories, 6)));
+            $this->at('2026-12-14 05:30:00', fn () => $plexus->goOn($failed, 'ada@example.com'));
+
+            $answers(...$untilSeven);
+            $run('2026-12-14 05:40:00', $ending);
+
+            $answers(...[
+                $this->picked(self::STORIES),
+                ...$this->worded(array_slice(self::STORIES, 0, 6)),
+                $this->down(),
+                ...$this->worded(array_slice(self::STORIES, 7)),
+            ]);
+            $run('2026-12-14 05:50:00', $skipping);
+        });
+    }
+
+    /**
+     * A version of `morning-stories` whose loop has $more in its settings.
+     *
+     * @param  array<string, string>  $more
+     */
+    private function looping(Plexus $plexus, string $note, array $more): Version
+    {
+        $text = ['type' => 'string'];
+        $texts = ['type' => 'array', 'items' => $text];
+        $story = ['type' => 'object', 'properties' => ['title' => $text, 'url' => $text, 'body' => $text], 'required' => ['title', 'url', 'body']];
+        $agent = fn (string $instructions, string $prompt, array $config = []) => ['model' => 'demo-model', 'instructions' => $instructions, 'prompt' => $prompt] + $config;
+        $given = fn (string $name) => ['name' => $name, 'type' => 'string', 'required' => true];
+
+        $nodes = [
+            ['start', 'trigger.manual', 0, 80, ['input' => [$given('day'), $given('language')]]],
+            ['pick_news', 'agent', 320, 80, $agent('Pick the twelve stories of the day that matter most to the city.', 'The news of {{ input.day }}.', ['output' => [
+                'type' => 'object',
+                'properties' => ['stories' => ['type' => 'array', 'items' => $story], 'tags' => $texts],
+                'required' => ['stories', 'tags'],
+            ]])],
+            ['each_item', 'foreach', 640, 80, ['list' => 'nodes.pick_news.structured.stories', 'at_most' => 20, 'gives' => 'nodes.translate.text'] + $more],
+            ['summarize', 'agent', 960, 0, $agent('Write a summary of the story in one sentence.', '{{ nodes.each_item.item.body }}')],
+            ['translate', 'agent', 1280, 0, $agent('Translate the text into the language named first.', '{{ input.language }}: {{ nodes.summarize.text }}')],
+            ['reshape', 'transform', 960, 240, ['values' => [
+                ['name' => 'translations', 'from' => ['path' => 'nodes.each_item.results']],
+                ['name' => 'count', 'from' => ['path' => 'nodes.each_item.results'], 'then' => [['count' => true]]],
+                ['name' => 'headline', 'from' => 'Morning news of {{ input.day }}'],
+            ]]],
+            ['publish', 'tool', 1280, 240, ['tool' => 'send_message', 'arguments' => ['text' => '{{ nodes.reshape.headline }}: {{ nodes.reshape.translations }}']]],
+        ];
+        $edges = [
+            ['start', 'out', 'pick_news'], ['pick_news', 'out', 'each_item'], ['each_item', 'each', 'summarize'],
+            ['summarize', 'out', 'translate'], ['translate', 'out', 'each_item'], ['each_item', 'done', 'reshape'], ['reshape', 'out', 'publish'],
+        ];
+
+        return Version::findOrFail($plexus->import(['plexus' => 1, 'flow' => ['slug' => 'morning-stories', 'name' => 'Morning stories'], 'version' => [
+            'note' => $note,
+            'graph' => $this->graph($nodes, $edges),
+        ]])->getKey());
+    }
+
+    /**
+     * The answer of `pick_news`: these stories.
+     *
+     * @param  list<array{title: string, url: string, body: string, translated: string}>  $stories
+     */
+    private function picked(array $stories): AgentResult
+    {
+        $structured = ['stories' => array_map(fn (array $story) => Arr::except($story, 'translated'), $stories), 'tags' => ['city', 'transport']];
+
+        return new AgentResult('', $structured, [], 'stop', new Usage('anthropic', 'demo-model', 1200, 600));
+    }
+
+    /**
+     * The answers of `summarize` and `translate` for each of these stories, in the order the loop asks for them.
+     *
+     * @param  list<array{title: string, url: string, body: string, translated: string}>  $stories
+     * @return list<AgentResult>
+     */
+    private function worded(array $stories): array
+    {
+        return Arr::flatten(array_map(fn (array $story) => [
+            new AgentResult($story['title'].'.', null, [], 'stop', new Usage('anthropic', 'demo-model', 500, 200)),
+            new AgentResult($story['translated'], null, [], 'stop', new Usage('anthropic', 'demo-model', 200, 80)),
+        ], $stories));
+    }
+
+    /**
+     * A graph of nodes given as id, type, x, y and settings, and of connections given as from, port and to.
+     *
+     * @param  list<array{string, string, int, int, array<string, mixed>}>  $nodes
+     * @param  list<array{string, string, string}>  $edges
+     */
+    private function graph(array $nodes, array $edges): array
+    {
+        return [
+            'schema' => 1,
+            'nodes' => array_map(fn (array $node) => ['id' => $node[0], 'type' => $node[1], 'position' => ['x' => $node[2], 'y' => $node[3]], 'config' => $node[4]], $nodes),
+            'edges' => array_map(fn (array $edge) => ['from' => $edge[0], 'port' => $edge[1], 'to' => $edge[2]], $edges),
+        ];
     }
 
     /** What $work answers with the clock at this time (UTC), put back at the end: a test that fixed it before seeding keeps it. */
@@ -1695,11 +1852,7 @@ class DemoSeeder extends Seeder
      */
     private function called(Plexus $plexus, Connection $db): void
     {
-        $graph = fn (array $nodes, array $edges) => [
-            'schema' => 1,
-            'nodes' => array_map(fn (array $node) => ['id' => $node[0], 'type' => $node[1], 'position' => ['x' => $node[2], 'y' => $node[3]], 'config' => $node[4]], $nodes),
-            'edges' => array_map(fn (array $edge) => ['from' => $edge[0], 'port' => $edge[1], 'to' => $edge[2]], $edges),
-        ];
+        $graph = $this->graph(...);
         // The next version of a flow, drafted at this minute of December 2026 and, unless told otherwise, activated.
         $drafted = fn (string $slug, string $minute, string $note, array $graph, bool $active = true): Version => $this->at("2026-12-{$minute}:00", function () use ($plexus, $slug, $note, $graph, $active): Version {
             $name = Flow::where('slug', $slug)->sole()->name;

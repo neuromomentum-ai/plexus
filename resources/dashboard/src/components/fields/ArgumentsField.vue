@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import type { Field, Registry, ToolArgument } from '../../types'
+import { problemsOf } from './faults'
 import type { GraphFieldProps } from './fieldProps'
 import NamedTextsRead from './NamedTextsRead.vue'
 import StoredOnly from './StoredOnly.vue'
@@ -101,7 +102,7 @@ const help = computed(() =>
 </script>
 
 <template>
-  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problems.filter((problem) => problem.startsWith(`${field.key} `))" @restart="restart" />
+  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems, field.key)" @restart="restart" />
 
   <NamedTextsRead v-else-if="readOnly" :label="field.label" :rows="read" :node="node" />
 

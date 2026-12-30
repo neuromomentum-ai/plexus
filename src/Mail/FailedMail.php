@@ -5,11 +5,16 @@ namespace NeuroMomentum\Plexus\Mail;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Redaction\Masked;
+use NeuroMomentum\Plexus\Runs\LoopItems;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 
-/** The mail of a run that failed with no one watching. What the run wrote is escaped by the HTML view. */
+/**
+ * The mail of a run that failed with no one watching. What the run wrote is escaped by the HTML view.
+ *
+ * @phpstan-import-type Item from LoopItems
+ */
 class FailedMail extends FailureNotice
 {
     /** Under the button, where the run can go on. */
@@ -29,6 +34,7 @@ class FailedMail extends FailureNotice
             'again' => $failed->again,
             'failed_at' => self::failedAt($run)->format(LocalTime::FULL),
             'step' => $failed->step,
+            'at_item' => self::atItem($failed->item),
             'ended_by_step' => $failed->endedByStep,
             'went_on_from' => $failed->wentOnFrom,
             'failure' => RunFailure::words($run->failure),
@@ -47,15 +53,25 @@ class FailedMail extends FailureNotice
         return "A run of {$flowName} failed".($again ? ' again' : '');
     }
 
-    /** The line under the heading; null where no step is named. */
-    public static function lead(?string $step, bool $endedByStep, ?string $wentOnFrom): ?string
+    /** The line under the heading, $atItem as atItem() says it; null where no step is named. */
+    public static function lead(?string $step, bool $endedByStep, ?string $wentOnFrom, string $atItem = ''): ?string
     {
         return match (true) {
             $step === null => null,
-            $endedByStep => "The step {$step} ended it as failed.",
-            $wentOnFrom !== null => "It went on from the step {$wentOnFrom} and failed at the step {$step}.",
-            default => "It failed at the step {$step}, and the steps after it did not run.",
+            $endedByStep => "The step {$step} ended it as failed{$atItem}.",
+            $wentOnFrom !== null => "It went on from the step {$wentOnFrom} and failed at the step {$step}{$atItem}.",
+            default => "It failed at the step {$step}{$atItem}, and the steps after it did not run.",
         };
+    }
+
+    /**
+     * Where in a loop the step was played, as it stands after the step in lead(); empty outside a loop.
+     *
+     * @param  ?Item  $item
+     */
+    private static function atItem(?array $item): string
+    {
+        return $item === null ? '' : " at item {$item['number']} of {$item['of']} of the loop {$item['loop']}";
     }
 
     /** The label over the block that holds the run's error. */

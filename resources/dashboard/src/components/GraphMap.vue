@@ -16,8 +16,8 @@ const props = defineProps<{
   running?: { node: string; words: string; waiting?: true } | null
   /** The connection the run took into the node at work. */
   flowing?: string | null
-  /** The nodes the run visited more than once, with how many times. */
-  visits?: Map<string, number>
+  /** What the run says of a node: how many times it visited it when more than once, or how far a loop came. */
+  visits?: Map<string, number | string>
   /** The nodes that failed, each with the triangle above it. */
   failed?: Set<string>
   /** On a phone the box is as low as its drawing needs, in place of its one height. */

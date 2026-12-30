@@ -105,10 +105,14 @@ function givenMoved(entries: unknown, ids: ReadonlyMap<string, string>): unknown
   return isObject(entries) ? mapped(entries, (entry) => entryMoved(entry, ids)) : entries
 }
 
-/** The value of a field of the form with each node it names moved: its own id, or the fields of a group or of each row. */
+/** The value of a field of the form with each node it names moved: its own id, its path, or the fields of a group or of each row. */
 function carried(value: unknown, field: Field, ids: ReadonlyMap<string, string>): unknown {
   if (field.kind === 'node') {
     return typeof value === 'string' ? (ids.get(value) ?? value) : value
+  }
+
+  if (field.kind === 'value') {
+    return typeof value === 'string' ? moved(value, ids) : value
   }
 
   if (field.kind === 'group') {

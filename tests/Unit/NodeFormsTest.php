@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class NodeFormsTest extends TestCase
 {
-    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes', 'returns', 'given', 'shaped'];
+    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes', 'returns', 'given', 'shaped', 'value'];
 
     private const SOURCES = ['models', 'providers', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events', 'mailboxes', 'classes', 'flows'];
 
@@ -18,7 +18,7 @@ class NodeFormsTest extends TestCase
     public static function types(): array
     {
         $types = [];
-        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'trigger.mail', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'subflow', 'transform', 'output', 'fail'] as $type) {
+        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'trigger.mail', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'subflow', 'transform', 'foreach', 'output', 'fail'] as $type) {
             $types[$type] = [$type];
         }
 
@@ -30,14 +30,20 @@ class NodeFormsTest extends TestCase
     {
         $keys = [];
         foreach ($this->app->make(Registry::class)->nodeType($type)->form() as $field) {
-            $this->assertSame([], array_diff(array_keys($field), ['key', 'label', 'kind', 'help', 'options', 'also', 'template', 'default', 'of', 'units', 'types', 'none', 'required', 'fields', 'add']));
+            $this->assertSame([], array_diff(array_keys($field), ['key', 'label', 'kind', 'help', 'options', 'also', 'template', 'default', 'of', 'units', 'types', 'none', 'required', 'fields', 'add', 'only', 'from']));
             if (array_key_exists('template', $field)) {
                 $this->assertTrue($field['template'], "{$type}.{$field['key']}: template is true alone");
                 $this->assertSame('long_text', $field['kind'], "{$type}.{$field['key']}: only a long text is a template");
             }
             if (array_key_exists('default', $field)) {
                 $this->assertIsString($field['default'], "{$type}.{$field['key']}: default");
-                $this->assertArrayHasKey('template', $field, "{$type}.{$field['key']}: a default goes beside template alone");
+                $listed = $field['kind'] === 'choice' && is_array($field['options']) ? $field['options'] : [];
+                $this->assertTrue(isset($field['template']) || isset($listed[$field['default']]), "{$type}.{$field['key']}: a default goes beside template, or on a choice whose own list holds it");
+            }
+            foreach (['only' => 'list', 'from' => 'loop'] as $key => $value) {
+                if (array_key_exists($key, $field)) {
+                    $this->assertSame(['value', $value], [$field['kind'], $field[$key]], "{$type}.{$field['key']}: {$key}");
+                }
             }
             // The dashboard writes the help of what a called flow is given; a step's named values have no help.
             $worded = ! in_array($field['kind'] ?? null, ['given', 'shaped'], true);
@@ -182,6 +188,12 @@ class NodeFormsTest extends TestCase
             'transform' => [
                 'values' => ['shaped', 'Values', null, null],
             ],
+            'foreach' => [
+                'list' => ['value', 'The list', null, null],
+                'at_most' => ['number', 'At most', null, null],
+                'gives' => ['value', 'Each item gives', null, null],
+                'item_fails' => ['choice', 'When an item fails', ['end' => 'End the run as failed', 'skip' => 'Skip the item and go on'], null],
+            ],
             'output' => [
                 'text' => ['long_text', 'Text', null, null],
                 'data' => ['values', 'Data', null, null],
@@ -197,7 +209,7 @@ class NodeFormsTest extends TestCase
         }
     }
 
-    // Fails without: the fields the dashboard draws as choices, a node, a duration and a class's rows, in the design's words.
+    // Fails without: the fields the dashboard draws as choices, a node, a duration, a class's rows and a value of the run, in the design's words.
     public function test_the_fields_that_are_chosen_or_filled_are_worded_as_the_design_words_them(): void
     {
         $registry = $this->app->make(Registry::class);
@@ -213,6 +225,10 @@ class NodeFormsTest extends TestCase
             'delay.for' => ['units' => ['minute', 'hour', 'day'], 'required' => true, 'help' => 'How long the run waits, from 1 minute to 30 days. Required.'],
             'guard.use' => ['help' => 'The name of a registered guard. Required.'],
             'subflow.flow' => ['help' => 'One of the flows here. Its run is played inside this run, and this node goes on when that run has ended.'],
+            'foreach.list' => ['only' => 'list', 'help' => 'Only a list can be chosen.'],
+            'foreach.at_most' => ['help' => 'From 1 to 100; 20 when left empty. The steps of the loop do not count in the run\'s limit of steps.'],
+            'foreach.gives' => ['from' => 'loop', 'help' => 'A value of the loop\'s steps. After the loop, results is the list of what each item gave. Left empty, the loop collects nothing.'],
+            'foreach.item_fails' => ['default' => 'end', 'help' => 'For a step in the loop that has no error port of its own.'],
         ];
 
         foreach ($expected as $where => $field) {

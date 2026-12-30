@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\Loops;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Exceptions\AgentFailed;
@@ -182,7 +183,7 @@ class GoesOnTest extends TestCase
         $this->assertSame(['ended', 'step', 'summarize'], [$run->failure, $halt->place, $halt->node_id]);
     }
 
-    // Fails without: each earlier handled state given back as it was, whatever later steps wrote over it
+    // Fails without: each earlier handled state given back as it was, and the step played again counted once more
     public function test_a_run_goes_back_to_each_handled_failure_in_turn()
     {
         $seen = [];
@@ -205,7 +206,9 @@ class GoesOnTest extends TestCase
             $this->assertSame(['step', $id, $step], [$halt->place, $halt->node_id, $halt->from_step]);
             $this->assertCount(1, $seen[$id]);
             $run = $this->goesOn($run);
-            $this->assertEquals($seen[$id][0], $seen[$id][1]);
+            [$first, $again] = $seen[$id];
+            $counted = $first[Loops::KEY]['counted'] + 1;
+            $this->assertEquals([Loops::KEY => ['counted' => $counted]] + $first, $again);
         }
 
         $this->assertSame(['none', 'give_up'], [Halt::latestOf($run)->place, Halt::latestOf($run)->node_id]);

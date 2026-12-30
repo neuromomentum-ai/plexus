@@ -11,5 +11,6 @@ defineProps<{ from: RunFill; first?: boolean }>()
   <InfoNote>
     {{ noteLead(from, first === true) }}
     <span v-for="node in from.handled" :key="node" class="block"><LineParts :parts="FROM_RUN.wentOn(node)" /></span>
+    <span v-for="(line, at) in from.skipped" :key="at" class="block"><LineParts :parts="line" /></span>
   </InfoNote>
 </template>

@@ -7,6 +7,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Nodes\FailNode;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\ForEachNode;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Registry;
 
@@ -47,7 +48,7 @@ final class Returns
             $given = Pieces::given($node['node'], $node['config']);
             $endings[] = ['node' => (string) $id, 'type' => is_string($node['type']) ? $node['type'] : '', 'says' => $given !== null];
 
-            $own = self::own($given ?? []);
+            $own = self::own($given ?? [], $node['node']);
             $types = array_column($own, 'type', 'path');
             foreach ($own as $row) {
                 $path = $row['path'];
@@ -100,13 +101,15 @@ final class Returns
     }
 
     /**
-     * An ending's rows that are the flow's to return: none of the run's own keys, and nothing under one of its lists.
+     * An ending's rows that are the flow's to return: none of the run's own keys, nothing a loop gives to its steps alone,
+     * and nothing under a list.
      *
      * @param  list<array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>}>  $given
      * @return list<array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>}>
      */
-    private static function own(array $given): array
+    private static function own(array $given, ?Node $node): array
     {
+        $kept = [...Interpreter::RUNS_OWN, ...Looped::isLoop($node) ? ForEachNode::INSIDE : []];
         $lists = [];
         foreach ($given as $row) {
             if (isset($row['list'])) {
@@ -114,8 +117,8 @@ final class Returns
             }
         }
 
-        return array_values(array_filter($given, function (array $row) use ($lists) {
-            if (in_array(explode('.', $row['path'], 2)[0], Interpreter::RUNS_OWN, true)) {
+        return array_values(array_filter($given, function (array $row) use ($lists, $kept) {
+            if (in_array(explode('.', $row['path'], 2)[0], $kept, true)) {
                 return false;
             }
             foreach ($lists as $list) {

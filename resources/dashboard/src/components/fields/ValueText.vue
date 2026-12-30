@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { PieceLook } from '../../values/editor'
-import { offeredByPath, pieceState, sourcesFor } from '../../values/offered'
-import { drawable, goneLines, pathWords, piecesOf, sourceOf } from '../../values/path'
+import { mayNotRunAt, mayNotRunWords, offeredByPath, pieceState, sourcesFor } from '../../values/offered'
+import { drawable, goneLines, pathWords, piecesOf } from '../../values/path'
 import { askedFrom, changedAt, takenBack, type Place } from '../../values/refocus'
 import type { GraphFieldProps } from './fieldProps'
 import { ariaDescribedBy } from './ids'
@@ -79,13 +79,12 @@ const faults = computed(() => [
 
 /** Once for each node a piece reads that not every run passes before this one. */
 const notes = computed(() => {
-  const mayNotRun = new Set(sources.value.filter((source) => source.mayNotRun).map((source) => source.key))
-  const read = piecesOf(text.value)
+  const missed = piecesOf(text.value)
     .filter((piece) => drawable(piece, text.value))
-    .map((piece) => sourceOf(piece.path))
-    .flatMap((source) => (source.kind === 'node' && source.id !== null && mayNotRun.has(source.id) ? [source.id] : []))
+    .map((piece) => mayNotRunAt(sources.value, piece.path))
+    .filter((id) => id !== null)
 
-  return [...new Set(read)].map((id) => `Not every run passes ${id} before this node; where it has not run, this is empty.`)
+  return [...new Set(missed)].map(mayNotRunWords)
 })
 
 const described = computed(() => ariaDescribedBy(...new Set([...props.describedBy.split(' '), props.inRow === true && props.help === null ? '' : helpId, underId, note.value === null ? '' : noteId])) ?? '')

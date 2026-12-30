@@ -34,6 +34,12 @@ final class Entry
         return $sound ? $form : null;
     }
 
+    /** The sentence of a setting whose path is not chosen. */
+    public static function unchosen(string $at): string
+    {
+        return "{$at} has no value chosen";
+    }
+
     /**
      * The placeholders of a text, or the path of an entry that names one, whatever else it holds.
      *

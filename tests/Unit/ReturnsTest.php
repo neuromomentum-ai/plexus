@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Graph\Returns;
 use NeuroMomentum\Plexus\Nodes\ConditionNode;
 use NeuroMomentum\Plexus\Nodes\FailNode;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\ForEachNode;
 use NeuroMomentum\Plexus\Nodes\JudgeNode;
 use NeuroMomentum\Plexus\Nodes\ManualTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
@@ -31,6 +32,7 @@ class ReturnsTest extends TestCase
         $this->registry->node(new OutputNode);
         $this->registry->node(new FailNode);
         $this->registry->node(new ConditionNode);
+        $this->registry->node(new ForEachNode);
         $this->registry->node(new JudgeNode(fn () => null));
         $this->registry->node(new ClosureNode('silent', fn () => new Outcome('out')));
         $this->registry->node(self::says('says', fn (array $config) => $config['gives']));
@@ -106,6 +108,17 @@ class ReturnsTest extends TestCase
         ], [['start', 'out', 'judge'], ['judge', 'pass', 'end'], ['judge', 'fail', 'give_up'], ['judge', 'exhausted', 'give_up']]);
 
         $this->assertSame(['end'], array_column($returns['endings'], 'node'));
+    }
+
+    // Fails without: what a loop gives to its own steps alone left out of what its flow returns
+    public function test_a_flow_that_ends_at_a_loops_done_returns_its_results_and_no_item(): void
+    {
+        $returns = $this->returns([
+            ['id' => 'each_item', 'type' => 'foreach', 'config' => ['list' => 'input.rows', 'gives' => 'nodes.write.text']],
+            ['id' => 'write', 'type' => 'silent'],
+        ], [['each_item', 'each', 'write'], ['write', 'out', 'each_item']]);
+
+        $this->assertSame([self::row('results', 'any', list: true), self::row('skipped', 'integer')], $returns['rows']);
     }
 
     // Fails without: an ending being a node with no port or with a port no edge leaves, in the order of the ids.

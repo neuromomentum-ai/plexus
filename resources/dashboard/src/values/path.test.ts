@@ -82,4 +82,12 @@ describe('goneLines', () => {
     expect(goneLines('When', ['nodes.old.count'], problems)).toEqual(['When reads old › count, and the graph has no node old'])
     expect(goneLines('When', [''], problems)).toEqual([])
   })
+
+  // Fails without: a sentence that says of a value where it is given, or what it is, said of the field as well.
+  it.each([
+    ['which only the steps of the loop each_story are given'],
+    ['which is no list'],
+  ])('says what goes on with %s', (rest) => {
+    expect(goneLines('When', ['nodes.each_story.item'], [`reads nodes.each_story.item, ${rest}`])).toEqual([`When reads each_story › item, ${rest}`])
+  })
 })

@@ -7,23 +7,26 @@ import { follow, inside } from '../graph/choice'
 import { afterLosses, landing, stepFocus } from '../graph/drawingFocus'
 import type { MenuRequest } from '../graph/menus'
 import { FIT_PADDING, opening } from '../graph/opening'
-import { BACK_GAP, BACK_LANE, backBelow, backPath, goesBack, lanes, liveBoxes, type Box } from '../graph/back'
+import { backBelow, backGap, backRoom, goesBack, lanes, liveBoxes, type Box } from '../graph/back'
 import { TYPE_DRAG } from '../graph/palette'
 import { alongRoute, idsAlongRoute } from '../graph/order'
 import { dropOn, leadsAlready } from '../graph/connectTarget'
 import { CARD_WIDTH, cardSize, drawable, edgeKey, handleOf, portOf, type Positions } from '../graph/shape'
 import { cardPlaces, edgeBoxes, startedPlace, STARTED_HEIGHT } from '../graph/started'
+import { chipTop, chipUnder, lineUnder } from '../graph/under'
 import type { CanvasLine } from '../trigger'
 import type { GraphEdge, GraphNode } from '../types'
 import BackEdge from './BackEdge.vue'
 import ChoiceBox from './ChoiceBox.vue'
 import ConnectNote from './ConnectNote.vue'
+import MapCount from './MapCount.vue'
 import NodeCard from './NodeCard.vue'
 import StartedLine from './StartedLine.vue'
 import TriangleMark from './TriangleMark.vue'
 import ViewBar from './ViewBar.vue'
 import WaitMark from './WaitMark.vue'
 import { has } from '../plain'
+import { underCardClass } from '../style'
 
 const props = defineProps<{
   graph: { nodes: GraphNode[]; edges: GraphEdge[] }
@@ -45,8 +48,8 @@ const props = defineProps<{
   running?: { node: string; words: string; waiting?: true } | null
   /** On the map, the connection the run took into the node at work: it flows. */
   flowing?: string | null
-  /** On the map, the nodes a run visited more than once, with how many times. */
-  visits?: Map<string, number>
+  /** On the map, what a run says of a node: how many times it visited it when more than once, or how far a loop came. */
+  visits?: Map<string, number | string>
   /** On the map, the nodes that failed, each with the triangle above it. */
   failed?: Set<string>
   /**
@@ -102,14 +105,6 @@ const emit = defineEmits<{
 const MAP_HEIGHT = 56
 /** The room round the map's drawing, at both sides together, as a part of its size. */
 const MAP_PADDING = 0.08
-/**
- * The chip under the node at work or waiting on the map: how far under the node it stands (where a run waits, clear of
- * the whole halo), and how tall it is (the template's leading).
- */
-const CHIP_TOP = 16
-const CHIP_TOP_WAITING = 34
-const CHIP_HEIGHT = 34
-const CHIP_SPARE = 80
 /** How far above its node on the map the top of a failed step's triangle stands. */
 const TRIANGLE_TOP = 51
 /**
@@ -242,12 +237,8 @@ const cardNodes = computed<Node[]>(() =>
  * it.
  */
 const STARTED = 'started:'
-/**
- * The same for the map's own nodes that keep room for a connection back or a chip, and how far under a run back one
- * stands.
- */
+/** The same for the map's own nodes that keep room for a connection back, for what hangs under a card or for a triangle. */
 const ROOM = 'room:'
-const ROOM_BELOW = 28
 
 /**
  * The lines beside the cards that `started` names, in the drawing's own coordinates, reckoned from the stored positions
@@ -352,21 +343,30 @@ const boxes = computed(
  * chip's words.
  */
 const atWorkNode = computed(() => (canvas.value ? null : (props.running?.node ?? null)))
-const waitsAt = (id: string) => props.running?.waiting === true && props.running.node === id
-const chipTop = computed(() => (props.running?.waiting === true ? CHIP_TOP_WAITING : CHIP_TOP))
+/** A boolean of its own for the same reason. */
+const waiting = computed(() => props.running?.waiting === true)
+const waitsAt = (id: string) => waiting.value && props.running?.node === id
 
-/** On the map, the chip under that node, as a box a connection back keeps clear of. */
-const chips = computed<Box[]>(() => {
-  const box = atWorkNode.value === null ? undefined : boxes.value.get(atWorkNode.value)
+/**
+ * On the map, the ids of the nodes that pass, as one string, so that a read which changes none leaves the drawing as
+ * it is.
+ */
+const idsOf = (passes: (id: string) => boolean): string =>
+  canvas.value ? '' : drawn.value.nodes.map((node) => node.id).filter(passes).join(' ')
+const boxesOf = (ids: string): Box[] => ids.split(' ').flatMap((id) => boxes.value.get(id) ?? [])
+const failedIds = computed(() => idsOf((id) => props.failed?.has(id) === true))
+const loopIds = computed(() => idsOf((id) => typeof props.visits?.get(id) === 'string'))
 
-  // Centred under the node, and wider than it, for the longest words a chip says ("waiting for a person").
-  return box === undefined ? [] : [{ x: box.x - CHIP_SPARE / 2, y: box.y + box.height + chipTop.value, width: CARD_WIDTH + CHIP_SPARE, height: CHIP_HEIGHT }]
-})
+/** On the map, what hangs under the cards, the chip and the line of each loop: a connection back keeps clear of it. */
+const hanging = computed<Box[]>(() => [
+  ...boxesOf(atWorkNode.value ?? '').map((box) => chipUnder(box, waiting.value)),
+  ...boxesOf(loopIds.value).map(lineUnder),
+])
 
 /**
  * The connections back (graph/back.ts), by key, one from a card to itself among them, with what their line needs: its
- * lane among those over the same span, the gap that lane asks, the chip to keep clear of, and, as the cards stand
- * stored, the height it runs back along and where its port's name stands.
+ * lane among those over the same span, the gap that lane asks, what hangs under the cards to keep clear of, and, as
+ * the cards stand stored, the height it runs back along; and `room`, the points a fitted view must hold for it.
  */
 const backs = computed(() => {
   const found = drawn.value.edges.flatMap((edge) => {
@@ -380,34 +380,27 @@ const backs = computed(() => {
   return new Map(
     found.map(({ edge, from, to }, i) => {
       const lane = given[i]!
-      const gap = BACK_GAP + lane * BACK_LANE
+      const gap = backGap(lane, !canvas.value)
       const others = [...boxes.value].filter(([id]) => id !== edge.from && id !== edge.to).map(([, box]) => box)
-      const below = backBelow(from, to, [...others, ...chips.value], gap, lane)
-      const labelX = backPath(from.x + from.width, from.y + from.height / 2, to.x, to.y + to.height / 2, below, lane).labelX
+      const below = backBelow(from, to, [...others, ...hanging.value], gap, lane)
 
-      return [edgeKey(edge), { below, labelX, data: { port: edge.port, map: !canvas.value, lane, gap, extra: chips.value, below } }]
+      return [edgeKey(edge), { room: backRoom(from, to, below, lane), data: { port: edge.port, map: !canvas.value, lane, gap, extra: hanging.value, below } }]
     }),
   )
 })
 
-/** On the map, the failed nodes' ids as one string, so that a read which changes none leaves the drawing as it is. */
-const failedIds = computed(() => (canvas.value ? '' : drawn.value.nodes.filter((node) => props.failed?.has(node.id)).map((node) => node.id).join(' ')))
-
 /**
- * On the map, a node of no size under each connection back's port name, at the foot of the chip and at the top of each
- * failed node's triangle, so that fitting the view to the nodes shows them whole; the canvas opens its view by its own
- * rule and is panned.
+ * On the map, a node of no size where each connection back asks room, at the foot of what hangs under a card and at the
+ * top of each failed node's triangle, so that fitting the view to the nodes shows them whole; the canvas opens its view
+ * by its own rule and is panned.
  */
 const roomNodes = computed<Node[]>(() =>
   canvas.value
     ? []
     : [
-        ...[...backs.value.values()].map(({ below, labelX }, i) => ({ id: `${ROOM}${i}`, position: { x: labelX, y: below + ROOM_BELOW } })),
-        ...chips.value.map((chip) => ({ id: `${ROOM}chip`, position: { x: chip.x + chip.width / 2, y: chip.y + chip.height } })),
-        ...failedIds.value
-          .split(' ')
-          .filter((id) => boxes.value.has(id))
-          .map((id, i) => ({ id: `${ROOM}failed${i}`, position: { x: boxes.value.get(id)!.x, y: boxes.value.get(id)!.y - TRIANGLE_TOP } })),
+        ...[...backs.value.values()].flatMap(({ room }) => room).map((position, i) => ({ id: `${ROOM}${i}`, position })),
+        ...hanging.value.map((it, i) => ({ id: `${ROOM}under${i}`, position: { x: it.x + it.width / 2, y: it.y + it.height } })),
+        ...boxesOf(failedIds.value).map((box, i) => ({ id: `${ROOM}failed${i}`, position: { x: box.x, y: box.y - TRIANGLE_TOP } })),
       ].map((room) => ({
         ...room,
         type: 'room',
@@ -1392,15 +1385,13 @@ onBeforeUnmount(() => {
             <Handle type="target" :position="Position.Left" :connectable="false" />
             <span class="min-w-0 truncate whitespace-nowrap leading-[32px]">{{ id }}</span>
             <WaitMark v-if="waitsAt(id)" :size="26" class="ml-auto" />
-            <span v-if="(visits?.get(id) ?? 0) > 1" :class="waitsAt(id) ? '' : 'ml-auto'" class="flex-none rounded-md bg-accent px-1.5 text-[20px] leading-[30px] text-surface">{{ visits?.get(id) }}×</span>
+            <MapCount v-if="visits?.has(id)" :said="visits.get(id)!" :waits="waitsAt(id)" />
             <Handle type="source" :position="Position.Right" :connectable="false" />
             <span
               v-if="running?.node === id"
-              class="pointer-events-none absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap rounded-full px-4 text-[20px] leading-[34px] text-surface"
-              :class="waitsAt(id) ? 'bg-warn-ink' : 'bg-accent'"
-              :style="{ marginTop: `${chipTop}px` }"
-              >{{ running.words }}</span
-            >
+              :class="[underCardClass, 'leading-[34px] text-surface', waitsAt(id) ? 'bg-warn-ink' : 'bg-accent']"
+              :style="{ marginTop: `${chipTop(waitsAt(id))}px` }"
+            >{{ running.words }}</span>
           </div>
         </template>
 

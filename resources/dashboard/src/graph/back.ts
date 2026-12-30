@@ -13,8 +13,16 @@ export const BACK_GAP = 32
 export const BACK_RADIUS = 12
 /** How far a card or a line lower down must stay from the run back, so that the port's name on it stays clear. */
 export const BACK_CLEAR = 16
-/** How much further out, in and down a connection back goes for each lane, so that two over one span are told apart. */
+/** How much further out and in a connection back goes for each lane, so that two over one span are told apart. */
 export const BACK_LANE = 12
+/** How far apart two runs back lie: as high as a port's name on them, larger on a run's map than on the canvas. */
+const STEP_MAP = 30
+const STEP_CANVAS = 16
+/** How far under its run back a port's name reaches on the map, with some air. */
+const NAME_FOOT = 28
+
+/** The gap a connection back in this lane runs under the cards by: a step more for each lane, so each name is read. */
+export const backGap = (lane: number, map: boolean): number => BACK_GAP + lane * (map ? STEP_MAP : STEP_CANVAS)
 
 /** Whether a connection goes back: its card does not stand wholly to the right of the one it leaves. */
 export function goesBack(from: Box, to: Box): boolean {
@@ -47,17 +55,23 @@ export function backBelow(from: Box, to: Box, others: readonly Box[], gap: numbe
 
   below += gap
 
+  const wider = gap - BACK_GAP
+  const inWay = () => within.find((other) => crosses(other, below - wider, below))
+
   // Each turn moves the run back down past a box it crosses; it moves only down, so it ends.
-  for (let crossed = within.find((other) => crosses(other, below)); crossed !== undefined; crossed = within.find((other) => crosses(other, below))) {
+  for (let crossed = inWay(); crossed !== undefined; crossed = inWay()) {
     below = crossed.y + crossed.height + gap
   }
 
   return below
 }
 
-/** Whether a box comes nearer than BACK_CLEAR to a run back at that height. */
-function crosses(box: Box, below: number): boolean {
-  return box.y < below + BACK_CLEAR && box.y + box.height > below - BACK_CLEAR
+/**
+ * Whether a box comes nearer than BACK_CLEAR to the runs back from `above`, the first lane's height, to `below`: the
+ * runs of the lanes before this one lie between, so a lane further out goes round each box that one before it goes round.
+ */
+function crosses(box: Box, above: number, below: number): boolean {
+  return box.y < below + BACK_CLEAR && box.y + box.height > above - BACK_CLEAR
 }
 
 /**
@@ -108,6 +122,18 @@ export function backPath(sx: number, sy: number, tx: number, ty: number, below: 
   ].join('')
 
   return { path, labelX: (out + into) / 2, labelY: below }
+}
+
+/**
+ * The points a view fitted to the map must hold for a connection back: the foot of its port's name and, in a lane
+ * further out than the first, its two ends, as far past the cards as the lane takes them.
+ */
+export function backRoom(from: Box, to: Box, below: number, lane: number): { x: number; y: number }[] {
+  const { left, right } = spanOf(from, to, lane)
+  const { labelX } = backPath(from.x + from.width, from.y, to.x, to.y, below, lane)
+  const ends = lane === 0 ? [] : [left + BACK_OUT, right - BACK_OUT].map((x) => ({ x, y: below }))
+
+  return [{ x: labelX, y: below + NAME_FOOT }, ...ends]
 }
 
 /**

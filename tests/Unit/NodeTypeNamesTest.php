@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Tests\Unit;
 use NeuroMomentum\Plexus\Nodes\ChatTrigger;
 use NeuroMomentum\Plexus\Nodes\EventTrigger;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\ForEachNode;
 use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Nodes\ManualTrigger;
 use NeuroMomentum\Plexus\Nodes\RecordTrigger;
@@ -23,7 +24,7 @@ class NodeTypeNamesTest extends TestCase
         $classes = [
             ChatTrigger::class, ManualTrigger::class, WebhookTrigger::class, ScheduleTrigger::class,
             RecordTrigger::class, EventTrigger::class, FlowTrigger::class, MailTrigger::class, SubflowNode::class,
-            TransformNode::class,
+            TransformNode::class, ForEachNode::class,
         ];
 
         foreach ($classes as $class) {

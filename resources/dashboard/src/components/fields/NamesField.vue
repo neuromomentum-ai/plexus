@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, type ComponentPublicInstance } from 'vue'
+import { onFontsLoaded } from '../../fonts'
 import { optionsOf, type Option, type OptionContext } from '../../registry'
 import type { OptionLine } from '../../skills/words'
 import type { Field } from '../../types'
@@ -96,16 +97,14 @@ const measureAll = (): void =>
       observer?.unobserve(element)
     }
   })
-const fonts = typeof document === 'undefined' ? undefined : document.fonts
 
 onMounted(() => {
-  void fonts?.ready.then(measureAll)
-  fonts?.addEventListener('loadingdone', measureAll)
+  void document.fonts?.ready.then(measureAll)
 })
+onFontsLoaded(measureAll)
 onUpdated(measureAll)
 onBeforeUnmount(() => {
   observer?.disconnect()
-  fonts?.removeEventListener('loadingdone', measureAll)
 })
 
 /** A name to tick: its checkbox, then its words. */

@@ -29,9 +29,9 @@ export function freeId(taken: ReadonlySet<string>, id: string): string {
 
 /**
  * The copies of nodes, in order, each non-trigger node under `freeId` of every id taken so far, so no two copies clash. Only
- * connections with both ends copied are copied; what a check found wrong with a node is left out. `pairs` hold each id as
- * given and as copied; `triggers` lists the trigger ids left out. A copy that reads a copied node reads it by the id of its
- * copy.
+ * connections with both ends copied are copied; what the check says of a node where it stands (its problems, its call, its
+ * loop) is left out. `pairs` hold each id as given and as copied; `triggers` lists the trigger ids left out. A copy that
+ * reads a copied node reads it by the id of its copy.
  */
 export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[], edges: readonly GraphEdge[], formOf: FormOf): { nodes: GraphNode[]; edges: GraphEdge[]; pairs: [string, string][]; triggers: string[] } {
   const used = new Set(taken)
@@ -52,7 +52,7 @@ export function copiesOf(taken: ReadonlySet<string>, nodes: readonly GraphNode[]
     }
 
     const copy = freeId(used, found.id)
-    const { problems: _problems, call: _call, ...kept } = found
+    const { problems: _problems, call: _call, loop: _loop, ...kept } = found
 
     used.add(copy)
     copies.set(found.id, copy)

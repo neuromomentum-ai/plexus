@@ -119,7 +119,7 @@ class NodeReadsTest extends TestCase
     /** @return array<string, array{0: string, 1: array}> */
     public static function malformed(): array
     {
-        $types = ['agent' => 'prompt', 'classify' => 'input', 'judge' => 'subject', 'guard' => 'text', 'tool' => 'arguments', 'output' => 'text', 'condition' => 'cases', 'subflow' => 'input', 'transform' => 'values'];
+        $types = ['agent' => 'prompt', 'classify' => 'input', 'judge' => 'subject', 'guard' => 'text', 'tool' => 'arguments', 'output' => 'text', 'condition' => 'cases', 'subflow' => 'input', 'transform' => 'values', 'foreach' => 'list'];
         $values = ['a string' => 'nodes.a.b', 'a number' => 7, 'a list of numbers' => [1, 2], 'a list' => ['{{ nodes.a.b }}'], 'a map of arrays' => ['k' => ['{{ nodes.a.b }}']], 'null' => null, 'true' => true];
 
         $cases = [];

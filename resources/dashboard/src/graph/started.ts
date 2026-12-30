@@ -1,4 +1,4 @@
-import { BACK_GAP, BACK_LANE, backBelow, backSegments, goesBack, lanes } from './back'
+import { backBelow, backGap, backSegments, goesBack, lanes } from './back'
 import type { Box } from './opening'
 import { CARD_BASE, CARD_BORDER, CARD_HEADER, CARD_LINE, CARD_PORT_ROW, CARD_PORTS_PADDING, CARD_WIDTH, cardLine, cardSize } from './shape'
 import type { GraphEdge, GraphNode, Positions } from './shape'
@@ -44,7 +44,7 @@ export function edgeBoxes(nodes: GraphNode[], edges: GraphEdge[], positions: Pos
 
     if (lane !== undefined) {
       const others = [...cards].filter(([id]) => id !== edge.from && id !== edge.to).map(([, card]) => card)
-      const below = backBelow(start, end, others, BACK_GAP + lane * BACK_LANE, lane)
+      const below = backBelow(start, end, others, backGap(lane, false), lane)
 
       // The run back (the third piece) is left out: it goes under whatever stands there, the line beside a trigger too.
       return backSegments(x1, y1, x2, y2, below, lane)

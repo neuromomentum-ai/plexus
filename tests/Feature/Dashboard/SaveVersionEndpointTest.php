@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\LookupTool;
+use NeuroMomentum\Plexus\Tests\Support\LoopedGraph;
 use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\Support\WithoutKnowledgeMigration;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class SaveVersionEndpointTest extends TestCase
 {
+    use LoopedGraph;
     use RefreshDatabase;
     use WatchesTheLibrary;
     use WithoutKnowledgeMigration;
@@ -432,6 +434,19 @@ class SaveVersionEndpointTest extends TestCase
         $this->assertNotSame([], $response->json('nodes.answered'));
         $this->assertSame(['answered', 'decide'], collect(array_keys($response->json('nodes')))->sort()->values()->all());
         $this->assertSame($before, $this->rows());
+    }
+
+    // Fails without: a port of a loop's step that leads nowhere refused on save, under that step
+    public function test_a_loop_whose_step_leads_nowhere_is_not_saved(): void
+    {
+        $this->open();
+        $from = $this->version();
+
+        $response = $this->save($this->withLoop($this->graphOf()), $from)->assertStatus(422);
+
+        $this->assertSame(['first' => [
+            'the port else leads nowhere. A step of the loop each_item leads on to a step or back to each_item.',
+        ]], $response->json('nodes'));
     }
 
     /** The graph with the node `decide` renamed `ask`, its edges moved and nothing else: what a rename in the browser does. */

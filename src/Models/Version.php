@@ -352,7 +352,7 @@ class Version extends Model
                 // Written only when held: the column defaults to null, and a host that has not run the migration that
                 // adds it can still save a graph that names no skill.
             ] + ($skills === [] ? [] : ['skills' => Canonical::sorted($skills)]));
-        });
+        }, 3);
     }
 
     /**

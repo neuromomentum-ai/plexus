@@ -105,6 +105,21 @@ describe('StepRows: a step\'s port, every way into the state', () => {
     expect(port.value).toBe('maybe')
     expect(root.querySelector(`#${port.getAttribute('aria-describedby')}`)!.textContent).toBe('maybe is not a port of ask.')
   })
+
+  // Fails without: the port `error` of a step that its loop skipped offered and said nothing of, and still refused where the loop ends the run.
+  it.each([
+    ['takes', 'skip', ['Choose a port', 'out', 'error'], null],
+    ['refuses', undefined, ['Choose a port', 'Stored in this example: error', 'out'], 'error is not a port of summarize.'],
+  ])('%s the port error of a step whose loop is set to %s', async (_, itemFails, choices, said) => {
+    const loop = portedNode('each_item', 'foreach', ['each', 'done'], itemFails === undefined ? {} : { item_fails: itemFails })
+    const graph = { nodes: [loop, { ...portedNode('summarize', 'agent'), loop: 'each_item' }], edges: [] } as Graph
+    const { root, invalid } = await drawn([{ node: 'summarize', port: 'error' }], graph)
+    const port = selectByAriaLabel(root, 'Port of step 1')
+
+    expect([port.value, choicesOf(port)]).toEqual(['error', choices])
+    expect(root.querySelector('#steps-0-port-lacks')?.textContent ?? null).toBe(said)
+    expect(invalid.at(-1) ?? false).toBe(false)
+  })
 })
 
 describe('StepRows: rows', () => {

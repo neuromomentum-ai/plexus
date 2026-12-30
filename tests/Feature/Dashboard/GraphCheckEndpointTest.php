@@ -18,6 +18,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\CallingFlow;
+use NeuroMomentum\Plexus\Tests\Support\LoopedGraph;
 use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\Support\WatchesTheLibrary;
 use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 class GraphCheckEndpointTest extends TestCase
 {
     use CallingFlow;
+    use LoopedGraph;
     use RefreshDatabase;
     use WatchesTheLibrary;
     use WithoutSkillsMigration;
@@ -531,6 +533,16 @@ class GraphCheckEndpointTest extends TestCase
         ], $nodes['reshape']['problems']);
     }
 
+    // Fails without: the check's answer naming the loop of each step of one, and no key on the other nodes
+    public function test_a_step_of_a_loop_is_answered_with_the_loops_id(): void
+    {
+        $this->open();
+
+        $nodes = $this->checkGraph($this->withLoop($this->graphOf()))->assertOk()->json('graph.nodes');
+
+        $this->assertSame(['first' => 'each_item'], array_column($nodes, 'loop', 'id'));
+    }
+
     // Fails without: a field a start may give beyond the declared ones let through, and no mark of it in the answer.
     public function test_the_check_does_not_refuse_a_field_the_declared_input_may_hold(): void
     {
@@ -564,6 +576,29 @@ class GraphCheckEndpointTest extends TestCase
             [...$given, ['path' => 'amounts', 'type' => 'any', 'list' => true]],
             $nodes['reshape']['gives'],
         );
+    }
+
+    // Fails without: the rows only a loop's steps are given marked, and neither mark left on the fields of its results
+    public function test_the_check_marks_what_only_the_steps_of_a_loop_are_given(): void
+    {
+        $this->open();
+        $graph = $this->withLoop($this->graphOf());
+        $graph['nodes'][0] = ['id' => 'start', 'type' => 'trigger.manual', 'config' => ['input' => [
+            ['name' => 'rows', 'type' => 'group', 'list' => true, 'fields' => [['name' => 'size', 'type' => 'integer']]],
+        ]]];
+        $graph['nodes'][5]['config'] = ['list' => 'input.rows', 'gives' => 'nodes.each_item.item'];
+
+        $nodes = array_column($this->checkGraph($graph)->assertOk()->json('graph.nodes'), 'gives', 'id');
+
+        $this->assertSame([
+            ['path' => 'item', 'type' => 'group', 'inside' => true],
+            ['path' => 'item.size', 'type' => 'integer', 'inside' => true],
+            ['path' => 'number', 'type' => 'integer', 'inside' => true],
+            ['path' => 'results', 'type' => 'group', 'list' => true, 'fields' => [
+                ['path' => 'size', 'type' => 'integer'],
+            ]],
+            ['path' => 'skipped', 'type' => 'integer'],
+        ], $nodes['each_item']);
     }
 
     // Fails without: a read of a field a group of the answer does not hold named gone by the live check.

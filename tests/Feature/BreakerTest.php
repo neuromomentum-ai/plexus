@@ -27,12 +27,14 @@ use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\EndedRuns;
+use NeuroMomentum\Plexus\Tests\Support\LoopingFlow;
 use NeuroMomentum\Plexus\Tests\Support\WaitingNode;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
 class BreakerTest extends TestCase
 {
     use EndedRuns;
+    use LoopingFlow;
     use RefreshDatabase;
 
     private const BREAKER = ['breaker' => ['failures' => 5, 'window_minutes' => 5, 'rest_minutes' => 10]];
@@ -541,6 +543,19 @@ class BreakerTest extends TestCase
         $this->assertSame('done', $this->handled()->status);
         $this->assertSame('done', $this->handled()->status, 'Two handled steps of one run count once.');
         $this->assertSame('resting', $this->handled()->failure);
+    }
+
+    // Fails without: a step that its loop skipped counted among those left by `error`
+    public function test_a_providers_failure_whose_item_a_loop_skipped_counts(): void
+    {
+        $version = $this->looping(['write' => fn () => throw new AgentFailed('no')], ['item_fails' => 'skip']);
+        $version->flow->update(['settings' => self::BREAKER]);
+        $run = $this->over(2, $version);
+
+        $this->app->make(Breaker::class)->report($run->flow, $run);
+
+        $this->assertSame('done', $run->status);
+        $this->assertSame(1, $this->counted($run));
     }
 
     // Fails without: the question about the steps for a run that ended failed another way

@@ -34,12 +34,12 @@
             22
         ],
         "file": [
-            898
+            894
         ]
     },
     "resources/dashboard/src/components/NodeForm.vue": {
         "file": [
-            712
+            711
         ]
     },
     "resources/dashboard/src/components/OverrulePlay.vue": {
@@ -247,7 +247,7 @@
             16
         ],
         "file": [
-            672
+            582
         ]
     },
     "resources/dashboard/src/pages/Settings.vue": {
@@ -322,7 +322,7 @@
     },
     "resources/dashboard/src/types.ts": {
         "file": [
-            1189
+            1173
         ]
     },
     "resources/dashboard/src/values/editor.ts": {
@@ -524,11 +524,11 @@
     },
     "src/Graph/Graph.php": {
         "complexity": [
-            95,
+            88,
             17
         ],
         "lines": [
-            165
+            155
         ]
     },
     "src/Graph/InputFields.php": {
@@ -544,7 +544,7 @@
     },
     "src/Graph/Pieces.php": {
         "complexity": [
-            23
+            18
         ]
     },
     "src/Http/Controllers/FlowsController.php": {

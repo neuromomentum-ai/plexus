@@ -170,6 +170,17 @@ describe('earlierRounds and stoppedLine', () => {
     expect(earlierRounds([delay], null)[0]?.said).toBe('Waited until 13 Dec, 14:20')
   })
 
+  // Fails without: the item each wait of a loop stood in, by which two rounds alike are told apart.
+  it('opens a line with the item of the loop the wait stood in', () => {
+    const inItem = (number: number) => ({ ...noted1, id: number, item: { loop: 'each_item', number, of: 5 } })
+
+    expect(earlierRounds([inItem(1), inItem(2), noted1], null).map((line) => line.said)).toEqual([
+      'Item 1 of 5 · Round 1 · Answered no by gediminas, 10 Dec 14:19',
+      'Item 2 of 5 · Round 1 · Answered no by gediminas, 10 Dec 14:19',
+      'Round 1 · Answered no by gediminas, 10 Dec 14:19',
+    ])
+  })
+
   // Fails without: a stopped wait would be told twice, in the list and in the run's band.
   it('leaves out a wait that was stopped, which stoppedLine tells', () => {
     const stopped = wait({ id: 8, round: 3, answer: 'stopped', note: 'Enough.', answered_by: 'gediminas', answered_at: '2026-12-11T09:12:00Z' })

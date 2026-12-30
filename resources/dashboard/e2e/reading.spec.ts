@@ -159,8 +159,8 @@ test('the runs list is filtered by status and by who triggered it', async ({ pag
   await page.getByLabel('Triggered by').selectOption('manual')
   await page.getByRole('button', { name: 'Show' }).click()
   await expect(page).toHaveURL(/triggered_by=manual/)
-  // The header row and the seventeen runs started by hand, of which one is the run of `decide` whose text is markup.
-  await expect(table.getByRole('row')).toHaveCount(18)
+  // The header row and the twenty runs started by hand, of which one is the run of `decide` whose text is markup.
+  await expect(table.getByRole('row')).toHaveCount(21)
   await expect(table.getByRole('cell', { name: MARKUP })).toBeVisible()
 
   await page.getByRole('link', { name: 'Clear' }).click()
@@ -169,14 +169,15 @@ test('the runs list is filtered by status and by who triggered it', async ({ pag
   await page.getByLabel('Status').selectOption('failed')
   await page.getByRole('button', { name: 'Show' }).click()
   await expect(page).toHaveURL(/status=failed/)
-  // A run a flow started, the run of `morning-news` that a step ended as failed, and four of the flows that go on.
-  await expect(table.getByRole('row')).toHaveCount(7)
-  await expect(table.getByRole('cell', { name: /^Failed/ })).toHaveCount(6)
+  // A run a flow started, the run of `morning-news` that a step ended as failed, the run of
+  // `morning-stories` that failed in an item, and four of the flows that go on.
+  await expect(table.getByRole('row')).toHaveCount(8)
+  await expect(table.getByRole('cell', { name: /^Failed/ })).toHaveCount(7)
 
   await page.getByLabel('Triggered by').selectOption('manual')
   await page.getByRole('button', { name: 'Show' }).click()
   await expect(page).toHaveURL(/triggered_by=manual/)
-  await expect(table.getByRole('row')).toHaveCount(6)
+  await expect(table.getByRole('row')).toHaveCount(7)
 
   await page.getByLabel('Triggered by').selectOption('chat')
   await page.getByRole('button', { name: 'Show' }).click()
@@ -185,7 +186,7 @@ test('the runs list is filtered by status and by who triggered it', async ({ pag
   await page.getByLabel('Triggered by').selectOption('manual')
   await page.getByLabel('Status').selectOption('done')
   await page.getByRole('button', { name: 'Show' }).click()
-  await expect(table.getByRole('row')).toHaveCount(13)
+  await expect(table.getByRole('row')).toHaveCount(15)
 })
 
 test('Evaluations lists the evaluation and opens it', async ({ page }) => {

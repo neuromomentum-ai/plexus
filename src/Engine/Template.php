@@ -4,8 +4,17 @@ namespace NeuroMomentum\Plexus\Engine;
 
 final class Template
 {
-    /** A placeholder: two braces round one path, which holds no brace and no space; spaces beside the path are allowed. */
-    private const PLACEHOLDER = '/\{\{\s*([^{}\s]+)\s*\}\}/';
+    /** A path holds no brace and no space. */
+    private const PATH = '[^{}\s]+';
+
+    /** A placeholder: two braces round one path; spaces beside the path are allowed. */
+    private const PLACEHOLDER = '/\{\{\s*('.self::PATH.')\s*\}\}/';
+
+    /** Whether a value is a bare path, as a placeholder holds between its braces. */
+    public static function isPath(mixed $value): bool
+    {
+        return is_string($value) && preg_match('/^'.self::PATH.'$/D', $value) === 1;
+    }
 
     /** The path of each placeholder in the template, in order, a repeated one each time: what render() would ask a context for. */
     public static function paths(string $template): array

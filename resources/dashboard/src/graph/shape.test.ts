@@ -73,6 +73,14 @@ describe('cardLine', () => {
     expect(silent).toEqual([null, null, null])
   })
 
+  // Fails without: a loop's card saying the list it repeats for, and no line where none is chosen.
+  it("says the list on a loop's card", () => {
+    const loop = (config: Record<string, unknown>) => cardLine(node('t', ['each', 'done'], { type: 'foreach', config }))
+
+    expect(loop({ list: 'nodes.pick_news.structured.stories' })).toBe('pick_news › structured › stories')
+    expect([loop({}), loop({ list: '' }), loop({ list: ['a'] })]).toEqual([null, null, null])
+  })
+
   // Fails without: an event trigger's card does not name its event.
   it("says an event trigger's event", () => {
     expect(cardLine(trigger('trigger.event', { event: 'order-paid' }))).toBe('order-paid')

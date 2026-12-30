@@ -154,6 +154,18 @@ class GraphResourceTest extends TestCase
         $this->assertSame([null, '{}'], [$node['gives'], json_encode($node['states'])]);
     }
 
+    // Fails without: a step of a loop answered with its loop's id, a text also where it is all digits, and no other node
+    public function test_a_step_of_a_loop_names_its_loop_and_no_other_node_has_the_key(): void
+    {
+        $edge = fn (string $from, string $port, string $to) => ['from' => $from, 'port' => $port, 'to' => $to];
+        $graph = $this->of([
+            'nodes' => [['id' => '7', 'type' => 'foreach'], ['id' => 'a', 'type' => 'agent'], ['id' => 'b', 'type' => 'output']],
+            'edges' => [$edge('7', 'each', 'a'), $edge('a', 'out', '7'), $edge('7', 'done', 'b')],
+        ]);
+
+        $this->assertSame(['a' => '7'], array_column($graph['nodes'], 'loop', 'id'));
+    }
+
     public function test_a_node_holds_what_its_type_reads_from_the_run_with_its_config(): void
     {
         $graph = $this->of([

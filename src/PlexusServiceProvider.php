@@ -52,6 +52,7 @@ use NeuroMomentum\Plexus\Nodes\DelayNode;
 use NeuroMomentum\Plexus\Nodes\EventTrigger;
 use NeuroMomentum\Plexus\Nodes\FailNode;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\ForEachNode;
 use NeuroMomentum\Plexus\Nodes\GuardNode;
 use NeuroMomentum\Plexus\Nodes\JudgeNode;
 use NeuroMomentum\Plexus\Nodes\MailTrigger;
@@ -160,6 +161,7 @@ class PlexusServiceProvider extends ServiceProvider
         $registry->node(new ToolNode($registry, $app));
         $registry->node(new SubflowNode($registry), '1');
         $registry->node(new TransformNode);
+        $registry->node(new ForEachNode);
     }
 
     /**

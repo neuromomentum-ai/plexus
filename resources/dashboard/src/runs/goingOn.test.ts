@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type LinePart, wordsOf } from '../lineParts'
-import type { GoOn, GoOnDetail, GoOnNext, RunDetail, RunSummary } from '../types'
-import { barOff, datesLine, goesOnWords, noticeWords, pressFailure, question, reasonParts, sendable, type Sent, sentAs } from './goingOn'
+import type { RunDetail, RunSummary } from '../types'
+import { barOff, datesLine, goesOnWords, type GoOn, type GoOnDetail, type GoOnNext, noticeWords, pressFailure, question, reasonParts, sendable, type Sent, sentAs } from './goingOn'
 
 const offer = (over: Partial<GoOnDetail> = {}): GoOnDetail => ({
   can: true, stopped: false, place: 'step', failed_step: true, reason: null, sentence: null, step: 'summarize', not_again: [], next: null, ...over,
@@ -27,6 +27,28 @@ describe('what going on will do', () => {
 
     expect(wordsOf(parts)).toBe(sentence)
     expect(codes(parts)).toEqual(ids)
+  })
+
+  // Fails without: the item after the step, and how many items stay, before the steps that are not played again.
+  it.each<[number, string]>([
+    [1, ''],
+    [2, ' The 1 item already done stays.'],
+    [7, ' The 6 items already done stay.'],
+  ])('says it from a step at item %i', (number, done) => {
+    const item = { loop: 'each_item', number, of: 12 }
+
+    expect(wordsOf(goesOnWords(run(offer({ item, not_again: ['archive'] }))))).toBe(
+      `Go on plays this run on from the step summarize at item ${number} of 12, with version 7.${done} The step archive is not played again.`,
+    )
+  })
+
+  // Fails without: the item in the line of a stopped run, which says nothing of the items done.
+  it('says the item a stopped run waited in', () => {
+    const { go_on } = waitsFor({})
+
+    expect(wordsOf(goesOnWords(run({ ...go_on!, item: { loop: 'each_item', number: 3, of: 12 } }, 10)))).toBe(
+      'Go on puts this run back to wait at the step approve_post at item 3 of 12, with version 10. The approval is asked again. The steps already done are not played again.',
+    )
   })
 
   // Fails without: each middle sentence of a stopped wait, and none for a type of the application's own.

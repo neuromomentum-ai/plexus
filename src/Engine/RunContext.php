@@ -43,6 +43,12 @@ final class RunContext
         return $context;
     }
 
+    /** The whole seconds left of the run, which its last call may take; null where the run has no deadline. */
+    public function secondsLeft(): ?int
+    {
+        return $this->deadline === null ? null : max(0, (int) floor($this->deadline - microtime(true)));
+    }
+
     /** Reads a dot path such as 'input.text' or 'nodes.decide.structured.kind'. */
     public function get(string $path, mixed $default = null): mixed
     {
@@ -60,7 +66,8 @@ final class RunContext
 
     /**
      * Writes a dot path, making the levels on the way; a node keeps its own state under `visits`, `feedback`, `asked`,
-     * `loaded`, `noes` and `calls`, and waited() counts the waits of each node under `waits`.
+     * `loaded`, `noes` and `calls`, and waited() counts the waits of each node under `waits`. Loops alone writes
+     * under Loops::KEY.
      */
     public function set(string $path, mixed $value): void
     {

@@ -223,7 +223,7 @@ class Interpreter
                 }
 
                 $at = self::state(HaltPlace::ANSWER, $halt->node_id, $kept['data'], $kept['route'], $handled) + ['from_step' => $halt->from_step, 'wait_id' => $halt->wait_id];
-                $over = self::over($halt->after_step, $max, $deadline);
+                $over = self::over(Loops::counted($at['data'], $halt->node_id, $halt->after_step), $max, $deadline);
                 if ($over !== null) {
                     return $this->fail($run, $over, $costs, $started, RunFailure::LIMIT, true, $at + ['after_step' => $halt->after_step]);
                 }
@@ -294,7 +294,7 @@ class Interpreter
         }
         $route[] = ['node' => $wait->node_id, 'port' => $outcome->port];
 
-        return $this->walk($run, $graph, $context, $graph->next($wait->node_id, $outcome->port), $step->sequence, $route, $outcome->output, $wait->node_id, $costs, $max, $run->input ?? [], $thread, $deadline, $budgeted, $started, true, handled: $handled);
+        return $this->walk($run, $graph, $context, Loops::next($context, $graph, $wait->node_id, $outcome->port), $step->sequence, $route, $outcome->output, $wait->node_id, $costs, $max, $run->input ?? [], $thread, $deadline, $budgeted, $started, true, handled: $handled);
     }
 
     /**
@@ -395,7 +395,7 @@ class Interpreter
         // How many times the node at $current has been tried again in this visit.
         $tried = 0;
         while ($current !== null) {
-            $over = self::over($sequence, $max, $deadline);
+            $over = self::over(Loops::counted($context->all(), $current, $sequence), $max, $deadline);
             if ($over !== null) {
                 $next = self::state(HaltPlace::STEP, $current, $context->all(), $route, $handled) + ['from_step' => null, 'after_step' => $sequence];
 
@@ -406,7 +406,7 @@ class Interpreter
             $type = $this->registry->nodeType($node['type']);
             $step = $run->openStep(++$sequence, $current, $node['type']);
 
-            $context->nodeId = $current;
+            Loops::arrive($context, $current, $sequence);
             $context->taken();
             $stepStarted = hrtime(true);
 
@@ -428,7 +428,7 @@ class Interpreter
                 $goesOn = ! ($budgeted && self::unpriced($usage));
                 $again = $goesOn && $tried < FailureSettings::tries($type, $node['config']) && self::mayPass($type, $thrown);
 
-                if ($again || ! $goesOn || ! FailureSettings::leaves($type, $node['config'])) {
+                if ($again || ! $goesOn || ! Loops::passes($context, $type, $node['config'])) {
                     $step->update($this->stored($context->taken(), $message) + Step::failedEnding($failure, self::since($stepStarted)) + $this->spent($usage, $costs));
                     if (! $again) {
                         return $this->fail($run, $message, $costs, $started, $failure, $stored, $here + ['after_step' => $sequence]);
@@ -474,7 +474,7 @@ class Interpreter
             $output = $outcome->output;
             $endedAt = $current;
             $route[] = ['node' => $current, 'port' => $outcome->port];
-            $current = $graph->next($current, $outcome->port);
+            $current = Loops::next($context, $graph, $current, $outcome->port);
             $tried = 0;
         }
 
@@ -716,7 +716,7 @@ class Interpreter
      * @param  list<float>  $costs
      * @return Outcome|array{string, string, ?Usage}
      */
-    private function completed(Run $run, Step $step, Waits $type, array $config, RunContext $context, Answer $answer, bool $budgeted, bool $whileRunning, ?array $given, int $stepStarted, array &$costs): Outcome|array
+    private function completed(Run $run, Step $step, NodeType&Waits $type, array $config, RunContext $context, Answer $answer, bool $budgeted, bool $whileRunning, ?array $given, int $stepStarted, array &$costs): Outcome|array
     {
         $data = $context->all();
 
@@ -724,7 +724,7 @@ class Interpreter
             $outcome = $type->resume(FailureSettings::without($config), $context, $answer);
         } catch (\Throwable $error) {
             [$message, $failure, $usage] = self::thrown($error);
-            if (! FailureSettings::leaves($type, $config) || ($budgeted && self::unpriced($usage))) {
+            if (! Loops::passes($context, $type, $config) || ($budgeted && self::unpriced($usage))) {
                 return [$message, $failure, $usage];
             }
 

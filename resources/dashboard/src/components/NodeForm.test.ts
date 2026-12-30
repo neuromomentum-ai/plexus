@@ -798,6 +798,27 @@ describe("a Transform's values", () => {
   })
 })
 
+describe('one value of the run', () => {
+  const LOOP_FORM: Field[] = [
+    { key: 'list', label: 'The list', kind: 'value', only: 'list', help: 'The step runs once for each item.' },
+    { key: 'gives', label: 'Each item gives', kind: 'value', from: 'loop' },
+  ]
+
+  // Fails without: the kind drawn by its choice with its help once under it, and its path written into the config.
+  it('draws a choice for each field, its help once under it, and writes the path', async () => {
+    const { root, changes } = await shown(stepNode('foreach', { list: 'input.items', gives: 'nodes.step.item' }), LOOP_FORM)
+    const list = root.querySelector<HTMLElement>('[data-path="input.items"]')!.closest('button')!
+
+    expect([...root.querySelectorAll('[data-path]')].map((piece) => piece.getAttribute('data-path'))).toEqual(['input.items', 'nodes.step.item'])
+    expect(describing(root, list)).toContain('The step runs once for each item.')
+    expect(root.textContent!.split('The step runs once for each item.')).toHaveLength(2)
+
+    await press(root, 'Remove input › items')
+
+    expect(changes).toEqual([{ gives: 'nodes.step.item' }])
+  })
+})
+
 describe('the seven kinds a field of a node may be', () => {
   const step = (config: Record<string, unknown>): GraphNode => ({ id: 'step', type: 'host.step', known: true, trigger: false, calls_model: false, ports: ['out'], config })
   const route: GraphNode = { id: 'route', type: 'agent', known: true, trigger: false, calls_model: false, ports: ['billing', 'support'], config: {} }

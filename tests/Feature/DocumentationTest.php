@@ -110,6 +110,7 @@ use NeuroMomentum\Plexus\Nodes\FailNode;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\Fields;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
+use NeuroMomentum\Plexus\Nodes\ForEachNode;
 use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
@@ -8034,6 +8035,25 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('no mail goes out until you set an address', $part);
     }
 
+    // Fails without: the part "Going back to 0.6.4" of the installation page, with the views that 0.6.4 cannot show
+    public function test_the_installation_page_says_what_to_take_away_before_going_back_to_0_6_4(): void
+    {
+        $part = $this->between('## Going back to 0.6.4', "\n## ", 'docs/reference/installation.md');
+
+        foreach ([
+            'unknown type "'.ForEachNode::TYPE.'"', '(#going-back-to-059)',
+            'php artisan view:clear', 'php artisan plexus:install', 'php artisan queue:restart',
+        ] as $words) {
+            $this->assertStringContainsString($words, $part, $words);
+        }
+        // The two views it names are the ones that read what the mail of 0.6.4 does not give them.
+        foreach (['failed.blade.php', 'failed_text.blade.php'] as $view) {
+            $this->assertStringContainsString("`{$view}`", $part);
+            $source = (string) file_get_contents(__DIR__."/../../resources/views/{$view}");
+            $this->assertStringContainsString('$at_item', $source);
+        }
+    }
+
     // Fails without: the part "Going back to 0.6.3" of the installation page and the changelog's line that leads to it
     public function test_the_installation_page_says_what_to_take_away_before_going_back_to_0_6_3(): void
     {
@@ -8983,17 +9003,50 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('also `fields`, the rows of one item', $this->between('**What a flow returns.**', "\n\n", 'docs/guides/dashboard.md'));
     }
 
-    // Fails without: the upgrade note no longer keeping the name `transform` for later, and saying what a host's own type of that name meets
-    public function test_the_installation_page_says_transform_is_plexus_own_step_and_foreach_is_still_kept(): void
+    // Fails without: the dashboard's page on a For each step's form and on a run that passed a loop, in the words of both
+    public function test_the_dashboard_page_says_how_a_loop_is_filled_in_and_how_its_run_is_read(): void
     {
-        $own = new class extends TransformNode {};
-        $this->app->make(Plexus::class)->node($own);
-        $this->assertSame($own, $this->app->make(Registry::class)->nodeType(TransformNode::TYPE));
+        $page = 'docs/guides/dashboard.md';
+        $form = $this->between("**A For each step's form.**", "\n\n", $page);
+        foreach ($this->app->make(Registry::class)->nodeType(ForEachNode::TYPE)->form() as $field) {
+            foreach ([$field['label'], ...array_values($field['options'] ?? [])] as $words) {
+                $this->assertStringContainsString("\"{$words}\"", $form);
+            }
+            $this->assertStringContainsString("`{$field['help']}`", $form);
+        }
+
+        $run = $this->between('**A run that passed a loop.**', "\n**", $page);
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/runs/items.ts');
+        foreach (['skipped: ', ' skipped it.', ' skipped them.'] as $words) {
+            $this->assertStringContainsString("'{$words}", $source);
+            $this->assertStringContainsString($words, $run);
+        }
+        foreach (['item', 'skipped', 'loops', 'go_on'] as $key) {
+            $this->assertStringContainsString("`{$key}`", $run);
+        }
+    }
+
+    // Fails without: the page on background runs saying what the mail of a run that a step ended in a loop says
+    public function test_the_page_on_background_runs_quotes_the_mail_of_a_run_ended_in_a_loop(): void
+    {
+        $this->assertStringContainsString(
+            '`'.FailedMail::lead('give_up', true, null, ' at item 7 of 12 of the loop each_item').'`',
+            $this->between('**What the mails hold.**', "\n\n", 'docs/guides/background-runs.md'),
+        );
+    }
+
+    // Fails without: the upgrade note keeping neither name for later, and saying what a host's own type of either name meets
+    public function test_the_installation_page_says_transform_and_foreach_are_steps_of_plexus(): void
+    {
+        foreach ([new class extends TransformNode {}, new class extends ForEachNode {}] as $own) {
+            $this->app->make(Plexus::class)->node($own);
+            $this->assertSame($own, $this->app->make(Registry::class)->nodeType($own->type()));
+        }
 
         $names = $this->between('**Names that are taken.**', "\n**How to find", 'docs/reference/installation.md');
         $this->assertStringContainsString("A type registered as `transform` goes on running in place of Plexus's \"Transform\"", $names);
-        $this->assertStringContainsString('`foreach` is kept for 0.6.5.', $names);
-        $this->assertStringNotContainsString('are kept for', $names);
+        $this->assertStringContainsString("One registered as `foreach` does so in place of Plexus's \"For each\"", $names);
+        $this->assertStringNotContainsString('kept for', $names);
     }
 
     // Fails without: the changelog's entry on the step Transform, what to run, the taken name and the key `fields`
@@ -9009,6 +9062,193 @@ class DocumentationTest extends TestCase
         ] as $words) {
             $this->assertStringContainsString($words, $changelog, $words);
         }
+    }
+
+    // Fails without: the changelog's entry on the step For each, the taken name, the new keys and where to read on going back
+    public function test_the_changelog_says_what_the_for_each_step_adds_and_what_a_host_meets(): void
+    {
+        // The whole page, since a release moves the lines from Unreleased under its own heading.
+        $changelog = $this->page('CHANGELOG.md');
+        foreach ([
+            '`'.ForEachNode::TYPE.'` is now one of',
+            'The steps of a loop do not count in `max_steps`.',
+            '`$at_item`',
+            '`loops`',
+            '`skipped`',
+            '(docs/reference/node-types.md#foreach)',
+            '(docs/reference/installation.md#going-back-to-064)',
+        ] as $words) {
+            $this->assertStringContainsString($words, $changelog, $words);
+        }
+    }
+
+    /**
+     * A graph that starts by hand, with these nodes and these edges as `from port to`.
+     *
+     * @param  array<string, array{string, array<string, mixed>}>  $nodes  each its type and its config, by its id
+     * @param  list<string>  $edges
+     */
+    private function drawn(array $nodes, array $edges): array
+    {
+        $held = [['id' => 'start', 'type' => 'trigger.manual']];
+        foreach ($nodes as $id => [$type, $config]) {
+            $held[] = ['id' => $id, 'type' => $type, 'config' => $config];
+        }
+
+        return ['schema' => 1, 'nodes' => $held, 'edges' => array_map(
+            fn (string $edge) => array_combine(['from', 'port', 'to'], explode(' ', $edge)),
+            $edges,
+        )];
+    }
+
+    // Fails without: the section on For each with every sentence said of its settings and of a loop that cannot be played
+    public function test_the_node_types_page_says_how_a_loop_is_written_and_refused(): void
+    {
+        $section = $this->between("\n### `foreach`\n", "\n### ", 'docs/reference/node-types.md');
+        $wrong = ['list' => 5, 'at_most' => 0, 'gives' => 5, 'item_fails' => 'end'];
+        $node = $this->app->make(Registry::class)->nodeType(ForEachNode::TYPE);
+        $problems = [...$node->problems([]), ...$node->problems($wrong)];
+        $this->assertCount(5, $problems);
+
+        $loop = [ForEachNode::TYPE, ['list' => 'input.stories']];
+        $sort = ['condition', ['cases' => [['port' => 'long', 'path' => 'input.long', 'exists' => true]]]];
+        $wait = ['delay', ['for' => '1 minute']];
+        $end = ['output', ['text' => 'Done']];
+        $graphs = [
+            $this->drawn(['each_story' => $loop], ['start out each_story']),
+            $this->drawn(
+                ['each_story' => $loop, 'wait' => $wait],
+                ['start out each_story', 'each_story each wait'],
+            ),
+            $this->drawn(
+                ['sort' => $sort, 'each_story' => $loop, 'inner' => $loop, 'wait' => $wait, 'end' => $end],
+                [
+                    'start out each_story', 'each_story each sort', 'sort long each_story', 'sort else inner',
+                    'inner each wait', 'wait out inner', 'inner done end',
+                ],
+            ),
+            $this->drawn(
+                ['sort' => $sort, 'each_story' => $loop, 'wait' => $wait],
+                ['start out sort', 'sort long each_story', 'sort else wait', 'each_story each wait', 'wait out each_story'],
+            ),
+        ];
+        $said = array_merge(...array_map(
+            fn (array $graph) => Arr::flatten(Graph::check($graph, $this->app->make(Registry::class))['nodes']),
+            $graphs,
+        ));
+        $ofLoops = array_unique(preg_grep('/\bloop\b|the port each/', $said));
+        $this->assertCount(6, $ofLoops, implode("\n", $said));
+
+        foreach ([...$problems, ...$ofLoops] as $sentence) {
+            $this->assertStringContainsString("- `{$sentence}`", $section);
+        }
+    }
+
+    // Fails without: the section saying with what error a list that is too long, or is no list, fails the step
+    public function test_the_node_types_page_says_with_what_a_loop_fails(): void
+    {
+        $plexus = $this->app->make(Plexus::class);
+        $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'looping', 'name' => 'Looping'], 'version' => [
+            'graph' => $this->drawn([
+                'each_story' => [ForEachNode::TYPE, ['list' => 'input.stories']],
+                'wait' => ['delay', ['for' => '1 minute']],
+                'end' => ['output', ['text' => 'Done']],
+            ], [
+                'start out each_story', 'each_story each wait', 'wait out each_story', 'each_story done end',
+            ]),
+        ]])->activate();
+
+        $section = $this->between("\n### `foreach`\n", "\n### ", 'docs/reference/node-types.md');
+        foreach ([range(1, 25), 'Ferry'] as $stories) {
+            $this->assertStringContainsString("`{$plexus->run('looping', ['stories' => $stories])->error}`", $section);
+        }
+    }
+
+    // Fails without: the paragraph on a loop's values with every sentence the check says of a path on the wrong side of it
+    public function test_the_node_types_page_says_which_side_of_a_loop_reads_what(): void
+    {
+        $output = ['type' => 'object', 'properties' => ['stories' => ['type' => 'array', 'items' => [
+            'type' => 'object', 'properties' => ['title' => ['type' => 'string']],
+        ]]]];
+        $said = fn (array $config, string $inside, string $after) => (new Pieces($this->app->make(Registry::class)))->of(
+            $this->drawn([
+                'pick_news' => ['agent', ['instructions' => 'Pick.', 'output' => $output]],
+                'each_story' => [ForEachNode::TYPE, $config],
+                'summarize' => ['agent', ['instructions' => 'Sum up.', 'prompt' => $inside]],
+                'end' => ['output', ['text' => $after]],
+            ], [
+                'start out pick_news', 'pick_news out each_story', 'each_story each summarize',
+                'summarize out each_story', 'each_story done end',
+            ]),
+        )['gone'];
+        $stories = 'nodes.pick_news.structured.stories';
+        $text = 'nodes.pick_news.text';
+
+        $right = ['list' => $stories, 'gives' => 'nodes.summarize.text'];
+        $title = '{{ nodes.each_story.item.title }}';
+        $this->assertSame([], $said($right, $title, '{{ nodes.each_story.results }}'));
+        $sentences = array_merge(...array_values([
+            ...$said($right, '{{ nodes.each_story.results }}', $title),
+            'text' => $said(['list' => $text, 'gives' => $text], $title, '')['each_story'],
+            'own' => $said(['list' => 'nodes.summarize.text'], $title, '')['each_story'],
+        ]));
+        $this->assertCount(5, $sentences);
+
+        $part = $this->between('**The values of a loop.**', "\n\n**What is refused.**", 'docs/reference/node-types.md');
+        foreach ($sentences as $sentence) {
+            $this->assertStringContainsString("- `{$sentence}`", $part);
+        }
+    }
+
+    /**
+     * The one JSON sample of a part of a page, a loop with its steps, put behind a step that gives a list of stories and
+     * before an output; each loop's values must be found by the check.
+     *
+     * @return array<string, array{type: string, config: array<string, mixed>}> its nodes by their ids
+     */
+    private function loopShownIn(string $part): array
+    {
+        $this->assertSame(1, preg_match_all('/^```json\n(.*?)\n```$/ms', $part, $samples));
+        $sample = json_decode($samples[1][0], true, flags: JSON_THROW_ON_ERROR);
+        $nodes = array_column($sample['nodes'], null, 'id');
+        $stories = ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['title' => ['type' => 'string']]]];
+        $graph = $this->drawn([
+            'pick_news' => ['agent', [
+                'instructions' => 'Pick.', 'output' => ['type' => 'object', 'properties' => ['stories' => $stories]],
+            ]],
+            'digest' => ['output', ['text' => '{{ nodes.each_story.results }}']],
+        ], ['start out pick_news']);
+        $graph['nodes'] = [...$graph['nodes'], ...$sample['nodes']];
+        $graph['edges'] = [...$graph['edges'], ...$sample['edges']];
+
+        $registry = $this->app->make(Registry::class);
+        $this->assertSame(['nodes' => [], 'graph' => []], Graph::check($graph, $registry));
+        $this->assertSame([], (new Pieces($registry))->of($graph)['gone']);
+
+        return $nodes;
+    }
+
+    // Fails without: the flow file page's sample of a loop, whose edges come back to it and whose paths the check finds
+    public function test_the_flow_file_page_shows_a_loop(): void
+    {
+        $nodes = $this->loopShownIn($this->between('**A step that repeats steps.**', "\n**", 'docs/reference/flow-file.md'));
+
+        $this->assertSame(['list', 'at_most', 'gives', 'item_fails'], array_keys($nodes['each_story']['config']));
+    }
+
+    // Fails without: the canvas's page on a loop, its sample, and the step named in the palette and the rename
+    public function test_the_canvas_page_says_when_a_loop_is_used_with_an_example(): void
+    {
+        $page = 'docs/guides/building-a-flow.md';
+        $nodes = $this->loopShownIn($this->between("\n## Repeating steps for each item of a list\n", "\n## ", $page));
+
+        $this->assertSame(ForEachNode::TYPE, $nodes['each_story']['type']);
+        $this->assertStringContainsString('"For each", which', $this->between('*Adding a node.*', "\n- ", $page));
+        $this->assertStringContainsString(
+            "a `foreach` node's `list` and `gives`",
+            $this->between('*What a rename changes.*', "\n- ", $page),
+        );
+        $this->assertStringContainsString('the step that repeats steps', $this->page('docs/README.md'));
     }
 
     // Fails without: the section on the node that calls a flow, its problems and its example as the node has them

@@ -17,6 +17,7 @@ use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Engine\Interpreter;
+use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\Evaluator;
 use NeuroMomentum\Plexus\Events\RunEnded;
@@ -38,6 +39,7 @@ use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\EndedRuns;
+use NeuroMomentum\Plexus\Tests\Support\LoopingFlow;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutForeignKeys;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -47,6 +49,7 @@ class RunsEndpointTest extends TestCase
 {
     use ApprovalFlow;
     use EndedRuns;
+    use LoopingFlow;
     use RefreshDatabase;
     use WithoutChainMigration;
     use WithoutForeignKeys;
@@ -912,6 +915,7 @@ class RunsEndpointTest extends TestCase
         $this->assertSame([
             'id', 'status', 'failure', 'flow', 'version', 'triggered_by', 'started_at', 'duration_ms', 'cost_usd', 'asked', 'answered', 'ended_at',
             'called_model', 'expired', 'failed_steps', 'wait', 'go_on', 'went_on', 'finished_at', 'input', 'output', 'error', 'fixed', 'caller', 'tag', 'thread_id', 'thread', 'evaluation', 'steps',
+            'loops',
             'queued_at', 'expires_at', 'expired_error', 'running_ms', 'abandoned', 'waits', 'late', 'awaited_by', 'halts',
         ], array_keys($detail));
         $this->assertSame(['slug' => 'decide', 'name' => Flow::where('slug', 'decide')->value('name')], $detail['flow']);
@@ -1819,5 +1823,140 @@ class RunsEndpointTest extends TestCase
 
         $asked = array_filter(array_column($connection->getQueryLog(), 'query'), fn (string $sql) => str_contains($sql, 'plexus_halts'));
         $this->assertCount(1, $asked);
+    }
+
+    /** @return array<int, int> the number of the item of each step that says one, by the step's sequence */
+    private static function itemsOf(array $run): array
+    {
+        return array_map(
+            fn (array $step) => $step['item']['number'],
+            array_filter(array_column($run['steps'], null, 'sequence'), fn (array $step) => isset($step['item'])),
+        );
+    }
+
+    // Fails without: the item on each step of the loop, the skip on the one that was skipped, and how far the loop came
+    public function test_a_run_through_a_loop_says_the_item_of_each_step_and_the_skipped_one(): void
+    {
+        $run = $this->read($this->over(3, $this->looping(
+            ['summarize' => self::failsAt(2), 'translate' => null],
+            ['item_fails' => 'skip'],
+            ['publish' => null],
+        )));
+
+        $this->assertSame([2 => 1, 1, 1, 2, 2, 3, 3, 3], self::itemsOf($run));
+        $this->assertSame(['loop' => 'each_item', 'number' => 2, 'of' => 3], $run['steps'][5]['item']);
+        $this->assertSame([6 => true], array_column($run['steps'], 'skipped', 'sequence'));
+        $this->assertSame(
+            ['each_item' => ['number' => 3, 'of' => 3, 'skipped' => 1, 'ended' => true]],
+            $run['loops'],
+        );
+    }
+
+    // Fails without: no loop sent as an empty object, which the page reads by the loop's id
+    public function test_a_run_with_no_loop_says_an_empty_object_of_loops(): void
+    {
+        $said = $this->getJson('/plexus/api/runs/'.$this->addRun($this->decide())->getKey())->assertOk();
+
+        $this->assertStringContainsString('"loops":{}', $said->getContent());
+    }
+
+    // Fails without: the item of the failed step beside the offer to go on, and of the rows played once it was taken
+    public function test_a_run_ended_after_a_skip_goes_on_in_the_item_of_the_skipped_step(): void
+    {
+        $this->maySendOn('runPlexus');
+        $run = $this->over(3, $this->looping(
+            ['summarize' => self::failsAt(2, 1), 'translate' => null],
+            ['item_fails' => 'skip'],
+            ['give_up' => ['fail']],
+        ));
+        $this->assertSame(['loop' => 'each_item', 'number' => 2, 'of' => 3], $this->read($run)['go_on']['item']);
+
+        $this->work($this->sentOn($run));
+
+        $said = $this->read($run);
+        // The rows from the twelfth on are played again: `summarize` and `translate` of item 2, then item 3.
+        $this->assertSame([12 => 2, 2, 3, 3, 3], array_slice(self::itemsOf($said), 8, preserve_keys: true));
+        $this->assertSame(0, $said['loops']['each_item']['skipped']);
+    }
+
+    // Fails without: the item of a step the run has not come to, where a limit ended the run ahead of it
+    public function test_a_run_that_a_limit_ended_in_an_item_goes_on_in_it(): void
+    {
+        $this->maySendOn('runPlexus');
+        $waits = function (array $config, RunContext $context): Outcome {
+            while ($context->get('nodes.each_item.number') === 2 && microtime(true) < $context->deadline) {
+                usleep(10_000);
+            }
+
+            return new Outcome;
+        };
+        $version = $this->looping(['summarize' => $waits, 'translate' => null]);
+
+        $goesOn = $this->read($this->over(3, $version, deadline: microtime(true) + 2.0))['go_on'];
+
+        $this->assertSame(
+            ['translate', ['loop' => 'each_item', 'number' => 2, 'of' => 3]],
+            [$goesOn['step'], $goesOn['item']],
+        );
+    }
+
+    // Fails without: no item where the page names no step to go on from, though the state kept before has a row
+    public function test_a_going_on_that_broke_off_in_an_item_says_no_step_and_no_item(): void
+    {
+        $this->maySendOn('runPlexus');
+        $job = null;
+        $breaksOff = function (array $config, RunContext $context) use (&$job): Outcome {
+            if ($context->get('nodes.each_item.number') === 2) {
+                $job === null ? throw new \RuntimeException('no') : $job->failed(null);
+            }
+
+            return new Outcome;
+        };
+        $run = $this->over(3, $this->looping(['summarize' => $breaksOff]));
+        $job = $this->sentOn($run);
+        $this->work($job);
+
+        $goesOn = $this->read($run->fresh())['go_on'];
+
+        $this->assertSame([false, null], [$goesOn['can'], $goesOn['step']]);
+        $this->assertArrayNotHasKey('item', $goesOn);
+    }
+
+    // Fails without: the item on a wait, and on the offer that puts a stopped run back to it
+    public function test_a_run_that_waits_in_an_item_says_it_and_so_does_its_going_on(): void
+    {
+        $this->maySendOn('approvePlexus');
+        $run = $this->over(3, $this->looping(
+            ['review' => ['approval', ['question' => 'Publish this?', 'show' => 'It.'], 'yes'], 'write' => null],
+            edges: ['review.no write', 'review.none write', 'review.exhausted write'],
+        ));
+        $this->takenOn($run);
+        $item = ['loop' => 'each_item', 'number' => 2, 'of' => 3];
+
+        $said = $this->read($run);
+        $this->assertSame([1, 2], array_column(array_column($said['waits'], 'item'), 'number'));
+        $this->assertSame(['number' => 2, 'of' => 3, 'skipped' => 0, 'ended' => false], $said['loops']['each_item']);
+
+        $this->assertSame($item, $this->read($this->plexus()->stop($run->fresh(), 'bob'))['go_on']['item']);
+    }
+
+    // Fails without: the items told from the rows the page has read, and no query for each
+    public function test_the_page_of_a_loop_asks_the_same_whatever_its_items(): void
+    {
+        $version = $this->looping(['write' => self::failsAt(2)], ['item_fails' => 'skip', 'at_most' => 40]);
+        $connection = (new Run)->getConnection();
+        $this->read($this->over(1, $version));
+        $counts = [];
+
+        foreach ([2, 40] as $stories) {
+            $run = $this->over($stories, $version);
+            $connection->flushQueryLog();
+            $connection->enableQueryLog();
+            $this->read($run);
+            $counts[] = count($connection->getQueryLog());
+            $connection->disableQueryLog();
+        }
+
+        $this->assertSame($counts[0], $counts[1]);
     }
 }

@@ -39,6 +39,13 @@ describe('duplicated', () => {
     expect('call' in duplicated({ nodes: [original], edges: [] }, 'note', noForm)!.node).toBe(false)
   })
 
+  // Fails without: the loop of the original carried to a copy that no step of the loop leads to.
+  it('leaves the loop of the original behind', () => {
+    const original = modelNode('summarize', { loop: 'each_item' })
+
+    expect('loop' in duplicated({ nodes: [original], edges: [] }, 'summarize', noForm)!.node).toBe(false)
+  })
+
   it('copies the node under the next free id with only its connections to itself', () => {
     // Fails without: the copy of the node and the filter of its edges to itself.
     const made = duplicated(graph(), 'decide', noForm)

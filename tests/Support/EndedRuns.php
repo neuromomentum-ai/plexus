@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus\Tests\Support;
 
+use Closure;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -126,10 +127,10 @@ trait EndedRuns
         return $this->play($this->flow(['send' => self::fails()]));
     }
 
-    /** Makes the type of `send` one that always fails and may be tried again. */
-    private function sendCanTryAgain(): void
+    /** Makes the type of `send` one that may be tried again and does $does, or always fails. */
+    private function sendCanTryAgain(?Closure $does = null): void
     {
-        $this->app->make(Registry::class)->node(new class('does-send', self::fails()) extends ClosureNode
+        $this->app->make(Registry::class)->node(new class('does-send', $does ?? self::fails()) extends ClosureNode
         {
             public function canTryAgain(): bool
             {
@@ -517,7 +518,7 @@ trait EndedRuns
     }
 
     /** `start`, `summarize` (left by `error`), `tidy`, `check` (leads back by `again`), then `give_up`. */
-    private function branchingBack(\Closure $check): Version
+    private function branchingBack(Closure $check): Version
     {
         $this->app->make(Registry::class)->node(new ClosureNode('does-check', $check, ['again', 'done'], ['again']));
         $this->app->make(Registry::class)->node(new ClosureNode('does-summarize', fn () => new Outcome('out', [])));

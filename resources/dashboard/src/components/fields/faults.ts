@@ -63,3 +63,7 @@ export function useFaults(report: (invalid: boolean) => void): { mark: (key: str
 
   return { mark, keep, any, said }
 }
+
+/** Of the problems said of a node, those of its field `key`; with `inside`, those of a place in the field too. */
+export const problemsOf = (problems: readonly string[], key: string, inside = false): string[] =>
+  problems.filter((problem) => problem.startsWith(`${key} `) || (inside && problem.startsWith(`${key}.`)))

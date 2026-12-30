@@ -2,24 +2,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { sevenRuns } from '../chain/fixture'
+import { FAILED_AT_SEVEN, itemRows, lastAtWork, loopDone, numbered, SKIPPED_ONE } from '../runs/fixture'
 import { mountsApps, setVisible } from '../testing'
 import { ApiError, UnreadAnswer } from '../api'
-import type { GoOnDetail, RunAnswer, RunChain, RunStep } from '../types'
+import type { GoOnDetail } from '../runs/goingOn'
+import type { RunAnswer, RunChain, RunStep } from '../types'
 import Run from './Run.vue'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
 /** The `failed` ids the map was handed at each drawing of the page. */
 const marked = vi.hoisted(() => [] as string[][])
+/** What the map was handed to say of the nodes, at each drawing of the page. */
+const counted = vi.hoisted(() => [] as [string, number | string][][])
 
 vi.mock('../components/GraphMap.vue', async () => {
   const { defineComponent, h } = await import('vue')
 
   return {
     default: defineComponent({
-      props: { failed: { type: Set, default: undefined } },
+      props: { failed: { type: Set, default: undefined }, visits: { type: Map, default: undefined } },
       setup: (props) => () => {
         marked.push([...((props.failed ?? new Set()) as Set<string>)])
+        counted.push([...((props.visits ?? new Map()) as Map<string, number | string>)])
 
         return h('div')
       },
@@ -49,6 +54,10 @@ let answer: RunAnswer
 const settled = () => vi.advanceTimersByTimeAsync(0)
 const tenSeconds = () => vi.advanceTimersByTimeAsync(10_000)
 const reads = (of = 5122) => get.mock.calls.filter(([path]) => path === `runs/${of}`).length
+/** A going on after the row `after_step`. */
+const halt = (after_step: number, went_on_at = '2026-12-13T14:05:00Z') => ({ failure: 'provider', halted_at: '2026-12-13T12:31:00Z', went_on_at, after_step })
+/** The rows of the steps' table, each by its first cell: a step's number, the head of an item, or what a divider says. */
+const rows = () => [...root.querySelectorAll('table > tbody > tr:first-child > td:first-child')].map((cell) => cell.textContent!.trim())
 
 async function opened(chain?: RunChain | null, over: Partial<RunAnswer['run']> = {}, can?: RunAnswer['can']): Promise<void> {
   answer = { ...answerOf(chain, over), ...(can === undefined ? {} : { can }) }
@@ -563,10 +572,7 @@ describe('a run that went on, on its page', () => {
     sequence, node_id, type: 'agent', port: 'out', duration_ms: 12, cost_usd: null, provider: null, model: null, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
     input: null, output: null, error: null, failure: null, loaded_skills: [], called: null, said: false, tried_again: null, undone: false, ...over,
   })
-  const halt = (after_step: number, went_on_at = '2026-12-13T14:05:00Z') => ({ failure: 'provider', halted_at: '2026-12-13T12:31:00Z', went_on_at, after_step })
   const steps = [step(1, 'start'), step(2, 'fetch'), step(3, 'summarize'), step(4, 'publish')]
-  /** The rows of the steps' table, each by its first cell: a step's number, or what a divider says. */
-  const rows = () => [...root.querySelectorAll('table > tbody > tr:first-child > td:first-child')].map((cell) => cell.textContent!.trim())
 
   // Fails without: the line of dates between the status line and the first section.
   it('says when the run failed, went on and was done', async () => {
@@ -615,6 +621,86 @@ describe('a run that went on, on its page', () => {
     await settled()
 
     expect(root.querySelector('[role="group"] p')!.textContent).toBe(question)
+  })
+})
+
+describe('a run that passed a loop, on its page', () => {
+  const heads = () => [...root.querySelectorAll<HTMLButtonElement>('table button[aria-expanded]')]
+  const open = () => heads().flatMap((head, at) => (head.getAttribute('aria-expanded') === 'true' ? [at + 1] : []))
+
+  // Fails without: the last line of the band, by the item of the step the run failed at.
+  it('names in the band the item the run failed in', async () => {
+    await opened(null, { status: 'failed', failure: 'provider', error: 'The provider answered 529.', steps: FAILED_AT_SEVEN })
+
+    expect([...root.querySelector('section[aria-label="What was asked and what was answered"] .bg-fail-tint')!.children].map((line) => line.textContent!.trim())).toEqual([
+      "Failed: the model's provider (provider)", 'The provider answered 529.', 'At item 7 of 12 of the loop each_item.',
+    ])
+  })
+
+  // Fails without: the lines of the run's loops handed to the map.
+  it('hands the map how far the loop came', async () => {
+    await opened(null, { steps: SKIPPED_ONE, loops: { each_item: { number: 12, of: 12, skipped: 1, ended: true } } })
+
+    expect(counted.at(-1)).toEqual([['each_item', '12 of 12, 1 skipped']])
+  })
+
+  // Fails without: the route's table handed the whole run and the step the panel shows, and the skip said above what was asked.
+  it('says the skipped item and folds the others until a step of one is shown', async () => {
+    await opened(null, { steps: SKIPPED_ONE, failed_steps: 1 })
+    expect(heads()).toHaveLength(12)
+    expect(open()).toEqual([7])
+    expect(root.querySelector('section[aria-label="What was asked and what was answered"]')!.previousElementSibling!.textContent).toBe(
+      'The step summarize failed at item 7 of 12 and the loop each_item skipped it.',
+    )
+
+    heads()[7]!.click()
+    await settled()
+    ;[...root.querySelectorAll('tbody tr')].find((row) => row.firstElementChild!.textContent === '23')!.querySelector('button')!.click()
+    heads()[6]!.click()
+    await settled()
+
+    expect(open()).toEqual([8])
+    expect(root.querySelector('#step-heading')!.textContent!.trim()).toBe('Step 23, each_item')
+  })
+
+  // Fails without: the item at work open as its rows arrive, kept so while the loop takes the next, and a press kept.
+  it('opens the item at work and no other as its rows arrive', async () => {
+    const played = numbered([...itemRows(1, 3), ...itemRows(2, 3), ...itemRows(3, 3)])
+    const after = async (count: number) => {
+      answer.run.steps = lastAtWork(played.slice(0, count))
+      await tenSeconds()
+
+      return open()
+    }
+    await opened(null, { status: 'running', finished_at: null, steps: lastAtWork(played.slice(0, 3)) })
+    expect(open()).toEqual([1])
+    expect(await after(4)).toEqual([1])
+    expect(await after(5)).toEqual([2])
+
+    heads()[1]!.click()
+    expect(await after(6)).toEqual([])
+    expect(await after(7)).toEqual([])
+    expect(await after(8)).toEqual([3])
+  })
+
+  // Fails without: the items played again under heads of their own after the divider, the undone skip said nowhere.
+  it('draws the items a going on played again after those it undid', async () => {
+    const undone = [
+      ...itemRows(2, 3, { port: 'error', skipped: true }).slice(1),
+      ...itemRows(3, 3),
+      loopDone(1),
+      { ...loopDone(), node_id: 'give_up', type: 'fail', port: null, output: null },
+    ].map((step) => ({ ...step, undone: true }))
+    const again = [...itemRows(2, 3).slice(1), ...itemRows(3, 3), loopDone()]
+    const steps = numbered([...itemRows(1, 3), itemRows(2, 3)[0]!, ...undone, ...again])
+    marked.length = 0
+    await opened(null, { steps, halts: [halt(10)] })
+
+    expect(rows().map((said) => said.replace(/ of 3.*/, ''))).toEqual([
+      'Item 1', '1', '2', '3', 'Item 2', 'Item 3', '9', '10', 'Went on 13 Dec 14:05', 'Item 2', 'Item 3', '16',
+    ])
+    expect(root.textContent).not.toMatch(/skipped/)
+    expect(marked.at(-1)).toEqual([])
   })
 })
 

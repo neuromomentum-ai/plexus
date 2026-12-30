@@ -10,16 +10,20 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use NeuroMomentum\Plexus\Mail\FailedMail;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Tests\Support\EndedRuns;
+use NeuroMomentum\Plexus\Tests\Support\LoopingFlow;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /** The mail of one failed run: its words, its facts, the run's error and what it leaves out. */
 class FailedMailTest extends TestCase
 {
     use EndedRuns;
+    use LoopingFlow;
     use RefreshDatabase;
 
     private const string FOOT = 'You get this mail because your address is among those told about runs that fail.';
@@ -107,6 +111,93 @@ class FailedMailTest extends TestCase
         } else {
             $this->assertStringContainsString('>'.$lead.'<', $html);
         }
+    }
+
+    private function failsInAnItem(): Run
+    {
+        return $this->over(12, $this->looping(['summarize' => self::failsAt(7), 'translate' => null]));
+    }
+
+    private function failsInAnItemAgain(): Run
+    {
+        $run = $this->failsInAnItem();
+        $this->work($this->sentOn($run));
+
+        return $run;
+    }
+
+    private function endedInAnItem(): Run
+    {
+        return $this->over(3, $this->looping(
+            ['write' => [self::failsAt(2), ['on_failure' => 'error'], 'error'], 'give_up' => ['fail', [], null]],
+            ['gives' => 'nodes.write.text'],
+            edges: ['write.out each_item'],
+        ));
+    }
+
+    private function endedAfterTheLoop(): Run
+    {
+        $version = $this->looping(['write' => self::failsAt(2)], ['item_fails' => 'skip'], ['give_up' => ['fail']]);
+
+        return $this->over(3, $version);
+    }
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function mailsOfALoop(): array
+    {
+        return [
+            'failed in an item' => ['failsInAnItem', 'It failed at the step summarize at item 7 of 12 of the loop '
+                .'each_item, and the steps after it did not run.'],
+            'failed in an item again' => ['failsInAnItemAgain', 'It went on from the step summarize and failed at the '
+                .'step summarize at item 7 of 12 of the loop each_item.'],
+            'ended by a step in an item' => [
+                'endedInAnItem', 'The step give_up ended it as failed at item 2 of 3 of the loop each_item.',
+            ],
+            'ended by a step after the loop' => ['endedAfterTheLoop', 'The step give_up ended it as failed.'],
+        ];
+    }
+
+    // Fails without: the item of the step that failed or ended the run, in the HTML and in the text
+    #[DataProvider('mailsOfALoop')]
+    public function test_the_lead_names_the_item_of_the_step(string $failure, string $lead): void
+    {
+        $run = $this->{$failure}();
+
+        $this->assertStringContainsString(">{$lead}<", $this->mailOf($run)->render());
+        $this->assertStringContainsString("\n{$lead}\n", $this->textOf($this->mailOf($run)));
+    }
+
+    // Fails without: the ending, the try and the item told from the same rows
+    #[TestWith(['failsInAnItemAgain'])]
+    #[TestWith(['endedInAnItem'])]
+    public function test_the_mail_reads_the_step_rows_once(string $failure): void
+    {
+        $run = $this->{$failure}();
+        $connection = $run->getConnection();
+        $connection->flushQueryLog();
+        $connection->enableQueryLog();
+
+        $this->mailOf($run)->render();
+
+        $asked = array_column($connection->getQueryLog(), 'query');
+        // The verdict on going on asks two more of the table, neither for the node and the port of a row.
+        $this->assertCount(1, preg_grep('/port.* from .plexus_steps/', $asked));
+    }
+
+    // Fails without: the output read of a loop's own rows alone, whatever the other steps gave
+    public function test_the_mail_reads_what_the_loop_gave_and_no_other_step(): void
+    {
+        $run = $this->failsInAnItem();
+        $read = [];
+        Step::retrieved(function (Step $step) use (&$read) {
+            if ($step->output !== null) {
+                $read[$step->node_id] = true;
+            }
+        });
+
+        $this->mailOf($run)->render();
+
+        $this->assertSame(['each_item'], array_keys($read));
     }
 
     // Fails without: an ending by a step read before the going on, and no step to go on from read as a plain failure.

@@ -85,6 +85,8 @@ export const configChipClass = `${chipClass} bg-badge text-muted`
 export const hereChipClass = `${chipClass} bg-fail-tint text-fail-ink`
 /** The chip of the default model. */
 export const defaultChipClass = `${chipClass} bg-ink text-surface`
+/** What hangs under the middle of a card of a run's map; its height and colours are the caller's. */
+export const underCardClass = 'pointer-events-none absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap rounded-full px-4 text-[20px]'
 
 /** A button of the Settings page, 32 px high and 36 px under 1024 px. */
 export const settingsButtonClass = 'box-border h-8 cursor-pointer whitespace-nowrap rounded-lg border border-solid border-line-strong bg-surface px-3 font-semibold text-ink max-lg:h-9'

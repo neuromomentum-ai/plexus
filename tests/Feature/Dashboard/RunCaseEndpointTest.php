@@ -16,6 +16,7 @@ use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\CallingFlow;
+use NeuroMomentum\Plexus\Tests\Support\LoopingFlow;
 use NeuroMomentum\Plexus\Tests\Support\ReadsStoredJson;
 use NeuroMomentum\Plexus\Tests\Support\WithoutHaltsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -24,6 +25,7 @@ use NeuroMomentum\Plexus\Tests\TestCase;
 class RunCaseEndpointTest extends TestCase
 {
     use CallingFlow;
+    use LoopingFlow;
     use ReadsStoredJson;
     use RefreshDatabase;
     use WithoutHaltsMigration;
@@ -229,6 +231,39 @@ class RunCaseEndpointTest extends TestCase
             (object) ['node_id' => 'summarize', 'port' => 'error', 'failure' => 'provider'],
             (object) ['node_id' => 'send', 'port' => 'out', 'failure' => null],
         ], $this->taken($run)->steps);
+    }
+
+    // Fails without: the item and `skipped` of a step, as the run's page says them.
+    public function test_a_step_says_its_item_and_that_its_loop_skipped_it(): void
+    {
+        $run = $this->over(2, $this->looping(['summarize' => self::failsAt(1)], ['item_fails' => 'skip']));
+
+        $item = fn (int $number) => (object) ['loop' => 'each_item', 'number' => $number, 'of' => 2];
+        $step = fn (string $node, string $port, array $more = []) => (object) (['node_id' => $node, 'port' => $port, 'failure' => null] + $more);
+        $this->assertEquals([
+            $step('start', 'out'),
+            $step('each_item', 'each', ['item' => $item(1)]),
+            (object) ['node_id' => 'summarize', 'port' => 'error', 'failure' => 'node', 'item' => $item(1), 'skipped' => true],
+            $step('each_item', 'each', ['item' => $item(2)]),
+            $step('summarize', 'out', ['item' => $item(2)]),
+            $step('each_item', 'done'),
+        ], $this->taken($run, 'looping')->steps);
+    }
+
+    // Fails without: the goings on that the items are told from: the step played anew would not say its item.
+    public function test_a_step_played_anew_says_the_item_the_run_went_back_to(): void
+    {
+        $run = $this->over(2, $this->looping(['summarize' => self::failsAt(1)], ['item_fails' => 'skip']));
+        $this->wentOn($run, 3, 6);
+        $this->stepped($run, 7, 'summarize', 'out');
+
+        $steps = $this->taken($run, 'looping')->steps;
+
+        $this->assertCount(3, $steps);
+        $this->assertEquals((object) [
+            'node_id' => 'summarize', 'port' => 'out', 'failure' => null,
+            'item' => (object) ['loop' => 'each_item', 'number' => 1, 'of' => 2],
+        ], $steps[2]);
     }
 
     // Fails without: RunCaseResource giving RunAnswers::of() the runs it reads the turns from.

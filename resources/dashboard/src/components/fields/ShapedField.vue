@@ -8,7 +8,7 @@ import { goneLines } from '../../values/path'
 import { shapedRows, type Action, type ShapedRow } from '../../values/shaped'
 import ErrorLine from '../ErrorLine.vue'
 import ComparedValue from './ComparedValue.vue'
-import { useFaults } from './faults'
+import { problemsOf, useFaults } from './faults'
 import type { GraphFieldProps } from './fieldProps'
 import { rowControlId } from './ids'
 import NamedRows, { anyTwice, namedTwice, valueField, valueLabel } from './NamedRows.vue'
@@ -158,7 +158,7 @@ const drawn = computed(() => rows.value.map((one) => ({ key: one.key, name: one.
     :id="id"
     :label="field.label"
     :value="value"
-    :problems="problems.filter((problem) => problem.startsWith(`${field.key} `) || problem.startsWith(`${field.key}.`))"
+    :problems="problemsOf(problems, field.key, true)"
     @restart="restart"
   />
 

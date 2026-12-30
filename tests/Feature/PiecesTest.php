@@ -1076,6 +1076,274 @@ class PiecesTest extends TestCase
         $this->assertSame(['twice' => ['values.v has actions, and nodes.pick.text is no list']], $pieces['gone']);
     }
 
+    /** @param  list<string>  $paths */
+    private function reading(array $paths): string
+    {
+        return implode(' ', array_map(fn (string $path) => "{{ {$path} }}", $paths));
+    }
+
+    /**
+     * The pieces of a loop over an agent's stories, two agents in it and `publish` after it.
+     *
+     * @param  array<string, list<string>>  $reads  the paths `summarize`, `publish` and `caught` read
+     * @param  array<string, mixed>  $loop  settings of the loop
+     */
+    private function news(array $reads = [], array $loop = []): array
+    {
+        $story = ['type' => 'object', 'properties' => ['title' => ['type' => 'string'], 'url' => ['type' => 'string']]];
+        $list = ['type' => 'object', 'properties' => ['stories' => ['type' => 'array', 'items' => $story]]];
+
+        return $this->pieces([
+            $this->manual(),
+            $this->agent('pick_news', ['output' => $list]),
+            GraphTest::node('each_item', 'foreach', $loop + [
+                'list' => 'nodes.pick_news.structured.stories', 'gives' => 'nodes.translate.text',
+            ]),
+            $this->agent('summarize', ['prompt' => $this->reading($reads['summarize'] ?? ['last'])]),
+            $this->agent('translate'),
+            $this->reader($reads['publish'] ?? [], 'publish'),
+            $this->reader($reads['caught'] ?? [], 'caught'),
+        ], [
+            GraphTest::edge('start', 'out', 'pick_news'),
+            GraphTest::edge('pick_news', 'out', 'each_item'),
+            GraphTest::edge('each_item', 'each', 'summarize'),
+            GraphTest::edge('summarize', 'out', 'translate'),
+            GraphTest::edge('translate', 'out', 'each_item'),
+            GraphTest::edge('each_item', 'done', 'publish'),
+            GraphTest::edge('each_item', 'error', 'caught'),
+        ]);
+    }
+
+    // Fails without: a loop's rows typed by the list it reads and by the value each item gives
+    public function test_a_loop_gives_its_steps_an_item_and_the_steps_after_it_the_results(): void
+    {
+        $pieces = $this->news(['publish' => ['nodes.each_item.results']]);
+
+        $this->assertSame([
+            ['path' => 'item', 'type' => 'group', 'inside' => true],
+            ['path' => 'item.title', 'type' => 'string', 'inside' => true],
+            ['path' => 'item.url', 'type' => 'string', 'inside' => true],
+            ['path' => 'number', 'type' => 'integer', 'inside' => true],
+            ['path' => 'results', 'type' => 'string', 'list' => true],
+            ['path' => 'skipped', 'type' => 'integer'],
+        ], $pieces['gives']['each_item']);
+        $this->assertSame(['nodes.each_item.results' => Pieces::KNOWN], $pieces['states']['publish']);
+        $this->assertSame([], $pieces['gone']);
+    }
+
+    // Fails without: a value read on the wrong side of a loop said gone, a whole step's too
+    public function test_a_value_read_on_the_wrong_side_of_a_loop_is_gone(): void
+    {
+        $outside = ['nodes.each_item.item.title', 'nodes.each_item.number', 'nodes.translate.text', 'nodes.translate'];
+        $inside = ['nodes.each_item.results', 'nodes.each_item.skipped', 'nodes.each_item.error'];
+        $pieces = $this->news(['publish' => $outside, 'summarize' => $inside], ['on_failure' => 'error']);
+
+        $this->assertSame([
+            'summarize' => array_map(fn (string $path) => "reads {$path}, which each_item gives when its loop has ended", $inside),
+            'publish' => array_map(fn (string $path) => "reads {$path}, which only the steps of the loop each_item are given", $outside),
+        ], $pieces['gone']);
+        $this->assertSame($this->each($outside, Pieces::GONE), $pieces['states']['publish']);
+    }
+
+    // Fails without: the steps after a loop, which a wrong edge out of it leads to, told from the loop's own
+    public function test_a_wrong_edge_out_of_a_loop_says_nothing_false_of_what_the_step_after_it_reads(): void
+    {
+        $pieces = $this->pieces([
+            $this->manual(),
+            GraphTest::node('each_item', 'foreach', ['list' => 'input.rows', 'gives' => 'nodes.translate.text']),
+            $this->agent('translate'),
+            $this->reader(['nodes.each_item.results'], 'reshape'),
+        ], [
+            GraphTest::edge('start', 'out', 'each_item'),
+            GraphTest::edge('each_item', 'each', 'translate'),
+            GraphTest::edge('translate', 'out', 'reshape'),
+            GraphTest::edge('each_item', 'done', 'reshape'),
+        ]);
+
+        $this->assertArrayNotHasKey('reshape', $pieces['gone']);
+    }
+
+    // Fails without: a value no row names said by the built sentence, where the loop has not chosen what an item gives
+    public function test_results_nobody_chose_are_gone_by_the_built_sentence(): void
+    {
+        $path = 'nodes.each_item.results';
+        $pieces = $this->news(['publish' => [$path], 'summarize' => [$path]], ['gives' => null]);
+
+        $gone = ["reads {$path}, and each_item gives no results"];
+        $this->assertSame(['summarize' => $gone, 'publish' => $gone], $pieces['gone']);
+    }
+
+    // Fails without: last read by the port a step is reached by, and by a loop itself of the steps before it alone
+    public function test_last_after_a_loop_is_what_it_gives_by_that_port(): void
+    {
+        $paths = ['last.item.title', 'last.results', 'last.error'];
+        $pieces = $this->news(
+            ['summarize' => $paths, 'publish' => $paths, 'caught' => $paths],
+            ['list' => 'last.structured.stories', 'on_failure' => 'error'],
+        );
+
+        $this->assertSame(Pieces::KNOWN, $pieces['states']['each_item']['last.structured.stories']);
+        $known = fn (string $id) => array_keys($pieces['states'][$id], Pieces::KNOWN, true);
+        $this->assertSame(
+            [[], ['last.results'], ['last.error']],
+            [$known('summarize'), $known('publish'), $known('caught')],
+        );
+    }
+
+    // Fails without: a loop's first step given the item as last
+    public function test_last_in_the_first_step_of_a_loop_is_the_item(): void
+    {
+        $pieces = $this->news(['summarize' => ['last.item.title', 'last.skipped']]);
+
+        $this->assertSame(
+            ['last.item.title' => Pieces::KNOWN, 'last.skipped' => Pieces::UNSAID],
+            $pieces['states']['summarize'],
+        );
+    }
+
+    /** The pieces of a loop over `$list` whose one step reads the path given, its id and the loop's all digits. */
+    private function overItems(array $trigger, string $list, string $path): array
+    {
+        return $this->pieces([
+            $trigger,
+            $this->agent('pick', ['output' => self::GROUPED]),
+            GraphTest::node('7', 'foreach', ['list' => $list]),
+            $this->agent('8', ['prompt' => "{{ {$path} }}"]),
+            $this->reader(['nodes.7.item', 'nodes.8.text']),
+        ], [GraphTest::edge('7', 'each', '8'), GraphTest::edge('8', 'out', '7'), GraphTest::edge('7', 'done', 'end')]);
+    }
+
+    // Fails without: a field of an item let through where the declared input may hold more, and refused elsewhere
+    public function test_a_field_no_row_names_is_gone_but_of_an_input_that_may_hold_more(): void
+    {
+        $lines = $this->manual(['input' => [['name' => 'lines', 'type' => 'group', 'list' => true, 'fields' => [
+            ['name' => 'sku', 'type' => 'string'],
+        ]]]]);
+
+        $declared = $this->overItems($lines, 'input.lines', 'nodes.7.item.qty');
+        $answered = $this->overItems($lines, 'nodes.pick.structured.links', 'nodes.7.item.qty');
+
+        $this->assertSame(Pieces::UNSAID, $declared['states'][8]['nodes.7.item.qty']);
+        $this->assertSame(['reads nodes.7.item.qty, and 7 gives no item.qty'], $answered['gone'][8]);
+    }
+
+    // Fails without: ids of digits, which an array keeps as numbers, compared as texts
+    public function test_a_loop_and_a_step_whose_ids_are_digits_are_judged_as_any_other(): void
+    {
+        $pieces = $this->overItems($this->manual(), 'nodes.8.tool_calls', 'nodes.7.skipped');
+
+        $this->assertSame([
+            7 => ['list reads nodes.8.tool_calls, which only the steps of the loop 7 are given'],
+            8 => ['reads nodes.7.skipped, which 7 gives when its loop has ended'],
+            'end' => [
+                'reads nodes.7.item, which only the steps of the loop 7 are given',
+                'reads nodes.8.text, which only the steps of the loop 7 are given',
+            ],
+        ], $pieces['gone']);
+    }
+
+    // Fails without: a loop's item and its results typed each on its own, a loop typed through a Transform and a loop
+    public function test_loops_and_transforms_that_read_each_other_are_typed_whole_in_any_order(): void
+    {
+        $nodes = [
+            GraphTest::node('second', 'foreach', ['list' => 'nodes.first.results', 'gives' => 'nodes.short.name']),
+            $this->transform('short', ['name' => ['nodes.second.item.source.name']]),
+            $this->transform('few', ['links' => ['nodes.pick.structured.links', [['first' => 3]]]]),
+            GraphTest::node('first', 'foreach', ['list' => 'nodes.few.links', 'gives' => 'nodes.shape.made']),
+            $this->transform('shape', ['made' => ['nodes.opened.en'], 'url' => ['nodes.first.item.url']]),
+            $this->transform('opened', ['en' => ['nodes.pick.structured.en']]),
+            $this->agent('pick', ['output' => self::GROUPED]),
+        ];
+        $edges = [
+            GraphTest::edge('first', 'each', 'opened'), GraphTest::edge('opened', 'out', 'shape'),
+            GraphTest::edge('shape', 'out', 'first'), GraphTest::edge('first', 'done', 'second'),
+            GraphTest::edge('second', 'each', 'short'), GraphTest::edge('short', 'out', 'second'),
+        ];
+
+        $forth = $this->pieces($nodes, $edges);
+
+        $rows = fn (string $id) => array_column($forth['gives'][$id], null, 'path');
+        $this->assertSame([], $forth['gone']);
+        $this->assertSame('string', $rows('shape')['url']['type']);
+        $this->assertSame('group', $rows('first')['results']['type']);
+        $this->assertSame(['title', 'source', 'source.name'], array_column($rows('first')['results']['fields'], 'path'));
+        $this->assertSame(['path' => 'results', 'type' => 'string', 'list' => true], $rows('second')['results']);
+        $this->assertEquals($forth, $this->pieces(array_reverse($nodes), $edges));
+    }
+
+    // Fails without: a loop whose list is made of its own item ended, and typed the same in every order of the nodes
+    public function test_a_loop_whose_list_is_read_from_its_own_item_ends_with_any(): void
+    {
+        $nodes = [
+            GraphTest::node('loop', 'foreach', ['list' => 'nodes.t.v', 'gives' => 'nodes.t.n']),
+            $this->transform('t', ['v' => ['nodes.loop.item'], 'n' => ['nodes.loop.results', [['count' => true]]]]),
+            $this->transform('after', ['w' => ['nodes.loop.item', [['join' => ' ']]]]),
+        ];
+        $edges = [GraphTest::edge('loop', 'each', 't'), GraphTest::edge('t', 'out', 'loop')];
+
+        $forth = $this->pieces($nodes, $edges);
+
+        $this->assertSame(['any', 'integer', 'integer', 'integer'], array_column($forth['gives']['loop'], 'type'));
+        $this->assertEquals($forth, $this->pieces(array_reverse($nodes), $edges));
+    }
+
+    // Fails without: a path the built sentence refuses said by it alone
+    public function test_a_loops_path_that_is_gone_is_said_once(): void
+    {
+        $pieces = $this->news([], ['list' => 'nodes.gone.rows', 'gives' => 'nodes.pick_news.zzz']);
+
+        $this->assertSame([
+            'reads nodes.gone.rows, and the graph has no node gone',
+            'reads nodes.pick_news.zzz, and pick_news gives no zzz',
+        ], $pieces['gone']['each_item']);
+    }
+
+    // Fails without: a loop written by hand, in any shape, typed by what is sound of it and never an exception
+    public function test_a_loop_of_any_shape_gives_what_is_sound_of_it(): void
+    {
+        $pieces = $this->pieces([
+            GraphTest::node('bare', 'foreach', ['list' => ['x'], 'gives' => false]),
+            GraphTest::node('own', 'foreach', ['list' => 'nodes.own.item', 'gives' => 'nodes']),
+        ], [GraphTest::edge('own', 'each', 'own'), GraphTest::edge('own', 'done', 'nowhere')]);
+
+        $this->assertSame(['item', 'number', 'skipped'], array_column($pieces['gives']['bare'], 'path'));
+        $this->assertSame(
+            ['own' => ['list reads nodes.own.item, which only the steps of the loop own are given']],
+            $pieces['gone'],
+        );
+    }
+
+    // Fails without: a type of the application's own under the name of a loop judged by what it says itself
+    public function test_an_applications_own_type_named_foreach_is_judged_as_any_other(): void
+    {
+        $this->registry()->node(new class extends Node
+        {
+            public function type(): string
+            {
+                return 'foreach';
+            }
+
+            public function ports(array $config): array
+            {
+                return ['out'];
+            }
+
+            public function gives(array $config): ?array
+            {
+                return [['path' => 'item', 'type' => 'string']];
+            }
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                return new Outcome('out');
+            }
+        });
+
+        $states = $this->states($this->manual(), ['nodes.h.item'], GraphTest::node('h', 'foreach'));
+
+        $this->assertSame(['nodes.h.item' => Pieces::KNOWN], $states);
+    }
+
     // Fails without: of() answering three empty maps for what is no graph, and nothing for a node whose id cannot be held.
     public function test_what_is_no_graph_answers_nothing()
     {

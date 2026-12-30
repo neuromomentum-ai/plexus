@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, shallowRef, useId, watch } from 'vue'
-import CalledRunLine from '../components/CalledRunLine.vue'
 import ChainPlace from '../components/ChainPlace.vue'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import GraphMap from '../components/GraphMap.vue'
@@ -15,20 +14,22 @@ import RunChain from '../components/RunChain.vue'
 import RunActions from '../components/RunActions.vue'
 import RunCost from '../components/RunCost.vue'
 import RunStatus from '../components/RunStatus.vue'
+import RunSteps from '../components/RunSteps.vue'
 import SaidLine from '../components/SaidLine.vue'
 import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
 import WaitBox from '../components/WaitBox.vue'
 import WaitMark from '../components/WaitMark.vue'
 import WarningNote from '../components/WarningNote.vue'
-import { count, duration, elapsed, figure, money, refusalWords, statusWord, unendedWords, usd } from '../format'
+import { duration, elapsed, figure, money, refusalWords, statusWord, unendedWords } from '../format'
 import { isSessionEnded, wordsAfterReading } from '../api'
-import { calledWords, usdCell } from '../runs/called'
-import { bracketedCode, failedNodes, failureReason, failureWords, shortReason, STOPPED, wentOnFrom, wentOnParts } from '../runs/failures'
-import { datesLine, GO_ON_LOST, goesOnWords, pressFailure, reasonParts, sendOn, wentOnWords } from '../runs/goingOn'
+import { calledWords, callsModel } from '../runs/called'
+import { bracketedCode, failedNodes, failureWords, STOPPED } from '../runs/failures'
+import { datesLine, GO_ON_LOST, goesOnWords, pressFailure, reasonParts, sendOn } from '../runs/goingOn'
+import { bandLines, mapCounts, wentOnLines } from '../runs/items'
 import { RUN_STATUS, unended } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
-import { chipWords, closedWords, earlierRounds, latestWait, nothingYetWords, nowWaitingWords, stoppedLine, WAIT, waitedMs, waitOfStep, type Refusal } from '../runs/waits'
+import { chipWords, closedWords, earlierRounds, latestWait, nothingYetWords, nowWaitingWords, stoppedLine, WAIT, waitOfStep, type Refusal } from '../runs/waits'
 import { atWork, into, visits } from '../graph/live'
 import { firstStepOf, graphFor, visitedSentence } from '../graph/map'
 import { route } from '../graph/route'
@@ -350,8 +351,6 @@ const place = computed(() => (run.value ? placeInThread(run.value.thread, run.va
 // Every run on a thread names its conversation, one alone on it too; the runs before and after need two.
 const placed = computed(() => (run.value ? conversationPlace(run.value.thread, run.value.id) : null))
 
-const calls = (step: RunStep) => step.model !== null
-
 /** The step the panel shows: the one picked, else the first that called a model, else the first. */
 const picked = ref<number | null>(null)
 // Set back only when another run is read: a read of the same run, again, leaves the reader's choice where it is.
@@ -391,7 +390,7 @@ const selected = computed<RunStep | null>(
     steps.value.find((step) => step.sequence === picked.value) ??
     unendedStep.value ??
     steps.value.find((step) => step.sequence === followed.value) ??
-    steps.value.find(calls) ??
+    steps.value.find(callsModel) ??
     steps.value[0] ??
     null,
 )
@@ -402,8 +401,8 @@ const graph = computed(() => (run.value === null ? null : graphFor(held.value, r
 const lit = computed(() => (graph.value === null ? null : route(steps.value, graph.value.edges, graph.value.nodes)))
 const visited = computed(() => (graph.value === null ? null : visitedSentence(steps.value, graph.value.nodes)))
 /**
- * On the map: the node at work or waiting and its chip, the connection into the one at work, and the nodes visited more
- * than once.
+ * On the map: the node at work or waiting and its chip, the connection into the one at work, and what the run says of each
+ * node.
  */
 const running = computed(() => {
   if (waitingStep.value !== null) {
@@ -427,32 +426,15 @@ const nowWaiting = computed(() => {
 
   return { before: words.slice(0, at), id, after: words.slice(at + id.length) }
 })
-const visitCounts = computed(() => (graph.value === null ? new Map<string, number>() : visits(steps.value, graph.value.nodes)))
+const visitCounts = computed(() => (run.value === null ? undefined : mapCounts(run.value, visits(steps.value, graph.value?.nodes ?? []))))
 
 /** The steps whose doing stands: a going on undoes the step it goes on from and those after it. */
 const standing = computed(() => steps.value.filter((step) => !step.undone))
-/** The steps the sentences above what was asked name; a run that ended failed has none. */
-const goneOnFrom = computed(() => wentOnFrom(run.value?.status ?? '', standing.value))
+/** The sentences above what was asked: of each step whose failure the run went on from. */
+const goneOn = computed(() => wentOnLines(run.value?.status ?? '', standing.value, 'The step '))
 /** The nodes that carry the triangle on the map. */
 const failed = computed(() => failedNodes(run.value?.status ?? '', standing.value))
 const dates = computed(() => (run.value === null ? '' : datesLine(run.value)))
-/** The goings on that divide the steps after the step `sequence`. */
-const wentOnAfter = (sequence: number) => (run.value?.halts ?? []).filter((halt) => halt.after_step === sequence)
-/** The step of the type `fail` that ended the run. */
-const endedBy = computed(() => (run.value?.failure === 'ended' ? (steps.value.filter((step) => step.type === 'fail').at(-1)?.node_id ?? null) : null))
-
-/** What the line under a failed step's row says: its failure, the reason, and the try that followed. */
-function failedRow(step: RunStep): string {
-  if (step.failure === STOPPED) {
-    return `Failed: ${failureWords(step.failure)}`
-  }
-
-  const reason = shortReason(failureReason(step.error))
-  const said = `Failed: ${failureWords(step.failure)}${reason === '' ? '' : `. ${reason}`}`
-  const next = step.tried_again
-
-  return next ? `${said}${/[.!?…]$/.test(said) ? '' : '.'} Tried again, try ${next.number} of ${next.of}.` : said
-}
 
 /** A node chosen on the map is its first step chosen in the table; a node no step visited does nothing. */
 function chooseNode(nodeId: string): void {
@@ -461,18 +443,6 @@ function chooseNode(nodeId: string): void {
   if (sequence !== null) {
     choose(sequence)
   }
-}
-
-/** A step's time in words: how long it waited when it did, since its own time is then only the time played. */
-function timeWords(step: RunStep): string {
-  if (step === waitingStep.value) {
-    return ''
-  }
-
-  const its = waitOfStep(run.value?.waits ?? [], step.sequence)
-  const waited = its === null ? null : waitedMs(its)
-
-  return waited === null ? duration(step.duration_ms) : WAIT.waited(waited)
 }
 
 /** What stands for the output of a step that has none. */
@@ -484,21 +454,12 @@ function returnedWords(step: RunStep): string {
   return nothingYetWords(openWait.value)
 }
 
-const last = computed(() => steps.value[steps.value.length - 1])
-const leftBy = (step: RunStep) => (step === last.value && step.type === 'output' ? 'ends the run' : (step.port ?? ''))
-
-const stepCost = (step: RunStep) => usdCell(step) ?? (step.cost_usd === null && !calls(step) ? '' : usd(step.cost_usd))
-
 /** What the shown step called, as its panel says it. */
 const calledRun = computed(() => {
   const cost = run.value?.cost_usd ?? null
 
   return selected.value === null ? null : calledWords(selected.value, cost === null ? null : Number(cost))
 })
-
-const stepsTitle = computed(
-  () => `The route, ${count(steps.value.length, 'step')}${waiting.value || run.value?.status === RUN_STATUS.running ? ' so far' : ''}`,
-)
 
 const kind = (step: RunStep) =>
   [step.type, step.provider !== null || step.model !== null ? [step.provider, step.model].filter((part) => part !== null).join(' / ') : null]
@@ -511,9 +472,6 @@ const tokens = (step: RunStep): [string, number][] => [
   ['Written to cache', step.cache_write_tokens],
   ['Output tokens', step.output_tokens],
 ]
-
-const cell = 'px-2 py-[7px] max-sm:px-1.5'
-const firstCell = 'pl-[18px] max-sm:pl-3.5'
 </script>
 
 <template>
@@ -569,10 +527,8 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
 
       <ChainPlace v-if="chain" :chain="chain" :own="run.id" :awaited-by="run.awaited_by" />
 
-      <div v-if="goneOnFrom.length > 0" class="flex flex-col gap-1.5">
-        <WarningNote v-for="node in goneOnFrom" :key="node" max="80ch"
-          ><LineParts :parts="wentOnParts('The step ', node)" code="font-mono text-[13px]" /></WarningNote
-        >
+      <div v-if="goneOn.length > 0" class="flex flex-col gap-1.5">
+        <WarningNote v-for="(parts, at) in goneOn" :key="at" max="80ch"><LineParts :parts="parts" code="font-mono text-[13px]" /></WarningNote>
       </div>
 
       <section
@@ -630,7 +586,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
               ><template v-if="bracketedCode(run.failure) !== null"> (<span class="font-mono font-medium text-muted">{{ bracketedCode(run.failure) }}</span>)</template>
             </h2>
             <p class="m-0 max-w-[80ch] whitespace-pre-wrap break-words">{{ run.error }}</p>
-            <p v-if="endedBy !== null" class="m-0" :class="wrapClass">Ended by the step <span class="font-mono text-[13px]">{{ endedBy }}</span>.</p>
+            <p v-for="(parts, at) in bandLines(run)" :key="at" class="m-0" :class="wrapClass"><LineParts :parts="parts" code="font-mono text-[13px]" /></p>
           </div>
           <div v-if="stopped !== null" class="flex min-w-0 flex-col gap-1">
             <p class="m-0 flex items-center gap-2 font-semibold">
@@ -726,75 +682,14 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
       <!-- Side by side once the row holds both (560 + 20 + 420 px), where the panel stops at 560 px and the table takes
            the rest. -->
       <div v-else class="@container/steps flex flex-wrap items-start gap-5">
-        <section aria-label="Steps of this run" tabindex="0" class="relative min-w-0 flex-[1_1_560px] overflow-x-auto rounded-xl border border-line bg-surface">
-          <table class="w-full border-collapse text-sm leading-5">
-            <caption class="px-[18px] pb-2 pt-3.5 text-left text-base font-semibold leading-6 max-sm:px-3.5 max-sm:pb-1.5 max-sm:pt-3">{{ stepsTitle }}</caption>
-            <thead>
-              <tr class="text-left text-[13px] text-muted">
-                <th scope="col" :class="[cell, firstCell]" class="font-semibold">Step</th>
-                <th scope="col" :class="cell" class="font-semibold">Node</th>
-                <!-- The type and the cost are left out on a phone, where they would push the time out of sight: the
-                     step's panel says both. -->
-                <th scope="col" :class="cell" class="font-semibold max-sm:hidden">Type</th>
-                <th scope="col" :class="cell" class="font-semibold">Left by</th>
-                <th scope="col" :class="cell" class="text-right font-semibold max-sm:pr-3.5">Time</th>
-                <th scope="col" :class="cell" class="pr-[18px] text-right font-semibold max-sm:hidden">USD</th>
-              </tr>
-            </thead>
-            <template v-for="step in steps" :key="step.sequence">
-              <tbody class="border-t border-line">
-                <tr
-                  :aria-current="step === waitingStep ? 'step' : undefined"
-                  :class="
-                    step !== selected
-                      ? ''
-                      : step === waitingStep
-                        ? 'bg-wait-tint shadow-[inset_0_0_0_2px_var(--color-warn-ink)]'
-                        : 'bg-fail-tint shadow-[inset_0_0_0_2px_var(--color-accent)]'
-                  "
-                >
-                  <td :class="[cell, firstCell, step === waitingStep ? 'text-ink' : 'text-muted']">{{ step.sequence }}</td>
-                  <td :class="cell">
-                    <button
-                      type="button"
-                      :aria-pressed="step === selected"
-                      class="inline-flex max-w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left font-mono text-[13px] font-medium text-ink"
-                      @click="choose(step.sequence)"
-                    >
-                      <svg v-if="calls(step)" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" class="flex-none">
-                        <circle cx="5" cy="5" r="4.5" class="fill-accent" />
-                      </svg>
-                      <span class="break-words">{{ step.node_id }}</span>
-                      <span v-if="calls(step)" class="sr-only">, calls a model</span>
-                    </button>
-                    <CalledRunLine v-if="step.called" :run="step.called" />
-                  </td>
-                  <td :class="cell" class="text-muted max-sm:hidden">{{ step.type }}</td>
-                  <td :class="cell" class="break-words">
-                    <span v-if="step === working" class="inline-flex items-center gap-1.5 font-semibold text-accent">
-                      <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" class="plexus-at-work flex-none"><circle cx="5" cy="5" r="4" class="fill-accent" /></svg>
-                      Running
-                    </span>
-                    <span v-else-if="step === waitingStep" class="inline-flex items-center gap-1.5 font-semibold text-warn-ink"><WaitMark :size="12" />{{ WAIT.waitingMark }}</span>
-                    <span v-else :class="leftBy(step) === 'ends the run' ? 'text-muted' : ''">{{ leftBy(step) }}</span>
-                  </td>
-                  <td v-if="step === working" :class="cell" class="whitespace-nowrap text-right font-mono text-[13px] max-sm:pr-3.5">{{ workingMs === null ? '' : elapsed(workingMs) }}</td>
-                  <td v-else :class="cell" class="whitespace-nowrap text-right text-muted max-sm:pr-3.5">{{ timeWords(step) }}</td>
-                  <td :class="cell" class="whitespace-nowrap pr-[18px] text-right font-mono text-[13px] max-sm:hidden">{{ stepCost(step) }}</td>
-                </tr>
-                <tr v-if="step.failure" :class="step === selected ? 'bg-fail-tint' : ''">
-                  <td colspan="6" :class="[firstCell, wrapClass]" class="pb-[7px] pr-[18px] pt-0 text-fail-ink max-sm:pr-3.5">{{ failedRow(step) }}</td>
-                </tr>
-              </tbody>
-              <!-- A divider is no step: it has nothing to choose, and no count takes it. -->
-              <tbody v-for="(halt, at) in wentOnAfter(step.sequence)" :key="at" class="border-t border-line">
-                <tr class="bg-ground">
-                  <td colspan="6" class="px-[18px] py-[7px] text-[13px] font-semibold text-muted max-sm:px-3.5">{{ wentOnWords(halt.went_on_at) }}</td>
-                </tr>
-              </tbody>
-            </template>
-          </table>
-        </section>
+        <RunSteps
+          :run="run"
+          :selected="selected"
+          :working="working"
+          :working-ms="workingMs"
+          :waiting-step="waitingStep"
+          @choose="choose"
+        />
 
         <section
           v-if="selected"
@@ -810,7 +705,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
             <span class="text-muted">{{ kind(selected) }}</span>
           </div>
 
-          <dl v-if="calls(selected)" class="m-0 grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-2">
+          <dl v-if="callsModel(selected)" class="m-0 grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-2">
             <div v-for="[label, number] in tokens(selected)" :key="label" class="flex flex-col rounded-lg bg-ground px-2.5 py-2">
               <dt class="text-[13px] text-muted">{{ label }}</dt>
               <dd class="m-0 text-base font-semibold leading-6">{{ figure(number) }}</dd>

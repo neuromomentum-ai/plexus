@@ -165,4 +165,15 @@ describe('reread', () => {
       changed: 1,
     })
   })
+
+  // Fails without: the bare path of a field that takes one value moved, at the top and in a group.
+  it('moves the path of a field that takes one value', () => {
+    const form: Field[] = [field('list', 'value'), { ...field('more', 'group'), fields: [field('gives', 'value')] }]
+    const config = { list: 'nodes.sort.stories', more: { gives: 'nodes.sort.text' }, note: 'nodes.sort.text' }
+
+    expect(reread(config, sortToRank, form)).toEqual({
+      config: { list: 'nodes.rank.stories', more: { gives: 'nodes.rank.text' }, note: 'nodes.sort.text' },
+      changed: 2,
+    })
+  })
 })

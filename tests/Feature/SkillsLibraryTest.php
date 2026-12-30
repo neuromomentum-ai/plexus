@@ -14,6 +14,8 @@ use NeuroMomentum\Plexus\Skills\LibrarySkill;
 use NeuroMomentum\Plexus\Tests\Support\WithoutSkillsMigration;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Yaml\Exception\ParseException;
+use Symfony\Component\Yaml\Yaml;
 
 class SkillsLibraryTest extends TestCase
 {
@@ -59,6 +61,21 @@ class SkillsLibraryTest extends TestCase
     private function listed(Library $library): array
     {
         return array_map(fn (LibrarySkill $skill) => [$skill->name, $skill->origin, $skill->hidden, $skill->problem], $library->all());
+    }
+
+    /**
+     * What is said of a front matter whose \U escape writes a code point past Unicode's last, which is no UTF-8: the
+     * library's own sentence, or the parser's where symfony/yaml refuses such an escape itself (7.4.28, 8.2.3).
+     */
+    private function saidOfEscape(string $front, string $own): string
+    {
+        try {
+            Yaml::parse($front);
+        } catch (ParseException $refused) {
+            return 'the front matter is not YAML: '.$refused->getMessage();
+        }
+
+        return $own;
     }
 
     public function test_the_default_paths_are_the_sdks_own_place()
@@ -440,14 +457,14 @@ class SkillsLibraryTest extends TestCase
 
     public function test_text_of_a_file_that_is_not_utf_8_is_its_problem_and_the_list_can_still_be_encoded()
     {
-        // YAML's \U escape writes a code point past Unicode's last, which is no UTF-8.
-        $this->file('one', 'described', "---\ndescription: \"Bad \\U0011FFFF.\"\n---\nText.");
+        $described = 'description: "Bad \U0011FFFF."';
+        $this->file('one', 'described', "---\n{$described}\n---\nText.");
         $this->file('one', 'instructed', "---\ndescription: A skill.\n---\nText \xff.");
 
         $library = new Library;
 
         $this->assertSame([
-            ['described', 'files', false, 'description must be valid UTF-8'],
+            ['described', 'files', false, $this->saidOfEscape($described, 'description must be valid UTF-8')],
             ['instructed', 'files', false, 'instructions must be valid UTF-8'],
         ], $this->listed($library));
         $this->assertNull($library->find('described'));
@@ -476,11 +493,12 @@ class SkillsLibraryTest extends TestCase
 
     public function test_a_tool_name_of_a_file_that_is_not_utf_8_is_its_problem()
     {
-        $this->file('one', 'draft-message', "---\ndescription: A skill.\ntools:\n  - send_message\n  - \"Bad \\U0011FFFF\"\n---\nText.");
+        $front = "description: A skill.\ntools:\n  - send_message\n  - \"Bad \\U0011FFFF\"";
+        $this->file('one', 'draft-message', "---\n{$front}\n---\nText.");
 
         $library = new Library;
 
-        $this->assertSame([['draft-message', 'files', false, 'tools must be a list of tool names']], $this->listed($library));
+        $this->assertSame([['draft-message', 'files', false, $this->saidOfEscape($front, 'tools must be a list of tool names')]], $this->listed($library));
         $this->assertSame([], $library->all()[0]->tools);
         $this->assertNull($library->find('draft-message'));
         $this->assertIsString(json_encode($library->all(), JSON_THROW_ON_ERROR));

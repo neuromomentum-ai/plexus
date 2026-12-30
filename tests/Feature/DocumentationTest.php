@@ -5319,8 +5319,8 @@ class DocumentationTest extends TestCase
         $this->assertContains('ROADMAP.md', $this->documentationFiles());
 
         // Fails without: a version under each of the roadmap's first two parts, and the milestones' address for a reader to follow.
-        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## v0.6: ', '## v0.7: ', 'ROADMAP.md'));
-        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## v0.7: ', '## Later', 'ROADMAP.md'));
+        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## v0.7: ', '## v0.8: ', 'ROADMAP.md'));
+        $this->assertMatchesRegularExpression('/^### v\d+\.\d+\.\d+: /m', $this->between('## v0.8: ', '## Later', 'ROADMAP.md'));
         $this->assertStringContainsString('https://github.com/neuromomentum-ai/plexus/milestones', $this->page('ROADMAP.md'));
 
         // Fails without: the copy the suite on Laravel 12 runs in taking ROADMAP.md, where the link test would find no such file.
@@ -6088,7 +6088,8 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.6.4...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.6.5...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.6.5]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.6.5\n", $text);
         $this->assertStringContainsString("\n[0.6.4]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.6.4\n", $text);
         $this->assertStringContainsString("\n[0.6.3]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.6.3\n", $text);
         $this->assertStringContainsString("\n[0.6.2]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.6.2\n", $text);
@@ -6143,13 +6144,20 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: 0.6.4's own heading and its first sentence under it, and the stage v0.6 as the roadmap's first part, with v0.6.5 first in it.
-    public function test_the_changelog_dates_0_6_4_and_the_roadmap_goes_on_from_v0_6_5(): void
+    // Fails without: 0.6.5's own heading and its first sentence under it, and the stage v0.7 as the roadmap's first part, with v0.7.0 first in it.
+    public function test_the_changelog_dates_0_6_5_and_the_roadmap_goes_on_from_v0_7_0(): void
+    {
+        $this->assertStringContainsString("\n\n## [0.6.5] - 2026-12-30\n\nA step `For each` repeats steps for each item of a list.\n", $this->page('CHANGELOG.md'));
+        $roadmap = $this->page('ROADMAP.md');
+        $this->assertStringNotContainsString('### v0.6.5: ', $roadmap);
+        $this->assertMatchesRegularExpression("/\A[^#]*# Roadmap\n[^#]+\n## v0\.7: Tools and MCP\n\n[^#]+### v0\.7\.0: /", $roadmap);
+    }
+
+    // Fails without: 0.6.4's own heading and its first sentence under it, and the roadmap's part of v0.6.4 taken away.
+    public function test_the_changelog_dates_0_6_4_and_the_roadmap_names_it_no_more(): void
     {
         $this->assertStringContainsString("\n\n## [0.6.4] - 2026-12-30\n\nA step `Transform` gives the next steps named values, made from what earlier steps gave, without a model call.\n", $this->page('CHANGELOG.md'));
-        $roadmap = $this->page('ROADMAP.md');
-        $this->assertStringNotContainsString('### v0.6.4: ', $roadmap);
-        $this->assertMatchesRegularExpression("/\A[^#]*# Roadmap\n[^#]+\n## v0\.6: The flow's shape\n\n[^#]+### v0\.6\.5: /", $roadmap);
+        $this->assertStringNotContainsString('### v0.6.4: ', $this->page('ROADMAP.md'));
     }
 
     // Fails without: 0.6.3's own heading and its first sentence under it, and the roadmap's part of v0.6.3 taken away.
@@ -6300,9 +6308,8 @@ class DocumentationTest extends TestCase
     {
         // Fails without: 0.4.0's own heading, with what to do before updating first under it.
         $this->assertStringContainsString("\n\n## [0.4.0] - 2026-12-12\n\nA flow can now stop to wait for a person's yes or no, or for a time, and go on later.\n\n### Before you update\n", $this->page('CHANGELOG.md'));
-        // Fails without: the roadmap's part of v0.4.0 taken away, since the page says what comes next, and its one other line on loops.
+        // Fails without: the roadmap's part of v0.4.0 taken away, since the page says what comes next.
         $this->assertStringNotContainsString('### v0.4.0: ', $this->page('ROADMAP.md'));
-        $this->assertStringContainsString('Today a graph goes back only where a judge or an approval sends the work to be done again.', $this->page('ROADMAP.md'));
         // Fails without: the front page saying that a flow can wait.
         $this->assertStringContainsString("A flow can also stop and wait for a person's yes or no, or for a set time, and go on later.", $this->between('## What it does', '## What it does not do yet'));
     }

@@ -15,7 +15,7 @@ import { WAIT } from './runs/waits'
 import { heldSkillsLines } from './skills/words'
 import type { DocumentsAgainst, Field, GraphEdge, GraphNode, HeldSkill, Registry } from './types'
 import { documentsLines } from './versions/documents'
-import { compare, isObject, isStrings, sentence } from './plain'
+import { compare, emptyQuoted, isObject, isStrings, sentence } from './plain'
 import { ofNode } from './components/fields/unsent'
 
 /** Below this width the page opens as the list, which reads better than a drawing on a phone. */
@@ -466,7 +466,7 @@ function failureRow(config: Record<string, unknown>, failure: readonly Field[]):
 /** A setting no field draws in lines or words, as stored: an empty string as two quotes, a short value as text, else JSON. */
 function storedRow(key: string, value: unknown): SettingRow {
   if (value === '') {
-    return { key, as: 'empty', text: '""', value }
+    return { key, as: 'empty', text: emptyQuoted(value), value }
   }
 
   if (typeof value === 'string') {

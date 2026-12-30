@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { casesFrom, casesToStore, COMPARES, comparesFor, kindFor, kindOf, type CaseRow, type Compare, type Compared, type Kind } from '../../values/cases'
+import { casesFrom, casesToStore, COMPARES, comparesFor, kindFor, kindOf, plainWords, VALUE_KINDS, type CaseRow, type Compare, type Compared } from '../../values/cases'
 import { said } from '../../values/editor'
-import { pieceState, sourcesFor, type Offered } from '../../values/offered'
+import { offeredByPath, pieceState, sourcesFor, type Offered } from '../../values/offered'
 import { goneLines, pathWords } from '../../values/path'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
@@ -14,7 +14,7 @@ import { useKeyedRows, type KeyedRow } from './keyedRows'
 import StoredOnly from './StoredOnly.vue'
 import { borderOf, controlClass, fieldSubheadClass, noteClass, rowButtonClass, rowButtonOffClass, readRowsClass, rowBoxClass, rowCodeLegendClass } from './style'
 import ValueChoice from './ValueChoice.vue'
-import { swapped } from '../../plain'
+import { emptyQuoted, swapped } from '../../plain'
 import { focusAfter } from '../../navigation'
 import { wrapClass } from '../../style'
 import ErrorLine from '../ErrorLine.vue'
@@ -27,11 +27,6 @@ const props = defineProps<GraphFieldProps>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
 const COMPARE_WORDS: Record<Compare, string> = { equals: 'is', in: 'is one of', matches: 'matches the pattern', exists: 'is there', missing: 'is not there' }
-const KINDS: { value: Kind; label: string }[] = [
-  { value: 'string', label: 'Text' },
-  { value: 'number', label: 'Number' },
-  { value: 'boolean', label: 'Yes or no' },
-]
 type Row = KeyedRow<CaseRow>
 
 const first = props.value === undefined ? [] : casesFrom(props.value)
@@ -40,7 +35,7 @@ const { rows, stored, restart, newRow, edit, mark, change: changeCase, noValue, 
 const read = computed((): Row[] => (casesFrom(props.value) ?? []).map((row, at) => ({ key: at, row, drawn: row.value, epoch: 0, bad: false, fresh: false })))
 
 const sources = computed(() => sourcesFor(props.graph, props.nodeId, props.kept ?? []))
-const offered = computed(() => new Map(sources.value.flatMap((source) => source.rows).map((row): [string, Offered] => [row.path, row])))
+const offered = computed(() => offeredByPath(sources.value))
 const givenOf = (path: string): Offered | null => offered.value.get(path) ?? null
 const node = computed(() => props.graph.nodes.find((one) => one.id === props.nodeId) ?? null)
 const stateOf = (path: string) => pieceState(node.value, path, offered.value.has(path))
@@ -122,7 +117,7 @@ function neverLines(one: Row): string[] {
 
 /** What a stored case is compared with, in words: each value with its kind (an empty text as ""), or the pattern. */
 function comparedWords(one: Row): { value: string; kind: string | null }[] {
-  const words = (value: Compared): { value: string; kind: string } => ({ value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value === '' ? '""' : String(value), kind: typeName(kindOf(value)!) })
+  const words = (value: Compared): { value: string; kind: string } => ({ value: emptyQuoted(plainWords(value)), kind: typeName(kindOf(value)!) })
   const { row } = one
 
   return row.compare === 'equals' ? (row.none === true ? [] : [words(row.value)]) : row.compare === 'in' ? row.values.map(words) : row.compare === 'matches' ? [{ value: row.pattern, kind: null }] : []
@@ -204,7 +199,7 @@ function comparedWords(one: Row): { value: string; kind: string | null }[] {
           label="What it is compared with"
           kind-label="Kind of the compared value"
           :value="one.drawn"
-          :kinds="KINDS"
+          :kinds="VALUE_KINDS"
           :fixed="kindFor(givenOf(one.row.path))"
           @update="changeCase(one.key, { value: $event as Compared, none: false }, { bad: false, fresh: false })"
           @none="noValue(one)"
@@ -216,7 +211,7 @@ function comparedWords(one: Row): { value: string; kind: string | null }[] {
           :id="controlId(one, 'in')"
           label="is one of"
           :values="one.row.values"
-          :kinds="KINDS"
+          :kinds="VALUE_KINDS"
           :fixed="kindFor(givenOf(one.row.path))"
           @update="changeCase(one.key, { values: $event as Compared[] }, { fresh: false })"
           @invalid="mark(one.key, $event)"

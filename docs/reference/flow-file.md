@@ -48,6 +48,15 @@ A run reads a path whose node is missing, or a key its node does not give, as nu
 }
 ```
 
+**A step that shapes values.** A [`transform`](node-types.md#transform) node's `config` holds `values`, a list, so the order of its rows is kept. The node below gives the titles of the first ten stories and a fixed language:
+
+```json
+{"id": "digest", "type": "transform", "config": {"values": [
+    {"name": "titles", "from": {"path": "nodes.pick_news.structured.stories"}, "then": [{"take": "title"}, {"first": 10}]},
+    {"name": "language", "from": {"value": "en"}}
+]}}
+```
+
 **The trigger's mode.** `settings.trigger` says whether the flow's trigger on a record, an event, the end of a flow's run or a mail starts runs. `listens` is the mark of the trigger the mode was given to: 64 lower-case hexadecimal characters, a hash of the trigger node's config and of the source's version as the flow's version holds it. `mode` is `on` (a firing asks for a run), `off` (a firing does nothing) or `trial` (a firing is recorded with the input it would have given). A mode counts only for the trigger whose mark it holds, and any other trigger is on trial. So where an import makes the flow, `on` holds only where the active version's trigger has the same mark, which needs the same version of the source there. A record's version is made of the class and the fields given to `Plexus::record()`, and of the version when one is given with them. An event's version is only the one given to `Plexus::event()`: another class or another closure leaves the mark as it was, so give another version when you change either. A mailbox has no version. While the source is not registered, or its version is not the one the flow's version holds, a trigger that is on goes back to trial, and one that is off stays off. A fault is refused with its sentence: `settings.trigger must be an object`, `settings.trigger.<key> is not a known key`, `settings.trigger.listens must be 64 hexadecimal characters` or `settings.trigger.mode must be on, off or trial`.
 
 Plexus makes the mark, and nobody writes it by hand. It is stored when a mode is set, on the flow's page in the dashboard or with `php artisan plexus:settings <flow> --trigger=<mode>`, and an export carries it with the settings. In a flow file that you write yourself, leave `trigger` out and set the mode once the version is active (see [Triggers](../guides/triggers.md#a-new-trigger-only-watches)).

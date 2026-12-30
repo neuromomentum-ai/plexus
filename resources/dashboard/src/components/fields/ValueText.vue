@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { PieceLook } from '../../values/editor'
-import { pieceState, sourcesFor } from '../../values/offered'
+import { offeredByPath, pieceState, sourcesFor } from '../../values/offered'
 import { drawable, goneLines, pathWords, piecesOf, sourceOf } from '../../values/path'
 import { askedFrom, changedAt, takenBack, type Place } from '../../values/refocus'
 import type { GraphFieldProps } from './fieldProps'
@@ -58,7 +58,7 @@ const noteId = `${props.id}-note`
 
 const node = computed(() => props.graph.nodes.find((one) => one.id === props.nodeId) ?? null)
 const sources = computed(() => sourcesFor(props.graph, props.nodeId, props.kept ?? []))
-const offered = computed(() => new Set(sources.value.flatMap((source) => source.rows.map((row) => row.path))))
+const offered = computed(() => offeredByPath(sources.value))
 
 function look(path: string): PieceLook {
   const state = pieceState(node.value, path, offered.value.has(path))
@@ -67,7 +67,7 @@ function look(path: string): PieceLook {
 }
 
 /** Changes whenever a piece's look may: the server's states, or what the list offers. */
-const drawn = computed(() => JSON.stringify([node.value?.states ?? {}, [...offered.value].sort()]))
+const drawn = computed(() => JSON.stringify([node.value?.states ?? {}, [...offered.value.keys()].sort()]))
 
 const paths = computed(() => new Set(piecesOf(text.value).map((piece) => piece.path)))
 

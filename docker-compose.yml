@@ -104,8 +104,8 @@ services:
   demo-journey: *demo-of-its-own
   demo-waiting: *demo-of-its-own
 
-  # The ten whose files start no play: their queue worker has nothing to wait for, and one that polls ten times a
-  # second (the demo's default, so that a play starts at once) still wakes more often than they need.
+  # The ten whose files start no play, or one alone (transform.spec.ts, on demo-values): their queue worker has little
+  # to wait for, and one that polls ten times a second (the demo's default) wakes more often than they need.
   # Each polls once a second here (PLEXUS_DEMO_QUEUE_SLEEP, read by .docker/demo.sh).
   demo-overruling: &demo-without-plays
     <<: *demo-of-its-own

@@ -113,6 +113,20 @@ class InputFieldsTest extends TestCase
         $this->assertSame($named, InputFields::ticked($paths, $rows));
     }
 
+    // Fails without: rows() saying the fields of a declared list of groups, a list inside an item with its own.
+    public function test_a_declared_list_of_groups_says_the_fields_of_one_item(): void
+    {
+        $lines = ['name' => 'lines', 'type' => 'group', 'list' => true, 'fields' => [['name' => 'sum', 'type' => 'number']]];
+        $who = ['name' => 'who', 'type' => 'group', 'fields' => [['name' => 'name', 'type' => 'string']]];
+        $fields = [['name' => 'orders', 'type' => 'group', 'list' => true, 'fields' => [$who, $lines]]];
+
+        $this->assertSame([['path' => 'orders', 'type' => 'group', 'list' => true, 'fields' => [
+            ['path' => 'who', 'type' => 'group'],
+            ['path' => 'who.name', 'type' => 'string'],
+            ['path' => 'lines', 'type' => 'group', 'list' => true, 'fields' => [['path' => 'sum', 'type' => 'number']]],
+        ]]], InputFields::rows($fields));
+    }
+
     /** @return list<array<string, mixed>> as many sound fields as asked, named f1 and on */
     private function many(int $count): array
     {

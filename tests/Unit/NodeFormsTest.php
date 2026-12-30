@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 class NodeFormsTest extends TestCase
 {
-    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes', 'returns', 'given'];
+    private const KINDS = ['text', 'long_text', 'number', 'choice', 'names', 'toggle', 'json', 'schema', 'fields', 'arguments', 'values', 'cases', 'conditions', 'list', 'duration', 'pattern', 'node', 'port', 'group', 'rows', 'classes', 'returns', 'given', 'shaped'];
 
     private const SOURCES = ['models', 'providers', 'tools', 'skills', 'guards', 'histories', 'knowledge', 'records', 'events', 'mailboxes', 'classes', 'flows'];
 
@@ -18,7 +18,7 @@ class NodeFormsTest extends TestCase
     public static function types(): array
     {
         $types = [];
-        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'trigger.mail', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'subflow', 'output', 'fail'] as $type) {
+        foreach (['trigger.manual', 'trigger.chat', 'trigger.schedule', 'trigger.webhook', 'trigger.record', 'trigger.event', 'trigger.flow', 'trigger.mail', 'agent', 'classify', 'judge', 'condition', 'guard', 'delay', 'approval', 'tool', 'subflow', 'transform', 'output', 'fail'] as $type) {
             $types[$type] = [$type];
         }
 
@@ -39,8 +39,8 @@ class NodeFormsTest extends TestCase
                 $this->assertIsString($field['default'], "{$type}.{$field['key']}: default");
                 $this->assertArrayHasKey('template', $field, "{$type}.{$field['key']}: a default goes beside template alone");
             }
-            // The help of what a called flow is given names its version, so the dashboard writes it.
-            $worded = ($field['kind'] ?? null) !== 'given';
+            // The dashboard writes the help of what a called flow is given; a step's named values have no help.
+            $worded = ! in_array($field['kind'] ?? null, ['given', 'shaped'], true);
             $this->assertSame($worded, array_key_exists('help', $field), "{$type}.{$field['key']}: help");
             foreach (['key', 'label', 'kind', ...($worded ? ['help'] : [])] as $name) {
                 $this->assertIsString($field[$name] ?? null, "{$type}: {$name}");
@@ -178,6 +178,9 @@ class NodeFormsTest extends TestCase
             'subflow' => [
                 'flow' => ['choice', 'Flow', 'flows', null],
                 'input' => ['given', 'Input', null, null],
+            ],
+            'transform' => [
+                'values' => ['shaped', 'Values', null, null],
             ],
             'output' => [
                 'text' => ['long_text', 'Text', null, null],

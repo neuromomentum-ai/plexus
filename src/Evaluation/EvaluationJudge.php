@@ -4,13 +4,14 @@ namespace NeuroMomentum\Plexus\Evaluation;
 
 use NeuroMomentum\Plexus\Agents\AgentSpec;
 use NeuroMomentum\Plexus\Agents\Caller;
-use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Prices;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Exceptions\AgentFailed;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Nodes\CallsTheModel;
+use NeuroMomentum\Plexus\Nodes\OutputNode;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\ThreadRecord;
 
 /** A second opinion on a reply the checks have seen: a model reads the turns and the reply against the documents. */
 final class EvaluationJudge
@@ -63,9 +64,9 @@ final class EvaluationJudge
                 $asked[] = "Turn {$number}'s other input: ".json_encode($other, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
             }
         }
-        $text = is_scalar($output['text'] ?? null) ? (string) $output['text'] : '';
-        // Whatever else the output carries is part of the reply (the route is the engine's record, not the reply): a draft's subject may say what its text does not.
-        $data = array_diff_key($output, array_flip(['text', 'fixed', ...Interpreter::RUNS_OWN]));
+        $text = ThreadRecord::said($output);
+        // Whatever else the output carries is part of the reply (the route is the engine's record, not the reply): a draft's subject may say what its text does not. A `text` that is a list or a group is data too.
+        $data = array_diff_key($output, array_flip(OutputNode::OWN)) + array_filter(['text' => $output['text'] ?? null], is_array(...));
         $shown = $data === [] ? '' : "\n\nThe reply's data:\n".json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
         $origin = ($output['fixed'] ?? false) === true
             ? "The reply is the flow's own fixed text, not the model's words."

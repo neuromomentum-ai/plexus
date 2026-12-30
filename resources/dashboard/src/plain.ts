@@ -22,6 +22,9 @@ export const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1
 /** A string with something in it, else null. */
 export const sentence = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 
+/** A text as it is; an empty one as two quotation marks, so that it is never read as nothing. */
+export const emptyQuoted = (text: string): string => (text === '' ? '""' : text)
+
 /** A list whose items are all texts (an empty list is one). */
 export const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string')
 

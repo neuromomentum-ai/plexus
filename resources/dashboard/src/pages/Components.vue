@@ -4,6 +4,7 @@ import { useResource } from '../resource'
 import { broughtByWords, toolDescription } from '../skills/words'
 import type { Registry } from '../types'
 import { monoClass } from '../style'
+import { plainWords } from '../values/cases'
 
 const { data: registry, state } = useResource<Registry>(() => 'registry')
 
@@ -22,8 +23,6 @@ const tools = (r: Registry) =>
   Array.isArray(r.tool_details)
     ? r.tool_details.map((tool) => ({ name: tool.name, description: toolDescription(tool.description), brought: broughtByWords(tool.brought_by) }))
     : r.tools.map((name) => ({ name, description: null, brought: null }))
-
-const yesNo = (value: boolean) => (value ? 'Yes' : 'No')
 
 const cell = 'px-4 py-3 sm:px-6'
 </script>
@@ -53,8 +52,8 @@ const cell = 'px-4 py-3 sm:px-6'
             <tbody>
               <tr v-for="node in registry.nodes" :key="node.type" class="border-b border-line last:border-b-0">
                 <td :class="[cell, monoClass]">{{ node.type }}</td>
-                <td :class="cell">{{ yesNo(node.trigger) }}</td>
-                <td :class="cell">{{ yesNo(node.calls_model) }}</td>
+                <td :class="cell">{{ plainWords(node.trigger) }}</td>
+                <td :class="cell">{{ plainWords(node.calls_model) }}</td>
               </tr>
             </tbody>
           </table>

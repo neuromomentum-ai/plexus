@@ -1,6 +1,6 @@
 import type { Change, Fences, FlowListener } from '../types'
 import { REASONS, type Reason } from './form'
-import { isObject, list, sentence, shown, uncapital, without } from '../plain'
+import { emptyQuoted, isObject, list, sentence, shown, uncapital, without } from '../plain'
 import { chainSum, plural } from '../format'
 import { lineJson } from '../json'
 
@@ -35,7 +35,7 @@ export function limitTag(limit: unknown): string | null {
 }
 
 /** A tag as the pages say it: an empty one as two quotation marks, so that it is never read as no tag. */
-export const tagShown = (tag: string): string => (tag === '' ? '""' : tag)
+export const tagShown: (tag: string) => string = emptyQuoted
 
 /** The currency a budget names, else the fallback. */
 export const currencyOf = (budget: { currency?: unknown } | null | undefined, fallback: string): string => (typeof budget?.currency === 'string' ? budget.currency : fallback)

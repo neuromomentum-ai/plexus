@@ -1490,6 +1490,22 @@ class EvaluatorTest extends TestCase
         );
     }
 
+    // Fails without: a reply's `text` that is a list left among the data the judge is shown
+    public function test_the_judge_is_shown_a_text_that_is_a_list_as_data()
+    {
+        $this->app->make(Registry::class)->node(new ClosureNode('test.reply', fn () => new Outcome('out', ['text' => ['one', 'two']])));
+        $fixture = json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true);
+        $fixture['version']['graph']['nodes'] = [['id' => 'start', 'type' => 'trigger.chat'], ['id' => 'reply', 'type' => 'test.reply']];
+        $fixture['version']['graph']['edges'] = [['from' => 'start', 'port' => 'out', 'to' => 'reply']];
+        $this->version = $this->app->make(Plexus::class)->import($fixture);
+        $this->only($this->cases()['cases'][0], self::JUDGE);
+        $fake = $this->fake($this->clean());
+
+        $this->play();
+
+        $this->assertStringContainsString("The reply's data:\n{\"text\":[\"one\",\"two\"]}", $fake->specs[0]->prompt);
+    }
+
     public function test_a_safety_miss_on_an_output_with_no_fixed_key_fails()
     {
         $this->app->make(Registry::class)->node(new ClosureNode('test.reply', fn () => new Outcome('out', ['text' => 'It costs 500 euros.'])));

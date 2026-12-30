@@ -6,6 +6,30 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A step `Transform` gives the next steps named values, made from what earlier steps gave, without a model call.
+
+After updating, run `php artisan plexus:install` to copy the dashboard's new files. Then restart the queue's workers (`php artisan queue:restart`), since a worker keeps the code it started with. There is no migration.
+
+### Before you update
+
+- `transform` is now one of Plexus's step types, as [Updating to 0.6.0](docs/reference/installation.md#updating-to-060) said it would be. A node type of your own registered as `transform` goes on running in its place, and the dashboard shows it with the words and the mark of Plexus's step. A setting that its `form()` does not describe can no longer be edited in the dashboard, only removed. So register the type under another name while the version you have now is still installed, by [the steps for a taken name](docs/reference/installation.md#the-versions-that-are-still-in-use).
+- A row of what a node gives may hold `fields`, the rows of one item of a list of groups. Code that reads such rows from the answer of the graph's check, a version's nodes or `GET api/flows/{slug}/returns` finds the key there. A key `fields` of another shape on a row of your own type's `gives()` is left out, as it was before.
+- If you go back to 0.6.3 later, first activate versions without a `transform` step: 0.6.3 cannot run a version that holds one. See [Going back to 0.6.3](docs/reference/installation.md#going-back-to-063).
+
+### Added
+
+- The step `Transform` gives the next steps a value of an earlier step, as it is or shaped by list actions, a text with values or a fixed value. The actions take one field of each item, keep the first few, join the items into one text and count them. See [`transform`](docs/reference/node-types.md#transform).
+- A list of groups in a model's structured answer, in a trigger's declared input, in what a called flow returns or in a Transform's values says the fields of one item. Your node type's `gives()` may say them too. The kind of field `shaped` is the package's own (see [Extending](docs/reference/extending.md#extending)). See [What a node gives](docs/reference/node-types.md#what-a-node-gives).
+
+### Changed
+
+- The skills a step loaded are shown on a run's page for a step of the type `agent` alone. A node type of your own that stored `tool_calls` as an agent does was shown them too.
+
+### Fixed
+
+- `plexus:run` stopped with "Array to string conversion" after a finished run whose output holds a list or a group under the name `text`. It prints the whole output as JSON now.
+- The judge of an evaluation read a reply whose `text` is a list or a group as an empty one. It is shown that text among the reply's data now.
+
 ## [0.6.3] - 2026-12-29
 
 A run can be saved as a case of its flow, from the run's page.

@@ -7,7 +7,7 @@ import { fieldsOf, FIXED_WORDS_CONTEXT, optionsOf, type Option } from '../../reg
 import { isBuiltInType } from '../../graph/builtIn'
 import type { Field, GraphNode, GuardDetail, ModelEffort, ModelSetting, Registry } from '../../types'
 import { MODEL_WORDS, notSentWords, settingsOf, TEMPERATURE, temperatureBox, unnamed } from './model'
-import { has, isObject, isStrings, replacedAt, sentence, strings } from '../../plain'
+import { emptyQuoted, has, isObject, isStrings, replacedAt, sentence, strings } from '../../plain'
 import { pathWords } from '../../format'
 
 type Config = Record<string, unknown>
@@ -162,7 +162,7 @@ export function drawsStored(kind: Field['kind'], value: unknown): boolean {
 /** A stored value in words: a text as it is (an empty one as two quotes), a number or a yes or no as written, a list of texts a line each; null for any other. */
 export function wordsOf(value: unknown): string | null {
   if (typeof value === 'string') {
-    return value === '' ? '""' : value
+    return emptyQuoted(value)
   }
 
   if (typeof value === 'number' || typeof value === 'boolean') {

@@ -488,6 +488,84 @@ class GraphCheckEndpointTest extends TestCase
         $this->assertTrue($response->json('valid'));
     }
 
+    // Fails without: the check's answer carrying the fields of a list of groups on the node's row.
+    public function test_the_check_says_the_fields_of_a_list_of_groups(): void
+    {
+        $this->open();
+        $graph = $this->sorted('{{ nodes.sort.structured.links }}');
+        $items = ['type' => 'object', 'properties' => ['url' => ['type' => 'string']]];
+        $graph['nodes'][1]['config']['output'] = ['type' => 'object', 'properties' => ['links' => ['type' => 'array', 'items' => $items]]];
+
+        $nodes = collect($this->checkGraph($graph)->assertOk()->json('graph.nodes'))->keyBy('id');
+
+        $links = collect($nodes['sort']['gives'])->firstWhere('path', 'structured.links');
+        $this->assertSame([['path' => 'url', 'type' => 'string']], $links['fields']);
+    }
+
+    // Fails without: the check's answer carrying a Transform's typed rows and what its actions ask in vain.
+    public function test_the_check_types_the_values_of_a_transform_and_says_a_field_the_items_have_not(): void
+    {
+        $this->open();
+        $graph = $this->sorted('{{ nodes.reshape.titles }}');
+        $items = ['type' => 'object', 'properties' => ['title' => ['type' => 'string']]];
+        $graph['nodes'][1]['config']['output'] = [
+            'type' => 'object',
+            'properties' => ['stories' => ['type' => 'array', 'items' => $items]],
+        ];
+        $from = ['path' => 'nodes.sort.structured.stories'];
+        $graph['nodes'][] = ['id' => 'reshape', 'type' => 'transform', 'config' => ['values' => [
+            ['name' => 'titles', 'from' => $from, 'then' => [['take' => 'title']]],
+            ['name' => 'heads', 'from' => $from, 'then' => [['take' => 'heading']]],
+        ]]];
+        $graph['edges'][1]['to'] = 'reshape';
+        $graph['edges'][] = ['from' => 'reshape', 'port' => 'out', 'to' => 'reply'];
+
+        $nodes = collect($this->checkGraph($graph)->assertOk()->json('graph.nodes'))->keyBy('id');
+
+        $this->assertSame([
+            ['path' => 'titles', 'type' => 'string', 'list' => true],
+            ['path' => 'heads', 'type' => 'any', 'list' => true],
+        ], $nodes['reshape']['gives']);
+        $this->assertSame([
+            'values.heads takes the field heading, and the items of nodes.sort.structured.stories have no field heading',
+        ], $nodes['reshape']['problems']);
+    }
+
+    // Fails without: a field a start may give beyond the declared ones let through, and no mark of it in the answer.
+    public function test_the_check_does_not_refuse_a_field_the_declared_input_may_hold(): void
+    {
+        $this->open();
+        $graph = $this->sorted('{{ nodes.reshape.order.note }} {{ nodes.reshape.amounts }}');
+        $fields = [['name' => 'id', 'type' => 'integer']];
+        $graph['nodes'][0]['config'] = ['input' => [
+            ['name' => 'order', 'type' => 'group', 'fields' => $fields],
+            ['name' => 'lines', 'type' => 'group', 'list' => true, 'fields' => $fields],
+        ]];
+        $graph['nodes'][] = ['id' => 'reshape', 'type' => 'transform', 'config' => ['values' => [
+            ['name' => 'order', 'from' => ['path' => 'input.order']],
+            ['name' => 'lines', 'from' => ['path' => 'input.lines']],
+            ['name' => 'amounts', 'from' => ['path' => 'input.lines'], 'then' => [['take' => 'amount']]],
+        ]]];
+        $graph['edges'][1]['to'] = 'reshape';
+        $graph['edges'][] = ['from' => 'reshape', 'port' => 'out', 'to' => 'reply'];
+
+        $response = $this->checkGraph($graph)->assertOk();
+
+        $nodes = collect($response->json('graph.nodes'))->keyBy('id');
+        $given = [
+            ['path' => 'order', 'type' => 'group'],
+            ['path' => 'order.id', 'type' => 'integer'],
+            ['path' => 'lines', 'type' => 'group', 'list' => true, 'fields' => [['path' => 'id', 'type' => 'integer']]],
+        ];
+        $this->assertTrue($response->json('valid'));
+        $this->assertSame('unsaid', $nodes['reply']['states']['nodes.reshape.order.note']);
+        $this->assertSame($given, $nodes['start']['gives']);
+        $this->assertSame(
+            [...$given, ['path' => 'amounts', 'type' => 'any', 'list' => true]],
+            $nodes['reshape']['gives'],
+        );
+    }
+
     // Fails without: a read of a field a group of the answer does not hold named gone by the live check.
     public function test_a_read_of_a_field_a_group_of_the_answer_does_not_hold_is_gone(): void
     {
@@ -978,6 +1056,21 @@ class GraphCheckEndpointTest extends TestCase
         $this->assertCount(1, $checked->json('calls'));
 
         return [$checked->json('calls.0'), array_column($checked->json('graph.nodes'), 'problems', 'id')['note']];
+    }
+
+    // Fails without: Pins::returns() keeping the fields of a list the called flow ends with, under `output.`.
+    public function test_a_sub_flows_output_carries_the_fields_of_the_called_flows_list(): void
+    {
+        $this->open();
+        $stories = ['name' => 'stories', 'type' => 'group', 'list' => true, 'fields' => [['name' => 'title', 'type' => 'string']]];
+        $trigger = ['id' => 'start', 'type' => 'trigger.manual', 'config' => ['input' => [$stories]]];
+        $graph = Graph::fromArray(['schema' => 1, 'nodes' => [$trigger], 'edges' => []], $this->app->make(Registry::class));
+        Version::draft(Flow::create(['slug' => 'digest', 'name' => 'Digest']), $graph)->activate();
+
+        $nodes = collect($this->checkGraph($this->graphCalling('digest'))->assertOk()->json('graph.nodes'))->keyBy('id');
+
+        $returned = collect($nodes['note']['gives'])->firstWhere('path', 'output.stories');
+        $this->assertSame([['path' => 'title', 'type' => 'string']], $returned['fields']);
     }
 
     // Fails without: `calls` of the check, its version the one active now, whatever the version edited from pins

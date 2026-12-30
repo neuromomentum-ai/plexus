@@ -28,9 +28,11 @@ import CalledVersion from './CalledVersion.vue'
 import CasesField from './fields/CasesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
 import DataField from './fields/DataField.vue'
+import ShapedRead from './fields/ShapedRead.vue'
 import LineParts from './LineParts.vue'
 import ReturnsField from './fields/ReturnsField.vue'
 import { EMPTY_LIST, namedTexts } from './fields/values'
+import { shapedRows, type ShapedRow } from '../values/shaped'
 import { casesFrom } from '../values/cases'
 import { conditionsFrom } from '../values/conditions'
 import JsonBlock from './JsonBlock.vue'
@@ -204,6 +206,14 @@ const namedField = (key: string): Field | null => {
   const rows = namedTexts(shown.value.config[key])
 
   return field !== undefined && rows !== null && rows.length > 0 ? field : null
+}
+
+/** A stored Transform's values with the label of their setting; null where rows cannot draw them, or there are none. */
+const shapedValues = (key: string): { label: string; rows: ShapedRow[] } | null => {
+  const field = (props.form ?? []).find((one) => one.key === key && one.kind === 'shaped')
+  const rows = shapedRows(shown.value.config[key]) ?? []
+
+  return field !== undefined && rows.length > 0 ? { label: field.label, rows } : null
 }
 
 /** Of the skills the node's stored `skills` names, those the version holds, with what is said of each. */
@@ -440,6 +450,9 @@ defineExpose({ focus: () => heading.value?.focus(), focusId: () => identity.valu
                   :problems="[]"
                   read-only
                 />
+              </dd>
+              <dd v-else-if="shapedValues(setting.key) !== null" class="m-0 min-w-0">
+                <ShapedRead v-bind="shapedValues(setting.key)!" :node="shown" />
               </dd>
               <dd v-else-if="setting.as === 'answer'" class="m-0 min-w-0">
                 <AnswerLines :key="`${shown.id}\u0000${setting.key}`" :value="setting.value" role="group" :aria-labelledby="`${ids}-key-${i}`" />

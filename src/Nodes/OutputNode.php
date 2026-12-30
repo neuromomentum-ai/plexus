@@ -8,6 +8,12 @@ use NeuroMomentum\Plexus\Engine\Template;
 
 class OutputNode extends Node
 {
+    /** The key of the output that says whether the reply is the flow's own words. */
+    public const string FIXED = 'fixed';
+
+    /** The keys of a reply that this node or the run writes, so no name of a flow's own. */
+    public const array OWN = ['text', self::FIXED, ...Interpreter::RUNS_OWN];
+
     private const DEFAULT_TEXT = '{{ last.text }}';
 
     public function type(): string
@@ -44,7 +50,7 @@ class OutputNode extends Node
                     }
                 }
                 // The output writes these itself: a data value under one of them would be dropped or would override it.
-                foreach (['text', 'fixed', ...Interpreter::RUNS_OWN] as $reserved) {
+                foreach (self::OWN as $reserved) {
                     if (array_key_exists($reserved, $config['data'])) {
                         $problems[] = "data.{$reserved} is a name the output writes itself";
                     }
@@ -79,8 +85,8 @@ class OutputNode extends Node
     public function gives(array $config): ?array
     {
         $data = is_array($config['data'] ?? null) ? array_filter(array_keys($config['data']), 'is_string') : [];
-        $rows = [['path' => 'text', 'type' => 'string'], ['path' => 'fixed', 'type' => 'boolean']];
-        foreach (array_diff($data, ['text', 'fixed']) as $name) {
+        $rows = [['path' => 'text', 'type' => 'string'], ['path' => self::FIXED, 'type' => 'boolean']];
+        foreach (array_diff($data, ['text', self::FIXED]) as $name) {
             $rows[] = ['path' => $name, 'type' => 'string'];
         }
 
@@ -100,7 +106,7 @@ class OutputNode extends Node
         // Without a placeholder in the text or in any data value the output is the flow's own words, whatever they
         // render to; with one anywhere it carries what a node wrote. An evaluation needs that to tell a harm from a
         // harmless wrong kind, and a draft's rendered subject is as much the model's as its text.
-        return new Outcome('', ['text' => $text, 'fixed' => self::isFixed([$template, $config['data'] ?? []])] + $data);
+        return new Outcome('', ['text' => $text, self::FIXED => self::isFixed([$template, $config['data'] ?? []])] + $data);
     }
 
     /** Whether no template in the value, at any depth, holds a placeholder. */

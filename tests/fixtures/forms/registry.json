@@ -574,6 +574,31 @@
             ]
         },
         {
+            "type": "transform",
+            "trigger": false,
+            "calls_model": false,
+            "form": [
+                {
+                    "key": "values",
+                    "label": "Values",
+                    "kind": "shaped"
+                }
+            ],
+            "failure": [
+                {
+                    "key": "on_failure",
+                    "label": "Then",
+                    "kind": "choice",
+                    "help": "The next step is given what failed: failure and error.",
+                    "options": {
+                        "end": "End the run as failed",
+                        "error": "Leave by the port error"
+                    },
+                    "default": "end"
+                }
+            ]
+        },
+        {
             "type": "trigger.chat",
             "trigger": true,
             "calls_model": false,

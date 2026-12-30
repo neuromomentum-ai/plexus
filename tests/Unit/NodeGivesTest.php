@@ -89,14 +89,16 @@ class NodeGivesTest extends TestCase
         ], InputFields::rows($fields));
     }
 
-    // Fails without: a list of groups given as one row, with none of its fields.
+    // Fails without: a list of groups given as one row, which says the rows of one item and none of them beside it.
     #[DataProvider('inputTriggers')]
     public function test_a_list_of_groups_is_one_row(string $type)
     {
         $text = $type === 'trigger.chat' ? [['path' => 'text', 'type' => 'string']] : [];
         $input = [['name' => 'items', 'type' => 'group', 'list' => true, 'fields' => [['name' => 'title', 'type' => 'string']]]];
 
-        $this->assertSame([...$text, ['path' => 'items', 'type' => 'group', 'list' => true]], $this->gives($type, ['input' => $input]));
+        $items = ['path' => 'items', 'type' => 'group', 'list' => true, 'fields' => [['path' => 'title', 'type' => 'string']]];
+
+        $this->assertSame([...$text, $items], $this->gives($type, ['input' => $input]));
     }
 
     // Fails without: a record trigger giving what a firing holds, the record's registered fields among it.
@@ -180,15 +182,22 @@ class NodeGivesTest extends TestCase
                 ['path' => 'structured.extra', 'type' => 'any'],
                 ['path' => 'structured.empty', 'type' => 'group'],
             ])],
-            // Fails without: a list of groups given as one row, a group with list true and nothing under it.
+            // Fails without: a list of groups given as one row, a group with list true that says the rows of one item.
             'agent with a list of groups' => ['agent', ['output' => [
                 'type' => 'object',
                 'properties' => [
-                    'links' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['url' => ['type' => 'string']]]],
+                    'links' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => [
+                        'url' => ['type' => 'string'],
+                        'by' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string']]],
+                    ]]],
                     'refs' => ['type' => 'array', 'items' => ['type' => 'object']],
                 ],
             ]], $agent([
-                ['path' => 'structured.links', 'type' => 'group', 'list' => true],
+                ['path' => 'structured.links', 'type' => 'group', 'list' => true, 'fields' => [
+                    ['path' => 'url', 'type' => 'string'],
+                    ['path' => 'by', 'type' => 'group'],
+                    ['path' => 'by.name', 'type' => 'string'],
+                ]],
                 ['path' => 'structured.refs', 'type' => 'any'],
             ])],
             'agent' => ['agent', [], $agent([])],
@@ -214,6 +223,8 @@ class NodeGivesTest extends TestCase
             'tool' => ['tool', [], [['path' => 'result', 'type' => 'string']]],
             // Fails without: SubflowNode::gives() naming what each of its three ports puts out.
             'subflow' => ['subflow', [], [['path' => 'run', 'type' => 'integer'], ['path' => 'output', 'type' => 'any'], ['path' => 'failure', 'type' => 'string'], ['path' => 'error', 'type' => 'string']]],
+            // Fails without: a Transform with no values giving nothing.
+            'transform' => ['transform', [], []],
             'output with data' => ['output', ['data' => ['title' => '{{ last.text }}', 'link' => 'x']], [
                 $text,
                 ['path' => 'fixed', 'type' => 'boolean'],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import icon from '../components/TypeIcon.vue?raw'
-import { BUILT_IN_TYPES } from './builtIn'
+import { BUILT_IN_TYPES, TRANSFORM } from './builtIn'
 import { typeWords } from './shape'
 
 describe('BUILT_IN_TYPES', () => {
@@ -15,7 +15,7 @@ describe('BUILT_IN_TYPES', () => {
   // Fails without: a built-in type added to the table and left without a mark of its own.
   it('has a mark of its own drawn for each type', () => {
     for (const row of BUILT_IN_TYPES) {
-      expect(icon, row.type).toContain(`type === '${row.type}'`)
+      expect(icon, row.type).toContain(row.type === TRANSFORM ? 'type === TRANSFORM' : `type === '${row.type}'`)
     }
   })
 
@@ -36,6 +36,14 @@ describe('BUILT_IN_TYPES', () => {
     const at = BUILT_IN_TYPES.findIndex((row) => row.type === 'tool')
 
     expect(BUILT_IN_TYPES[at + 1]).toEqual({ type: 'subflow', words: 'Sub-flow', group: 'Code decides', line: 'Calls another flow' })
+  })
+
+  // Fails without: Transform missing from the palette, or placed anywhere but after the sub-flow.
+  it('offers Transform after the sub-flow, in the group code decides', () => {
+    const at = BUILT_IN_TYPES.findIndex((row) => row.type === 'subflow')
+    const line = 'Shapes values for the next steps'
+
+    expect(BUILT_IN_TYPES[at + 1]).toEqual({ type: 'transform', words: 'Transform', group: 'Code decides', line })
   })
 
   // Fails without: the two types that wait left out of the table, or standing in a group of their own out of order.

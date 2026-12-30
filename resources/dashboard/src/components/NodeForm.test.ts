@@ -772,6 +772,32 @@ describe("a tool's arguments and an output's data", () => {
   })
 })
 
+describe("a Transform's values", () => {
+  const VALUES_FORM: Field[] = [{ key: 'values', label: 'Values', kind: 'shaped' }]
+  const row = { name: 'language', from: { value: 'lt' } }
+
+  // Fails without: the kind drawn by its own rows with no line of help, and sent as a list.
+  it('draws the values as rows with no line of help, and sends them', async () => {
+    const { root, changes } = await shown(stepNode('transform', { values: [row] }), VALUES_FORM)
+    const group = root.querySelector('[role=group]')!
+
+    expect(group.querySelector('legend')!.textContent!.trim()).toBe('language')
+    expect([...group.querySelectorAll('p')].map((line) => line.textContent)).toEqual([])
+    await type(group.querySelector<HTMLInputElement>('input[aria-label="Value"]')!, 'en')
+
+    expect(changes).toEqual([{ values: [{ name: 'language', from: { value: 'en' } }] }])
+  })
+
+  // Fails without: an emptied field given back the stored value the rows cannot draw, so "Start with rows" leaves it.
+  it('takes out a stored value the rows cannot draw when started with rows', async () => {
+    const wrong = await shown(stepNode('transform', { values: 'x' }), VALUES_FORM)
+
+    await press(wrong.root, 'Start with rows')
+
+    expect(wrong.changes).toEqual([{}])
+  })
+})
+
 describe('the seven kinds a field of a node may be', () => {
   const step = (config: Record<string, unknown>): GraphNode => ({ id: 'step', type: 'host.step', known: true, trigger: false, calls_model: false, ports: ['out'], config })
   const route: GraphNode = { id: 'route', type: 'agent', known: true, trigger: false, calls_model: false, ports: ['billing', 'support'], config: {} }

@@ -294,13 +294,17 @@ class AgentNode extends Node
     /**
      * The rows of a group's properties, each path under $at, a group's own after it.
      *
-     * @return list<array{path: string, type: string, list?: true}>
+     * @return list<array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>}>
      */
     private static function rowsOf(array $group, string $at): array
     {
         $rows = [];
         foreach (FlowAgent::properties($group) as $name => [$definition]) {
-            $rows[] = ['path' => "{$at}{$name}", ...self::typeOf($definition)];
+            $row = ['path' => "{$at}{$name}", ...self::typeOf($definition)];
+            if ($row['type'] === 'group' && isset($row['list'])) {
+                $row['fields'] = self::rowsOf($definition['items'], '');
+            }
+            $rows[] = $row;
             if (self::isGroup($definition)) {
                 array_push($rows, ...self::rowsOf($definition, "{$at}{$name}."));
             }

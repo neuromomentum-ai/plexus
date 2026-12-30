@@ -30,6 +30,7 @@ use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Outcome;
+use NeuroMomentum\Plexus\Nodes\TransformNode;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\HaltedRuns;
 use NeuroMomentum\Plexus\Registry;
@@ -1159,11 +1160,11 @@ class RunsEndpointTest extends TestCase
         $this->getJson('/plexus/api/runs/'.$run->getKey())->assertForbidden();
     }
 
-    /** A step of a run whose stored output is this, as an agent's step stores it. */
-    private function stepWith(mixed $output): array
+    /** A step of a run, of this type, whose stored output is this. */
+    private function stepWith(mixed $output, string $type = 'agent'): array
     {
         $run = $this->addRun($this->decide());
-        Step::create(['run_id' => $run->getKey(), 'sequence' => 1, 'node_id' => 'decide', 'type' => 'agent', 'started_at' => '2026-11-28 08:00:00', 'output' => $output]);
+        Step::create(['run_id' => $run->getKey(), 'sequence' => 1, 'node_id' => 'decide', 'type' => $type, 'started_at' => '2026-11-28 08:00:00', 'output' => $output]);
 
         return $this->getJson('/plexus/api/runs/'.$run->getKey())->assertOk()->json('run.steps.0');
     }
@@ -1188,6 +1189,14 @@ class RunsEndpointTest extends TestCase
         ]]);
 
         $this->assertSame(['draft-message', 'old-pricing'], $step['loaded_skills']);
+    }
+
+    // Fails without: the loads read of an agent's step alone, where another step gives on the calls an agent made
+    public function test_a_step_that_gives_the_calls_of_an_agent_on_loaded_nothing(): void
+    {
+        $loaded = ['name' => FlowAgent::loader(), 'arguments' => ['name' => 'refunds'], 'result' => 'Loaded the skill "refunds".'];
+
+        $this->assertSame([], $this->stepWith(['tool_calls' => [$loaded]], TransformNode::TYPE)['loaded_skills']);
     }
 
     public function test_a_step_whose_stored_output_is_odd_loaded_nothing_and_is_still_read(): void

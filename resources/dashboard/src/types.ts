@@ -2,6 +2,7 @@
 
 import type { SourceKind } from './graph/shape'
 import type { Is } from './values/conditions'
+import type { PieceState } from './values/offered'
 
 export interface GateGroup {
   name: string
@@ -706,12 +707,11 @@ export interface Given {
   path: string
   type: 'string' | 'number' | 'integer' | 'boolean' | 'group' | 'any'
   list?: true
+  /** The rows of one item of a list of groups, their paths from the item down. */
+  fields?: Given[]
   /** A row of the step's failure, which the type does not give itself. */
   added?: true
 }
-
-/** Whether a path a node reads is known, not said or gone. */
-export type PieceState = 'known' | 'unsaid' | 'gone'
 
 /** A node of a stored graph, read from the JSON itself, so a node of a type this application does not register is shown too. */
 export interface GraphNode {
@@ -822,7 +822,7 @@ export type OptionSource = 'models' | 'tools' | 'guards' | 'histories' | 'knowle
 export interface Field {
   key: string
   label: string
-  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions' | 'list' | 'duration' | 'pattern' | 'node' | 'port' | 'group' | 'rows' | 'classes' | 'returns' | 'given'
+  kind: 'text' | 'long_text' | 'number' | 'choice' | 'names' | 'toggle' | 'json' | 'schema' | 'fields' | 'arguments' | 'values' | 'cases' | 'conditions' | 'list' | 'duration' | 'pattern' | 'node' | 'port' | 'group' | 'rows' | 'classes' | 'returns' | 'given' | 'shaped'
   help?: string
   /** Only on a `choice` and on `names`: a source's name, a fixed list of values, or values with their labels. */
   options?: OptionSource | string[] | Record<string, string>
@@ -961,21 +961,11 @@ export interface TypedName {
 export type ReturnedType = TypedName['type'] | 'group'
 
 /** A field a flow returns, by its path: the endings that give it, null where every one does, and why it cannot go into a run, null where it can. */
-export interface ReturnedField {
-  path: string
+export interface ReturnedField extends Pick<Given, 'path' | 'fields'> {
   type: ReturnedType
   list: boolean
   ends: string[] | null
   refused: 'name' | 'length' | null
-}
-
-/** What `GET flows/{slug}/returns` answers of the flow's newest version; with no version, `version` null and both lists empty. */
-export interface FlowReturns {
-  version: number | null
-  active: number | null
-  /** The nodes a run may end at, and whether each says what it gives. */
-  endings: { node: string; type: string; says: boolean }[]
-  rows: ReturnedField[]
 }
 
 export interface EventDetail {

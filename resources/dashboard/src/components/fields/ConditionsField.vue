@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { PanelSource } from '../../startFields'
 import type { Field, TypedName } from '../../types'
-import { kindFor, kindOf, type Compared, type Kind } from '../../values/cases'
+import { kindFor, kindOf, plainWords, VALUE_KINDS, type Compared, type Kind } from '../../values/cases'
 import { compares, conditionsFrom, conditionsToStore, IS, IS_WORDS, isText, type ConditionRow, type FieldKind, type Is } from '../../values/conditions'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
@@ -43,12 +43,7 @@ const MOST_IN = 50
 /** The longest name of a field the server compares. */
 const LONGEST = 64
 
-const KINDS: { value: FieldKind; label: string }[] = [
-  { value: 'string', label: 'Text' },
-  { value: 'number', label: 'Number' },
-  { value: 'boolean', label: 'Yes or no' },
-  { value: 'null', label: 'Nothing' },
-]
+const KINDS: { value: FieldKind; label: string }[] = [...VALUE_KINDS, { value: 'null', label: 'Nothing' }]
 type Row = KeyedRow<ConditionRow>
 
 const first = props.value === undefined ? [] : conditionsFrom(props.value)
@@ -182,7 +177,7 @@ function neverLines(one: Row): string[] {
 /** What a stored condition is compared with, in words: each value with its kind, null as "Nothing". */
 function comparedWords(row: ConditionRow): { value: string | null; kind: string }[] {
   const words = (value: Compared | null): { value: string | null; kind: string } =>
-    value === null ? { value: null, kind: 'Nothing' } : { value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value), kind: typeName(kindOf(value)!) }
+    value === null ? { value: null, kind: 'Nothing' } : { value: plainWords(value), kind: typeName(kindOf(value)!) }
 
   return row.is === 'in' ? row.values.map(words) : row.is === 'changed' || row.none === true ? [] : [words(row.value)]
 }

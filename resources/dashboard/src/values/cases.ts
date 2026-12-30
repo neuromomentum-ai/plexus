@@ -6,6 +6,13 @@ export type Compare = 'equals' | 'in' | 'matches' | 'exists' | 'missing'
 export type Kind = 'string' | 'number' | 'boolean'
 export type Compared = string | number | boolean
 
+/** The kinds of a compared or fixed value as a choice offers them. */
+export const VALUE_KINDS: { value: Kind; label: string }[] = [
+  { value: 'string', label: 'Text' },
+  { value: 'number', label: 'Number' },
+  { value: 'boolean', label: 'Yes or no' },
+]
+
 /**
  * A case as a row: the value of each way of comparing, and `more`, the stored keys the row does not show. `none`, read
  * for "is" alone, holds that "is" holds no value: such a row, and one that is one of no value, is stored with no way
@@ -27,7 +34,8 @@ export const COMPARES: readonly Compare[] = ['equals', 'in', 'matches', 'exists'
 
 const OPERATORS = ['equals', 'in', 'matches', 'exists']
 
-const isCompared = (value: unknown): value is Compared => typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+/** Whether a value is a text, a yes or no or a finite number: one that a case or a fixed value may hold. */
+export const isCompared = (value: unknown): value is Compared => typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
 
 function caseFrom(stored: unknown): CaseRow | null {
   if (!isObject(stored) || typeof stored.port !== 'string' || typeof stored.path !== 'string') {
@@ -135,6 +143,10 @@ export function neverEqual(given: Typed, value: Compared): boolean {
 
 /** A number as JSON writes one, so a text such as `0x10`, ` 5` or `Infinity` is none. */
 const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/
+
+/** A value in words: a yes or no as "Yes" and "No", another as it is. */
+export const plainWords = (value: Compared): string =>
+  typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
 
 /** A typed text in a kind: a number's text as the number, "Yes" and "No" as a yes or no; null for what is none. */
 export function read(text: string, kind: Kind): Compared | null {

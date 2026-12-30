@@ -39,7 +39,7 @@
     },
     "resources/dashboard/src/components/NodeForm.vue": {
         "file": [
-            727
+            712
         ]
     },
     "resources/dashboard/src/components/OverrulePlay.vue": {
@@ -322,7 +322,7 @@
     },
     "resources/dashboard/src/types.ts": {
         "file": [
-            1195
+            1189
         ]
     },
     "resources/dashboard/src/values/editor.ts": {
@@ -498,7 +498,7 @@
     },
     "src/Evaluation/EvaluationJudge.php": {
         "complexity": [
-            17
+            16
         ]
     },
     "src/Evaluation/Evaluator.php": {
@@ -544,9 +544,7 @@
     },
     "src/Graph/Pieces.php": {
         "complexity": [
-            25,
-            17,
-            16
+            23
         ]
     },
     "src/Http/Controllers/FlowsController.php": {
@@ -654,11 +652,6 @@
     "src/Plexus.php": {
         "complexity": [
             21
-        ]
-    },
-    "src/PlexusServiceProvider.php": {
-        "lines": [
-            56
         ]
     },
     "src/Portable.php": {

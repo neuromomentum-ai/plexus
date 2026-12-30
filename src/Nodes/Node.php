@@ -30,9 +30,10 @@ abstract class Node implements NodeType
 
     /**
      * What this node puts out, by its settings: each a dot path under nodes.<id>, with its type. Null when the type
-     * does not say, [] when it puts out nothing.
+     * does not say, [] when it puts out nothing. A list of groups may say the rows of one item in `fields`, their paths
+     * from the item down.
      *
-     * @return ?list<array{path: string, type: string, list?: true}>
+     * @return ?list<array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>}>
      */
     public function gives(array $config): ?array
     {

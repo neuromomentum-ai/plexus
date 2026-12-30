@@ -78,6 +78,51 @@ class InterpreterTest extends TestCase
         return $this->app->make(Interpreter::class);
     }
 
+    // Fails without: TransformNode::run() putting out the shaped values and keeping what it read
+    public function test_a_transform_step_gives_the_next_steps_its_values(): void
+    {
+        $fields = [
+            ['name' => 'stories', 'type' => 'group', 'list' => true, 'fields' => [['name' => 'title', 'type' => 'string']]],
+            ['name' => 'headline', 'type' => 'string'],
+        ];
+        $values = [
+            ['name' => 'titles', 'from' => ['path' => 'input.stories'], 'then' => [['take' => 'title']]],
+            ['name' => 'headline', 'from' => 'Today: {{ input.headline }}'],
+        ];
+        $version = $this->version(
+            [
+                ['id' => 'start', 'type' => 'trigger.manual', 'config' => ['input' => $fields]],
+                ['id' => 'reshape', 'type' => 'transform', 'config' => ['values' => $values]],
+                ['id' => 'end', 'type' => 'output', 'config' => ['text' => '{{ nodes.reshape.headline }}']],
+            ],
+            [['from' => 'start', 'port' => 'out', 'to' => 'reshape'], ['from' => 'reshape', 'port' => 'out', 'to' => 'end']],
+        );
+        $stories = [['title' => 'A'], ['title' => 'B']];
+
+        $run = $this->interpreter()->run($version, ['stories' => $stories, 'headline' => 'news']);
+
+        $this->assertSame(['done', 'Today: news'], [$run->status, $run->output['text']]);
+        $step = $run->steps()->where('node_id', 'reshape')->sole();
+        $this->assertEquals(['titles' => $stories, 'headline' => 'Today: news'], $step->input);
+        $this->assertEquals(['titles' => ['A', 'B'], 'headline' => 'Today: news'], $step->output);
+    }
+
+    // Fails without: the throw of a Transform whose value is no list, a failure of the step like any other
+    public function test_a_transform_step_whose_value_is_no_list_fails(): void
+    {
+        $config = ['values' => [['name' => 'count', 'from' => ['path' => 'input.text'], 'then' => [['count' => true]]]]];
+        $said = 'the value count is no list, so its actions cannot be done';
+
+        $run = $this->interpreter()->run($this->simple('transform', $config), ['text' => 'hi']);
+
+        $this->assertSame(['failed', 'node', "RuntimeException: {$said}"], [$run->status, $run->failure, $run->error]);
+
+        $branched = $this->branching('transform', $config, '{{ nodes.mid.failure }} {{ nodes.mid.error }}');
+        $run = $this->interpreter()->run($branched, ['text' => 'hi']);
+
+        $this->assertSame(['done', "node {$said}"], [$run->status, $run->output['text']]);
+    }
+
     // Fails without: FailureSettings::without() at each call that hands a node's config to its type
     public function test_a_type_is_given_its_config_without_the_two_keys(): void
     {

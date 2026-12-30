@@ -8,7 +8,7 @@
 # background beside the server, which stays the foreground process, and writes to the container's output. The worker
 # looks for a job ten times a second, so that a play starts at once to the eye (one that looks at every moment takes
 # most of a processor while it waits), or once every PLEXUS_DEMO_QUEUE_SLEEP seconds when that is set (docker-compose.yml
-# sets it for the demos whose tests start no play). Should the worker stop, it says so there, and the container's
+# sets it for the demos whose tests start no play, or one alone). Should the worker stop, it says so there, and the container's
 # health check (docker-compose.yml), which looks for it by the process id written to /tmp/demo/worker.pid, fails from
 # then on: the container is marked unhealthy, not stopped. A database handed over has no `jobs` table and is never
 # migrated, so it stays on the `sync` driver: there the dialog of an evaluation shows the console's command and no

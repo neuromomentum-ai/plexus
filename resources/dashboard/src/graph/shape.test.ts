@@ -62,6 +62,17 @@ describe('cardLine', () => {
     expect(cardLine(trigger('trigger.event', { event: 4 }))).toBe('Not set')
   })
 
+  // Fails without: a Transform's card naming its values in order, and no line where none has a name or can be read.
+  it("names a Transform's values on its card", () => {
+    const transform = (values: unknown) => node('t', ['out'], { type: 'transform', config: { values } })
+    const named = ['titles', 'count', '', 'headline', 'language'].map((name) => ({ name, from: '' }))
+
+    expect(cardLine(transform(named))).toBe('titles, count, headline, language')
+    const silent = [[], undefined, { titles: 'x' }].map((values) => cardLine(transform(values)))
+
+    expect(silent).toEqual([null, null, null])
+  })
+
   // Fails without: an event trigger's card does not name its event.
   it("says an event trigger's event", () => {
     expect(cardLine(trigger('trigger.event', { event: 'order-paid' }))).toBe('order-paid')

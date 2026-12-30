@@ -2,6 +2,7 @@
 import type { Field, GraphNode } from '../types'
 import { entryForm } from '../values/entry'
 import { piecesOf, STATES } from '../values/path'
+import { shapedMoved } from '../values/shaped'
 import { holds } from './reads'
 import { isObject } from '../plain'
 
@@ -84,23 +85,24 @@ function casesMoved(cases: unknown, ids: ReadonlyMap<string, string>): unknown {
   return isObject(cases) ? mapped(cases, one) : cases
 }
 
-/** A sub-flow's `input`, or a group's own entries, with each text and chosen path moved; a fixed value and what is no map as they are. */
-function givenMoved(entries: unknown, ids: ReadonlyMap<string, string>): unknown {
-  const one = (entry: unknown): unknown => {
-    if (typeof entry === 'string') {
-      return inText(entry, ids)
-    }
-
-    const given = entryForm(entry)
-
-    if (given?.form === 'path' && typeof given.held === 'string') {
-      return mapped(entry as Config, (path) => moved(path as string, ids))
-    }
-
-    return given?.form === 'fields' ? mapped(entry as Config, (fields) => givenMoved(fields, ids)) : entry
+/** One stored entry with its text or chosen path moved, a group's own entries too; a fixed value as it is. */
+function entryMoved(entry: unknown, ids: ReadonlyMap<string, string>): unknown {
+  if (typeof entry === 'string') {
+    return inText(entry, ids)
   }
 
-  return isObject(entries) ? mapped(entries, one) : entries
+  const given = entryForm(entry)
+
+  if (given?.form === 'path' && typeof given.held === 'string') {
+    return mapped(entry as Config, (path) => moved(path as string, ids))
+  }
+
+  return given?.form === 'fields' ? mapped(entry as Config, (fields) => givenMoved(fields, ids)) : entry
+}
+
+/** A sub-flow's `input`, or a group's own entries, each moved; what is no map as it is. */
+function givenMoved(entries: unknown, ids: ReadonlyMap<string, string>): unknown {
+  return isObject(entries) ? mapped(entries, (entry) => entryMoved(entry, ids)) : entries
 }
 
 /** The value of a field of the form with each node it names moved: its own id, or the fields of a group or of each row. */
@@ -151,6 +153,10 @@ export function reread(config: Record<string, unknown>, ids: ReadonlyMap<string,
     // A fixed value is given to the called run as it is, and never read for placeholders.
     if (field?.kind === 'given') {
       return [key, givenMoved(value, ids)]
+    }
+
+    if (field?.kind === 'shaped') {
+      return [key, shapedMoved(value, (entry) => entryMoved(entry, ids))]
     }
 
     const read = walked(value, ids)

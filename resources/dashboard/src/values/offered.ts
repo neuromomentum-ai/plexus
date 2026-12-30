@@ -4,17 +4,25 @@ import { ON_FAILURE } from '../components/fields/values'
 import { FAILURE_PORT } from '../graph/shape'
 import type { Graph } from '../graph/edit'
 import { nodeIds, typeWords } from '../graph/shape'
-import type { Given, GraphNode, PieceState, TypedName } from '../types'
+import type { Given, GraphNode, TypedName } from '../types'
+import { unlisted } from './path'
+
+/** Whether a path a node reads is known, not said or gone. */
+export type PieceState = 'known' | 'unsaid' | 'gone'
 
 /** What the server says of a path a node reads, else that it is known when the choices offer it, else nothing. */
 export const pieceState = (node: Pick<GraphNode, 'states'> | null | undefined, path: string, offered: boolean): PieceState | null => node?.states?.[path] ?? (offered ? 'known' : null)
 
-/** One value that can be chosen: its whole path, its key in words, its type as the node gives it, and whether it is a list. */
+/**
+ * One value that can be chosen: its whole path, its key in words, its type as the node gives it, whether it is a list,
+ * and `fields`, those of one item of a list of groups.
+ */
 export interface Offered {
   path: string
   words: string
   type: string
   list: boolean
+  fields?: Given[]
 }
 
 /** What one source offers, under its heading; `byHand` asks for a key the source cannot name, and what the key follows. */
@@ -150,17 +158,16 @@ export function stepBefore(graph: Graph, id: string): Stop[] {
   return stops
 }
 
-/** What a source gives with every row past a list left out, as a list's items are not offered. */
-function unlisted(given: readonly Given[]): Given[] {
-  const lists = given.filter((row) => row.list === true).map((row) => `${row.path}.`)
-
-  return given.filter((row) => !lists.some((list) => row.path.startsWith(list)))
-}
-
 /** The rows of what a source gives under `at`, none past a list. */
 export function rowsOf(given: readonly Given[], at: string): Offered[] {
   return unlisted(given)
-    .map((row) => ({ path: `${at}${row.path}`, words: row.path.split('.').join(' › '), type: row.type, list: row.list === true }))
+    .map((row) => ({
+      path: `${at}${row.path}`,
+      words: row.path.split('.').join(' › '),
+      type: row.type,
+      list: row.list === true,
+      ...(row.fields === undefined ? {} : { fields: row.fields }),
+    }))
 }
 
 /** What the run is given: the trigger's rows, a chat's text and the event's kept fields where nothing names them. */
@@ -214,7 +221,10 @@ function lastOf(graph: Graph, id: string, trigger: GraphNode | null): Source | n
 
     const agree = same.every((other) => other!.type === row.type && (other!.list === true) === (row.list === true))
 
-    return [agree ? row : { path: row.path, type: 'any' }]
+    // Two steps may name different fields for one list.
+    const { fields, ...bare } = row
+
+    return [agree ? (others.length > 0 ? bare : row) : { path: row.path, type: 'any' }]
   })
 
   return { ...source, rows: rowsOf(rows, 'last.'), byHand: null }
@@ -256,4 +266,17 @@ export function sourcesFor(graph: Graph, id: string, kept: readonly TypedName[] 
   const last = lastOf(graph, id, trigger)
 
   return [...(trigger === null ? [] : [inputOf(trigger, kept)]), ...before, ...(last === null ? [] : [last])]
+}
+
+/** Every row the sources offer, by its path; the first of two rows of one path. */
+export function offeredByPath(sources: readonly Source[]): Map<string, Offered> {
+  const offered = new Map<string, Offered>()
+
+  for (const row of sources.flatMap((source) => source.rows)) {
+    if (!offered.has(row.path)) {
+      offered.set(row.path, row)
+    }
+  }
+
+  return offered
 }

@@ -4,10 +4,12 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\Pieces;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Nodes\Outcome;
+use NeuroMomentum\Plexus\Nodes\TransformNode;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\LookupTool;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -412,6 +414,72 @@ class PiecesTest extends TestCase
         $this->assertArrayNotHasKey('end', $pieces['gone']);
     }
 
+    /** What the check says a host's type gives, where its gives() answers these rows. */
+    private function hosted(array $rows): ?array
+    {
+        $this->registry()->node(new class($rows) extends Node
+        {
+            public function __construct(private readonly array $rows) {}
+
+            public function type(): string
+            {
+                return 'listing';
+            }
+
+            public function ports(array $config): array
+            {
+                return ['out'];
+            }
+
+            public function gives(array $config): ?array
+            {
+                return $this->rows;
+            }
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                return new Outcome('out');
+            }
+        });
+
+        return $this->pieces([$this->manual(), GraphTest::node('listing', 'listing')])['gives']['listing'];
+    }
+
+    // Fails without: Pieces::given() keeping the fields of a list of groups, and those of a list inside an item.
+    public function test_a_list_of_groups_keeps_the_fields_of_one_item(): void
+    {
+        $inner = [['path' => 'sum', 'type' => 'number']];
+        $rows = [['path' => 'orders', 'type' => 'group', 'list' => true, 'fields' => [
+            ['path' => 'lines', 'type' => 'group', 'list' => true, 'fields' => $inner],
+        ]], ['path' => 'bare', 'type' => 'group', 'list' => true, 'fields' => []]];
+
+        $this->assertSame($rows, $this->hosted($rows));
+    }
+
+    /** @return array<string, array{0: array<string, mixed>}> */
+    public static function rowsWithFieldsOfNoUse(): array
+    {
+        $list = ['path' => 'items', 'type' => 'group', 'list' => true];
+
+        return [
+            'fields that are a text' => [$list + ['fields' => 'title']],
+            'fields that are a map' => [$list + ['fields' => ['title' => 'string']]],
+            'fields with a row that is no row' => [$list + ['fields' => [['path' => 'title']]]],
+            'fields of a text' => [['path' => 'items', 'type' => 'string', 'fields' => [['path' => 'title', 'type' => 'string']]]],
+            'fields of a group that is no list' => [['path' => 'items', 'type' => 'group', 'fields' => [['path' => 'title', 'type' => 'string']]]],
+        ];
+    }
+
+    // Fails without: fields that are no list of rows, or on a row that is no list of groups, dropped and the row kept.
+    #[DataProvider('rowsWithFieldsOfNoUse')]
+    public function test_fields_of_no_use_are_dropped_and_the_row_stays(array $row): void
+    {
+        $expected = $row;
+        unset($expected['fields']);
+
+        $this->assertSame([$expected], $this->hosted([$row]));
+    }
+
     // Fails without: a row whose list is false read as a row without list, its type's rows kept.
     public function test_a_row_whose_list_is_false_is_kept_as_a_row_that_is_no_list()
     {
@@ -708,6 +776,304 @@ class PiecesTest extends TestCase
 
         $this->assertSame(['nodes.sort.text' => Pieces::KNOWN], $pieces['states']['odd']);
         $this->assertIsString(json_encode($pieces, JSON_THROW_ON_ERROR));
+    }
+
+    /** @param  array<string, array{0: string, 1?: list<array<string, mixed>>}>  $values  by name, a path and its actions */
+    private function transform(string $id, array $values, array $config = []): array
+    {
+        $rows = [];
+        foreach ($values as $name => $value) {
+            $rows[] = ['name' => $name, 'from' => ['path' => $value[0]], 'then' => $value[1] ?? []];
+        }
+
+        return GraphTest::node($id, 'transform', ['values' => $rows] + $config);
+    }
+
+    // Fails without: a Transform's rows typed by what it reads, for the steps after it too.
+    public function test_the_values_of_a_transform_are_typed_by_what_they_read(): void
+    {
+        $paths = ['nodes.reshape.urls', 'nodes.reshape.en.title', 'nodes.reshape.nothing', 'last.en.source.name'];
+        $pieces = $this->pieces([
+            $this->manual(['input' => [['name' => 'day', 'type' => 'integer']]]),
+            $this->agent('pick', ['output' => self::GROUPED]),
+            $this->transform('reshape', [
+                'urls' => ['nodes.pick.structured.links', [['take' => 'url']]],
+                'en' => ['nodes.pick.structured.en'],
+                'day' => ['input.day'],
+            ]),
+            $this->reader($paths),
+        ], [GraphTest::edge('reshape', 'out', 'end')]);
+
+        $this->assertSame([
+            ['path' => 'urls', 'type' => 'string', 'list' => true],
+            ['path' => 'en', 'type' => 'group'],
+            ['path' => 'en.title', 'type' => 'string'],
+            ['path' => 'en.source', 'type' => 'group'],
+            ['path' => 'en.source.name', 'type' => 'string'],
+            ['path' => 'day', 'type' => 'integer'],
+        ], $pieces['gives']['reshape']);
+        $this->assertSame(
+            array_combine($paths, [Pieces::KNOWN, Pieces::KNOWN, Pieces::GONE, Pieces::KNOWN]),
+            $pieces['states']['end'],
+        );
+        $this->assertSame(
+            ['end' => ['reads nodes.reshape.nothing, and reshape gives no nothing']],
+            $pieces['gone'],
+        );
+    }
+
+    // Fails without: a Transform typed through the one it reads, wherever the two stand, and the graph's order kept.
+    public function test_a_transform_that_reads_a_transform_is_typed_through_it(): void
+    {
+        $pieces = $this->pieces([
+            $this->transform('last_of', ['urls' => ['nodes.few.links', [['take' => 'url']]]]),
+            $this->transform('few', ['links' => ['nodes.pick.structured.links', [['first' => 3]]]]),
+            $this->agent('pick', ['output' => self::GROUPED]),
+            $this->manual(),
+        ]);
+
+        $this->assertSame([['path' => 'urls', 'type' => 'string', 'list' => true]], $pieces['gives']['last_of']);
+        $this->assertSame(['last_of', 'few', 'pick', 'start'], array_keys($pieces['gives']));
+    }
+
+    // Fails without: a value asked for again while it is being typed answering nothing.
+    public function test_values_that_read_each_other_or_themselves_end_with_any(): void
+    {
+        $gives = $this->pieces([
+            $this->transform('a', ['x' => ['nodes.b.y']]),
+            $this->transform('b', ['y' => ['nodes.a.x']]),
+            $this->transform('self', ['z' => ['nodes.self.z']]),
+        ])['gives'];
+
+        $this->assertSame([
+            'a' => [['path' => 'x', 'type' => 'any']],
+            'b' => [['path' => 'y', 'type' => 'any']],
+            'self' => [['path' => 'z', 'type' => 'any']],
+        ], $gives);
+    }
+
+    // Fails without: a ring sought among the values, where two steps read each other and none of their values does.
+    public function test_steps_that_read_each_other_in_values_that_make_no_ring_are_typed(): void
+    {
+        $gives = $this->pieces([
+            $this->transform('a', ['y' => ['nodes.b.x'], 'z' => ['nodes.pick.text']]),
+            $this->transform('b', ['x' => ['nodes.a.z']]),
+            $this->agent('pick'),
+        ])['gives'];
+
+        $this->assertSame([['path' => 'y', 'type' => 'string'], ['path' => 'z', 'type' => 'string']], $gives['a']);
+    }
+
+    // Fails without: what was typed inside a ring asked for anew by the next question, so the nodes' order says nothing.
+    public function test_a_ring_of_values_is_typed_the_same_in_every_order_of_the_nodes(): void
+    {
+        $nodes = [
+            $this->transform('a', ['x' => ['nodes.b.y']]),
+            $this->transform('c', ['w' => ['nodes.a.x', [['count' => true]]]]),
+            $this->transform('b', ['y' => ['nodes.a.x', [['join' => ' ']]]]),
+        ];
+
+        $forth = $this->pieces($nodes);
+        $back = $this->pieces(array_reverse($nodes));
+
+        $this->assertSame([['path' => 'x', 'type' => 'string']], $forth['gives']['a']);
+        $this->assertSame(['c' => ['values.w has actions, and nodes.a.x is no list']], $forth['gone']);
+        $this->assertEquals($forth, $back);
+    }
+
+    // Fails without: a question that asks for one value alone; asked step by step, this graph has 12! ways through it.
+    public function test_many_steps_that_each_read_all_the_others_are_typed(): void
+    {
+        $ids = array_map(fn (int $number) => "step{$number}", range(1, 12));
+        $nodes = [$this->agent('pick')];
+        foreach ($ids as $id) {
+            $values = ['own' => ['nodes.pick.text']];
+            foreach (array_diff($ids, [$id]) as $other) {
+                $values["of_{$other}"] = ["nodes.{$other}.own"];
+            }
+            $nodes[] = $this->transform($id, $values);
+        }
+
+        $gives = $this->pieces($nodes)['gives'];
+        unset($gives['pick']);
+
+        $types = array_map(fn (array $rows) => array_column($rows, 'type'), $gives);
+        $this->assertSame(array_fill_keys($ids, array_fill(0, 12, 'string')), $types);
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function triggersThatPassTheirInputOn(): array
+    {
+        return array_combine(InputFields::TRIGGERS, array_map(fn (string $type) => [$type], InputFields::TRIGGERS));
+    }
+
+    // Fails without: a key the declared input lets through not said behind a Transform too, at every step it is handed on.
+    #[DataProvider('triggersThatPassTheirInputOn')]
+    public function test_a_key_the_declared_input_does_not_name_is_not_gone_behind_a_transform(string $trigger): void
+    {
+        $text = fn (string $name) => ['name' => $name, 'type' => 'string'];
+        $paths = ['reshape.order.id', 'reshape.order.note', 'after.order.note', 'after.lines', 'reshape.many.x'];
+        $pieces = $this->pieces([
+            GraphTest::node('start', $trigger, ['input' => [
+                ['name' => 'order', 'type' => 'group', 'fields' => [$text('id')]],
+                ['name' => 'lines', 'type' => 'group', 'list' => true, 'fields' => [
+                    $text('sku'),
+                    $text('tags') + ['list' => true],
+                ]],
+            ]]),
+            $this->transform('reshape', [
+                'order' => ['input.order'],
+                'lines' => ['nodes.start.lines', [['first' => 3]]],
+                'many' => ['input.lines', [['count' => true]]],
+            ]),
+            $this->transform('after', [
+                'order' => ['nodes.reshape.order'],
+                'lines' => ['nodes.reshape.lines'],
+                'skus' => ['nodes.reshape.lines', [['take' => 'sku']]],
+                'notes' => ['nodes.reshape.lines', [['take' => 'note']]],
+                'tags' => ['nodes.reshape.lines', [['take' => 'tags']]],
+                'ids' => ['nodes.reshape.order', [['take' => 'id']]],
+            ]),
+            $this->reader(array_map(fn (string $path) => "nodes.{$path}", $paths)),
+        ]);
+
+        $this->assertSame(
+            [Pieces::KNOWN, Pieces::UNSAID, Pieces::UNSAID, Pieces::KNOWN, Pieces::GONE],
+            array_values($pieces['states']['end']),
+        );
+        $this->assertSame([
+            'after' => [
+                'values.tags takes the field tags, and the items of nodes.reshape.lines have no field tags',
+                'values.ids has actions, and nodes.reshape.order is no list',
+            ],
+            'end' => ['reads nodes.reshape.many.x, and reshape gives no many.x'],
+        ], $pieces['gone']);
+        $this->assertSame([
+            ['path' => 'order', 'type' => 'group'],
+            ['path' => 'order.id', 'type' => 'string'],
+            ['path' => 'lines', 'type' => 'group', 'list' => true, 'fields' => [
+                ['path' => 'sku', 'type' => 'string'],
+                ['path' => 'tags', 'type' => 'string', 'list' => true],
+            ]],
+            ['path' => 'skus', 'type' => 'string', 'list' => true],
+            ['path' => 'notes', 'type' => 'any', 'list' => true],
+            ['path' => 'tags', 'type' => 'any', 'list' => true],
+            ['path' => 'ids', 'type' => 'any', 'list' => true],
+        ], $pieces['gives']['after']);
+    }
+
+    // Fails without: a trigger of the application's own, of which any key may come, told from the ones Plexus fills.
+    public function test_only_a_trigger_that_may_give_more_leaves_a_key_not_said_behind_a_transform(): void
+    {
+        $states = fn (array $trigger, string $from) => $this->states(
+            $trigger,
+            ['nodes.reshape.v.zzz'],
+            $this->transform('reshape', ['v' => [$from]]),
+            $this->agent('pick', ['output' => self::GROUPED]),
+        )['nodes.reshape.v.zzz'];
+        $flow = GraphTest::node('start', 'trigger.flow', ['fields' => ['order.id']]);
+
+        $this->assertSame(Pieces::UNSAID, $states(GraphTest::node('start', 'host.trigger'), 'input.text'));
+        $this->assertSame(Pieces::GONE, $states($flow, 'input.fields.order'));
+        $this->assertSame(Pieces::GONE, $states($this->manual(), 'nodes.pick.structured.en'));
+    }
+
+    // Fails without: the two rows of a failure read where the port is on, also of a type that does not say what it gives.
+    public function test_a_transform_reads_the_failure_of_a_step_whose_port_is_on(): void
+    {
+        $pieces = $this->pieces([
+            $this->manual(),
+            $this->agent('sort', ['on_failure' => 'error']),
+            GraphTest::node('h', 'host', ['on_failure' => 'error']),
+            $this->transform('told', [
+                'why' => ['nodes.sort.error'],
+                'what' => ['nodes.h.failure', [['count' => true]]],
+            ]),
+        ]);
+
+        $this->assertSame(
+            [['path' => 'why', 'type' => 'string'], ['path' => 'what', 'type' => 'integer']],
+            $pieces['gives']['told'],
+        );
+        $this->assertSame(['told' => ['values.what has actions, and nodes.h.failure is no list']], $pieces['gone']);
+    }
+
+    /** @return array<string, array{0: string, 1: list<string>}> a path, and what is said of it */
+    public static function sourcesNotTyped(): array
+    {
+        return [
+            'of a type that does not say what it gives' => ['nodes.h.items', []],
+            'past a list' => ['nodes.pick.structured.links.0', []],
+            'of the step before' => ['last.structured.links', []],
+            'a whole step' => ['nodes.pick', []],
+            'the whole input' => ['input', []],
+            'a key of no kind' => ['calls.x', []],
+            'a key the step does not give' => [
+                'nodes.pick.zzz',
+                ['reads nodes.pick.zzz, and pick gives no zzz'],
+            ],
+            'a step the graph does not hold' => [
+                'nodes.gone.x',
+                ['reads nodes.gone.x, and the graph has no node gone'],
+            ],
+        ];
+    }
+
+    // Fails without: a source of which nothing is known typed any, and a gone one said once, by the built sentence alone.
+    #[DataProvider('sourcesNotTyped')]
+    public function test_a_source_of_which_nothing_is_known_is_any(string $path, array $gone): void
+    {
+        $pieces = $this->pieces([
+            $this->manual(),
+            GraphTest::node('h', 'host'),
+            $this->agent('pick', ['output' => self::GROUPED]),
+            $this->transform('reshape', ['whole' => [$path], 'some' => [$path, [['take' => 'heading']]]]),
+        ], [GraphTest::edge('pick', 'out', 'reshape')]);
+
+        $this->assertSame(
+            [['path' => 'whole', 'type' => 'any'], ['path' => 'some', 'type' => 'any', 'list' => true]],
+            $pieces['gives']['reshape'],
+        );
+        $this->assertSame($gone, $pieces['gone']['reshape'] ?? []);
+    }
+
+    // Fails without: a type of the application that extends the Transform answering its own gives().
+    public function test_a_type_that_extends_the_transform_says_itself_what_it_gives(): void
+    {
+        $this->registry()->node(new class extends TransformNode
+        {
+            public function type(): string
+            {
+                return 'stamped';
+            }
+
+            public function gives(array $config): ?array
+            {
+                return [...parent::gives($config) ?? [], ['path' => 'made_at', 'type' => 'string']];
+            }
+        });
+        $stamped = ['type' => 'stamped'] + $this->transform('s', ['v' => ['nodes.pick.text']]);
+
+        $pieces = $this->pieces([$this->manual(), $this->agent('pick'), $stamped, $this->reader(['nodes.s.made_at'])]);
+
+        $this->assertSame(
+            [['path' => 'v', 'type' => 'any'], ['path' => 'made_at', 'type' => 'string']],
+            $pieces['gives']['s'],
+        );
+        $this->assertSame(['nodes.s.made_at' => Pieces::KNOWN], $pieces['states']['end']);
+    }
+
+    // Fails without: the values of a doubled name read as the first of them, and a sentence said of both said once.
+    public function test_a_name_two_values_have_is_read_as_the_first(): void
+    {
+        $twice = $this->transform('twice', ['v' => ['nodes.pick.text', [['count' => true]]]]);
+        $twice['config']['values'][] = $twice['config']['values'][0];
+        $twice['config']['values'][0]['then'] = [['join' => ' ']];
+
+        $pieces = $this->pieces([$this->agent('pick'), $twice, $this->transform('after', ['w' => ['nodes.twice.v']])]);
+
+        $this->assertSame([['path' => 'w', 'type' => 'string']], $pieces['gives']['after']);
+        $this->assertSame(['twice' => ['values.v has actions, and nodes.pick.text is no list']], $pieces['gone']);
     }
 
     // Fails without: of() answering three empty maps for what is no graph, and nothing for a node whose id cannot be held.

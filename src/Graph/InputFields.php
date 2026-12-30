@@ -89,7 +89,7 @@ final class InputFields
     /**
      * What each of the four triggers gives by its own `input` setting: the rows of read(), null where it reads no list.
      *
-     * @return ?list<array{path: string, type: string, list?: true}>
+     * @return ?list<array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>}>
      */
     public static function gives(mixed $input, bool $chat): ?array
     {
@@ -100,17 +100,18 @@ final class InputFields
 
     /**
      * Fields as rows of `Node::gives()`, each path under $at: a group and then each of its fields, a list of groups as
-     * one row. `list` is kept only where it is true.
+     * one row with the fields of one item. `list` is kept only where it is true.
      *
      * @param  list<array{name: string, type: string, list?: bool, fields?: list<array<string, mixed>>}>  $fields
-     * @return list<array{path: string, type: string, list?: true}>
+     * @return list<array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>}>
      */
     public static function rows(array $fields, string $at = ''): array
     {
         $rows = [];
         foreach ($fields as $field) {
             $list = ($field['list'] ?? false) === true;
-            $rows[] = ['path' => $at.$field['name'], 'type' => $field['type']] + ($list ? ['list' => true] : []);
+            $row = ['path' => $at.$field['name'], 'type' => $field['type']] + ($list ? ['list' => true] : []);
+            $rows[] = $list && $field['type'] === 'group' ? $row + ['fields' => self::rows($field['fields'] ?? [])] : $row;
             if ($field['type'] === 'group' && ! $list) {
                 array_push($rows, ...self::rows($field['fields'] ?? [], "{$at}{$field['name']}."));
             }
@@ -385,6 +386,12 @@ final class InputFields
         return $input === null || $input === [] ? [] : self::level($input, 'input', $chat, null)[1];
     }
 
+    /** The sentence of a name that stands twice. */
+    public static function twice(string $at, string $name): string
+    {
+        return "{$at} names {$name} twice";
+    }
+
     /**
      * One level of a list, named by $at: its fields as read and its sentences, each once. $group is the sentence of the
      * group or list of groups that holds the level, said where the level is no list of fields or holds either; null for
@@ -415,7 +422,7 @@ final class InputFields
                 continue;
             }
             if (isset($named[$name])) {
-                $problems[] = "{$at} names {$name} twice";
+                $problems[] = self::twice($at, $name);
             }
             $named[$name] = true;
             if ($group === null && $chat && $name === 'text') {

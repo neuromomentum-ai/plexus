@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { typeName } from '../components/fields/inputFields'
 import type { Graph } from '../graph/edit'
 import type { Given, GraphNode } from '../types'
-import { onEveryWay, ranBefore, sourcesFor, stepBefore, type Source } from './offered'
+import { offeredByPath, onEveryWay, ranBefore, sourcesFor, stepBefore, type Source } from './offered'
 import { givingNode, link } from '../graph/testing'
 import { AGENT } from './testing'
 
@@ -77,6 +77,26 @@ describe('sourcesFor', () => {
     const rows = source(sourcesFor({ nodes: [trigger, givingNode('write', 'agent', AGENT)], edges: [link('start', 'write')] }, 'write'), 'input').rows
 
     expect(rows.map((row) => [row.words, typeName(row.type, row.list)])).toEqual([['items', 'List of groups']])
+  })
+
+  // Fails without: a source's row carrying the fields its list says.
+  it('offers a list of groups with the fields of one item', () => {
+    const fields: Given[] = [{ path: 'title', type: 'string' }]
+    const trigger = manual([{ path: 'items', type: 'group', list: true, fields }])
+    const rows = source(sourcesFor({ nodes: [trigger, givingNode('write', 'agent', AGENT)], edges: [link('start', 'write')] }, 'write'), 'input').rows
+
+    expect(rows[0]!.fields).toEqual(fields)
+  })
+
+  // Fails without: the step before keeping the fields of its one stop, and no fields where two stops may differ.
+  it('carries the fields as the step before from one step and not from two', () => {
+    const items: Given[] = [{ path: 'items', type: 'group', list: true, fields: [{ path: 'title', type: 'string' }] }]
+    const nodes = [manual(), givingNode('a', 'agent', items), givingNode('b', 'agent', items), givingNode('end', 'output', [])]
+    const one: Graph = { nodes, edges: [link('start', 'a'), link('a', 'end')] }
+    const two: Graph = { nodes, edges: [link('start', 'a'), link('start', 'b'), link('a', 'end'), link('b', 'end')] }
+
+    expect(source(sourcesFor(one, 'end'), 'last').rows[0]!.fields).toEqual(items[0]!.fields)
+    expect(source(sourcesFor(two, 'end'), 'last').rows[0]).not.toHaveProperty('fields')
   })
 
   // Fails without: mayNotRun, and the step before taking only the keys every node it stops at gives.
@@ -246,6 +266,22 @@ describe('sourcesFor', () => {
     const input = source(sourcesFor({ nodes: [event, givingNode('write', 'agent', AGENT)], edges: [link('start', 'write')] }, 'write', [{ name: 'total', type: 'integer', list: false }]), 'input')
 
     expect(input).toMatchObject({ rows: [], byHand: { sentence: "This flow's trigger names no field.", prefix: 'input.' } })
+  })
+})
+
+describe('offeredByPath', () => {
+  // Fails without: the first of two rows of one path held, as the server types the value by it.
+  it('holds the first of two rows of one path', () => {
+    const items: Given[] = [
+      { path: 'items', type: 'group', list: true },
+      { path: 'items', type: 'string' },
+    ]
+    const graph: Graph = {
+      nodes: [manual(), givingNode('find', 'acme.find', items), givingNode('end', 'output', [])],
+      edges: [link('start', 'find'), link('find', 'end')],
+    }
+
+    expect(offeredByPath(sourcesFor(graph, 'end')).get('nodes.find.items')).toMatchObject({ type: 'group', list: true })
   })
 })
 

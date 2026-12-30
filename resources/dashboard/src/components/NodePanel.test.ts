@@ -165,9 +165,10 @@ describe("NodePanel: a stored trigger's conditions", () => {
   })
 })
 
-describe("NodePanel: a stored tool's arguments and an output's data", () => {
+describe("NodePanel: a step's stored named values", () => {
   const ARGUMENTS: Field = { key: 'arguments', label: 'Arguments', kind: 'arguments' }
   const DATA: Field = { key: 'data', label: 'Data', kind: 'values' }
+  const VALUES: Field = { key: 'values', label: 'Values', kind: 'shaped' }
 
   async function panel(node: GraphNode, form: Field[] | undefined): Promise<HTMLElement> {
     const { root } = mount({ render: () => h(NodePanel, { graph: { nodes: [node], edges: [] }, node, scrolls: false, form, registry: null }) }, { before: (app) => app.component('RouterLink', NoLinkStub) })
@@ -188,6 +189,18 @@ describe("NodePanel: a stored tool's arguments and an output's data", () => {
     const output = await panel(stepNode('output', { data: { order: 'a' } }), [DATA])
 
     expect(output.querySelector('dl[aria-label="Data"] dt')!.textContent).toBe('order')
+  })
+
+  // Fails without: a Transform's stored values drawn as names with what each holds, and as stored where rows cannot draw them.
+  it("draws a Transform's stored values, or their JSON where rows cannot draw them", async () => {
+    const values = [{ name: 'language', from: { value: 'lt' } }]
+    const read = await panel(stepNode('transform', { values }), [VALUES])
+
+    expect(read.querySelector('dl[aria-label="Values"]')!.textContent).toBe('languagelt')
+    unmount()
+    document.body.innerHTML = ''
+
+    expect((await panel(stepNode('transform', { values: [{ name: 'language' }] }), [VALUES])).querySelector('dl[aria-label="Values"]')).toBeNull()
   })
 
   // A pin: data rows cannot draw, or a panel with no form, show the JSON as stored.

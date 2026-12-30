@@ -24,6 +24,7 @@ import { changesOf, type Change } from './fields/changes'
 import ClassesField from './fields/ClassesField.vue'
 import ConditionsField from './fields/ConditionsField.vue'
 import DataField from './fields/DataField.vue'
+import { drawsField, saysOwnHelp } from './fields/drawn'
 import DurationField from './fields/DurationField.vue'
 import FieldsField from './fields/FieldsField.vue'
 import FailureSettings from './FailureSettings.vue'
@@ -40,6 +41,7 @@ import PortField from './fields/PortField.vue'
 import ReturnsField from './fields/ReturnsField.vue'
 import RowsField from './fields/RowsField.vue'
 import SchemaField from './fields/SchemaField.vue'
+import ShapedField from './fields/ShapedField.vue'
 import TextField from './fields/TextField.vue'
 import ValueText from './fields/ValueText.vue'
 import ToggleField from './fields/ToggleField.vue'
@@ -48,9 +50,7 @@ import TriangleMark from './TriangleMark.vue'
 import TakenFields from './TakenFields.vue'
 import GuardOptions from './GuardOptions.vue'
 import AlsoStored from './fields/AlsoStored.vue'
-import { CHAT_TRIGGER, fieldsFrom } from './fields/inputFields'
-import { casesFrom } from '../values/cases'
-import { conditionsFrom } from '../values/conditions'
+import { CHAT_TRIGGER } from './fields/inputFields'
 import { labelClass } from './fields/style'
 import { partOfNode, type Part } from './fields/keptText'
 import { modelTakesTemperature } from './fields/model'
@@ -60,18 +60,15 @@ import {
   ALSO_STORED,
   alsoStored,
   changedLine,
-  drawsStored,
   drawsModelBlock,
   effortChoice,
   FAILURE_LABEL,
   fieldRows,
   givenAtOnce,
   givenOffer,
-  groupFrom,
   heldPath,
   keepIfSame,
   MODEL_BLOCK,
-  namedTexts,
   OTHER_KEY,
   othersLabel,
   refuseOthers,
@@ -396,20 +393,7 @@ watch(config, () => {
 function emptiedTo(field: Field): { set: boolean; value: unknown } {
   const was = wasOf(field.key)
 
-  const drawn =
-    field.kind === 'fields'
-      ? fieldsFrom(was.value) !== null
-      : field.kind === 'cases'
-        ? was.value === undefined || casesFrom(was.value) !== null
-        : field.kind === 'conditions'
-          ? was.value === undefined || conditionsFrom(was.value) !== null
-          : field.kind === 'arguments' || field.kind === 'values'
-            ? was.value === undefined || namedTexts(was.value) !== null
-            : field.kind === 'given'
-              ? groupFrom(was.value) !== null
-              : drawsStored(field.kind, was.value)
-
-  return drawn ? was : { set: false, value: undefined }
+  return drawsField(field.kind, was.value) ? was : { set: false, value: undefined }
 }
 
 function set(field: Field, value: unknown): void {
@@ -666,8 +650,9 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @history="emit('history', $event)"
             @seal="emit('seal')"
           />
-          <DataField
-            v-else-if="field.kind === 'values'"
+          <component
+            :is="field.kind === 'shaped' ? ShapedField : DataField"
+            v-else-if="field.kind === 'values' || field.kind === 'shaped'"
             :field="field"
             :value="valueOf(field.key)"
             :id="slots.get(field)!.id"
@@ -801,8 +786,7 @@ const note = 'm-0 text-[13px] leading-[18px]'
             @invalid="flag(field.key, $event)"
           />
           <AddModelHere v-if="field === modelField" :registry="registry" @added="(model: string, provider: string) => modelAdded(field, model, provider)" />
-          <!-- The input's rows, the cases, the conditions, the data and the classes say their help under their label; the arguments, a text with values, the fields a flow returns and what a called run is given, their own. -->
-          <p v-if="slots.get(field)!.help !== null && field.kind !== 'fields' && field.kind !== 'schema' && field.kind !== 'cases' && field.kind !== 'conditions' && field.kind !== 'arguments' && field.kind !== 'values' && field.kind !== 'classes' && field.kind !== 'returns' && field.kind !== 'given' && !(field.kind === 'long_text' && field.template === true)" :id="slots.get(field)!.help!" :class="[wrapClass, note, 'text-muted']">
+          <p v-if="slots.get(field)!.help !== null && !saysOwnHelp(field)" :id="slots.get(field)!.help!" :class="[wrapClass, note, 'text-muted']">
             <template v-if="slots.get(field)!.none !== null">{{ slots.get(field)!.none!.before }}<code :class="noteCodeClass">{{ slots.get(field)!.none!.code }}</code>.</template>
             <template v-else>{{ helpOf(field) }}</template>
           </p>

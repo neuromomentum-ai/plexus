@@ -196,14 +196,14 @@ class SubflowNode extends Node implements Waits
     /** One entry's value, null where it gives nothing: also an empty text, and a group with nothing in it. */
     private static function value(string|array $entry, string $path, array $types, ?string $kept, RunContext $context): mixed
     {
-        if (is_array($entry) && isset($entry['value'])) {
-            return $entry['value'];
+        if (is_array($entry) && isset($entry[Entry::VALUE])) {
+            return Entry::read($entry, $context);
         }
-        if (is_array($entry) && isset($entry['fields'])) {
-            return self::built($entry['fields'], "{$path}.", $types, $kept, $context) ?: null;
+        if (is_array($entry) && isset($entry[Entry::FIELDS])) {
+            return self::built($entry[Entry::FIELDS], "{$path}.", $types, $kept, $context) ?: null;
         }
 
-        $value = is_string($entry) ? Template::render($entry, $context) : $context->get($entry['path']);
+        $value = Entry::read($entry, $context);
         if ($value === null || (is_array($entry) && ($types[$path] ?? null) !== 'string')) {
             return $value;
         }
@@ -217,18 +217,12 @@ class SubflowNode extends Node implements Waits
     {
         $problems = [];
         foreach ($entries as $name => $entry) {
-            $form = is_array($entry) && count($entry) === 1 ? array_key_first($entry) : null;
-            $sound = is_string($entry) || match ($form) {
-                'path' => is_string($entry['path']) && $entry['path'] !== '',
-                'value' => $entry['value'] !== null,
-                'fields' => InputFields::isGroup($entry['fields']),
-                default => false,
-            };
+            $form = Entry::form($entry);
 
-            if (! $sound) {
+            if ($form === null) {
                 $problems[] = "{$at}{$name} must be a text, a path, a value or fields";
-            } elseif ($form === 'fields') {
-                array_push($problems, ...self::formless($entry['fields'], "{$at}{$name}."));
+            } elseif ($form === Entry::FIELDS) {
+                array_push($problems, ...self::formless($entry[Entry::FIELDS], "{$at}{$name}."));
             }
         }
 
@@ -240,9 +234,9 @@ class SubflowNode extends Node implements Waits
     {
         $paths = [];
         foreach (is_array($entries) ? $entries : [] as $entry) {
-            array_push($paths, ...self::placeholders($entry));
+            array_push($paths, ...Entry::reads($entry));
             if (is_array($entry)) {
-                array_push($paths, ...(is_string($entry['path'] ?? null) ? [$entry['path']] : []), ...self::readBy($entry['fields'] ?? null));
+                array_push($paths, ...self::readBy($entry[Entry::FIELDS] ?? null));
             }
         }
 

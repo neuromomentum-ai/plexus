@@ -12,7 +12,7 @@ The pages of the documentation, by what you need: to start, to build, or to look
 ## Guides
 
 - [The dashboard](guides/dashboard.md): the web interface, its pages, who may open it and where it lives.
-- [Building a flow](guides/building-a-flow.md): a version's canvas, a node's settings and the graph's shape, edited and saved as a draft, and a flow that calls another flow.
+- [Building a flow](guides/building-a-flow.md): a version's canvas, a node's settings and the graph's shape, edited and saved as a draft, the step that shapes values, and a flow that calls another flow.
 - [Evaluating a flow](guides/evaluating.md): the case set, the checks, the judge, the gate, playing and replaying an evaluation, overruling, and doing it from the browser.
 - [Background runs](guides/background-runs.md): `Plexus::queue()` and the queued run, the console command, the mail when a run fails, and the queue worker that plays queued runs and evaluations.
 - [Waiting for a person or a time](guides/waiting.md): the `approval` and `delay` nodes, a run that waits for a run it called, who may answer, the mail, stopping a run and what has to be running.

@@ -2,6 +2,7 @@
 
 namespace NeuroMomentum\Plexus;
 
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -60,6 +61,7 @@ use NeuroMomentum\Plexus\Nodes\RecordTrigger;
 use NeuroMomentum\Plexus\Nodes\ScheduleTrigger;
 use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Nodes\ToolNode;
+use NeuroMomentum\Plexus\Nodes\TransformNode;
 use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Redaction\PatternRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
@@ -116,28 +118,7 @@ class PlexusServiceProvider extends ServiceProvider
 
         $this->app->singleton(Registry::class, function ($app) {
             $registry = new Registry;
-            $registry->node(new ManualTrigger);
-            $registry->node(new ChatTrigger);
-            $registry->node(new ScheduleTrigger);
-            $registry->node(new WebhookTrigger);
-            $registry->node(new RecordTrigger($registry));
-            $registry->node(new EventTrigger($registry));
-            $registry->node(new FlowTrigger);
-            $registry->node(new MailTrigger($registry));
-            $registry->node(new OutputNode);
-            $registry->node(new FailNode);
-            $registry->node(new ConditionNode);
-            $registry->node(new GuardNode($registry));
-            // The Caller is resolved at each call, so one bound later (or in a test) is used. A type's version is raised when
-            // what it sends a model changes (a node's `temperature` aside); that of a type that waits, when what it waits for
-            // or how it goes on does; that of subflow, when what it gives the called run or the port it leaves by does.
-            $registry->node(new AgentNode($registry, fn () => $app->make(Caller::class)), '2');
-            $registry->node(new JudgeNode(fn () => $app->make(Caller::class)), '1');
-            $registry->node(new ClassifyNode($registry, fn () => $app->make(Caller::class)), '3');
-            $registry->node(new DelayNode, '1');
-            $registry->node(new ApprovalNode, '1');
-            $registry->node(new ToolNode($registry, $app));
-            $registry->node(new SubflowNode($registry), '1');
+            self::nodeTypes($registry, $app);
             $registry->history('thread', History::thread(...));
             $registry->guard('not_empty', Guards::notEmpty(...), ['fallback'], null, Guards::notEmptyProblems(...), Guards::NOT_EMPTY_FIELDS);
             $registry->check('equals', Checks::equals(...), ['text'], Checks::equalsProblems(...), Checks::FIELDS['equals']);
@@ -151,6 +132,34 @@ class PlexusServiceProvider extends ServiceProvider
 
             return $registry;
         });
+    }
+
+    /** Registers the built-in node types. */
+    private static function nodeTypes(Registry $registry, Application $app): void
+    {
+        $registry->node(new ManualTrigger);
+        $registry->node(new ChatTrigger);
+        $registry->node(new ScheduleTrigger);
+        $registry->node(new WebhookTrigger);
+        $registry->node(new RecordTrigger($registry));
+        $registry->node(new EventTrigger($registry));
+        $registry->node(new FlowTrigger);
+        $registry->node(new MailTrigger($registry));
+        $registry->node(new OutputNode);
+        $registry->node(new FailNode);
+        $registry->node(new ConditionNode);
+        $registry->node(new GuardNode($registry));
+        // The Caller is resolved at each call, so one bound later (or in a test) is used. A type's version is raised when
+        // what it sends a model changes (a node's `temperature` aside); that of a type that waits, when what it waits for
+        // or how it goes on does; that of subflow, when what it gives the called run or the port it leaves by does.
+        $registry->node(new AgentNode($registry, fn () => $app->make(Caller::class)), '2');
+        $registry->node(new JudgeNode(fn () => $app->make(Caller::class)), '1');
+        $registry->node(new ClassifyNode($registry, fn () => $app->make(Caller::class)), '3');
+        $registry->node(new DelayNode, '1');
+        $registry->node(new ApprovalNode, '1');
+        $registry->node(new ToolNode($registry, $app));
+        $registry->node(new SubflowNode($registry), '1');
+        $registry->node(new TransformNode);
     }
 
     /**

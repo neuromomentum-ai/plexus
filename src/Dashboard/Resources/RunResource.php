@@ -276,7 +276,7 @@ final class RunResource
             'output' => $step->output,
             'error' => $step->error,
             'failure' => $step->failure,
-            'loaded_skills' => self::loadedSkills($step->output),
+            'loaded_skills' => self::loadedSkills($step),
             'turns' => self::turns($step, $allowed[$step->node_id] ?? null),
             'kept_skills' => self::keptSkills($step),
             // The step at work: one not yet finished of a run being played. A step left unfinished by a run that
@@ -383,9 +383,9 @@ final class RunResource
      */
     private static function turns(Step $step, ?int $allowed): ?array
     {
-        $output = $step->output;
-        $taken = is_array($output) ? ($output['turns'] ?? null) : null;
-        if ($step->type !== 'agent' || ! is_int($taken) || $taken < 1) {
+        $output = self::ofAgent($step, $step->output);
+        $taken = $output['turns'] ?? null;
+        if (! is_int($taken) || $taken < 1) {
             return null;
         }
 
@@ -397,14 +397,14 @@ final class RunResource
     }
 
     /**
-     * The skills a step loaded, in the order first loaded, each once; what is stored is not trusted, so a step whose
-     * output is odd loaded nothing.
+     * The skills an agent's step loaded, in the order first loaded, each once; what is stored is not trusted, so a step
+     * whose output is odd loaded nothing.
      *
      * @return list<string>
      */
-    private static function loadedSkills(mixed $output): array
+    private static function loadedSkills(Step $step): array
     {
-        return Loads::of(is_array($output) ? ($output['tool_calls'] ?? null) : null);
+        return Loads::of(self::ofAgent($step, $step->output)['tool_calls'] ?? null);
     }
 
     /**
@@ -415,8 +415,7 @@ final class RunResource
      */
     private static function keptSkills(Step $step): array
     {
-        $input = $step->input;
-        $messages = $step->type === 'agent' && is_array($input) ? ($input['messages'] ?? null) : null;
+        $messages = self::ofAgent($step, $step->input)['messages'] ?? null;
         $kept = [];
         foreach (is_array($messages) ? $messages : [] as $message) {
             $loaded = is_array($message) && ($message['role'] ?? null) === 'assistant' ? ($message['loaded'] ?? null) : null;
@@ -428,5 +427,15 @@ final class RunResource
         }
 
         return $kept;
+    }
+
+    /**
+     * What an agent's step stored as its input or its output; empty for a step of another type and for what is no array.
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function ofAgent(Step $step, mixed $stored): array
+    {
+        return $step->type === 'agent' && is_array($stored) ? $stored : [];
     }
 }

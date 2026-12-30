@@ -225,6 +225,44 @@ class ReturnsTest extends TestCase
         $this->assertSame([self::row('kind', 'any'), self::row('tags', 'any')], $returns['rows']);
     }
 
+    /** A node of the type `says` whose `items` is a list of groups, with the fields given or none said. */
+    private static function listing(string $id, ?array $fields): array
+    {
+        $row = ['path' => 'items', 'type' => 'group', 'list' => true] + ($fields === null ? [] : ['fields' => $fields]);
+
+        return ['id' => $id, 'type' => 'says', 'config' => ['gives' => [$row]]];
+    }
+
+    /** @return array<string, array{0: ?list<array<string, mixed>>, 1: ?list<array<string, mixed>>, 2: bool}> */
+    public static function fieldsOfTwoEndings(): array
+    {
+        $title = [['path' => 'title', 'type' => 'string']];
+        $url = [['path' => 'url', 'type' => 'string']];
+        $links = fn (array $fields) => [['path' => 'links', 'type' => 'group', 'list' => true, 'fields' => $fields]];
+
+        return [
+            'the same fields' => [$title, $title, true],
+            'the same fields in another order' => [
+                [...$title, ...$links([...$title, ...$url])],
+                [...$links([...$url, ...$title]), ...$title],
+                true,
+            ],
+            'a list inside an item whose fields differ' => [$links($title), $links($url), false],
+            'fields that differ' => [$title, $url, false],
+            'an ending that says none, after one that does' => [$title, null, false],
+            'an ending that says none, before one that does' => [null, $title, false],
+        ];
+    }
+
+    // Fails without: a list's fields kept where every ending that gives it says the same ones, and dropped otherwise.
+    #[DataProvider('fieldsOfTwoEndings')]
+    public function test_a_list_keeps_its_fields_where_every_ending_says_the_same(?array $first, ?array $second, bool $kept): void
+    {
+        $row = $this->returns([self::listing('a', $first), self::listing('b', $second)])['rows'][0];
+
+        $this->assertSame($kept ? $first : null, $row['fields'] ?? null);
+    }
+
     // Fails without: a group's fields standing directly under it, a later ending's among them, and none under a list.
     public function test_a_group_and_its_fields_are_rows_and_what_stands_under_a_list_is_not(): void
     {

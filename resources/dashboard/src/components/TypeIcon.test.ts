@@ -19,4 +19,9 @@ describe('TypeIcon', () => {
     expect(shapes('fail')).toEqual(['rect', 'path'])
     expect(shapes('output')).toEqual(['rect'])
   })
+
+  // Fails without: Transform drawn with the mark of a host's own type: two rows with an arrow between them.
+  it('draws two rows and an arrow for transform', () => {
+    expect(shapes('transform')).toEqual(['rect', 'rect', 'path'])
+  })
 })

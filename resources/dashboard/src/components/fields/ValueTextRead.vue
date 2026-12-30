@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { GraphNode, PieceState } from '../../types'
+import type { GraphNode } from '../../types'
+import type { PieceState } from '../../values/offered'
 import { said } from '../../values/editor'
 import { drawable, pathWords, piecesOf } from '../../values/path'
 

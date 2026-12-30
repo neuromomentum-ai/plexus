@@ -7,6 +7,9 @@ export interface BuiltInType {
   waits?: true
 }
 
+/** The type of the step that shapes values. */
+export const TRANSFORM = 'transform'
+
 /** The built-in node types, in the palette's order: its groups in order, and each group's types in order. */
 export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'agent', words: 'Agent', group: 'A model decides', line: 'Answers a message' },
@@ -16,6 +19,7 @@ export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'guard', words: 'Guard', group: 'Code decides', line: 'Checks or rewrites text' },
   { type: 'tool', words: 'Tool', group: 'Code decides', line: "Calls your app's tool" },
   { type: 'subflow', words: 'Sub-flow', group: 'Code decides', line: 'Calls another flow' },
+  { type: TRANSFORM, words: 'Transform', group: 'Code decides', line: 'Shapes values for the next steps' },
   { type: 'trigger.chat', words: 'Chat trigger', group: 'Start and end', line: 'A message starts a run' },
   { type: 'trigger.manual', words: 'Manual trigger', group: 'Start and end', line: 'A run started by hand' },
   { type: 'trigger.schedule', words: 'Schedule trigger', group: 'Start and end', line: 'Times set on the flow start a run' },

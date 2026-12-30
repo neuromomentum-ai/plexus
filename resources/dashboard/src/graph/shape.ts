@@ -1,7 +1,8 @@
 import type { GraphEdge, GraphNode } from '../types'
-import { BUILT_IN_TYPES } from './builtIn'
+import { BUILT_IN_TYPES, TRANSFORM } from './builtIn'
 import { compare, NOT_SET, sentence, strings } from '../plain'
 import { wordsOf } from '../lineParts'
+import { shapedNames } from '../values/shaped'
 import { callLine } from './calls'
 
 export type { GraphEdge, GraphNode }
@@ -98,6 +99,11 @@ function triggerLine(type: string, config: GraphNode['config']): string | null {
   return heard.events.length === 0 ? (heard.source ?? NOT_SET) : `${heard.source}: ${heard.events.join(', ')}`
 }
 
+/** The names of a Transform's values as its card says them; null for another type, or one with no named value. */
+function valuesLine(node: Pick<GraphNode, 'type' | 'config'>): string | null {
+  return node.type === TRANSFORM ? sentence(shapedNames(node.config.values).join(', ')) : null
+}
+
 /** What the line under a card's header says, if it has one. A node that calls a flow always has one. */
 export function cardLine(node: Pick<GraphNode, 'type' | 'known' | 'calls_model' | 'config' | 'call'>): string | null {
   if (!node.known) {
@@ -106,7 +112,11 @@ export function cardLine(node: Pick<GraphNode, 'type' | 'known' | 'calls_model' 
 
   const called = callLine(node)
 
-  return called === null ? (modelOf(node) ?? triggerLine(node.type, node.config)) : wordsOf(called.parts)
+  if (called !== null) {
+    return wordsOf(called.parts)
+  }
+
+  return modelOf(node) ?? valuesLine(node) ?? triggerLine(node.type, node.config)
 }
 
 export function cardSize(node: Pick<GraphNode, 'type' | 'known' | 'ports' | 'calls_model' | 'config' | 'call'>): { width: number; height: number } {

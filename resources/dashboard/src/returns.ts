@@ -5,7 +5,16 @@ import { useLatest } from './latest'
 import type { LinePart } from './lineParts'
 import { same } from './plain'
 import { UNREAD } from './startFields'
-import type { FlowReturns, ReturnedField } from './types'
+import type { ReturnedField } from './types'
+
+/** What `GET flows/{slug}/returns` answers of the flow's newest version; with no version, `version` null and both lists empty. */
+interface FlowReturns {
+  version: number | null
+  active: number | null
+  /** The nodes a run may end at, and whether each says what it gives. */
+  endings: { node: string; type: string; says: boolean }[]
+  rows: ReturnedField[]
+}
 
 /** What a version of a flow returns, as `GET flows/{slug}/returns` answers it. */
 export type Returns = FlowReturns & { version: number }

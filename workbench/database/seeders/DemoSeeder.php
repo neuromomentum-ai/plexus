@@ -219,6 +219,10 @@ class DemoSeeder extends Seeder
 
         $this->chained($plexus, (new Flow)->getConnection());
 
+        // After `chained`, whose run ids the pictures of the documentation name, and before `conversed` and `fenced`,
+        // whose runs stay the first listed.
+        $this->transformed($plexus);
+
         // Before `fenced`, whose chat run must stay the first run listed.
         $this->conversed($plexus, (new Flow)->getConnection());
 
@@ -579,6 +583,47 @@ class DemoSeeder extends Seeder
             config(['plexus.queue.connection' => $connection]);
             $this->container->forgetInstance(Caller::class);
         }
+    }
+
+    /**
+     * The flow `news-digest` (e2e/transform.spec.ts): the step `reshape` gives the next steps four values of what the run
+     * is given. Active, with one run.
+     */
+    private function transformed(Plexus $plexus): void
+    {
+        $text = fn (string $name, bool $list = false) => ['name' => $name, 'type' => 'string', 'required' => true] + ($list ? ['list' => true] : []);
+        $values = [
+            ['name' => 'titles', 'from' => ['path' => 'input.stories'], 'then' => [['take' => 'title'], ['first' => 10]]],
+            ['name' => 'count', 'from' => ['path' => 'input.stories'], 'then' => [['count' => true]]],
+            ['name' => 'headline', 'from' => 'Top news of {{ input.day }}'],
+            ['name' => 'language', 'from' => ['value' => 'lt']],
+        ];
+
+        $this->at('2026-12-14 05:00:00', function () use ($plexus, $text, $values): void {
+            $version = $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'news-digest', 'name' => 'News digest'], 'version' => [
+                'note' => 'Shapes the stories of a day for the next steps.',
+                'graph' => ['schema' => 1, 'nodes' => [
+                    ['id' => 'start', 'type' => 'trigger.manual', 'position' => ['x' => 0, 'y' => 80], 'config' => ['input' => [
+                        ['name' => 'stories', 'type' => 'group', 'list' => true, 'required' => true, 'fields' => [$text('title'), $text('url')]],
+                        $text('tags', true),
+                        $text('day'),
+                    ]]],
+                    ['id' => 'reshape', 'type' => 'transform', 'position' => ['x' => 320, 'y' => 80], 'config' => ['values' => $values]],
+                    ['id' => 'answer', 'type' => 'output', 'position' => ['x' => 640, 'y' => 80], 'config' => ['text' => '{{ nodes.reshape.headline }}']],
+                ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'reshape'], ['from' => 'reshape', 'port' => 'out', 'to' => 'answer']]],
+            ]]);
+            Version::findOrFail($version->getKey())->activate();
+
+            $plexus->run('news-digest', [
+                'stories' => [
+                    ['title' => 'Ferry timetable changes', 'url' => 'https://news.example/ferry'],
+                    ['title' => 'Library opens a reading room', 'url' => 'https://news.example/library'],
+                    ['title' => 'Cycle path reaches the park', 'url' => 'https://news.example/cycle-path'],
+                ],
+                'tags' => ['harbour', 'city'],
+                'day' => '29 December',
+            ]);
+        });
     }
 
     /** What $work answers with the clock at this time (UTC), put back at the end: a test that fixed it before seeding keeps it. */

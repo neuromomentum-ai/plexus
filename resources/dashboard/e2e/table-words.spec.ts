@@ -40,9 +40,12 @@ for (const width of [375, 1280]) {
 
     test('the runs list says the node a run ended at and names each run on one line, and so does a flow\'s latest runs', async ({ page }) => {
       await page.goto('/plexus/runs')
+      const region = page.getByRole('region', { name: 'The runs' })
+      const listed = region.getByRole('link', { name: /^Run \d+$/ })
+      // The columns are counted at once, so the list has to be there.
+      await expect(listed.first()).toBeVisible()
 
       await test.step('the runs list says the node a run ended at on one line', async () => {
-        const region = page.getByRole('region', { name: 'The runs' })
         // The table's cells of the column "Ended at" alone: a cost's cell is in the same face, and says more than it shows.
         const column = await region.locator('thead tr > *').evaluateAll((heads) => heads.findIndex((head) => head.textContent!.trim() === 'Ended at') + 1)
         const ended = region.locator(`td:nth-child(${column})`).or(region.getByText(/^ended at /).locator('.font-mono')).filter({ hasText: /\w/, visible: true })
@@ -55,9 +58,6 @@ for (const width of [375, 1280]) {
       })
 
       await test.step('the runs list and a flow\'s latest runs name each run on one line', async () => {
-        const listed = page.getByRole('region', { name: 'The runs' }).getByRole('link', { name: /^Run \d+$/ })
-        await expect(listed.first()).toBeVisible()
-
         for (const link of (await listed.all()).slice(0, 10)) {
           expect(await lines(link), await link.innerText()).toBe(1)
         }

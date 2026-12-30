@@ -31,11 +31,12 @@ final class Returns
 
     /**
      * The endings in the order of the nodes' ids, and each path they give: a group's fields directly under it, nothing
-     * under a list. `ends` is null where every ending gives the path. Never throws on a graph or on a host's type.
+     * under a list. `ends` is null where every ending gives the path, and a list of groups keeps `fields` where each of
+     * them says the same ones. Never throws on a graph or on a host's type.
      *
      * @return array{
      *     endings: list<array{node: string, type: string, says: bool}>,
-     *     rows: list<array{path: string, type: string, list: bool, ends: ?list<string>, refused: ?string}>,
+     *     rows: list<array{path: string, type: string, list: bool, ends: ?list<string>, refused: ?string, fields?: list<array<string, mixed>>}>,
      * }
      */
     public function of(mixed $graph): array
@@ -51,8 +52,12 @@ final class Returns
             foreach ($own as $row) {
                 $path = $row['path'];
                 $list = isset($row['list']);
+                $fields = $row['fields'] ?? null;
                 // A path may be all digits, which a key would turn into a number: the row keeps the path itself.
-                $held = $rows[$path] ?? ['path' => $path, 'type' => $row['type'], 'list' => $list, 'ends' => [], 'sound' => false];
+                $held = $rows[$path] ?? ['path' => $path, 'type' => $row['type'], 'list' => $list, 'ends' => [], 'sound' => false, 'fields' => $fields];
+                if (self::ordered($held['fields']) !== self::ordered($fields)) {
+                    $held['fields'] = null;
+                }
                 if ($held['type'] !== $row['type'] || $held['list'] !== $list) {
                     $held = ['type' => 'any', 'list' => false] + $held;
                 }
@@ -97,8 +102,8 @@ final class Returns
     /**
      * An ending's rows that are the flow's to return: none of the run's own keys, and nothing under one of its lists.
      *
-     * @param  list<array{path: string, type: string, list?: true}>  $given
-     * @return list<array{path: string, type: string, list?: true}>
+     * @param  list<array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>}>  $given
+     * @return list<array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>}>
      */
     private static function own(array $given): array
     {
@@ -121,6 +126,25 @@ final class Returns
 
             return true;
         }));
+    }
+
+    /**
+     * The fields of an item by their paths, those of a list inside it too; null where none are said.
+     *
+     * @param  ?list<array<string, mixed>>  $fields
+     * @return ?list<array<string, mixed>>
+     */
+    private static function ordered(?array $fields): ?array
+    {
+        if ($fields === null) {
+            return null;
+        }
+        usort($fields, fn (array $a, array $b) => strcmp($a['path'], $b['path']));
+
+        return array_map(
+            fn (array $row) => isset($row['fields']) ? ['fields' => self::ordered($row['fields'])] + $row : $row,
+            $fields,
+        );
     }
 
     /**
@@ -147,8 +171,8 @@ final class Returns
     /**
      * The rows as they are answered: in the order they were first given, each under the groups that hold it.
      *
-     * @param  list<array{path: string, type: string, list: bool, ends: array<int|string, true>, sound: bool}>  $rows
-     * @return list<array{path: string, type: string, list: bool, ends: ?list<string>, refused: ?string}>
+     * @param  list<array{path: string, type: string, list: bool, ends: array<int|string, true>, sound: bool, fields: ?list<array<string, mixed>>}>  $rows
+     * @return list<array{path: string, type: string, list: bool, ends: ?list<string>, refused: ?string, fields?: list<array<string, mixed>>}>
      */
     private static function answered(array $rows, int $endings): array
     {
@@ -181,7 +205,7 @@ final class Returns
                     strlen($row['path']) > FlowTrigger::PATH_LENGTH => 'length',
                     default => null,
                 },
-            ];
+            ] + ($row['fields'] === null ? [] : ['fields' => $row['fields']]);
         }, array_keys($places));
     }
 }

@@ -61,6 +61,22 @@ class ReturnsEndpointTest extends TestCase
         return array_column($this->getJson("/plexus/api/flows/{$slug}/returns")->assertOk()->json('rows'), 'path');
     }
 
+    // Fails without: the read's answer carrying the fields of a list of groups on its row.
+    public function test_a_list_of_groups_is_answered_with_the_fields_of_one_item(): void
+    {
+        $items = ['type' => 'object', 'properties' => ['url' => ['type' => 'string']]];
+        $output = ['type' => 'object', 'properties' => ['links' => ['type' => 'array', 'items' => $items]]];
+        $graph = Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'sort', 'type' => 'agent', 'config' => ['instructions' => 'Sort it.', 'output' => $output]],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'sort']]], $this->app->make(Registry::class));
+        Version::draft(Flow::create(['slug' => 'lister', 'name' => 'Lister']), $graph);
+
+        $rows = collect($this->getJson('/plexus/api/flows/lister/returns')->assertOk()->json('rows'))->keyBy('path');
+
+        $this->assertSame([['path' => 'url', 'type' => 'string']], $rows['structured.links']['fields']);
+    }
+
     // Fails without: the read of the newest version, not of the active one, with both numbers and the keys in this order.
     public function test_the_newest_version_speaks_while_another_is_active(): void
     {

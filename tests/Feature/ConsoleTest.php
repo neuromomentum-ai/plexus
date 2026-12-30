@@ -21,10 +21,12 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Portable;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ApprovalFlow;
+use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
 
@@ -301,6 +303,25 @@ class ConsoleTest extends TestCase
         $this->artisan('plexus:run', ['flow' => 'stops', 'version' => 1])
             ->expectsOutputToContain('No error was recorded.')
             ->assertExitCode(1);
+    }
+
+    // Fails without: a last step's `text` that is a list read as no text by plexus:run
+    public function test_plexus_run_writes_an_output_whose_text_is_a_list_as_json()
+    {
+        $this->app->make(Registry::class)->node(new ClosureNode('test.tags', fn () => new Outcome('out', ['list' => ['one', 'two']])));
+        $graph = Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'tags', 'type' => 'test.tags'],
+            ['id' => 'shape', 'type' => 'transform', 'config' => ['values' => [['name' => 'text', 'from' => ['path' => 'nodes.tags.list']]]]],
+        ], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => 'tags'],
+            ['from' => 'tags', 'port' => 'out', 'to' => 'shape'],
+        ]], $this->app->make(Registry::class));
+        Version::draft(Flow::create(['slug' => 'shapes', 'name' => 'Shapes']), $graph);
+
+        $this->artisan('plexus:run', ['flow' => 'shapes', 'version' => 1])
+            ->expectsOutputToContain('{"text":["one","two"],')
+            ->assertExitCode(0);
     }
 
     // Fails without: a waiting run read as a failure with an empty error.

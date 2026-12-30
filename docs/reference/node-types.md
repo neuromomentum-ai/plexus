@@ -25,6 +25,7 @@ Every node has an `id` (letters, digits, `-` and `_`), a `type` and, for most ty
 | `approval` | `yes`, `no`, `none`, `exhausted` | no | Waits for a person's yes or no. |
 | `tool` | `out` | no | Runs a registered tool itself, outside any model call. |
 | `subflow` | `out`, `failed`, `refused` | no | Calls another flow and goes on when its run has ended. |
+| `transform` | `out` | no | Shapes values for the next steps. |
 | `output` | none | no | Ends the run with text. |
 | `fail` | none | no | Ends the run as failed with its author's message. |
 
@@ -439,6 +440,46 @@ A draft is refused, by the live check, a save and an import alike, for what the 
 
 A chat flow whose trigger names fields needs an entry for `text` too. A run calls the version its own version pins and does not look at the called flow's active version again. It still checks the input against the fields of the version it calls.
 
+### `transform`
+
+Shapes values for the next steps and calls no model. Its output holds each of its `values` under the value's name, unless the value is left out (below).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `values` | list | `[]` | The named values, each `{"name": ..., "from": ...}` and, where it shapes a list, `then`. |
+
+A name is a letter or `_`, then letters, digits or `_`, 64 at most, and stands once in the step. Five names are taken: `failure` and `error`, which say how the step failed, and `fixed`, `ended_at` and `route`, which belong to a run's output (see [`fixed` and `ended_at`](../guides/evaluating.md#fixed-and-ended_at)). `text` is free, and a flow that ends at this step answers with it.
+
+`from` has one of three forms: a string, which is rendered as a template; `{"path": "input.order"}`, the value at that path of the run, with its type; or `{"value": 12.5}`, a fixed text, number or yes or no, given as it is written. A fixed number is a number whether it is whole or not.
+
+`then` is a list of actions for a value chosen by `path`, done in their order:
+
+| Action | What it makes of the list |
+| --- | --- |
+| `{"take": "title"}` | That field of each item. The field is named as its source names it, and one inside a group by the names from the item down, joined by dots. An item that is no group, or has not the field, is left out of the list. A field that is a list, or stands under one, cannot be taken: the check says the items have no such field. One entry of the list can be, by its place (`tags.0`), which only a flow file can name. |
+| `{"first": 10}` | The first items, a whole number of them from 1. |
+| `{"join": ", "}` | One text, the items with this string between them. Each item is written as a text with values writes it, a group as JSON. |
+| `{"count": true}` | The number of items. |
+
+A field is taken once in a chain, and nothing follows `join` or `count`. An empty list goes through every action.
+
+A value chosen by `path` that is not there is left out of what the step gives, whatever its actions. A value that is there, has actions and is no list fails the step. The run's `error` and the step's then read, for one, `RuntimeException: the value titles is no list, so its actions cannot be done` (see [When a step fails](#when-a-step-fails)). A step whose every value is left out gives nothing, and `last` stays what the step before gave. The step's stored input holds, under the value's name and before any action, what a `path` read and what a text with placeholders rendered to.
+
+A config that breaks a rule is a problem of the graph:
+
+- `values must be a list of named values`: `values` is no list, or a row of it is no object with a name.
+- `values.my title is not a name of a letter or _ and then letters, digits or _`: a row's name is none.
+- `values names titles twice`: two rows have one name.
+- `values.error is a name the step writes itself`: a row is named `failure`, `error`, `fixed`, `ended_at` or `route`.
+- `values.day must be a text, a path or a value`: `from` has none of the three forms.
+- `values.tags is a fixed value that is no text, number or yes or no`: `value` holds a list or a group.
+- `values.headline has actions, and only a value read from the run takes them`: `then` stands beside a text or a fixed value.
+- `values.first has an action that is none of take with a field, first with a whole number from 1, join with a text and count`: an action is not one of the four as written above.
+- `values.after has an action out of place: a field is taken once, and nothing follows join or count`: the chain's order breaks that rule.
+- `values.language has no value chosen`: `from` is `{"path": ""}`, which the dashboard stores for a value not chosen yet.
+
+[What a node gives](#what-a-node-gives) says how the values are typed and what else the check says of them.
+
 ### `output`
 
 Ends the run. A run's output is the output of the last node that ran, so an output node decides what the caller gets: `text`, and a key for each entry of `data`.
@@ -467,7 +508,7 @@ A step whose own work can fail has two settings beside its type's, in its `confi
 | Key | Values | Types that show it | Meaning |
 | --- | --- | --- | --- |
 | `try_again` | `1`, `2` or `3` | `agent`, `judge`, `classify`, `tool` | How many more times a failed step is tried. Absent: it is not tried again. |
-| `on_failure` | `error` | `agent`, `judge`, `classify`, `guard`, `approval`, `tool` | The failed step is left by the port `error` and the run goes on. Absent: the run ends as failed. |
+| `on_failure` | `error` | `agent`, `judge`, `classify`, `guard`, `approval`, `tool`, `transform` | The failed step is left by the port `error` and the run goes on. Absent: the run ends as failed. |
 
 A trigger, a `condition`, a `delay`, an `output` and a `fail` cannot fail, and a `subflow` node already leaves by `failed` when the run it called fails, so none of them shows either setting. A key on a type that does not show it does nothing. For a node type of your application, see [Extending](extending.md#extending).
 
@@ -494,7 +535,7 @@ A path below is read as `nodes.<id>.<path>`. A trigger's paths are also the run'
 
 | Type | With no settings | By its settings |
 | --- | --- | --- |
-| `trigger.manual` | not said | each field of its `input` with its type, a group's fields each by its path, and a list of groups as one value |
+| `trigger.manual` | not said | each field of its `input` with its type, a group's fields each by its path, and a list of groups as one value with the `fields` of its items |
 | `trigger.chat` | not said | `text` (string), then each field of its `input`, as `trigger.manual` gives them |
 | `trigger.schedule` | not said | each field of its `input`, as `trigger.manual` gives them |
 | `trigger.webhook` | not said | each field of its `input`, as `trigger.manual` gives them |
@@ -502,7 +543,7 @@ A path below is read as `nodes.<id>.<path>`. A trigger's paths are also the run'
 | `trigger.event` | not said | for an event registered here: `event` (string), `fields` (any), and `fields.<name>` for each field its `holds` names |
 | `trigger.flow` | `flow` (string), `run` (integer), `status` (string), `failure` (string), `fields` (group) | `fields.<path>` (any) for each path its `fields` names, and before it a `group` for each name above that path, unless that name is a path of `fields` too |
 | `trigger.mail` | not said | for a mailbox registered here: `mailbox` (string), `fields` (group), and `fields.from`, `fields.to`, `fields.subject` and `fields.text` (string) |
-| `agent` | `text` (string), `finish` (string), `structured` (group), `tool_calls` (any), `turns` (integer) | `structured.<name>` for each property of its `output`, with its type, and `structured.<group>.<name>` for each field of a group, as deep as its groups go; an array of a simple type is a list, and a list of groups is one row, a `group` that is a list, and its fields are not listed |
+| `agent` | `text` (string), `finish` (string), `structured` (group), `tool_calls` (any), `turns` (integer) | `structured.<name>` for each property of its `output`, with its type, and `structured.<group>.<name>` for each field of a group, as deep as its groups go; an array of a simple type is a list, and a list of groups is one row, a `group` that is a list, with the `fields` of its items |
 | `judge` | `verdict` (string), `reason` (string), `attempt` (integer) | nothing more |
 | `classify` | `reason` (string), `text` (string), `finish` (string) | a `string` for each class, by its name, before these |
 | `condition` | nothing | nothing |
@@ -511,8 +552,11 @@ A path below is read as `nodes.<id>.<path>`. A trigger's paths are also the run'
 | `approval` | `answer` (string), `note` (string), `by` (string), `at` (string), `round` (integer) | nothing more |
 | `tool` | `result` (string) | nothing more |
 | `subflow` | `run` (integer), `output` (any), `failure` (string), `error` (string) | `output` as a `group` with `output.<path>` for each thing the called version returns, where it says so |
+| `transform` | nothing | each of its `values` by its name, typed by what it reads and by its actions |
 | `output` | `text` (string), `fixed` (boolean) | a `string` for each name of its `data` |
 | `fail` | `message` (string) | nothing more |
+
+A row of a list of groups may also hold `fields`, the rows of one item, with their paths from the item down. An agent's structured answer and a trigger's `input` say them, and a called flow's return and a `transform` node's values pass them on. They make no path known, since a path past a list is not said.
 
 A node may give less in one run than its row says: an agent that stopped gives `text` and `finish`, and `turns` where they were counted. The row is what a setting may read.
 
@@ -526,6 +570,12 @@ The four triggers that pass their input on (`trigger.manual`, `trigger.chat`, `t
 
 `last.<key>` is judged by the step before. From the reading node, the edges are walked back. A node that gives nothing, as a condition, is passed through to the nodes before it, each once. The key is known only where every node the walk stops at gives it. It is never gone.
 
+**The values of a `transform` node.** A value read by `path` has the type of what it reads, also where that is another `transform` node's value, and a list of groups keeps its `fields`. A text is a `string`, and a fixed value is what it holds. `take` gives a list of the field's type, `first` leaves the list's type, `join` gives a `string` and `count` an `integer`. Where nothing is said of what is read, as for `last.<key>` or a source of `any`, a value without actions is `any`, and after `take` or `first` it is a list of `any`. So it is for values that read each other. The check says two things of a value's actions, each a problem of the node that refuses a draft as a gone path does: the list is no list (`values.count has actions, and nodes.pick_news.text is no list`), or its items have no such field (`values.titles takes the field heading, and the items of nodes.pick_news.structured.stories have no field heading`). A source that is gone is said once, by the sentences below alone.
+
+A value that passes on the `input` of a manual, chat, schedule or webhook trigger, or of a trigger type of your application, is judged as the input is. A key no field names is not said, never gone, and a `take` of such a field of a list of groups is no problem and gives a list of `any`. Over a list of texts, numbers or yes or no it is a problem.
+
+A flow that ends in a `transform` node returns its values as the step's settings alone type them, so a value read from the run without actions returns as `any`. A type of your application that extends `TransformNode` keeps its own `gives()`: its values are typed by that method, and neither sentence is said of them.
+
 **What is refused.** A gone path is one of a node's problems, said in one of these sentences:
 
 - `reads nodes.answer.text, and the graph has no node answer`
@@ -536,4 +586,4 @@ A `tool` node whose `arguments` hold a name the tool does not take has this prob
 
 The dashboard's live check names each such problem, and its save refuses a draft until each is mended (see [Building a flow](../guides/building-a-flow.md)). An import still imports the file and notes each one (see [The flow file](flow-file.md)). `Version::draft()` does not ask, and neither does a run, so a stored version runs as it ran. It meets the check when a person next saves a draft made from it.
 
-**In the dashboard.** A setting that reads the run is a text in which each value of the run stands as one piece, and a version stores it as the placeholder, `{{ nodes.sort.text }}`. A tool's `arguments`, an output's `data`, a condition's `cases` and the `when` of a record, event, flow or mail trigger are filled as rows (see [Building a flow](../guides/building-a-flow.md)). A setting drawn as rows is written only when a row is changed. So a keyed `cases` map stays a map until a case is changed, and is then written as a list in the order of the rows.
+**In the dashboard.** A setting that reads the run is a text in which each value of the run stands as one piece, and a version stores it as the placeholder, `{{ nodes.sort.text }}`. A tool's `arguments`, an output's `data`, a condition's `cases` and the `when` of a record, event, flow or mail trigger are filled as rows (see [Building a flow](../guides/building-a-flow.md)). A `transform` node's `values` are rows too (see [The dashboard](../guides/dashboard.md)). A setting drawn as rows is written only when a row is changed. So a keyed `cases` map stays a map until a case is changed, and is then written as a list in the order of the rows.

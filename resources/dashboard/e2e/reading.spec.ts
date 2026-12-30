@@ -159,8 +159,8 @@ test('the runs list is filtered by status and by who triggered it', async ({ pag
   await page.getByLabel('Triggered by').selectOption('manual')
   await page.getByRole('button', { name: 'Show' }).click()
   await expect(page).toHaveURL(/triggered_by=manual/)
-  // The header row and the sixteen runs started by hand, of which one is the run of `decide` whose text is markup.
-  await expect(table.getByRole('row')).toHaveCount(17)
+  // The header row and the seventeen runs started by hand, of which one is the run of `decide` whose text is markup.
+  await expect(table.getByRole('row')).toHaveCount(18)
   await expect(table.getByRole('cell', { name: MARKUP })).toBeVisible()
 
   await page.getByRole('link', { name: 'Clear' }).click()
@@ -185,7 +185,7 @@ test('the runs list is filtered by status and by who triggered it', async ({ pag
   await page.getByLabel('Triggered by').selectOption('manual')
   await page.getByLabel('Status').selectOption('done')
   await page.getByRole('button', { name: 'Show' }).click()
-  await expect(table.getByRole('row')).toHaveCount(12)
+  await expect(table.getByRole('row')).toHaveCount(13)
 })
 
 test('Evaluations lists the evaluation and opens it', async ({ page }) => {

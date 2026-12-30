@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { TRANSFORM } from '../graph/builtIn'
+
 /**
  * A small drawn mark of a node's type: one for each built-in type and one for any other (a
  * host's). It only repeats the type's words beside it, so it is hidden from assistive technology. The types that call a
@@ -27,6 +29,12 @@ defineProps<{ type: string }>()
     <template v-else-if="type === 'subflow'">
       <rect x="3" y="3" width="12" height="12" rx="2" class="stroke-ink" />
       <rect x="6.5" y="6.5" width="5" height="5" rx="1" class="stroke-ink" />
+    </template>
+    <!-- Two rows with an arrow between them: values taken from one step and shaped for the next. -->
+    <template v-else-if="type === TRANSFORM">
+      <rect x="3" y="1.8" width="12" height="3" rx="1" class="stroke-ink" />
+      <rect x="3" y="13.2" width="12" height="3" rx="1" class="stroke-ink" />
+      <path d="M9 6.8v4M7 9L9 11l2 -2" class="stroke-ink [stroke-linecap:round] [stroke-linejoin:round]" />
     </template>
     <path v-else-if="type === 'trigger.chat'" d="M5 3.5l9 5.5l-9 5.5z" class="fill-ink stroke-none" />
     <!-- A manual trigger: the chat trigger's mark, outlined, so the two read as kin. -->

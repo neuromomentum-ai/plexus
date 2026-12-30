@@ -76,6 +76,7 @@ use NeuroMomentum\Plexus\Fences\Spend;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InputFields;
 use NeuroMomentum\Plexus\Graph\Pieces;
+use NeuroMomentum\Plexus\Graph\Returns;
 use NeuroMomentum\Plexus\History;
 use NeuroMomentum\Plexus\Hooks\Config as HooksConfig;
 use NeuroMomentum\Plexus\Hooks\Tokens;
@@ -104,12 +105,15 @@ use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\Entry;
 use NeuroMomentum\Plexus\Nodes\FailNode;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\Fields;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Nodes\MailTrigger;
+use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
+use NeuroMomentum\Plexus\Nodes\TransformNode;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
@@ -8022,6 +8026,17 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('no mail goes out until you set an address', $part);
     }
 
+    // Fails without: the part "Going back to 0.6.3" of the installation page and the changelog's line that leads to it
+    public function test_the_installation_page_says_what_to_take_away_before_going_back_to_0_6_3(): void
+    {
+        $part = $this->between('## Going back to 0.6.3', "\n## ", 'docs/reference/installation.md');
+
+        foreach (['unknown type "'.TransformNode::TYPE.'"', '(#going-back-to-059)', 'php artisan plexus:install', 'php artisan queue:restart'] as $words) {
+            $this->assertStringContainsString($words, $part, $words);
+        }
+        $this->assertStringContainsString('(docs/reference/installation.md#going-back-to-063)', $this->page('CHANGELOG.md'));
+    }
+
     // Fails without: the part "Going back to 0.6.1" of the installation page, with the views that 0.6.1 cannot show
     public function test_the_installation_page_says_what_to_clear_after_going_back_to_0_6_1(): void
     {
@@ -8765,6 +8780,229 @@ class DocumentationTest extends TestCase
         }
     }
 
+    // Fails without: the section on the step Transform, with its kinds of value, its actions and every sentence problems() says of a config
+    public function test_the_node_types_page_says_how_a_transform_config_is_written_and_refused(): void
+    {
+        $node = $this->app->make(Registry::class)->nodeType(TransformNode::TYPE);
+        $section = $this->between("\n### `transform`\n", "\n### ", 'docs/reference/node-types.md');
+
+        foreach ([Entry::PATH, Entry::VALUE, TransformNode::TAKE, TransformNode::FIRST, TransformNode::JOIN, TransformNode::COUNT] as $key) {
+            $this->assertStringContainsString("`{\"{$key}\": ", $section, $key);
+        }
+
+        $path = [Entry::PATH => 'input.stories'];
+        $count = [[TransformNode::COUNT => true]];
+        $problems = [...$node->problems(['values' => 'titles']), ...$node->problems(['values' => [
+            ['name' => 'my title', 'from' => 'a'],
+            ['name' => 'titles', 'from' => 'a'],
+            ['name' => 'titles', 'from' => 'b'],
+            ['name' => 'error', 'from' => 'a'],
+            ['name' => 'day', 'from' => 5],
+            ['name' => 'tags', 'from' => [Entry::VALUE => ['a']]],
+            ['name' => 'headline', 'from' => 'a', 'then' => $count],
+            ['name' => 'first', 'from' => $path, 'then' => [[TransformNode::FIRST => 0]]],
+            ['name' => 'after', 'from' => $path, 'then' => [...$count, [TransformNode::FIRST => 1]]],
+            ['name' => 'language', 'from' => [Entry::PATH => '']],
+        ]])];
+        $this->assertCount(10, $problems);
+        foreach ($problems as $problem) {
+            $this->assertStringContainsString("- `{$problem}`", $section);
+        }
+    }
+
+    // Fails without: the section saying a value not there is left out, that no list fails the step with this sentence, and what comes of a step that gives nothing
+    public function test_the_node_types_page_says_what_a_transform_step_does_in_a_run(): void
+    {
+        $plexus = $this->app->make(Plexus::class);
+        $values = [
+            ['name' => 'titles', 'from' => [Entry::PATH => 'input.stories'], 'then' => [[TransformNode::TAKE => 'title']]],
+            ['name' => 'gone', 'from' => [Entry::PATH => 'input.gone']],
+        ];
+        $plexus->import(['plexus' => 1, 'flow' => ['slug' => 'shaping', 'name' => 'Shaping'], 'version' => ['graph' => ['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'first', 'type' => TransformNode::TYPE, 'config' => ['values' => [['name' => 'kept', 'from' => 'kept']]]],
+            ['id' => 'shape', 'type' => TransformNode::TYPE, 'config' => ['values' => $values]],
+            ['id' => 'end', 'type' => 'output', 'config' => ['text' => '{{ last.kept }}{{ last.titles }}']],
+        ], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => 'first'],
+            ['from' => 'first', 'port' => 'out', 'to' => 'shape'],
+            ['from' => 'shape', 'port' => 'out', 'to' => 'end'],
+        ]]]])->activate();
+        $shaped = fn (array $input) => $plexus->run('shaping', $input);
+
+        $item = $shaped(['stories' => [['title' => 'Ferry'], 'no group', ['url' => 'x']]]);
+        $this->assertSame(['titles' => ['Ferry']], $item->steps()->where('node_id', 'shape')->sole()->output);
+        $this->assertSame('kept', $shaped([])->output['text']);
+        $this->assertSame(['titles' => [['title' => 'Ferry']]], $shaped(['stories' => [['title' => 'Ferry']]])->steps()->where('node_id', 'shape')->sole()->input);
+        $this->assertStringContainsString('a `transform` node, under the name of each value that reads the run', $this->page('docs/reference/run-records.md'));
+        $failed = $shaped(['stories' => 'Ferry'])->steps()->where('node_id', 'shape')->sole()->error;
+
+        $section = $this->between("\n### `transform`\n", "\n### ", 'docs/reference/node-types.md');
+        $this->assertStringContainsString("`{$failed}`", $section);
+        $this->assertStringContainsString('left out of what the step gives', $section);
+        $this->assertStringContainsString('left out of the list', $section);
+        $this->assertStringContainsString('gives nothing, and `last` stays what the step before gave', $section);
+    }
+
+    // Fails without: the page saying that a list of groups may say `fields`, and the two sentences the check says of a value's actions
+    public function test_the_node_types_page_says_how_a_transform_value_is_typed_and_checked(): void
+    {
+        $pieces = new Pieces($this->app->make(Registry::class));
+        $story = ['type' => 'object', 'properties' => ['title' => ['type' => 'string'], 'tags' => ['type' => 'array', 'items' => ['type' => 'string']]]];
+        $said = $pieces->of(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual'],
+            ['id' => 'pick_news', 'type' => 'agent', 'config' => ['instructions' => 'Pick.', 'output' => ['type' => 'object', 'properties' => [
+                'stories' => ['type' => 'array', 'items' => $story],
+            ]]]],
+            ['id' => 'shape', 'type' => TransformNode::TYPE, 'config' => ['values' => [
+                ['name' => 'titles', 'from' => [Entry::PATH => 'nodes.pick_news.structured.stories'], 'then' => [[TransformNode::TAKE => 'heading']]],
+                ['name' => 'count', 'from' => [Entry::PATH => 'nodes.pick_news.text'], 'then' => [[TransformNode::COUNT => true]]],
+                ['name' => 'tags', 'from' => [Entry::PATH => 'nodes.pick_news.structured.stories'], 'then' => [[TransformNode::TAKE => 'tags']]],
+            ]]],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'pick_news'], ['from' => 'pick_news', 'port' => 'out', 'to' => 'shape']]]);
+        $this->assertArrayHasKey('fields', array_column($said['gives']['pick_news'], null, 'path')['structured.stories']);
+
+        $page = $this->page('docs/reference/node-types.md');
+        $this->assertCount(3, $said['gone']['shape']);
+        $this->assertStringContainsString('A field that is a list, or stands under one, cannot be taken', $page);
+        foreach (array_slice($said['gone']['shape'], 0, 2) as $sentence) {
+            $this->assertStringContainsString("`{$sentence}`", $page);
+        }
+        $given = $this->between("\n## What a node gives\n", "\n**Known, not said and gone.**", 'docs/reference/node-types.md');
+        $this->assertStringContainsString('may also hold `fields`', $given);
+        $this->assertStringNotContainsString('and its fields are not listed', $given);
+    }
+
+    // Fails without: extending.md naming `fields` in the shape of a row of gives(), which is kept on a list of groups alone
+    public function test_the_extending_page_says_a_row_of_a_transforms_list_may_hold_fields(): void
+    {
+        $node = new class extends Node
+        {
+            public function type(): string
+            {
+                return 'feed';
+            }
+
+            public function ports(array $config): array
+            {
+                return ['out'];
+            }
+
+            public function run(array $config, RunContext $context): Outcome
+            {
+                return new Outcome('out');
+            }
+
+            public function gives(array $config): ?array
+            {
+                $fields = [['path' => 'title', 'type' => 'string']];
+
+                return [
+                    ['path' => 'stories', 'type' => 'group', 'list' => true, 'fields' => $fields],
+                    ['path' => 'tags', 'type' => 'string', 'list' => true, 'fields' => $fields],
+                    ['path' => 'odd', 'type' => 'group', 'list' => true, 'fields' => 'title'],
+                ];
+            }
+        };
+        $this->assertSame(['stories'], array_column(array_filter(Pieces::given($node, []), fn (array $row) => isset($row['fields'])), 'path'));
+
+        $part = $this->between('A type that extends `Node` may also override `gives(', '<!-- sample: node-gives -->', 'docs/reference/extending.md');
+        $this->assertStringContainsString('A row of a list of groups may also have `fields`', $part);
+        $this->assertStringContainsString('is left out', $part);
+    }
+
+    // Fails without: the flow file page's sample of a Transform's config, one that the step takes and that reads its values from the run
+    public function test_the_flow_file_page_shows_a_transform_config(): void
+    {
+        $part = $this->between('**A step that shapes values.**', "\n**", 'docs/reference/flow-file.md');
+        $this->assertSame(1, preg_match('/^```json\n(.*?)\n```$/ms', $part, $sample));
+        $node = json_decode($sample[1], true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame(TransformNode::TYPE, $node['type']);
+        $this->assertSame([], $this->app->make(Registry::class)->nodeType($node['type'])->problems($node['config']));
+        $this->assertNotSame([], array_column($node['config']['values'], 'then'));
+    }
+
+    // Fails without: the canvas's page saying when to shape values and where a list comes from, with an example whose paths and fields the check finds, and the palette, the rename and the texts with values naming the step
+    public function test_the_canvas_page_says_when_a_transform_step_is_used_with_an_example(): void
+    {
+        $part = $this->between("\n## Shaping values for the next step\n", "\n## ", 'docs/guides/building-a-flow.md');
+        $this->assertStringContainsString('A tool gives one text', $part);
+        $this->assertStringContainsString("a model's structured answer, the run's input, a called flow or a step type of your application", $part);
+
+        preg_match_all('/^```json\n(.*?)\n```$/ms', $part, $samples);
+        $this->assertCount(1, $samples[1]);
+        $nodes = json_decode("[{$samples[1][0]}]", true, flags: JSON_THROW_ON_ERROR);
+        [$pick, $shape] = $nodes;
+        $said = (new Pieces($this->app->make(Registry::class)))->of(['schema' => 1, 'nodes' => [['id' => 'start', 'type' => 'trigger.manual'], ...$nodes], 'edges' => [
+            ['from' => 'start', 'port' => 'out', 'to' => $pick['id']],
+            ['from' => $pick['id'], 'port' => 'out', 'to' => $shape['id']],
+        ]]);
+        $this->assertSame([], $said['gone']);
+        $this->assertSame([], $this->app->make(Registry::class)->nodeType(TransformNode::TYPE)->problems($shape['config']));
+        $given = array_column($said['gives'][$shape['id']], 'type', 'path');
+        $this->assertSame(['titles' => 'string', 'count' => 'integer', 'headline' => 'string', 'language' => 'string'], $given);
+
+        $this->assertStringContainsString('"Sub-flow", which calls another flow, and "Transform"', $this->between('*Adding a node.*', "\n- ", 'docs/guides/building-a-flow.md'));
+        $this->assertStringContainsString("a `transform` node's values", $this->between('*What a rename changes.*', "\n- ", 'docs/guides/building-a-flow.md'));
+        $this->assertStringContainsString('the step that shapes values', $this->page('docs/README.md'));
+        $this->assertStringContainsString('each "A text" value of a "Transform"', $this->between('**A value of the run.**', "\n\n", 'docs/guides/building-a-flow.md'));
+    }
+
+    // Fails without: the dashboard's page on a Transform's form, each word the dashboard's own, and the fields of a list in what a flow returns
+    public function test_the_dashboard_page_says_how_a_transform_step_is_filled_in(): void
+    {
+        $src = __DIR__.'/../../resources/dashboard/src/';
+        $code = implode('', array_map(fn (string $file) => file_get_contents($src.$file), [
+            'components/fields/ShapedField.vue', 'components/fields/ShapedActions.vue', 'components/fields/ShapedGives.vue',
+            'components/fields/shapedKinds.ts', 'values/shaped.ts', 'values/cases.ts', 'components/fields/NamedRows.vue',
+        ]));
+        $part = $this->between("**A Transform's form.**", "\n\n", 'docs/guides/dashboard.md');
+        foreach ([
+            'Add a value', 'A value from an earlier step', 'A text', 'A fixed value', 'Text', 'Number', 'Yes or no', 'Then', 'Add an action',
+            'Take one field of each item', 'Keep the first', 'Join into one text', 'Count the items', 'With', 'a new line', 'a comma', 'a space',
+            'a text of your own', 'The items of this list have no known fields, so a field cannot be chosen.',
+        ] as $words) {
+            $this->assertStringContainsString($words, $code, $words);
+            $this->assertMatchesRegularExpression('/["`]'.preg_quote($words, '/').'["`]/', $part, $words);
+        }
+
+        $story = [['name' => 'title', 'type' => 'string']];
+        $returns = $this->app->make(Returns::class)->of(['nodes' => [['id' => 'start', 'type' => 'trigger.manual', 'config' => ['input' => [
+            ['name' => 'stories', 'type' => 'group', 'list' => true, 'fields' => $story],
+        ]]]]]);
+        $this->assertArrayHasKey('fields', $returns['rows'][0]);
+        $this->assertStringContainsString('also `fields`, the rows of one item', $this->between('**What a flow returns.**', "\n\n", 'docs/guides/dashboard.md'));
+    }
+
+    // Fails without: the upgrade note no longer keeping the name `transform` for later, and saying what a host's own type of that name meets
+    public function test_the_installation_page_says_transform_is_plexus_own_step_and_foreach_is_still_kept(): void
+    {
+        $own = new class extends TransformNode {};
+        $this->app->make(Plexus::class)->node($own);
+        $this->assertSame($own, $this->app->make(Registry::class)->nodeType(TransformNode::TYPE));
+
+        $names = $this->between('**Names that are taken.**', "\n**How to find", 'docs/reference/installation.md');
+        $this->assertStringContainsString("A type registered as `transform` goes on running in place of Plexus's \"Transform\"", $names);
+        $this->assertStringContainsString('`foreach` is kept for 0.6.5.', $names);
+        $this->assertStringNotContainsString('are kept for', $names);
+    }
+
+    // Fails without: the changelog's entry on the step Transform, what to run, the taken name and the key `fields`
+    public function test_the_changelog_says_what_the_transform_step_adds_and_what_a_host_meets(): void
+    {
+        // The whole page, since a release moves the lines from Unreleased under its own heading.
+        $changelog = $this->page('CHANGELOG.md');
+        foreach ([
+            '`'.TransformNode::TYPE.'`',
+            '`fields`',
+            '`shaped`',
+            '(docs/reference/node-types.md#transform)',
+        ] as $words) {
+            $this->assertStringContainsString($words, $changelog, $words);
+        }
+    }
+
     // Fails without: the section on the node that calls a flow, its problems and its example as the node has them
     public function test_the_section_on_a_sub_flow_says_what_the_node_asks_and_gives(): void
     {
@@ -8979,15 +9217,20 @@ class DocumentationTest extends TestCase
     {
         $src = __DIR__.'/../../resources/dashboard/src/components/fields/';
         $code = implode('', array_map(fn (string $file) => file_get_contents($src.$file), [
-            'ArgumentsField.vue', 'DataField.vue', 'CasesField.vue', 'ConditionsField.vue', 'ComparedValue.vue', 'ComparedRows.vue', 'StoredOnly.vue',
+            'ArgumentsField.vue', 'DataField.vue', 'NamedRows.vue', 'CasesField.vue', 'ConditionsField.vue', 'ComparedValue.vue', 'ComparedRows.vue', 'StoredOnly.vue', '../../values/cases.ts',
         ]));
         $part = $this->between('**Settings filled as rows.**', "\n\n", 'docs/guides/building-a-flow.md');
         foreach ([
             "This tool's arguments are not said here. Add one by its name.", 'Add an argument', 'Add a value', 'Leaves by', 'is one of', 'matches the pattern',
-            'is there', 'is not there', 'Add a case', 'Move up', 'Move down', 'is not', 'changed', 'Add a condition', 'Nothing', 'Text', 'Number', 'Yes or no',
+            'is there', 'is not there', 'Add a case', 'Move up', 'Move down', 'is not', 'changed', 'Add a condition', 'Nothing',
             'Rows cannot draw this setting as it is stored.', 'Start with rows',
         ] as $words) {
             $this->assertStringContainsString($words, $code, $words);
+            $this->assertStringContainsString("\"{$words}\"", $part, $words);
+        }
+        $kinds = $this->between('export const VALUE_KINDS', "\n]", 'resources/dashboard/src/values/cases.ts');
+        foreach (['Text', 'Number', 'Yes or no'] as $words) {
+            $this->assertStringContainsString("label: '{$words}'", $kinds, $words);
             $this->assertStringContainsString("\"{$words}\"", $part, $words);
         }
         $this->assertStringContainsString('When none holds, the run leaves by <code', $code);

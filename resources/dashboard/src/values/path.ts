@@ -1,5 +1,6 @@
 /** A path a template reads, found in a text and put in words: pure, so each is tested alone. */
 import { nodeRead, PLACEHOLDER } from '../graph/reads'
+import type { Given } from '../types'
 
 /** A placeholder of a text: where it stands, its braces included, and the path it reads. */
 export interface Piece {
@@ -62,6 +63,13 @@ export function pathWords(path: string): string {
   }
 
   return [head, ...(source.key === '' ? [] : source.key.split('.'))].join(' › ')
+}
+
+/** What a source gives with every row past a list left out, as a list's items are not offered. */
+export function unlisted(given: readonly Given[]): Given[] {
+  const lists = given.filter((row) => row.list === true).map((row) => `${row.path}.`)
+
+  return given.filter((row) => !lists.some((list) => row.path.startsWith(list)))
 }
 
 /** The start of the server's sentence of a gone piece, with its path. */

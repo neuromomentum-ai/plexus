@@ -145,4 +145,24 @@ describe('reread', () => {
 
     expect(reread(config, ids)).toEqual({ config: { a: '{{ nodes.lang-2.text }} {{ nodes.lang-3.text }}', b: '{{nodes.plan}}', c: '{{ nodes.__proto__.text }}' }, changed: 1 })
   })
+
+  // Fails without: the rows of a shaped setting moved by their entries, a fixed value and a join left as stored.
+  it("moves what a Transform's rows read, and no fixed value and no text of a join", () => {
+    const values = [
+      { name: 'titles', from: { path: 'nodes.sort.items' }, then: [{ join: '{{ nodes.sort }}' }] },
+      { name: 'line', from: 'A {{ nodes.sort.text }}' },
+      { name: 'pattern', from: { value: '{{ nodes.sort.text }}' } },
+    ]
+
+    expect(reread({ values }, sortToRank, [field('values', 'shaped')])).toEqual({
+      config: {
+        values: [
+          { name: 'titles', from: { path: 'nodes.rank.items' }, then: [{ join: '{{ nodes.sort }}' }] },
+          { name: 'line', from: 'A {{ nodes.rank.text }}' },
+          values[2],
+        ],
+      },
+      changed: 1,
+    })
+  })
 })

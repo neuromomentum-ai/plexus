@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Collection;
 use NeuroMomentum\Plexus\Dashboard\NewFlow;
 use NeuroMomentum\Plexus\Graph\Graph;
 use NeuroMomentum\Plexus\Graph\InputFields;
+use NeuroMomentum\Plexus\Graph\Pieces;
 use NeuroMomentum\Plexus\Graph\Returns;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
@@ -245,7 +246,7 @@ final class Pins
      * Answers, for a slug, what the version of that flow in question returns, in the rows Node::gives() has: the version
      * $caller pins, or with null the one active now. Null where there is none, or where an ending of it does not say.
      *
-     * @return \Closure(string): ?list<array{path: string, type: string, list?: true}>
+     * @return \Closure(string): ?list<array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>}>
      */
     public function returns(?Version $caller): \Closure
     {
@@ -261,10 +262,10 @@ final class Pins
                 return null;
             }
 
-            $rows = array_map(fn (array $row) => ['path' => $row['path'], 'type' => $row['type']] + ($row['list'] ? ['list' => true] : []), $returned['rows']);
+            $rows = Pieces::rows($returned['rows']);
 
             // The run's own two, which Returns leaves out.
-            return [...$rows, ['path' => 'ended_at', 'type' => 'string'], ['path' => 'route', 'type' => 'group', 'list' => true]];
+            return $rows === null ? null : [...$rows, ['path' => 'ended_at', 'type' => 'string'], ['path' => 'route', 'type' => 'group', 'list' => true]];
         };
     }
 

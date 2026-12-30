@@ -443,7 +443,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   const status = typesOf(page).getByRole('status')
   await expect(status).toBeAttached()
   await expect(status).toHaveText('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(21)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(22)
 
   await searchOf(page).fill('label')
   await expect(typesOf(page).getByRole('button')).toHaveCount(1)
@@ -456,7 +456,7 @@ test('the search keeps the types whose words, line or name hold what is typed, a
   await expect(typesOf(page).getByRole('heading')).toHaveCount(0)
 
   await searchOf(page).fill('')
-  await expect(typesOf(page).getByRole('button')).toHaveCount(21)
+  await expect(typesOf(page).getByRole('button')).toHaveCount(22)
   await expect(status).toHaveText('')
   expect(sent).toEqual([])
 })

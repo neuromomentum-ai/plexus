@@ -22,6 +22,8 @@ const props = defineProps<{
   disabled?: boolean
   /** An empty text is marked as a box in error is. */
   needsText?: boolean
+  /** A text box that holds nothing holds the empty text. */
+  emptyText?: boolean
 }>()
 /** `none`: the control holds no value after a change to it, so its row holds none of what it held. */
 const emit = defineEmits<{ update: [value: Compared | null]; invalid: [invalid: boolean]; none: [] }>()
@@ -42,7 +44,7 @@ const held = computed((): Compared | null | undefined => {
     return null
   }
 
-  if (kind.value === 'string' && !textGiven.value) {
+  if (kind.value === 'string' && !textGiven.value && props.emptyText !== true) {
     return undefined
   }
 

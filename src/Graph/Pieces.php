@@ -11,10 +11,15 @@ use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\RecordTrigger;
 use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Triggers\Trigger;
 
 /**
  * What each node of a raw graph gives, and whether each path a node reads is known, not said or gone. Only a source
  * that says what it gives can make a path gone. A run never asks.
+ *
+ * A row marked `loose` may hold a key no row names, and hands the mark on with its value. The mark is never answered.
+ *
+ * @phpstan-type Row array{path: string, type: string, list?: true, fields?: list<array<string, mixed>>, added?: true, loose?: true}
  */
 final class Pieces
 {
@@ -28,12 +33,12 @@ final class Pieces
     private const FIRING = ['record', 'event', 'key', 'fields', 'changed'];
 
     /** What a step left by its failure gives the step after it. */
-    private const FAILURE = [['path' => 'failure', 'type' => 'string'], ['path' => 'error', 'type' => 'string']];
+    public const array FAILURE = [['path' => 'failure', 'type' => 'string'], ['path' => 'error', 'type' => 'string']];
 
     /** @var array<string, ?list<array{name: string, description: ?string}>> */
     private array $named = [];
 
-    /** @var array<string, ?list<array{path: string, type: string, list?: true}>> by the slug of the flow called */
+    /** @var array<string, ?list<Row>> by the slug of the flow called */
     private array $returned = [];
 
     /**
@@ -41,7 +46,7 @@ final class Pieces
      * answers what the flow a sub-flow node calls returns, by the flow's slug; with none, the node's `output` is `any`.
      *
      * @param  ?\Closure(string): ?list<array{name: string, description: ?string}>  $arguments
-     * @param  ?\Closure(string): ?list<array{path: string, type: string, list?: true}>  $returns
+     * @param  ?\Closure(string): ?list<Row>  $returns
      */
     public function __construct(private readonly Registry $registry, private readonly ?\Closure $arguments = null, private readonly ?\Closure $returns = null) {}
 
@@ -51,7 +56,7 @@ final class Pieces
      * Never throws on a graph or on a host's type.
      *
      * @return array{
-     *     gives: array<int|string, ?list<array{path: string, type: string, list?: true, added?: true}>>,
+     *     gives: array<int|string, ?list<Row>>,
      *     states: array<int|string, array<string, string>>,
      *     gone: array<int|string, list<string>>,
      * }
@@ -60,23 +65,28 @@ final class Pieces
     {
         $held = Graph::held($graph, $this->registry);
 
-        // A node's own rows, and those with the failure's after them where its port is on.
         $own = [];
-        $gives = [];
         $leaving = [];
         $trigger = null;
         foreach ($held as $id => $node) {
-            $given = self::given($node['node'], $node['config']);
-            $own[$id] = $node['type'] === SubflowNode::TYPE ? $this->opened($given, $node['config']) : $given;
-            $gives[$id] = $own[$id];
+            $own[$id] = $this->own($node);
             if ($this->leaves($node)) {
                 $leaving[$id] = true;
-                $gives[$id] = $own[$id] === null ? null : self::withFailure($own[$id]);
             }
             if ($trigger === null && $node['node'] !== null && self::starts($node['node'])) {
                 $trigger = $id;
             }
         }
+        $shaped = (new ShapedSteps($held, $own, $leaving, $trigger))->all();
+        $own = array_replace($own, array_map(fn (array $said) => $said['rows'], $shaped));
+
+        // A node's own rows, with the failure's after them where its port is on.
+        $gives = $own;
+        foreach (array_keys($leaving) as $id) {
+            $gives[$id] = $own[$id] === null ? null : self::withFailure($own[$id]);
+        }
+        $ownNamed = array_map(self::named(...), $own);
+        $givesNamed = array_map(self::named(...), $gives);
         // The node and port each node's edges come from, by the node they lead to.
         $before = [];
         foreach (Graph::storedEdges($graph) as ['from' => $from, 'port' => $port, 'to' => $to]) {
@@ -88,62 +98,132 @@ final class Pieces
         foreach ($held as $id => $node) {
             $states[$id] = [];
             foreach ($node['node'] === null ? [] : Graph::reads($node['node'], $node['config']) as $path) {
-                [$state, $sentence] = $this->judge((string) $id, $path, $held, $own, $gives, $leaving, $trigger, $before);
+                [$state, $sentence] = $this->judge((string) $id, $path, $held, $ownNamed, $givesNamed, $leaving, $trigger, $before);
                 $states[$id][$path] = $state;
                 if ($sentence !== null && ! in_array($sentence, $gone[$id] ?? [], true)) {
                     $gone[$id][] = $sentence;
                 }
             }
-            foreach ($node['type'] === 'tool' ? $this->unnamed($node['config']) : [] as $sentence) {
-                $gone[$id][] = $sentence;
+            $more = $node['type'] === 'tool' ? $this->unnamed($node['config']) : $shaped[$id]['problems'] ?? [];
+            if ($more !== []) {
+                $gone[$id] = [...$gone[$id] ?? [], ...$more];
             }
         }
 
-        return ['gives' => $gives, 'states' => $states, 'gone' => $gone];
+        return ['gives' => array_map(self::unmarked(...), $gives), 'states' => $states, 'gone' => $gone];
+    }
+
+    /**
+     * Rows as they are answered, without the mark `loose`.
+     *
+     * @param  ?list<Row>  $rows
+     * @return ?list<Row>
+     */
+    private static function unmarked(?array $rows): ?array
+    {
+        return $rows === null ? null : array_map(fn (array $row) => array_diff_key($row, ['loose' => true]), $rows);
+    }
+
+    /**
+     * A node's own rows as its config alone says them, a sub-flow's with what the called flow returns. Those of a
+     * trigger are loose where Plexus does not make its input: a start may give more than they name.
+     *
+     * @param  array{type: mixed, config: array<string, mixed>, node: ?Node}  $node
+     * @return ?list<Row>
+     */
+    private function own(array $node): ?array
+    {
+        $given = self::given($node['node'], $node['config']);
+        if ($given !== null && self::starts($node['node']) && ! isset(Trigger::KINDS[$node['type']])) {
+            return array_map(fn (array $row) => $row + ['loose' => true], $given);
+        }
+
+        return $node['type'] === SubflowNode::TYPE ? $this->opened($given, $node['config']) : $given;
+    }
+
+    /**
+     * Rows by the first name of their paths: only those of its own first name say anything of a key.
+     *
+     * @param  ?list<Row>  $rows
+     * @return ?array<int|string, list<Row>>
+     */
+    private static function named(?array $rows): ?array
+    {
+        $named = $rows === null ? null : [];
+        foreach ($rows ?? [] as $row) {
+            $named[explode('.', $row['path'], 2)[0]][] = $row;
+        }
+
+        return $named;
+    }
+
+    /**
+     * The rows that say something of a key; null where the node says nothing of what it gives.
+     *
+     * @param  ?array<int|string, list<Row>>  $named
+     * @return ?list<Row>
+     */
+    private static function near(?array $named, string $key): ?array
+    {
+        return $named === null ? null : $named[explode('.', $key, 2)[0]] ?? [];
+    }
+
+    /**
+     * The node a path `input` or `nodes.{id}` reads, null for the input of a graph with no trigger, and the key read of
+     * it, null for the whole of it; null for a path of neither.
+     *
+     * @return ?array{int|string|null, ?string}
+     */
+    public static function source(string $path, int|string|null $trigger): ?array
+    {
+        [$first, $rest] = [...explode('.', $path, 2), null];
+        if ($first === 'input') {
+            return [$trigger, $rest];
+        }
+        [$id, $key] = [...explode('.', $rest ?? '', 2), null];
+
+        return $first === 'nodes' && $id !== '' ? [$id, $key] : null;
     }
 
     /**
      * The state of one path a node reads, and the sentence where it is gone.
      *
      * @param  array<int|string, array{type: mixed, config: array<string, mixed>, node: ?Node}>  $held
-     * @param  array<int|string, ?list<array{path: string, type: string, list?: true}>>  $own
-     * @param  array<int|string, ?list<array{path: string, type: string, list?: true}>>  $gives
+     * @param  array<int|string, ?array<int|string, list<Row>>>  $own  each node's as named() holds them
+     * @param  array<int|string, ?array<int|string, list<Row>>>  $gives  the same
      * @param  array<int|string, true>  $leaving  the nodes whose failure's port is on
      * @param  array<string, list<array{string, string}>>  $before
      * @return array{0: string, 1: ?string}
      */
     private function judge(string $reader, string $path, array $held, array $own, array $gives, array $leaving, int|string|null $trigger, array $before): array
     {
-        $unsaid = [self::UNSAID, null];
-        [$first, $key] = array_pad(explode('.', $path, 2), 2, null);
-
-        if ($first === 'input') {
-            return $key === null ? [self::KNOWN, null] : ($trigger === null ? $unsaid : self::input($path, (string) $trigger, $key, $held[$trigger], $gives[$trigger]));
+        if ($path === 'last') {
+            return [self::KNOWN, null];
         }
-        if ($first === 'last') {
-            return $key === null ? [self::KNOWN, null] : [self::last($reader, $key, $own, $leaving, $before), null];
+        if (str_starts_with($path, 'last.')) {
+            return [self::last($reader, substr($path, strlen('last.')), $own, $leaving, $before), null];
         }
-        if ($first !== 'nodes' || preg_match('/^nodes\.([^.]+)(?:\.(.*))?$/s', $path, $found) !== 1) {
-            return $unsaid;
+        [$id, $key] = self::source($path, $trigger) ?? [null, ''];
+        if ($id === null) {
+            return [$key === null ? self::KNOWN : self::UNSAID, null];
         }
-
-        $id = $found[1];
         if (! isset($held[$id])) {
             return [self::GONE, "reads {$path}, and the graph has no node {$id}"];
         }
-        if (! isset($found[2])) {
+        if ($key === null) {
             return [self::KNOWN, null];
         }
+        $given = self::near($gives[$id], $key);
         if ($held[$id]['node'] !== null && self::starts($held[$id]['node'])) {
-            return self::input($path, $id, $found[2], $held[$id], $gives[$id]);
+            return self::input($path, (string) $id, $key, $held[$id], $given);
         }
 
         // Known also of a type that says nothing of what it gives.
-        if (isset($leaving[$id]) && in_array($found[2], array_column(self::FAILURE, 'path'), true)) {
+        if (isset($leaving[$id]) && in_array($key, array_column(self::FAILURE, 'path'), true)) {
             return [self::KNOWN, null];
         }
 
-        return self::against($path, $id, $found[2], $gives[$id], null);
+        return self::against($path, (string) $id, $key, $given, null);
     }
 
     /**
@@ -152,7 +232,7 @@ final class Pieces
      * own trigger says nothing of it.
      *
      * @param  array{type: mixed, config: array<string, mixed>, node: ?Node}  $trigger
-     * @param  ?list<array{path: string, type: string, list?: true}>  $given
+     * @param  ?list<Row>  $given
      * @return array{0: string, 1: ?string}
      */
     private static function input(string $path, string $id, string $key, array $trigger, ?array $given): array
@@ -183,13 +263,13 @@ final class Pieces
     }
 
     /**
-     * A key against what a node gives: known where it is given or stops short of a path given, not said past a list or
-     * past any, else gone. Past a record's `fields`, the sentence is the record's.
+     * A key against what a node gives: known where it is given or stops short of a path given, not said past a list,
+     * past any or past a loose row, else gone. Past a record's `fields`, the sentence is the record's.
      *
-     * @param  ?list<array{path: string, type: string, list?: true}>  $given
+     * @param  ?list<Row>  $given
      * @return array{0: string, 1: ?string}
      */
-    private static function against(string $path, string $id, string $key, ?array $given, ?string $record): array
+    public static function against(string $path, string $id, string $key, ?array $given, ?string $record): array
     {
         if ($given === null) {
             return [self::UNSAID, null];
@@ -205,7 +285,7 @@ final class Pieces
             }
         }
 
-        if ($longest !== null && ($longest['type'] === 'any' || isset($longest['list']))) {
+        if ($longest !== null && ($longest['type'] === 'any' || isset($longest['list']) || isset($longest['loose']))) {
             return [self::UNSAID, null];
         }
         if ($longest !== null && $longest['path'] === 'fields' && $record !== null) {
@@ -221,7 +301,7 @@ final class Pieces
      * `last.{key}`: known only where every node the step before stops at gives the key; never gone. A node that gives
      * nothing is passed through to the nodes before it, each once. Over a failure's port a node gives the failure alone.
      *
-     * @param  array<int|string, ?list<array{path: string, type: string, list?: true}>>  $own
+     * @param  array<int|string, ?array<int|string, list<Row>>>  $own  each node's as named() holds them
      * @param  array<int|string, true>  $leaving
      * @param  array<string, list<array{string, string}>>  $before
      */
@@ -237,7 +317,7 @@ final class Pieces
                 continue;
             }
             $passed[$id][$failed] = true;
-            $given = $failed ? self::FAILURE : ($own[$id] ?? null);
+            $given = $failed ? self::named(self::FAILURE) : ($own[$id] ?? null);
             if ($given === []) {
                 array_push($walk, ...($before[$id] ?? []));
             } else {
@@ -246,7 +326,7 @@ final class Pieces
         }
 
         foreach ($stops as [$id, $given]) {
-            if (self::against('', $id, $key, $given, null)[0] !== self::KNOWN) {
+            if (self::against('', $id, $key, self::near($given, $key), null)[0] !== self::KNOWN) {
                 return self::UNSAID;
             }
         }
@@ -275,8 +355,8 @@ final class Pieces
     /**
      * A node's own rows, then those of its failure that it does not name itself, each marked as added.
      *
-     * @param  list<array{path: string, type: string, list?: true}>  $own
-     * @return list<array{path: string, type: string, list?: true, added?: true}>
+     * @param  list<Row>  $own
+     * @return list<Row>
      */
     private static function withFailure(array $own): array
     {
@@ -292,7 +372,7 @@ final class Pieces
      * answers what is no list of such rows.
      *
      * @param  array<string, mixed>  $config
-     * @return ?list<array{path: string, type: string, list?: true}>
+     * @return ?list<Row>
      */
     public static function given(?Node $node, array $config): ?array
     {
@@ -301,30 +381,52 @@ final class Pieces
         } catch (\Throwable) {
             return null;
         }
+
+        return self::rows($rows);
+    }
+
+    /**
+     * Rows as `Node::gives()` shapes them; null where this is no list of such rows.
+     *
+     * @return ?list<Row>
+     */
+    public static function rows(mixed $rows): ?array
+    {
         if (! is_array($rows) || ! array_is_list($rows)) {
             return null;
         }
 
-        $given = [];
-        foreach ($rows as $row) {
-            $path = is_array($row) ? ($row['path'] ?? null) : null;
-            $type = is_array($row) ? ($row['type'] ?? null) : null;
-            $list = is_array($row) ? ($row['list'] ?? false) : false;
-            if (! is_string($path) || ! is_string($type) || ! is_bool($list) || ! mb_check_encoding($path.$type, 'UTF-8')) {
-                return null;
-            }
-            $given[] = ['path' => $path, 'type' => $type] + ($list === true ? ['list' => true] : []);
-        }
+        $given = array_map(self::row(...), $rows);
 
-        return $given;
+        return in_array(null, $given, true) ? null : $given;
+    }
+
+    /**
+     * One row, with its `fields` where it is a list of groups and they are rows themselves; null where it is no row.
+     *
+     * @return ?Row
+     */
+    private static function row(mixed $row): ?array
+    {
+        $path = is_array($row) ? ($row['path'] ?? null) : null;
+        $type = is_array($row) ? ($row['type'] ?? null) : null;
+        $list = is_array($row) ? ($row['list'] ?? false) : false;
+        if (! is_string($path) || ! is_string($type) || ! is_bool($list) || ! mb_check_encoding($path.$type, 'UTF-8')) {
+            return null;
+        }
+        $fields = $list && $type === 'group' ? self::rows($row['fields'] ?? null) : null;
+
+        return ['path' => $path, 'type' => $type]
+            + ($list ? ['list' => true] : [])
+            + ($fields === null ? [] : ['fields' => $fields]);
     }
 
     /**
      * What a sub-flow node gives, its `output` as a group with what the called flow returns under it, where that is said.
      *
-     * @param  ?list<array{path: string, type: string, list?: true}>  $given
+     * @param  ?list<Row>  $given
      * @param  array<string, mixed>  $config
-     * @return ?list<array{path: string, type: string, list?: true}>
+     * @return ?list<Row>
      */
     private function opened(?array $given, array $config): ?array
     {
@@ -345,10 +447,7 @@ final class Pieces
 
                 continue;
             }
-            $opened[] = ['path' => 'output', 'type' => 'group'];
-            foreach ($under as $returned) {
-                $opened[] = ['path' => "output.{$returned['path']}"] + $returned;
-            }
+            array_push($opened, ...Shaped::under('output', [['path' => '', 'type' => 'group'], ...$under]));
         }
 
         return $opened;

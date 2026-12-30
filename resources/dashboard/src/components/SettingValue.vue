@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { emptyQuoted } from '../plain'
 import { FOLD, folded, showAll } from '../versions/changes'
 import JsonBlock from './JsonBlock.vue'
 import { showButtonClass } from '../style'
@@ -52,7 +53,7 @@ const mark = computed(() => ({ was: 'line-through', now: 'font-medium', plain: '
 <template>
   <span v-if="as === 'unset'" class="text-muted">not set</span>
   <span v-else-if="as === 'empty'" class="text-muted">empty</span>
-  <span v-else-if="as === 'quotes'" class="rounded-md px-2 font-mono text-[13px]" :class="[room, tint]">""</span>
+  <span v-else-if="as === 'quotes'" class="rounded-md px-2 font-mono text-[13px]" :class="[room, tint]">{{ emptyQuoted('') }}</span>
   <span v-else-if="as === 'text'" class="whitespace-pre-wrap break-words rounded-md px-2 font-mono text-[13px] [box-decoration-break:clone]" :class="[room, tint, mark]">{{ text }}</span>
   <div v-else-if="as === 'long'" class="flex flex-col items-start gap-1.5">
     <!-- Text, never markup, its line breaks kept. Unfolded, it scrolls past twenty lines, so a keyboard reaches it. -->

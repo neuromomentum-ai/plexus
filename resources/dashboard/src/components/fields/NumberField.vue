@@ -2,6 +2,7 @@
 import { ariaDescribedBy } from './ids'
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Field } from '../../types'
+import { ANSWER } from './answer'
 import FieldBox from './FieldBox.vue'
 import { borderOf, controlOf, offControlOf, shortClass } from './style'
 import { numberFault, numberFrom, numberNote } from './values'
@@ -11,9 +12,20 @@ import { BAD_INPUT, useUnsent } from './unsent'
 /**
  * A number; one outside `min` and `max` is refused and not written. `off` shows the value and takes no typing. `refused`
  * draws the box in its fault state, for a sentence said under it by its holder.
- * `short` draws a box 96 px wide, in mono.
+ * `short` draws a box 96 px wide, in mono. `whole` refuses all but a whole number, an emptied box too.
  */
-const props = defineProps<{ field: Field; value: unknown; id: string; describedBy: string; min?: number; max?: number; off?: boolean; refused?: boolean; short?: boolean }>()
+const props = defineProps<{
+  field: Field
+  value: unknown
+  id: string
+  describedBy: string
+  min?: number
+  max?: number
+  off?: boolean
+  refused?: boolean
+  short?: boolean
+  whole?: boolean
+}>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
 // The input's own text is kept here: a browser answers an empty text for what is no number, and writing the config's
@@ -69,7 +81,11 @@ function typed(event: Event): void {
 }
 
 /** The sentence of a text that cannot be sent, or none. */
-const faultOf = (read: ReturnType<typeof numberFrom>): string | null => numberFault(read, props.min, props.max)
+const faultOf = (read: ReturnType<typeof numberFrom>): string | null =>
+  numberFault(read, props.min, props.max) ?? (props.whole === true && !isWhole(read) ? ANSWER.notWholeNumber : null)
+
+/** Whether a text is read as a whole number a browser holds exactly. */
+const isWhole = (read: ReturnType<typeof numberFrom>): boolean => read.ok && Number.isSafeInteger(read.value)
 
 /** Until the box is mounted: the kept text is a number the field takes by now, and is sent. */
 const taken = ref(false)

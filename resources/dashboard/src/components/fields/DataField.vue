@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { Field } from '../../types'
 import type { GraphFieldProps } from './fieldProps'
-import FieldGroup from './FieldGroup.vue'
+import NamedRows, { anyTwice, namedTwice, valueField } from './NamedRows.vue'
 import NamedTextsRead from './NamedTextsRead.vue'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, fieldSubheadClass, wideButtonClass, rowBoxClass, rowCodeLegendClass } from './style'
 import { namedMap, namedTexts } from './values'
 import ValueText from './ValueText.vue'
 import { keyMaker, patched } from '../../plain'
 import { focusAfter, removeRow } from '../../navigation'
 import { invalidSaid } from './faults'
 import { useStored } from './stored'
-import ErrorLine from '../ErrorLine.vue'
 import { heldFrom, heldText, rowsWith, useUnsent } from './unsent'
 
 /**
@@ -40,11 +37,6 @@ const read = computed(() => namedTexts(props.value) ?? [])
 
 const node = computed(() => props.graph.nodes.find((one) => one.id === props.nodeId) ?? null)
 
-/** Whether a row before this one has its name. */
-const twice = (index: number): boolean => rows.value[index]!.name !== '' && rows.value.slice(0, index).some((row) => row.name === rows.value[index]!.name)
-/** The server's sentences of the row's name, as `data.{name} …`. */
-const lines = (row: Row): string[] => (row.name === '' ? [] : props.problems.filter((problem) => problem.startsWith(`${props.field.key}.${row.name} `)))
-
 const { say, said } = invalidSaid((invalid) => emit('invalid', invalid))
 
 const unsent = useUnsent(() => props.id)
@@ -55,14 +47,14 @@ if (was !== null && !stored.value) {
 }
 
 unsent.hold(() => (said.value ? heldText(rows.value.map(({ name, text }) => ({ name, text }))) : null))
-onMounted(() => say(was !== null && rows.value.some((_, index) => twice(index))))
+onMounted(() => say(was !== null && anyTwice(rows.value)))
 
 function edit(next: Row[]): void {
   rows.value = next
 
-  say(next.some((_, index) => twice(index)))
+  say(anyTwice(next))
 
-  emit('update', namedMap(next.filter((_, index) => !twice(index))))
+  emit('update', namedMap(next.filter((_, index) => !namedTwice(next, index))))
 }
 
 const change = (key: number, part: Partial<Row>): void => edit(patched(rows.value, key, part))
@@ -78,15 +70,6 @@ function add(): void {
   rows.value = [...rows.value, row]
   focusAfter(`${props.id}-${row.key}-name`)
 }
-
-/** A row's value field, known by the row's name so the focus finds its row again when the form is drawn anew, and labelled by it. */
-const valueField = (row: Row): Field => ({
-  key: row.name === '' ? `${props.field.key}#${row.key}` : `${props.field.key}.${row.name}`,
-  label: row.name.trim() === '' ? 'Value' : row.name,
-  kind: 'long_text',
-  template: true,
-})
-
 </script>
 
 <template>
@@ -94,55 +77,36 @@ const valueField = (row: Row): Field => ({
 
   <NamedTextsRead v-else-if="readOnly" :label="field.label" :rows="read" :node="node" />
 
-  <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
-    <fieldset v-for="(row, index) in rows" :key="row.key" :class="rowBoxClass">
-      <legend :class="rowCodeLegendClass">
-        <template v-if="row.name !== ''">{{ row.name }}</template><span v-else class="font-sans">New value</span>
-      </legend>
-      <div class="flex min-w-0 flex-col gap-2">
-        <div class="flex min-w-0 flex-col gap-1">
-          <label :for="`${id}-${row.key}-name`" :class="fieldSubheadClass">Name</label>
-          <input
-            :id="`${id}-${row.key}-name`"
-            type="text"
-            :value="row.name"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-            :aria-invalid="twice(index) || lines(row).length > 0 ? 'true' : undefined"
-            :aria-describedby="twice(index) || lines(row).length > 0 ? `${id}-${row.key}-faults` : undefined"
-            :class="[controlClass, borderOf(twice(index) || lines(row).length > 0), 'font-mono text-[13px]']"
-            @input="change(row.key, { name: ($event.target as HTMLInputElement).value })"
-          />
-        </div>
-        <div v-if="twice(index) || lines(row).length > 0" :id="`${id}-${row.key}-faults`" class="flex min-w-0 flex-col gap-1">
-          <ErrorLine v-for="line in [...(twice(index) ? [`Two values are named ${row.name}.`] : []), ...lines(row)]" :key="line" role="alert">{{ line }}</ErrorLine>
-        </div>
-        <ValueText
-          :field="valueField(row)"
-          :value="row.text"
-          :id="`${id}-${row.key}-value`"
-          described-by=""
-          :node-id="nodeId"
-          :help="null"
-          :changed="null"
-          :graph="graph"
-          :problems="problems"
-          :kept="kept"
-          :rows="1"
-          in-row
-          @update="change(row.key, { text: typeof $event === 'string' ? $event : '' })"
-          @history="emit('history', $event)"
-          @seal="emit('seal')"
-        />
-        <div>
-          <button type="button" :aria-label="`Remove ${row.name === '' ? 'this value' : row.name}`" :class="wideButtonClass" @click="remove(index)">Remove</button>
-        </div>
-      </div>
-    </fieldset>
-
-    <div>
-      <button :id="`${id}-add`" type="button" :class="wideButtonClass" @click="add">Add a value</button>
-    </div>
-  </FieldGroup>
+  <NamedRows
+    v-else
+    :id="id"
+    :field="field"
+    :rows="rows"
+    :problems="problems"
+    :described-by="describedBy"
+    :help="help"
+    @name="(key, name) => change(key, { name })"
+    @remove="remove"
+    @add="add"
+  >
+    <template #default="{ row }">
+      <ValueText
+        :field="valueField(field, row)"
+        :value="row.text"
+        :id="`${id}-${row.key}-value`"
+        described-by=""
+        :node-id="nodeId"
+        :help="null"
+        :changed="null"
+        :graph="graph"
+        :problems="problems"
+        :kept="kept"
+        :rows="1"
+        in-row
+        @update="change(row.key, { text: typeof $event === 'string' ? $event : '' })"
+        @history="emit('history', $event)"
+        @seal="emit('seal')"
+      />
+    </template>
+  </NamedRows>
 </template>

@@ -5,7 +5,7 @@ import { computed } from 'vue'
 import type { Graph } from '../../graph/edit'
 import type { TypedName } from '../../types'
 import { said } from '../../values/editor'
-import { pieceState, sourcesFor } from '../../values/offered'
+import { offeredByPath, pieceState, sourcesFor } from '../../values/offered'
 import { pathWords, sourceOf } from '../../values/path'
 import ValueList from '../ValueList.vue'
 import { typeName, type InputField } from './inputFields'
@@ -34,7 +34,7 @@ const props = defineProps<{
 const emit = defineEmits<{ update: [path: string] }>()
 
 const sources = computed(() => sourcesFor(props.graph, props.node, props.kept ?? []))
-const offered = computed(() => sources.value.flatMap((source) => source.rows).find((row) => row.path === props.path) ?? null)
+const offered = computed(() => offeredByPath(sources.value).get(props.path) ?? null)
 const state = computed(() => pieceState(props.graph.nodes.find((one) => one.id === props.node), props.path, offered.value !== null))
 const words = computed(() => pathWords(props.path))
 

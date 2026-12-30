@@ -10,31 +10,43 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## v0.7: Tools and MCP
 
-This stage opens flows to agents outside your application, and gives the tools a flow's agents use a page of their own.
+This stage opens flows to agents outside your application, and gives the tools a flow can use a page of their own. A tool will also be able to give back a picture, a sound or another file, for a later step or your application to use.
 
 ### v0.7.0: Flows as MCP tools
 
-- **An outside agent calls a flow.** A flow you choose is planned to be offered as a tool over MCP, so that an agent outside your application, or an assistant in an editor, can call it. Only the flows you name are offered, and a call runs the live version.
+- **An outside agent calls a flow.** A flow you choose is planned to be offered as a tool over MCP, so that an agent outside your application, or an assistant in an editor, can call it. You offer a flow on its own page, with a name and a text that tells the agent what it does, and a call runs the live version.
+- **One address, and tokens you make.** The address is planned to answer only where your configuration names a path for it. An agent shows a token made in the dashboard, and the token says which of the offered flows it may call.
 - **A call is a run like any other.** The fences stand in front of it, and the run is on the Runs page with its steps and its cost.
 
 ### v0.7.1: A page for tools
 
-One page of the dashboard is planned for the tools a flow's agents can use. Today a tool is registered by a line of your code, and Plexus ships one tool, `read_feed`.
+One page of the dashboard is planned to list every tool a flow can use. Today a tool is registered by a line of your code, and Plexus ships one tool, `read_feed`.
 
-- **A page for tools.** Each tool is switched on there and its settings are kept there. A line of your code that registers a tool today is planned to keep working unchanged.
-- **Your application's tools.** The tools your application registers are planned to stand on that page. The ready-made tools and the tools of MCP servers join them in the two versions that follow, so that every tool a flow can use is in one list.
+- **Your application's tools.** The tools your application registers are planned to stand on that page. The code that registers a tool today is planned to keep working unchanged. The ready-made tools and the tools of MCP servers join the page in the two versions that follow.
+- **Limits for each tool.** You are planned to set the most calls a tool may get in one run, and what a call counts as in the run's cost, so that a flow's budget holds for spending Plexus cannot see. You also choose whether an evaluation calls the tool.
+- **An agent's calls on the run's page.** The page of a run is planned to list the tools an agent called, with what each was given and what it answered.
 
 ### v0.7.2: Ready-made tools
 
-- **Ready-made tools.** Four tools are planned to ship with Plexus, beside `read_feed`. Each is planned to act only within what your configuration names:
+- **Ready-made tools.** Four tools are planned to ship with Plexus, beside `read_feed`. Each is planned to be off until you turn it on, and to act only within what its settings name:
   - **`http_request`:** https only, to the hosts you allow, with a bound on time and size.
-  - **`send_mail`:** to the addresses or roles you allow, not to an address a model invents.
-  - **`notify`:** through your application's Laravel notifications.
+  - **`send_mail`:** to the addresses you allow, not to an address a model invents.
+  - **`notify`:** through your application's Laravel notifications, from a list your application gives.
   - **`dispatch_job`:** for the jobs you register.
 
 ### v0.7.3: Tools of MCP servers
 
-- **Tools of MCP servers.** An MCP server you name is planned to be connected on the page, and the tools it offers chosen one by one.
+- **Tools of MCP servers.** An MCP server is planned to be added on the page for tools by its address, with a key or a sign-in, or declared in your code. You choose one by one which of its tools a flow may use.
+- **Files a tool gives back.** A picture, a sound or a document in a tool's answer is planned to be kept as a file with the run. The run's page shows it, a later step can take it, and your application reads it from the run's result.
+- **Pictures for a model.** An agent, classify or judge step is planned to give its model pictures that earlier steps made, where the model takes pictures.
+
+### v0.7.4: A person is asked before a call
+
+- **A yes before each call.** A tool can be set so that a run is planned to wait before each call of it, as at an approval step, until a person says yes or no. After a no the model gets the person's note in place of the tool's answer, and goes on.
+
+### v0.7.5: A file as a flow's input
+
+- **A file as input.** A field of a flow's input is planned to take a picture, a sound or another file. You choose the file when you run the flow by hand, a webhook sends it or a link to it, and your code or a calling flow hands it over. A case keeps the file, so an evaluation runs with it.
 
 ## v0.8: A chat window
 

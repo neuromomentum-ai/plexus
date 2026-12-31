@@ -10,9 +10,20 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 ## v0.7: Tools and MCP
 
-This stage opens flows to agents outside your application, and gives the tools a flow can use a page of their own. A tool will also be able to give back a picture, a sound or another file, for a later step or your application to use.
+This stage opens flows to agents outside your application, makes the dashboard easier to read, and gives the tools a flow can use a page of their own. A tool will also be able to give back a picture, a sound or another file, for a later step or your application to use.
 
-### v0.7.1: A page for tools
+### v0.7.1: A dashboard that reads easier
+
+This part is planned to make a flow and its runs easier to follow in the dashboard. It changes nothing in the versions you have stored.
+
+- **A step's form in groups.** The form of a step is planned to be laid out in groups that open and close. A closed group says in one line what it holds. The help of a setting says what it does, when to change it and what holds when you leave it empty.
+- **Cards that say what a step does.** A card in the editor is planned to show up to three lines about its step, such as what an agent is asked, which tool a step calls or what a trigger takes.
+- **A run watched while it plays.** The page of a run is planned to show the steps one after another as they are played, and to mark the step at work. After a failed run goes on, the route played before is paler.
+- **A run from the editor.** You are planned to run the version open in the editor, a draft among them, and to watch it on the cards, if your application allows you to run flows. A draft's run is real: its tools act and its cost counts. It starts no flow that listens for this flow's end, does not count toward resting the flow, and raises no `RunEnded` event. Your application can tell it by its kind of start, `draft`.
+- **A value read as fields or as JSON.** What a run was asked, and what a step was given or returned, is planned to be shown by its fields, with the line breaks of its text and over the full width. You can switch it to JSON and back.
+- **Shorter pages.** The list of flows is planned to get a search and a few filters. The Settings page is planned to hide the providers and models that are not in use until you ask for them.
+
+### v0.7.2: A page for tools
 
 One page of the dashboard is planned to list every tool a flow can use. Today a tool is registered by a line of your code, and Plexus ships one tool, `read_feed`.
 
@@ -20,7 +31,7 @@ One page of the dashboard is planned to list every tool a flow can use. Today a 
 - **Limits for each tool.** You are planned to set the most calls a tool may get in one run, and what a call counts as in the run's cost, so that a flow's budget holds for spending Plexus cannot see. You also choose whether an evaluation calls the tool.
 - **An agent's calls on the run's page.** The page of a run is planned to list the tools an agent called, with what each was given and what it answered.
 
-### v0.7.2: Ready-made tools
+### v0.7.3: Ready-made tools
 
 - **Ready-made tools.** Four tools are planned to ship with Plexus, beside `read_feed`. Each is planned to be off until you turn it on, and to act only within what its settings name:
   - **`http_request`:** https only, to the hosts you allow, with a bound on time and size.
@@ -28,17 +39,17 @@ One page of the dashboard is planned to list every tool a flow can use. Today a 
   - **`notify`:** through your application's Laravel notifications, from a list your application gives.
   - **`dispatch_job`:** for the jobs you register.
 
-### v0.7.3: Tools of MCP servers
+### v0.7.4: Tools of MCP servers
 
 - **Tools of MCP servers.** An MCP server is planned to be added on the page for tools by its address, with a key or a sign-in, or declared in your code. You choose one by one which of its tools a flow may use.
 - **Files a tool gives back.** A picture, a sound or a document in a tool's answer is planned to be kept as a file with the run. The run's page shows it, a later step can take it, and your application reads it from the run's result.
 - **Pictures for a model.** An agent, classify or judge step is planned to give its model pictures that earlier steps made, where the model takes pictures.
 
-### v0.7.4: A person is asked before a call
+### v0.7.5: A person is asked before a call
 
 - **A yes before each call.** A tool can be set so that a run is planned to wait before each call of it, as at an approval step, until a person says yes or no. After a no the model gets the person's note in place of the tool's answer, and goes on.
 
-### v0.7.5: A file as a flow's input
+### v0.7.6: A file as a flow's input
 
 - **A file as input.** A field of a flow's input is planned to take a picture, a sound or another file. You choose the file when you run the flow by hand, a webhook sends it or a link to it, and your code or a calling flow hands it over. A case keeps the file, so an evaluation runs with it.
 

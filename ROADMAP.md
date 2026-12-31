@@ -12,12 +12,6 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 This stage opens flows to agents outside your application, and gives the tools a flow can use a page of their own. A tool will also be able to give back a picture, a sound or another file, for a later step or your application to use.
 
-### v0.7.0: Flows as MCP tools
-
-- **An outside agent calls a flow.** A flow you choose is planned to be offered as a tool over MCP, so that an agent outside your application, or an assistant in an editor, can call it. You offer a flow on its own page, with a name and a text that tells the agent what it does, and a call runs the live version.
-- **One address, and tokens you make.** The address is planned to answer only where your configuration names a path for it. An agent shows a token made in the dashboard, and the token says which of the offered flows it may call.
-- **A call is a run like any other.** The fences stand in front of it, and the run is on the Runs page with its steps and its cost.
-
 ### v0.7.1: A page for tools
 
 One page of the dashboard is planned to list every tool a flow can use. Today a tool is registered by a line of your code, and Plexus ships one tool, `read_feed`.

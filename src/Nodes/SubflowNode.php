@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Template;
 use NeuroMomentum\Plexus\Evaluation\CaseAnswers;
 use NeuroMomentum\Plexus\Graph\InputFields;
+use NeuroMomentum\Plexus\Graph\StartForm;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Registry;
@@ -140,12 +141,14 @@ class SubflowNode extends Node implements Waits
      */
     private function input(array $entries, array $taken, RunContext $context): array
     {
-        $row = Trigger::KINDS[$taken['trigger'] ?? ''] ?? null;
-        $source = $row === null || $taken['source'] === null ? [] : [$row['key'] => $taken['source']];
+        $kind = Trigger::KINDS[$taken['trigger'] ?? '']['word'] ?? null;
+        $source = StartForm::input($taken, []);
         // A chat flow that names fields takes its own text though it is empty.
         $kept = $taken['trigger'] === ChatTrigger::TYPE && $taken['fields'] !== null ? 'text' : null;
 
-        return $source + self::built($entries, '', $this->types($taken, $row['word'] ?? null, $source), $kept, $context);
+        $built = self::built($entries, '', $this->types($taken, $kind, $source), $kept, $context);
+
+        return StartForm::input($taken, $built);
     }
 
     /**
@@ -159,7 +162,7 @@ class SubflowNode extends Node implements Waits
     private function types(array $taken, ?string $kind, array $source): array
     {
         $rows = $kind === null
-            ? InputFields::rows($taken['fields'] ?? [['name' => 'text', 'type' => 'string']])
+            ? InputFields::rows(StartForm::rows($taken))
             : [
                 ...$this->registry->nodeType($taken['trigger'])->gives($source) ?? [],
                 // Only a flow trigger does not say the types of its fields itself.

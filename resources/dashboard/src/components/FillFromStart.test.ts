@@ -55,6 +55,20 @@ describe('FillFromStart', () => {
     )
   })
 
+  // Fails without: `mcp` in HOW.
+  it('names a run that an outside agent started', async () => {
+    const { root } = await drawn([{ ...START, by: 'mcp' }])
+
+    expect(choiceOf(root)!.options[1]!.textContent).toBe('16 Dec 09:12, by an outside agent, version 5')
+  })
+
+  // Fails without: the words of an outside agent in a firing's line, which holds no source, event or subject.
+  it("says of an outside agent's start in a firing that an agent made it", async () => {
+    const { root } = await drawn([{ ...START, by: 'mcp' }], 'firing')
+
+    expect(choiceOf(root)!.options[1]!.textContent).toBe('by an outside agent, 16 Dec 09:12')
+  })
+
   // Fails without: the words of a run that another flow called, with the flow's slug and without it.
   it('names a run that a flow called by that flow, and as a call where the flow is not known', async () => {
     const called = { ...START, by: 'subflow', source: 'order-checker', version: 4 }

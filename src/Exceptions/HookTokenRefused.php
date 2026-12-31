@@ -3,8 +3,8 @@
 namespace NeuroMomentum\Plexus\Exceptions;
 
 /**
- * The making of a hook token that its rules refuse, with the sentence that says why as its message: its own type, so
- * that a caller prints or answers it and lets any other error out.
+ * The making of a token, a webhook's or an outside agent's, that its rules refuse, saying why in its message: its own
+ * type, so that a caller prints or answers it and lets any other error out.
  */
 class HookTokenRefused extends \RuntimeException
 {

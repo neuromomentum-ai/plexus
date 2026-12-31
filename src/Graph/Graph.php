@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\Support\Json;
+use NeuroMomentum\Plexus\Support\Number;
 
 final class Graph
 {
@@ -573,7 +574,7 @@ final class Graph
 
         $position = [];
         foreach (['x', 'y'] as $axis) {
-            $number = self::coordinate($raw[$axis] ?? null);
+            $number = Number::finite($raw[$axis] ?? null);
             if ($number === null) {
                 return null;
             }
@@ -581,16 +582,6 @@ final class Graph
         }
 
         return $position;
-    }
-
-    /** A coordinate as a position holds it: an int, a finite float, or a numeric string as its number; null for anything else. */
-    public static function coordinate(mixed $value): int|float|null
-    {
-        if (is_string($value) && is_numeric($value)) {
-            $value += 0;
-        }
-
-        return (is_int($value) || (is_float($value) && is_finite($value))) ? $value : null;
     }
 
     private static function list(mixed $value): array

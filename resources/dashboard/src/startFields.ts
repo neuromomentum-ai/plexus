@@ -212,6 +212,26 @@ export function formOfTakes(takes: InputTakes | null | undefined, kept: KeptRead
   return kept === UNREAD ? { fields: startForm(source, []), source: { ...source, unread: true } } : { fields: startForm(source, kept), source }
 }
 
+/** The field a run is given by a version that names none. */
+const TEXT: InputField = text('text')
+
+/**
+ * formOfTakes() as rows to read or to write: the one text where the version names no field, and none, `unshown`, where
+ * it names fields that rows cannot draw.
+ */
+export function rowsOfTakes(takes: InputTakes, kept: KeptRead): ReturnType<typeof formOfTakes> & { from: 'version' | 'text' | 'unshown' } {
+  const form = formOfTakes(takes, kept)
+
+  if (form.fields !== null || form.source !== null) {
+    return { ...form, from: 'version' }
+  }
+
+  return (takes.fields ?? []).length > 0 ? { ...form, from: 'unshown' } : { ...form, fields: [TEXT], from: 'text' }
+}
+
+/** What stands in the place of the rows of an `unshown` version. */
+export const unshownWords = (version: number, flow: string): string => `This form cannot show the fields version ${version} of ${flow} names.`
+
 /** The event whose newest kept start is read: one whose registration names no fields; null for any other source. */
 const unnamedEvent = (source: StartSource | FlowSource | null): string | null => (source?.kind === 'event' && source.named.length === 0 ? source.name : null)
 

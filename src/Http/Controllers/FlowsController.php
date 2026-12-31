@@ -15,6 +15,7 @@ use NeuroMomentum\Plexus\Dashboard\Resources\CallersResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\CaseResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\FenceResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\FlowResource;
+use NeuroMomentum\Plexus\Dashboard\Resources\OfferResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\ThreadResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\VersionResource;
@@ -81,6 +82,7 @@ class FlowsController
             'cases_box' => $cases->box($flow, CaseResource::abilities($request), $resource->storedCases()),
             // The flow's conversations: how many, how many refused a turn, and the three newest; null until the entries' migration is run.
             'threads_box' => $threads->box($flow),
+            'tool' => app(OfferResource::class)->of($flow),
         ]);
     }
 

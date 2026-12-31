@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deleteOutcome, madeOutcome, TOKEN } from './tokens'
+import { deleteOutcome, madeOutcome, TOKEN, tokensFoot } from './tokens'
 import { DELETE_UNANSWERED, NO_ANSWERS } from './testing'
 
 const TOKEN_TEXT = `plx_${'a1B2'.repeat(10)}`
@@ -105,4 +105,28 @@ describe('deleteOutcome', () => {
       expect(deleteOutcome(status, body), `${status}`).toEqual({ deleted: false, alert: DELETE_UNANSWERED })
     }
   })
+})
+
+describe('a token of another kind', () => {
+  const words = { forbidden: 'You may not make or delete the tokens of outside agents.' }
+
+  // Fails without: the gate's sentence of the token's own kind, and no flow named as gone where the token has none.
+  it('is refused in its own words', () => {
+    expect(madeOutcome(403, null, words).alert).toBe(words.forbidden)
+    expect(madeOutcome(404, null, words).alert).toBe('The token could not be made.')
+    expect(deleteOutcome(403, null, words.forbidden).alert).toBe(words.forbidden)
+  })
+
+  // Fails without: the sentences of the flows chosen for it kept apart from the name's, with no alert beside them.
+  it('says what is wrong with the flows chosen for it', () => {
+    const body = { message: 'Choose at least one flow.', problems: { flows: ['Choose at least one flow.'] } }
+
+    expect(madeOutcome(422, body, words)).toEqual({ token: null, made: null, fields: { name: [], flows: ['Choose at least one flow.'] }, alert: null })
+  })
+})
+
+// Fails without: the line under a list of tokens in one place, for one who may delete them and for one who may not.
+it('says under a list of tokens how they are shown and deleted', () => {
+  expect(tokensFoot(true, 'Ask Ona.')).toBe('A token is shown once, when it is made. Deleting one shuts out whoever holds it, at once.')
+  expect(tokensFoot(false, 'Ask Ona.')).toBe('A token is shown once, when it is made. Ask Ona.')
 })

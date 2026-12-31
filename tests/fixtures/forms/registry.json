@@ -594,7 +594,7 @@
                     "key": "arguments",
                     "label": "Arguments",
                     "kind": "arguments",
-                    "help": "The arguments the tool takes, as the tool names them. Each reaches the tool as a text."
+                    "help": "The arguments the tool takes, as the tool names them. Each is written as a text and reaches the tool as the type the tool declares."
                 }
             ],
             "failure": [

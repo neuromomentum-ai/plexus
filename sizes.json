@@ -257,7 +257,7 @@
     },
     "resources/dashboard/src/pages/Versions.vue": {
         "file": [
-            521
+            509
         ]
     },
     "resources/dashboard/src/plain.ts": {
@@ -291,7 +291,7 @@
     },
     "resources/dashboard/src/schedules/change.ts": {
         "lines": [
-            117
+            69
         ]
     },
     "resources/dashboard/src/schedules/write.ts": {
@@ -322,7 +322,7 @@
     },
     "resources/dashboard/src/types.ts": {
         "file": [
-            1173
+            1169
         ]
     },
     "resources/dashboard/src/values/editor.ts": {
@@ -413,7 +413,7 @@
     },
     "src/Dashboard/FenceWriting.php": {
         "complexity": [
-            24,
+            20,
             16
         ]
     },
@@ -454,7 +454,7 @@
     "src/Dashboard/ScheduleWriting.php": {
         "complexity": [
             25,
-            21
+            17
         ]
     },
     "src/Dashboard/SettingsWriting.php": {
@@ -517,11 +517,6 @@
             19
         ]
     },
-    "src/Graph/FieldChecks.php": {
-        "complexity": [
-            16
-        ]
-    },
     "src/Graph/Graph.php": {
         "complexity": [
             88,
@@ -536,7 +531,7 @@
             43,
             36,
             23,
-            23
+            18
         ],
         "lines": [
             58
@@ -557,10 +552,10 @@
     },
     "src/Http/Controllers/HookController.php": {
         "complexity": [
-            26
+            16
         ],
         "lines": [
-            68
+            52
         ]
     },
     "src/Http/Controllers/RunsController.php": {
@@ -667,7 +662,7 @@
             52
         ],
         "file": [
-            545
+            534
         ]
     },
     "src/Queued/CronWords.php": {

@@ -9,6 +9,7 @@ use Laravel\Ai\Tools\Request;
 use NeuroMomentum\Plexus\Engine\RunContext;
 use NeuroMomentum\Plexus\Engine\Template;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\ToolDescriptions;
 
 /** Runs a registered laravel/ai tool itself, outside any model call: "decide, then act". */
 class ToolNode extends Node
@@ -84,7 +85,9 @@ class ToolNode extends Node
     {
         return [
             ['key' => 'tool', 'label' => 'Tool', 'kind' => 'choice', 'help' => 'The name of a registered tool. Required.', 'options' => 'tools'],
-            ['key' => 'arguments', 'label' => 'Arguments', 'kind' => 'arguments', 'help' => 'The arguments the tool takes, as the tool names them. Each reaches the tool as a text.'],
+            ['key' => 'arguments', 'label' => 'Arguments', 'kind' => 'arguments',
+                'help' => 'The arguments the tool takes, as the tool names them. '
+                    .'Each is written as a text and reaches the tool as the type the tool declares.'],
         ];
     }
 
@@ -106,15 +109,15 @@ class ToolNode extends Node
 
     public function run(array $config, RunContext $context): Outcome
     {
-        $arguments = [];
-        foreach ($config['arguments'] ?? [] as $name => $template) {
-            $arguments[$name] = Template::render($template, $context);
-        }
+        $templates = $config['arguments'] ?? [];
+        $text = fn (string $template) => Template::render($template, $context);
+        $texts = array_map($text, $templates);
+        // The step keeps the texts, which plexus.redact_steps masks; it masks no number.
+        $context->given(['arguments' => $texts]);
 
-        $context->given(['arguments' => $arguments]);
+        $tool = self::resolve($this->registry, $this->container, $config['tool']);
+        $arguments = ToolArguments::typed(ToolDescriptions::declared($tool), $templates, $context, $texts);
 
-        $result = self::resolve($this->registry, $this->container, $config['tool'])->handle(new Request($arguments));
-
-        return new Outcome('out', ['result' => (string) $result]);
+        return new Outcome('out', ['result' => (string) $tool->handle(new Request($arguments))]);
     }
 }

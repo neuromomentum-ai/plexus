@@ -2,8 +2,9 @@ import { ref, shallowRef, watch } from 'vue'
 import { get, gotNoAnswer, isSessionEnded, outcomeOfSend, put } from '../api'
 import type { AskSend, AskWords } from '../components/AskFirst.vue'
 import { askWords, buttons, LISTENER, modeOutcome, saidOf, TRIGGER_LOST } from '../listener'
+import type { Outcome } from '../pageWrites'
 import { FLOW_UNREAD } from '../runNow'
-import type { Outcome, useTimeChanges } from '../schedules/change'
+import type { useTimeChanges } from '../schedules/change'
 import type { FlowListener, KeptFiring } from '../types'
 
 type Mode = FlowListener['mode']

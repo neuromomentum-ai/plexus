@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
+use NeuroMomentum\Plexus\Support\RowLock;
 
 /** The one row of each flow whose active version listens to a record, an event, a flow's end or a mail. */
 final class Listeners
@@ -54,12 +55,7 @@ final class Listeners
         $connection = PlexusConfig::db();
         // First, so that the flow is held before the version. On PostgreSQL the lock an insert's check of the foreign key
         // takes: it goes beside a plain update of the flow, where `for share` would wait for its commit.
-        $read = Flow::query()->whereKey($flow->getKey());
-        $read = match ($connection->getDriverName()) {
-            'mysql', 'mariadb' => $read->sharedLock(),
-            'pgsql' => $read->lock('for key share'),
-            default => null,
-        };
+        $read = RowLock::of(Flow::query()->whereKey($flow->getKey()), mysql: false, pgsql: 'for key share');
         // SQLite locks the whole file: a read would hold nothing, and fail the statement if another wrote since. Nor is
         // a transaction begun: on PHP 8.3 its PDO does not see one a statement began, and SQLite refuses a second.
         if ($read === null) {

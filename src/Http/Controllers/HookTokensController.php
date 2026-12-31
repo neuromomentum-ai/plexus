@@ -7,8 +7,7 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\NotFound;
-use NeuroMomentum\Plexus\Dashboard\Resources\EvaluationResource;
-use NeuroMomentum\Plexus\Exceptions\HookTokenRefused;
+use NeuroMomentum\Plexus\Dashboard\Resources\TokenResource;
 use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Http\AddressId;
 use NeuroMomentum\Plexus\Models\Flow;
@@ -21,6 +20,8 @@ use NeuroMomentum\Plexus\Models\HookToken;
  */
 class HookTokensController
 {
+    use AnswersMadeTokens;
+
     /** Makes a token and answers its row and the token, once, with an answer no cache may keep. */
     public function store(Request $request, string $slug, Tokens $tokens): JsonResponse
     {
@@ -32,27 +33,12 @@ class HookTokensController
             return $notJson;
         }
 
-        // A body that is no object is one of no fields: its name is then the empty one, which the rule refuses.
-        $body = json_decode($request->getContent(), true, JsonBody::DEPTH);
-        $name = is_array($body) && is_string($body['name'] ?? null) ? $body['name'] : '';
+        $name = $this->tokenName($this->tokenBody($request));
 
-        try {
-            [$row, $token] = $tokens->make($flow, $name, Actor::of($request));
-        } catch (HookTokenRefused $refusal) {
-            return response()->json([
-                'message' => $refusal->getMessage(),
-                'problems' => ['name' => [$refusal->getMessage()]],
-            ], 422);
-        }
-
-        return response()->json([
-            'made' => [
-                'id' => $row->getKey(), 'name' => $row->name, 'last_four' => $row->last_four, 'author' => $row->author,
-                'created_at' => EvaluationResource::date($row->created_at),
-                'last_used_at' => EvaluationResource::date($row->last_used_at),
-            ],
-            'token' => $token,
-        ], 201, ['Cache-Control' => 'no-store']);
+        return $this->answerOfMaking(
+            fn () => $tokens->make($flow, $name, Actor::of($request)),
+            TokenResource::row(...),
+        );
     }
 
     /** Deletes the flow's token of this id, by its stored name; another flow's token is not found, and is kept. */

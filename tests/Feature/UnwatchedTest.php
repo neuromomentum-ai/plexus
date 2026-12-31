@@ -53,11 +53,11 @@ class UnwatchedTest extends TestCase
     {
         return array_map(fn (string $kind) => [$kind], [
             StartedBy::SCHEDULE, StartedBy::WEBHOOK, StartedBy::RECORD,
-            StartedBy::EVENT, StartedBy::FLOW, StartedBy::MAIL,
+            StartedBy::EVENT, StartedBy::FLOW, StartedBy::MAIL, StartedBy::MCP,
         ]);
     }
 
-    // Fails without: the six kinds of start that no one sees the end of
+    // Fails without: the seven kinds of start that no one sees the end of
     #[DataProvider('kindsNobodyWatches')]
     public function test_a_run_no_person_started_is_unwatched(string $kind): void
     {

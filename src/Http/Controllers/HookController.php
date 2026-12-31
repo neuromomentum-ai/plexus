@@ -19,6 +19,7 @@ use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Runs\StartedBy;
+use NeuroMomentum\Plexus\Support\BearerToken;
 
 /**
  * The webhook's one address: a caller holding a token of the flow asks for a queued run of it. The answers come in the
@@ -30,53 +31,31 @@ class HookController
     public function __invoke(Request $request, string $slug): JsonResponse
     {
         try {
-            // Who. The header is read as it is, not by bearerToken(), which takes whatever follows the last `Bearer `
-            // anywhere in it. Nothing of the body, of Content-Length or of Content-Type is read before the caller is
-            // known, and the slug is in no statement before it.
-            $header = $request->headers->get('Authorization');
-            if (! is_string($header) || preg_match('/\A(?i:Bearer) +(plx_[0-9A-Za-z]{40})\z/', $header, $found) !== 1) {
-                return $this->unauthenticated();
+            // Who. Nothing of the body, of Content-Length or of Content-Type is read before the caller is known, and
+            // the slug is in no statement before it.
+            $token = BearerToken::of($request);
+            if ($token === null) {
+                return BearerToken::unknown();
             }
 
             $tokens = app(Tokens::class);
-            $row = $tokens->find($found[1]);
+            $row = $tokens->find($token);
             // The slug as stored is compared here, in PHP, so that a collation that ignores case lets nothing in.
             if ($row === null || ! hash_equals((string) $row->flow_slug, $slug)) {
-                return $this->unauthenticated();
+                return BearerToken::unknown();
             }
 
             $flow = Flow::query()->find($row->flow_id);
             if ($flow === null) {
-                return $this->unauthenticated();
+                return BearerToken::unknown();
             }
 
             $tokens->used($row);
 
-            // How long. By the header first, with nothing read; then by reading one byte more than the limit, never the
-            // whole. What was read is the body from here on: getContent(), json(), input() and all() are never called.
-            $max = Config::maxBytes();
-            $length = $request->headers->get('Content-Length');
-            if (is_string($length) && preg_match('/\A[0-9]+\z/', $length) === 1) {
-                $digits = ltrim($length, '0');
-                if (strlen($digits) >= 13 || (int) $digits > $max) {
-                    return $this->tooLong($max);
-                }
-            }
-            $content = stream_get_contents($request->getContent(true), $max + 1);
-            if (is_string($content) && strlen($content) > $max) {
-                return $this->tooLong($max);
-            }
-            $content = is_string($content) ? $content : '';
-
-            // Of what kind.
-            if (! $request->isJson()) {
-                return $this->answer(['message' => JsonBody::NOT_JSON], 415);
-            }
-
-            // Of what shape.
-            $input = JsonBody::read($content);
-            if (is_string($input)) {
-                return $this->answer(['message' => $input], 422);
+            // What. What was read is the body from here on: getContent(), json(), input() and all() are never called.
+            $input = JsonBody::fromOutside($request, Config::maxBytes());
+            if ($input instanceof JsonResponse) {
+                return $input;
             }
 
             // Under what name. None sent is no key; one sent once and in bounds is the run's key; anything else is refused,
@@ -108,7 +87,7 @@ class HookController
 
             // Inside the request.
             if (! Worker::works(RunQueued::class)) {
-                return $this->answer(['message' => "Nothing was started: this host's queue would play the run inside the request."], 503);
+                return $this->answer(['message' => QueuedRuns::INSIDE], 503);
             }
 
             // The asking, with the very flow whose active version was just looked at. A run that is not stored is a fence's
@@ -136,18 +115,8 @@ class HookController
         return $this->answer(['message' => $refused['message'], 'reason' => $refused['reason']], $refused['status']);
     }
 
-    private function tooLong(int $max): JsonResponse
+    private function answer(array|\stdClass $body, int $status = 200): JsonResponse
     {
-        return $this->answer(['message' => JsonBody::tooLong($max)], 413);
-    }
-
-    private function unauthenticated(): JsonResponse
-    {
-        return $this->answer(['message' => 'Unauthenticated.'], 401, ['WWW-Authenticate' => 'Bearer']);
-    }
-
-    private function answer(array|\stdClass $body, int $status = 200, array $headers = []): JsonResponse
-    {
-        return response()->json($body, $status, $headers + ['Cache-Control' => 'no-store']);
+        return response()->json($body, $status, ['Cache-Control' => 'no-store']);
     }
 }

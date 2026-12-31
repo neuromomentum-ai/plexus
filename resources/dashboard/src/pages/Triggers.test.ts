@@ -7,9 +7,10 @@ import Triggers from './Triggers.vue'
 import { NO_TRIGGER_QUEUE, STALE_TRIGGER, TRIGGER_READ_AGAIN, TRIGGER_UNANSWERED, TRIGGER_UNREAD, TRIGGER_UNSHOWN, mountsApps, words, LinkStub } from '../testing'
 import { buttonNamed, pressing, questionOf, submitting } from './testing'
 
-const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
+const { get, put, post, remove } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), remove: vi.fn() }))
 
-vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, put }))
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, put, post, remove }))
+vi.mock('vue-router', async () => (await import('../drafts/testing')).routerStub)
 
 const NOTHING = "No flow starts at a record, an event, the end of a flow's run or a mail yet."
 const HOW = 'Give a flow a version that starts at a record trigger, an event trigger, a flow trigger or a mail trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.'
@@ -65,8 +66,11 @@ function held(call: typeof get): (answer: unknown) => Promise<void> {
 }
 
 const said = () => words(root)
+const agentsBox = () => [...root.querySelectorAll('section')].find((one) => words(one.querySelector('h2')) === 'Outside agents')
+/** What the page holds of a selector, the box of the outside agents left out. */
+const beside = (selector: string) => [...root.querySelectorAll(selector)].filter((one) => agentsBox()?.contains(one) !== true)
 /** The page's sentences in their order, each apart. */
-const sentences = () => [...root.querySelectorAll('p, [role="status"] > span')].map(words).filter((one) => one !== '')
+const sentences = () => beside('p, [role="status"] > span').map(words).filter((one) => one !== '')
 const statuses = () => [...root.querySelectorAll('[role="status"]')].map(words).filter((one) => one !== '')
 const alertOf = () => root.querySelector<HTMLElement>('[role="alert"]')
 const dialog = () => root.querySelector('dialog[open]')
@@ -101,10 +105,10 @@ describe('Triggers', () => {
   })
 
   it('says in the place of the list that the tables are not there', async () => {
-    await opened(triggersReadOf({ migrated: false, registered: { records: [], events: [], mailboxes: [] }, flows: [] }))
+    await opened(triggersReadOf({ migrated: false, registered: { records: [], events: [], mailboxes: [] }, flows: [], agents: null }))
 
     expect(sentences()).toEqual(['Triggers need tables that are not in this database yet.', "Run php artisan migrate. Until then no record, no event, no flow's end and no mail starts a flow."])
-    expect([...root.querySelectorAll('code')].map(words)).toEqual(['php artisan migrate'])
+    expect(beside('code').map(words)).toEqual(['php artisan migrate'])
   })
 
   // Fails without: the queue's sign kept to a list; there is no trigger here that it could be said of.
@@ -129,7 +133,7 @@ describe('Triggers', () => {
       unmount()
       await opened(triggersReadOf({ registered, flows: [], can: { trigger }, queue: NO_TRIGGER_QUEUE }))
       expect(sentences()).toEqual([NOTHING, ...text])
-      expect([...root.querySelectorAll('code')].map(words)).toEqual(codes)
+      expect(beside('code').map(words)).toEqual(codes)
     }
   })
 
@@ -145,7 +149,7 @@ describe('Triggers', () => {
     unmount()
     await opened(triggersReadOf({ can: { trigger: false } }))
     expect(after()).toEqual(['5 triggers: 1 on, 3 watching only, 1 off.', READER, expect.stringContaining(note)])
-    expect(root.querySelectorAll('button')).toHaveLength(0)
+    expect(beside('button')).toHaveLength(0)
   })
 
   // Fails without: the queue's sentence above the list, in an element that is there before it, and handed to the list,
@@ -910,5 +914,94 @@ describe('Triggers: the focus through a new reading', () => {
     await came(triggersReadOf())
     await press('Cancel')
     expect([dialog(), rereads(), focused()]).toEqual([null, 2, TURN_ON])
+  })
+})
+
+describe('Triggers: the box of the outside agents', () => {
+  const SECRET = `plx_${'a'.repeat(40)}`
+
+  // Fails without: the box after the notes of the list, and after the notice where there is no trigger.
+  it.each([
+    ['the list', statesOf(), 'What a trigger listens to'],
+    ['the notice of no trigger', [], 'Your application registers'],
+  ])('stands after %s', async (_, flows, before) => {
+    await opened(triggersReadOf({ flows }))
+
+    const last = [...root.querySelectorAll('p')].find((line) => words(line).startsWith(before))!
+    expect(last.compareDocumentPosition(agentsBox()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  // Fails without: missing tables of the outside agents alone said in their box, and the page's own signs kept.
+  it.each([
+    ['the queue over a list', { queue: NO_TRIGGER_QUEUE }, NO_TRIGGER_QUEUE],
+    ['that there is no trigger', { flows: [] }, NOTHING],
+  ])('says that its own tables are missing, where the page says %s', async (_, over, first) => {
+    await opened(triggersReadOf({ agents: null, ...over }))
+
+    expect(sentences()[0]).toBe(first)
+    expect([...agentsBox()!.querySelectorAll('h2, p, code, button')].map(words)).toEqual([
+      'Outside agents',
+      'The flows offered as tools are reached at one address, over MCP. An agent shows a token and sees only the flows its token may call.',
+      'Outside agents need tables that are not in this database yet. Run php artisan migrate.',
+      'php artisan migrate',
+    ])
+  })
+
+  // Fails without: the page's sign alone where the triggers' tables are missing too.
+  it('is not drawn where the tables of the triggers are missing', async () => {
+    await opened(triggersReadOf({ migrated: false, flows: [], agents: null }))
+
+    expect(agentsBox()).toBeUndefined()
+  })
+
+  // Fails without: the minute's read held while the window with a token shown is open.
+  it('keeps a token shown while no read is made, and reads once it is closed', async () => {
+    post.mockReset().mockResolvedValue({ made: null, token: SECRET })
+    await opened()
+    await press('Make a token')
+    await answerYes()
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect([words(dialog()!.querySelector('code')), rereads()]).toEqual([SECRET, 0])
+
+    await press('I have it, close')
+    expect([dialog(), rereads(), focused()]).toEqual([null, 1, 'Make a token'])
+  })
+
+  // Fails without: what the box says of a deleted token on the page's line, and the focus kept in the box.
+  it('says that a token is deleted on the line of the page, and keeps the focus in the box', async () => {
+    remove.mockReset().mockResolvedValue({ deleted: true })
+    await opened()
+    await press('Delete the token desk-agent')
+    await answerYes()
+    await settled()
+
+    expect(remove.mock.calls).toEqual([['agent-tokens/2']])
+    expect([statuses(), rereads(), focused()]).toEqual([['desk-agent is deleted.'], 1, 'Make a token'])
+  })
+
+  // Fails without: the list read once the window or the question has closed with nothing known to be written.
+  it.each([
+    ['the question after a delete with no answer', 'Delete the token desk-agent', 'Keep it'],
+    ['the window after a token that may have been made', 'Make a token', 'Cancel'],
+  ])('reads again as %s closes', async (_, opens, closes) => {
+    post.mockReset().mockRejectedValue(new ApiError(502))
+    remove.mockReset().mockRejectedValue(new ApiError(502))
+    await opened()
+    await press(opens)
+    await answerYes()
+    const before = rereads()
+    await press(closes)
+
+    expect([dialog(), rereads() - before]).toEqual([null, 1])
+  })
+
+  // Fails without: the box itself taking the focus of a button that a read takes away, before the list of triggers.
+  it('takes the focus of its button that a read takes away', async () => {
+    await opened()
+    buttonOf('Delete the token desk-agent').focus()
+    get.mockResolvedValue(triggersReadOf({ agents: { ...triggersReadOf().agents!, tokens: [] } }))
+    await minute()
+
+    expect(document.activeElement).toBe(agentsBox())
   })
 })

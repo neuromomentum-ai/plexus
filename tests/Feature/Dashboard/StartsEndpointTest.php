@@ -163,6 +163,34 @@ class StartsEndpointTest extends TestCase
         ], $starts);
     }
 
+    // Fails without: StartedBy::MCP among the kinds a flow started by hand lists
+    public function test_a_flow_started_by_hand_answers_the_runs_of_an_outside_agent(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'by-hand');
+        $this->ran('mcp', ['topic' => 'asked']);
+
+        $this->assertSameStored([
+            [
+                'at' => '2026-12-17T08:00:00+00:00', 'by' => 'mcp', 'version' => 1,
+                'source' => null, 'event' => null, 'subject' => null, 'input' => ['topic' => 'asked'],
+            ],
+        ], $this->starts('by-hand'));
+    }
+
+    // Fails without: StartedBy::MCP among the runs a listening flow lists, beside its trigger's own runs and firings
+    public function test_a_listening_flow_answers_an_outside_agents_runs_beside_its_own(): void
+    {
+        $this->listeningToEvent(mode: 'trial');
+        $this->kept('event', 'order-paid', null, null, '{"event":"order-paid"}');
+        $this->travel(1)->seconds();
+        $this->ran('event', ['event' => 'order-paid']);
+        $this->travel(1)->seconds();
+        $this->ran('mcp', ['event' => 'order-paid']);
+        $this->ran('manual', ['event' => 'order-paid']);
+
+        $this->assertSame(['mcp', 'event', 'event'], array_column($this->starts('paid'), 'by'));
+    }
+
     // Fails without: the runs a call started, each with the flow that called it, read for all of them together
     public function test_the_earlier_runs_of_a_flow_started_by_hand_hold_the_runs_a_call_started(): void
     {

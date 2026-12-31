@@ -37,6 +37,8 @@ use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Agents\ProviderKeys;
 use NeuroMomentum\Plexus\Dashboard\CaseWriting;
 use NeuroMomentum\Plexus\Dashboard\FenceWriting;
+use NeuroMomentum\Plexus\Dashboard\JsonBody;
+use NeuroMomentum\Plexus\Dashboard\OfferWriting;
 use NeuroMomentum\Plexus\Dashboard\Resources\ChainResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\FenceResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\ListenerResource;
@@ -44,6 +46,7 @@ use NeuroMomentum\Plexus\Dashboard\Resources\RunResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\SettingsResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\TriggerResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
+use NeuroMomentum\Plexus\Dashboard\RunNow;
 use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
 use NeuroMomentum\Plexus\Dashboard\SettingsWriting;
 use NeuroMomentum\Plexus\Dashboard\TriggerModeWriting;
@@ -115,6 +118,9 @@ use NeuroMomentum\Plexus\Nodes\MailTrigger;
 use NeuroMomentum\Plexus\Nodes\Node;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Nodes\TransformNode;
+use NeuroMomentum\Plexus\Offers\Config as OffersConfig;
+use NeuroMomentum\Plexus\Offers\Offer;
+use NeuroMomentum\Plexus\Offers\Tokens as AgentTokens;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\CronWords;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
@@ -128,6 +134,7 @@ use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Runs\WaitAnswer;
 use NeuroMomentum\Plexus\Runs\WaitKind;
+use NeuroMomentum\Plexus\Support\BearerToken;
 use NeuroMomentum\Plexus\Support\Lengths;
 use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\Options;
@@ -1136,8 +1143,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_config_table_says_what_the_queued_key_holds_and_the_count_of_keys_is_right()
     {
-        $this->assertCount(26, config('plexus'));
-        $this->assertStringContainsString('`config/plexus.php` holds twenty-six keys:', $this->page('docs/reference/configuration.md'));
+        $this->assertCount(27, config('plexus'));
+        $this->assertStringContainsString('`config/plexus.php` holds twenty-seven keys:', $this->page('docs/reference/configuration.md'));
 
         preg_match('/^\| `queued` \| `([^|]*)` \| `([^|]*)` \| (.+) \|$/m', $this->page('docs/reference/configuration.md'), $row);
         $this->assertNotEmpty($row, 'The config table has no row for queued.');
@@ -1359,7 +1366,7 @@ class DocumentationTest extends TestCase
 
         $this->assertStringContainsString("Plexus raises `RunEnded` at each ending of a scheduled run's row (see [The event](background-runs.md)).", $part);
         $this->assertStringContainsString("A webhook's run is told the same way, with `'webhook'` for `'schedule'`.", $part);
-        $this->assertStringContainsString('how many runs a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail asked for did not end well in the last seven days', $part);
+        $this->assertStringContainsString('how many runs a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow, a mail or an outside agent asked for did not end well in the last seven days', $part);
         $this->assertStringContainsString('(background-runs.md#a-mail-when-a-run-fails)', $part);
         $this->assertStringContainsString('sends no mail about a scheduled run that was refused (see the sample above)', $this->page('docs/guides/schedules.md'));
     }
@@ -1602,15 +1609,15 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('resources/dashboard/test-results/demo.log', $development);
         $this->assertStringContainsString('demo.log', $makefile);
 
-        // `make ui-e2e` starts fifteen demos: `demo` and a `demo-<project>` for each of the fourteen projects whose files
+        // `make ui-e2e` starts sixteen demos: `demo` and a `demo-<project>` for each of the fifteen projects whose files
         // write rows others read. No file waits for another; one of those files alone is run with the demo of its
         // project and `--no-deps`, which keeps `demo` from starting.
-        // Fails without: the row naming the fourteen demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
+        // Fails without: the row naming the fifteen demos, the command for one file by hand (the same in CONTRIBUTING.md and in the head of playwright.config.ts), and no word of an order of files or of `evaluate.spec.ts --no-deps`.
         $byHand = 'export PLEXUS_DEMO_DB=; docker compose up -d --wait demo-<project> && docker compose run --rm --no-deps browser npx playwright test e2e/<file> --project=<project>; docker compose rm -sf demo-<project>';
-        $this->assertStringContainsString('a `demo-<project>` for each of the fourteen projects whose files write rows others read', $development);
+        $this->assertStringContainsString('a `demo-<project>` for each of the fifteen projects whose files write rows others read', $development);
         $this->assertStringContainsString($byHand, $development);
         $this->assertStringContainsString($byHand, $playwright);
-        // `make docs-shots` starts two of the demos, and not "as `make ui-e2e` does", which starts fifteen.
+        // `make docs-shots` starts two of the demos, and not "as `make ui-e2e` does", which starts sixteen.
         $this->assertStringContainsString('| `make docs-shots` | Needs `make ui-install` once. Starts the services `demo` and `demo-subflow`, ', $development);
         $this->assertStringNotContainsString('Starts the `demo` service as `make ui-e2e` does', $development);
         $this->assertStringNotContainsString('runs once every other file has run', $development);
@@ -2387,7 +2394,7 @@ class DocumentationTest extends TestCase
 
         // The library and the framework ask for the same range, as the package's own requirement says.
         $this->assertStringContainsString('`dragonmantank/cron-expression` (`^3.4`)', $this->page('docs/reference/installation.md'));
-        $this->assertStringContainsString('(`triggered_by`, `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow` or `mail`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
+        $this->assertStringContainsString('(`triggered_by`, `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail` or `mcp`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
     }
 
     // Fails without: the page saying what the key of a mail's run is made of, and the key of its refusal
@@ -2939,9 +2946,9 @@ class DocumentationTest extends TestCase
     public function test_the_documentation_counts_the_tables_and_names_every_migration_with_what_it_makes()
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
-        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four', 25 => 'twenty-five', 26 => 'twenty-six'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one'];
-        $this->assertCount(26, $tables);
+        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four', 25 => 'twenty-five', 26 => 'twenty-six', 27 => 'twenty-seven', 28 => 'twenty-eight'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three'];
+        $this->assertCount(28, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
         $this->assertContains('plexus_case_changes', $tables);
@@ -2957,6 +2964,8 @@ class DocumentationTest extends TestCase
         $this->assertContains('plexus_firings', $tables);
         $this->assertContains('plexus_halts', $tables);
         $this->assertContains('plexus_failure_mails', $tables);
+        $this->assertContains('plexus_agent_tokens', $tables);
+        $this->assertContains('plexus_agent_calls', $tables);
 
         $install = $this->page('docs/reference/installation.md');
         $this->assertStringContainsString("The migrations create {$words[count($tables)]} tables, all prefixed `plexus_`.", $install);
@@ -2968,7 +2977,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(21, $migrations);
+        $this->assertCount(23, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -2988,6 +2997,8 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('the tables `plexus_listeners` and `plexus_firings`', $install);
         $this->assertStringContainsString('the table `plexus_halts`', $install);
         $this->assertStringContainsString('the table `plexus_failure_mails`', $install);
+        $this->assertStringContainsString('the table `plexus_agent_tokens`', $install);
+        $this->assertStringContainsString('the table `plexus_agent_calls`', $install);
 
         // The sentences the code answers with where a migration has not run, quoted as the code holds them.
         $this->assertStringContainsString('"'.Overruling::UNMIGRATED.'"', $install);
@@ -3048,8 +3059,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_runs_filter_names_every_value_of_triggered_by_the_dashboard_takes()
     {
-        $this->assertStringContainsString('who triggered them (`manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail` or `unattended`)', $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString('offers `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail` and `unattended`', $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md'));
+        $this->assertStringContainsString('who triggered them (`manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail`, `mcp` or `unattended`)', $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('offers `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail`, `mcp` and `unattended`', $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md'));
     }
 
     /**
@@ -3102,7 +3113,8 @@ class DocumentationTest extends TestCase
         $off = $this->getJson('/plexus/api/flows/decide')->json('trigger.hooks.off');
         $this->assertSame('No address answers on this host: its configuration names no path for hooks.', $off);
         $this->assertStringContainsString('`'.$off.'`', $part);
-        $this->assertStringContainsString("'its cached routes hold none; cache them again.'", $resource);
+        $address = file_get_contents(__DIR__.'/../../src/Support/PublicAddress.php');
+        $this->assertStringContainsString("'its cached routes hold none; cache them again.'", $address);
         $this->assertStringContainsString('`No address answers on this host: its cached routes hold none; cache them again.`', $part);
 
         // A time whose timezone, and one whose expression, this host cannot read; each quoted, or nothing of it.
@@ -3786,8 +3798,8 @@ class DocumentationTest extends TestCase
     {
         $page = $this->page('docs/guides/dashboard.md');
 
-        $this->assertStringContainsString("the mode of a trigger at a record, an event, the end of a flow's run or a mail", $this->between('and for twenty things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event, the end of a flow's run or a mail", $this->between('The dashboard stores twenty things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a trigger at a record, an event, the end of a flow's run or a mail", $this->between('and for twenty-two things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event, the end of a flow's run or a mail", $this->between('The dashboard stores twenty-two things', "\n", 'docs/guides/dashboard.md'));
         $this->assertStringContainsString("and setting the mode of its trigger at a record, an event, the end of a flow's run or a mail", $this->between('`triggerPlexus` allows setting how a flow is started', '`fencePlexus` allows', 'docs/guides/dashboard.md'));
 
         $keys = (new \ReflectionClassConstant(FenceResource::class, 'KEYS'))->getValue();
@@ -3810,7 +3822,7 @@ class DocumentationTest extends TestCase
         }
 
         $statuses = $this->between('**Statuses of runs.**', "\n\n", 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('takes `unattended` for the runs a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail asked for', $statuses);
+        $this->assertStringContainsString('takes `unattended` for the runs a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow, a mail or an outside agent asked for', $statuses);
         $runs = file_get_contents(__DIR__.'/../../resources/dashboard/src/runs.ts');
         foreach (['by an event of the record ${name}' => '"by an event of the record orders"', 'by the event ${name}' => '"by the event order-paid"', 'by the end of a run of the flow ${name}' => '"by the end of a run of the flow order-follow-up"', 'by a call from the flow ${name}' => '"by a call from the flow order-checker"'] as $written => $quoted) {
             $this->assertStringContainsString($written, $runs);
@@ -4244,7 +4256,7 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString('offers `running`, `done` and `failed` only', $this->documentation());
         $this->getJson('/plexus/api/runs?status=expired')->assertOk();
         $trigger = $this->getJson('/plexus/api/runs?triggered_by=nothing')->assertStatus(422)->json('message');
-        $this->assertSame('triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.', $trigger);
+        $this->assertSame('triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail, mcp or unattended.', $trigger);
         $this->assertStringContainsString('`'.$trigger.'`', $this->between('**Statuses of runs.**', "\n\n", 'docs/guides/dashboard.md'));
         $this->getJson('/plexus/api/runs?status=unwell&triggered_by=unattended')->assertOk();
     }
@@ -4697,7 +4709,7 @@ class DocumentationTest extends TestCase
         }
         $this->assertSame(191, SettingsAuthor::ACTOR_LENGTH);
         $this->assertSame(['dashboard', 'console', 'code'], SettingsAuthor::VIAS);
-        $this->assertStringContainsString("(the times, the trigger's mode, the fences, \"New flow\" and an import)", $part);
+        $this->assertStringContainsString("(the times, the trigger's mode, the fences, the offer to outside agents, \"New flow\" and an import)", $part);
     }
 
     public function test_the_dashboard_part_names_the_fences_pages_routes_and_the_sentences_of_their_answers_as_the_code_says_them()
@@ -4714,13 +4726,13 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString($words, $dashboard);
         }
 
-        $this->assertStringContainsString('stores twenty things', $dashboard);
-        $this->assertStringNotContainsString('stores nineteen things', $text);
+        $this->assertStringContainsString('stores twenty-two things', $dashboard);
+        $this->assertStringNotContainsString('stores twenty things', $text);
 
-        // The overview names the fences among what the dashboard does, counted as the twenty it stores, and the flow's
+        // The overview names the fences among what the dashboard does, counted as the twenty-two it stores, and the flow's
         // page names their box and the page of the settings' changes.
         $overview = $this->between('The dashboard is for reading and for taking', 'The dashboard has these pages:', 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('and for twenty things more', $overview);
+        $this->assertStringContainsString('and for twenty-two things more', $overview);
         $this->assertStringContainsString("the setting of a flow's fences", $overview);
         $this->assertStringContainsString('`fencePlexus`', $overview);
         $flows = $this->between('- **Flows** lists each flow', "\n", 'docs/guides/dashboard.md');
@@ -5099,11 +5111,11 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('by their start (when their play began, or when they were asked for if it never began)', $flows);
         $this->assertStringContainsString("A webhook's refusal at asking is not stored, so it is not counted", $flows);
 
-        $this->assertStringContainsString('("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail did not end well.")', $flows);
+        $this->assertStringContainsString('("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow, a mail or an outside agent did not end well.")', $flows);
         $this->assertStringContainsString('"Show these runs"', $flows);
         $this->assertStringContainsString('`unattended_unwell`', $flows);
         $this->assertStringContainsString('`unattended_since`', $flows);
-        $this->assertStringContainsString('asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail did not end well.', file_get_contents(__DIR__.'/../../resources/dashboard/src/format.ts'));
+        $this->assertStringContainsString('asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow, a mail or an outside agent did not end well.', file_get_contents(__DIR__.'/../../resources/dashboard/src/format.ts'));
     }
 
     public function test_the_dashboard_page_names_the_runs_filters_by_who_triggered_a_run_as_the_runs_page_writes_them()
@@ -5112,8 +5124,8 @@ class DocumentationTest extends TestCase
         $runs = $this->between('- **Runs** lists', 'A run\'s page shows what was asked', 'docs/guides/dashboard.md');
         $page = file_get_contents(__DIR__.'/../../resources/dashboard/src/pages/Runs.vue');
 
-        $this->assertStringContainsString('"schedule, webhook, record, event, flow, subflow or mail"', $runs);
-        $this->assertStringContainsString('<option value="unattended">schedule, webhook, record, event, flow, subflow or mail</option>', $page);
+        $this->assertStringContainsString('"schedule, webhook, record, event, flow, subflow, mail or mcp"', $runs);
+        $this->assertStringContainsString('<option value="unattended">schedule, webhook, record, event, flow, subflow, mail or mcp</option>', $page);
 
         // The line of a list narrowed to one chain, as the page writes it.
         $this->assertStringContainsString('Runs of the chain that run ${id} began.', $page);
@@ -5562,7 +5574,7 @@ class DocumentationTest extends TestCase
             'Start' => ['Why Plexus' => 'docs/why-plexus.md', 'Getting started' => 'docs/getting-started.md', 'The ideas' => 'docs/the-ideas.md', 'A worked example' => 'docs/a-worked-example.md'],
             'Guides' => [
                 'The dashboard' => 'docs/guides/dashboard.md', 'Building a flow' => 'docs/guides/building-a-flow.md', 'Evaluating a flow' => 'docs/guides/evaluating.md',
-                'Running in the background' => 'docs/guides/background-runs.md', 'Waiting' => 'docs/guides/waiting.md', 'Schedules' => 'docs/guides/schedules.md', 'Webhooks' => 'docs/guides/webhooks.md', 'Triggers' => 'docs/guides/triggers.md',
+                'Running in the background' => 'docs/guides/background-runs.md', 'Waiting' => 'docs/guides/waiting.md', 'Schedules' => 'docs/guides/schedules.md', 'Webhooks' => 'docs/guides/webhooks.md', 'Triggers' => 'docs/guides/triggers.md', 'Outside agents' => 'docs/guides/outside-agents.md',
                 'Skills' => 'docs/guides/skills.md', 'Knowledge' => 'docs/guides/knowledge.md', 'Fences' => 'docs/guides/fences.md', 'Settings' => 'docs/guides/settings.md',
             ],
             'Reference' => [
@@ -5919,7 +5931,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('(`delete_base`, `delete_document` or `rename_base`)', $page);
         $this->assertStringContainsString('the new name is not kept in the row', $page);
         $this->assertStringContainsString('`{id, name, description, documents, bytes, author, saved_at, openable, held, stamp, latest}`', $page);
-        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores twenty things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores twenty-two things', "\n", 'docs/guides/dashboard.md'));
     }
 
     public function test_the_knowledge_page_says_a_base_whose_name_breaks_the_rule_is_renamed_or_deleted_from_its_card()
@@ -6358,7 +6370,7 @@ class DocumentationTest extends TestCase
         $worker = $this->between('### A queue worker for Plexus', 'Run a worker for that connection and queue:', 'docs/guides/background-runs.md');
         $this->assertStringContainsString('an empty `PLEXUS_QUEUE_CONNECTION` included', $worker);
         $this->assertStringContainsString('a flow that calls a model spends money', $worker);
-        $this->assertStringContainsString('To keep them off, take the schedule or the webhook\'s tokens away, or turn the trigger off', $worker);
+        $this->assertStringContainsString('To keep them off, take the schedule or the webhook\'s tokens away, turn the trigger off', $worker);
         $this->assertStringContainsString('Setting the variable to a connection no worker plays does not keep them off safely. The runs your own code asks for with `Plexus::queue()` go to that connection too', $worker);
         $this->assertStringNotContainsString('or set the variable to a connection no worker plays', $worker);
     }
@@ -7024,7 +7036,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('Each change you save to the graph is a new version', $does);
         $this->assertStringContainsString('Changing a flow needs no deploy.', $does);
         // Fails without: the limits said in front of the runs that ask them; an evaluation's plays do not, so "every run" was untrue.
-        $this->assertStringContainsString('When your code, the queue, a schedule, a webhook, an event in your application, the end of another flow\'s run or a mail starts a flow, Plexus first checks the limits you set.', $does);
+        $this->assertStringContainsString('When your code, the queue, a schedule, a webhook, an event in your application, the end of another flow\'s run, a mail or an agent outside your application starts a flow, Plexus first checks the limits you set.', $does);
         // Fails without: a rate limit counted per caller or per conversation, as Fences::who() counts it; there is no cap for the whole flow.
         $this->assertStringContainsString('how many runs one caller or one conversation may start', $does);
         $this->assertStringNotContainsString('every run', $this->page('README.md'));
@@ -7823,7 +7835,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('`There is no such thing here.`', $updating);
         $this->assertStringContainsString("missing: 'There is no such thing here.'", file_get_contents(__DIR__.'/../../resources/dashboard/src/components/PageState.vue'));
         $this->assertStringContainsString("'plexus:ticks-table'", file_get_contents(__DIR__.'/../../src/Models/Tick.php'));
-        $this->assertStringContainsString('what the updates to 0.6.2, 0.6.0, 0.5.0, 0.4.1 and 0.4.0 ask of you', $page);
+        $this->assertStringContainsString('what the updates to 0.7.0, 0.6.2, 0.6.0, 0.5.0, 0.4.1 and 0.4.0 ask of you', $page);
     }
 
     // Fails without: the part on updating to 0.5.0: the constraint, the commands in their order, the old routes' sentence and what starts paid runs
@@ -8058,6 +8070,82 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString("`{$view}`", $part);
             $source = (string) file_get_contents(__DIR__."/../../resources/views/{$view}");
             $this->assertStringContainsString('$at_item', $source);
+        }
+    }
+
+    // Fails without: the part "Going back to 0.6.5", with what 0.6.5 answers a save of an offered flow's settings.
+    public function test_the_installation_page_says_what_to_take_away_before_going_back_to_0_6_5(): void
+    {
+        $part = $this->between('## Going back to 0.6.5', "\n## ", 'docs/reference/installation.md');
+
+        foreach (['stop offering every flow', '`settings.tool is not a known key`', 'php artisan plexus:install', 'php artisan queue:restart'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+        $this->assertStringContainsString('(docs/reference/installation.md#going-back-to-065)', $this->page('CHANGELOG.md'));
+    }
+
+    // Fails without: the part "Updating to 0.7.0": the constraint, the commands in their order, the packages as composer.json names them, and what a host may have to change.
+    public function test_the_installation_page_says_what_the_update_to_0_7_0_asks(): void
+    {
+        $part = $this->between('## Updating to 0.7.0', "\n## ", 'docs/reference/installation.md');
+        $asked = json_decode($this->page('composer.json'), true)['require'];
+
+        $this->assertStringContainsString("```bash\nphp artisan migrate\nphp artisan plexus:install\nphp artisan queue:restart\n```", $part);
+        foreach ([
+            '`composer require neuromomentum/plexus:^0.7`', 'php artisan route:cache', '`PLEXUS_MCP_PATH`', '`triggerPlexus`',
+            '`'.StartedBy::MCP.'`', '`routes/ai.php`', '`X-Frame-Options: DENY`', '`schema()`',
+        ] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+        foreach (['laravel/ai', 'laravel/mcp'] as $package) {
+            $least = ltrim($asked[$package], '^');
+            foreach (['README.md', 'docs/reference/installation.md'] as $page) {
+                $this->assertStringContainsString("`{$package}` {$least} or later", $this->page($page), $page);
+            }
+        }
+        $this->assertStringContainsString('(docs/reference/installation.md#updating-to-070)', $this->page('CHANGELOG.md'));
+    }
+
+    // Fails without: the sample of the guide on outside agents, which names the address as a host's file does.
+    public function test_the_mcp_config_sample_opens_the_address_as_a_hosts_file_reads_it(): void
+    {
+        $file = eval($this->sample('mcp-config'));
+        config(['plexus.mcp' => $file['mcp']]);
+
+        $this->assertSame(['mcp', ['throttle:10,1'], 50], [OffersConfig::path(), OffersConfig::middleware(), OffersConfig::wait()]);
+    }
+
+    // Fails without: the bounds, the names and the fixed sentences of the guide on outside agents, as the code holds them.
+    public function test_the_outside_agents_guide_quotes_the_code(): void
+    {
+        $guide = $this->page('docs/guides/outside-agents.md');
+        config(['plexus.hooks' => ['path' => 'hooks'], 'plexus.mcp' => ['path' => 'hooks/mcp']]);
+
+        foreach ([
+            (string) OffersConfig::fault(), QueuedRuns::INSIDE, RunNow::NOT_ASKED, BearerToken::UNKNOWN, InputDoesNotFit::SENTENCE,
+            JsonBody::RUN_BYTES.' bytes', 'from 0 to '.OffersConfig::LONGEST_WAIT, OffersConfig::WAIT.' seconds',
+            '`'.Offer::RESERVED.'`', '`'.StartedBy::MCP.'`', '`'.AgentTokens::caller('<the token\'s name>').'`',
+        ] as $said) {
+            $this->assertStringContainsString($said, $guide);
+        }
+    }
+
+    // Fails without: the two boxes of outside agents on the dashboard's page, with their routes, their buttons and the sentences the code answers.
+    public function test_the_dashboard_page_names_the_boxes_of_outside_agents(): void
+    {
+        $flow = $this->between('**A flow as a tool for outside agents.**', '**A flow\'s fences.**', 'docs/guides/dashboard.md');
+        $triggers = $this->between('**The box of outside agents.**', '**The read.**', 'docs/guides/dashboard.md');
+        $words = $this->page('resources/dashboard/src/offers.ts').$this->page('resources/dashboard/src/tokens.ts');
+
+        foreach (['`api/flows/{slug}/tool`', OfferWriting::STALE, Offer::taken('morning_stories')] as $said) {
+            $this->assertStringContainsString($said, $flow);
+        }
+        foreach (['`POST api/agent-tokens`', '`DELETE api/agent-tokens/{id}`'] as $said) {
+            $this->assertStringContainsString($said, $triggers);
+        }
+        foreach (['Offer as a tool' => $flow, 'Stop offering' => $flow, 'Make a token' => $triggers, 'Only the flows chosen here' => $triggers] as $label => $part) {
+            $this->assertStringContainsString("'{$label}'", $words);
+            $this->assertStringContainsString("\"{$label}\"", $part);
         }
     }
 

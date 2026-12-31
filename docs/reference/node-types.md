@@ -51,11 +51,11 @@ A field is an object:
 
 A list holds at most 50 fields, and so does a group or a list of groups. A `list` or `required` that is not `true` counts as not set. The dashboard's save refuses a graph whose list cannot be read, and its live check names the problem on the trigger. An import notes it and imports the file. A run reads such a list as none.
 
-**What a start is checked by.** Each start of a version whose trigger names fields is checked against them before anything runs: a call from your code, "Run now", a webhook, a time, and each turn of an evaluation. A required field must be given, and a field that is given must be of its type. A text may be empty, a whole number may come as `3.0`, and an empty list or group is a list or a group. A key that no field names passes, at the top and inside a group or an item. The check never changes the input: the run is given what was handed over. Each problem is a sentence that names the field by its path, and an item of a list of groups by its place counted from 0: `order is required`, `order must be a whole number`, `price must be a number`, `note must be a text`, `ready must be true or false`, `tags must be a list of texts` (or of numbers, whole numbers, true or false), `tone must be one of warm, plain`, `notice must be a group of fields`, `notice.title is required`, `items must be a list of groups`, `items.2.title is required`. Where a start does not fit, `Plexus::run()` and `Plexus::queue()` throw `InputDoesNotFit`, a webhook and "Run now" answer 422, a time is stored as a refused run with the failure `input` (see [What a run records](run-records.md)), and an evaluation plays nothing. A run that goes on after a wait, or that a worker takes from the queue, is not checked again. A trigger at a record, an event, the end of a flow's run or a mail has no list, since Plexus makes its input itself. A list that cannot be read is said in these sentences: `input must be a list of fields`, `input names order twice`, `input has a field whose name is not a letter or _ and then letters, digits or _`, `input.order has no type`, `input.order may be one of some values only where it is a text`, `input.notice is a group and must hold fields that are no groups`, `input names more than 50 fields`, `input.tone may be one of 50 values at most`, and, on a chat trigger, `input names text, which a chat trigger always has`. Inside a group they name the group's path, as `input.notice names title twice`.
+**What a start is checked by.** Each start of a version whose trigger names fields is checked against them before anything runs: a call from your code, "Run now", a webhook, an outside agent, a time, and each turn of an evaluation. A required field must be given, and a field that is given must be of its type. A text may be empty, a whole number may come as `3.0`, and an empty list or group is a list or a group. A key that no field names passes, at the top and inside a group or an item. The check never changes the input: the run is given what was handed over. Each problem is a sentence that names the field by its path, and an item of a list of groups by its place counted from 0: `order is required`, `order must be a whole number`, `price must be a number`, `note must be a text`, `ready must be true or false`, `tags must be a list of texts` (or of numbers, whole numbers, true or false), `tone must be one of warm, plain`, `notice must be a group of fields`, `notice.title is required`, `items must be a list of groups`, `items.2.title is required`. Where a start does not fit, `Plexus::run()` and `Plexus::queue()` throw `InputDoesNotFit`, a webhook and "Run now" answer 422, an outside agent is told what does not fit, a time is stored as a refused run with the failure `input` (see [What a run records](run-records.md)), and an evaluation plays nothing. A run that goes on after a wait, or that a worker takes from the queue, is not checked again. A trigger at a record, an event, the end of a flow's run or a mail has no list, since Plexus makes its input itself. Where an outside agent calls a flow with such a trigger, its fields are checked against what the tool says it takes (see [Outside agents](../guides/outside-agents.md#offering-a-flow)). A list that cannot be read is said in these sentences: `input must be a list of fields`, `input names order twice`, `input has a field whose name is not a letter or _ and then letters, digits or _`, `input.order has no type`, `input.order may be one of some values only where it is a text`, `input.notice is a group and must hold fields that are no groups`, `input names more than 50 fields`, `input.tone may be one of 50 values at most`, and, on a chat trigger, `input names text, which a chat trigger always has`. Inside a group they name the group's path, as `input.notice names title twice`.
 
 ### `trigger.chat`
 
-Its output is the run's input. The eight triggers behave alike, except that `trigger.mail` puts out an empty text for each of a mail's fields the input does not hold. The run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `record` when a record's event asked for it, `event` when a Laravel event asked for it, `flow` when the end of a flow's run asked for it, `subflow` when a node of another flow called it, `mail` when a mail your application handed over asked for it, `manual` otherwise.
+Its output is the run's input. The eight triggers behave alike, except that `trigger.mail` puts out an empty text for each of a mail's fields the input does not hold. The run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `record` when a record's event asked for it, `event` when a Laravel event asked for it, `flow` when the end of a flow's run asked for it, `subflow` when a node of another flow called it, `mail` when a mail your application handed over asked for it, `mcp` when an outside agent called it, `manual` otherwise.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -371,7 +371,32 @@ Runs a registered tool itself, with no model call. This is the "act" of "decide,
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `tool` | string, required | | The name of a registered tool. |
-| `arguments` | object | `{}` | The tool's arguments, each a template. They reach the tool as strings. |
+| `arguments` | object | `{}` | The tool's arguments, each a template. Each reaches the tool as the type the tool's `schema()` declares (below). |
+
+**An argument's type.** Each template is rendered to a text, and the text is turned into the declared type before the call:
+
+| Declared | What the tool gets |
+| --- | --- |
+| a string with no allowed values, or an argument the schema does not name | The text, empty or not. |
+| a string with allowed values | The text, if it is one of them. |
+| an integer | The text, with spaces and line ends at both ends cut off, if it is a whole number that fits an integer of PHP. |
+| a number | The text, cut in the same way, if PHP reads it as a finite number. |
+| a boolean | True for `true`, `1` and `yes`, false for `false`, `0` and `no`, in any case. |
+| an array | A list, from a template that is one placeholder and nothing else: the value at its path, as it is. |
+| an object | A group of fields (a map), from such a template. |
+
+A text is never read as JSON. An argument of any row but the first that is not required and renders to an empty text is left out of the call, unless the empty text is one of its allowed values. One that is required and may be null is sent as null then. A number or a boolean with allowed values must be one of them too. A nullable type is read as its type, of a union the first type named counts, and an `anyOf` is read as a string. Where the schema cannot be read, every argument is sent as its text.
+
+An argument that does not fit fails the step, with one of these sentences:
+
+- `The argument limit must be a whole number.`
+- `The argument limit must be a number.`
+- `The argument limit must be true or false.`
+- `The argument limit must be one of small, large.`
+- `The argument limit must be a list.`
+- `The argument limit must be a group of fields.`
+
+A fixed value, one that holds no placeholder, is also checked when a graph is imported, saved or drafted, and refuses the graph there. It is never asked when a stored version is read or run: such a version runs, and only the tool step fails.
 
 ### `subflow`
 

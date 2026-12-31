@@ -26,9 +26,19 @@ final class TriggersResource
 
     public const QUEUE_BUT_MAIL = 'Only a mail trigger can start a run on this host: its queue would play any other trigger\'s run inside the process that asked for it.';
 
-    public function __construct(private readonly Registry $registry, private readonly ListenerResource $listener) {}
+    public function __construct(
+        private readonly Registry $registry,
+        private readonly ListenerResource $listener,
+        private readonly AgentsResource $agents,
+    ) {}
 
-    /** @return array{migrated: bool, queue: ?string, can: array{trigger: bool}, registered: array{records: list<string>, events: list<string>, mailboxes: list<string>}, flows: list<array<string, mixed>>} */
+    /**
+     * @return array{
+     *     migrated: bool, queue: ?string, can: array{trigger: bool},
+     *     registered: array{records: list<string>, events: list<string>, mailboxes: list<string>},
+     *     flows: list<array<string, mixed>>, agents: ?array<string, mixed>
+     * }
+     */
     public function of(Request $request): array
     {
         $migrated = Listener::migrated();
@@ -40,6 +50,7 @@ final class TriggersResource
             'can' => ['trigger' => Abilities::allows($request, 'triggerPlexus')],
             'registered' => ['records' => $this->registry->records(), 'events' => $this->registry->events(), 'mailboxes' => $this->registry->mailboxes()],
             'flows' => $flows,
+            'agents' => $this->agents->of(),
         ];
     }
 

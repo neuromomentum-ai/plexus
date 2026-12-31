@@ -22,7 +22,9 @@ const WORDS = {
 }
 
 /** How a run started, by its `triggered_by`. */
-const HOW: Record<string, string> = { manual: 'by hand', schedule: 'at a time', webhook: 'by a webhook' }
+const HOW: Record<string, string> = {
+  manual: 'by hand', schedule: 'at a time', webhook: 'by a webhook', mcp: 'by an outside agent',
+}
 
 const starts = ref<FlowStart[]>([])
 const chosen = ref('')
@@ -32,9 +34,16 @@ const unread = ref(false)
 /** The flow of a run that ended, where the trigger does not listen to it; null where it does. */
 const otherFlow = (start: FlowStart): string | null => (props.source?.kind === 'flow' && props.source.name === start.source ? null : start.source)
 
-/** What a firing caught: a run that ended, or `{event}, {source} {subject}`. */
-const caught = (start: FlowStart): (string | null)[] =>
-  start.by === 'flow' ? [runEndedWords(start.subject ?? '', start.event ?? '', otherFlow(start)).join('')] : [start.event, [start.source, start.subject].filter((part) => part !== null && part !== '').join(' ')]
+/** What a firing caught: a run that ended, or `{event}, {source} {subject}`; an outside agent's start says who made it. */
+const caught = (start: FlowStart): (string | null)[] => {
+  if (start.by === STARTED_BY.mcp) {
+    return [startedHow(start)]
+  }
+
+  return start.by === 'flow'
+    ? [runEndedWords(start.subject ?? '', start.event ?? '', otherFlow(start)).join('')]
+    : [start.event, [start.source, start.subject].filter((part) => part !== null && part !== '').join(' ')]
+}
 
 /** A firing by what it caught and its date and time, each part it lacks left out. */
 const firingWords = (start: FlowStart): string => [...caught(start), shortDate(start.at, false)].filter((part) => part !== null && part !== '').join(', ')

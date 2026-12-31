@@ -89,6 +89,26 @@ export async function noScrollOfThePage(page: Page): Promise<void> {
   expect(scrolls).toBeLessThanOrEqual(0)
 }
 
+/** What a token of an outside caller or of a webhook looks like in clear. */
+export const TOKEN_SHAPE = /plx_[0-9A-Za-z]{40}/
+
+/** The clipboard of a secure page, which the demo is not: a stand-in that keeps its text in `window.__copied`. */
+export async function withClipboard(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (text: string) => { window.__copied = text; return Promise.resolve() } },
+      configurable: true,
+    })
+  })
+}
+
+declare global {
+  interface Window {
+    __copied?: string
+  }
+}
+
 export const dialogOf = (page: Page) => page.getByRole('dialog')
 
 /**

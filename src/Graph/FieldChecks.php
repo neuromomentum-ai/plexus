@@ -4,14 +4,17 @@ namespace NeuroMomentum\Plexus\Graph;
 
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\Fields;
+use NeuroMomentum\Plexus\Nodes\ToolArguments;
+use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\ToolDescriptions;
 
 /** What a draft's save and the live check ask of a node's fields beyond the type's own problems. */
 final class FieldChecks
 {
     /**
-     * By node id, worded without the id: a guard's validator's sentences, and `{label} does not compile` for each
-     * pattern of the type's form, and of the guard's fields where it has no validator. Reads raw nodes and never throws.
+     * By node id, worded without the id: a guard's validator's sentences, a tool's fixed values that cannot fit, and
+     * `{label} does not compile` for each pattern of the type's and of an unvalidated guard's fields. Never throws.
      *
      * @return array<int|string, list<string>>
      */
@@ -25,18 +28,24 @@ final class FieldChecks
             if (! is_string($id) || ! is_string($type) || ! $registry->has($type) || ! is_array($config)) {
                 continue;
             }
-            $config = FailureSettings::without($config);
-
-            $said = self::uncompiled(Fields::formOf($registry->nodeType($type)), $config);
-            if ($type === 'guard') {
-                $said = [...$said, ...self::guardProblems($registry, $config)];
-            }
-            foreach ($said as $sentence) {
+            foreach (self::said($registry, $type, FailureSettings::without($config)) as $sentence) {
                 $problems[$id][] = $sentence;
             }
         }
 
         return $problems;
+    }
+
+    /** @return list<string> what is said of one node of a registered type */
+    private static function said(Registry $registry, string $type, array $config): array
+    {
+        $said = self::uncompiled(Fields::formOf($registry->nodeType($type)), $config);
+
+        return match ($type) {
+            'guard' => [...$said, ...self::guardProblems($registry, $config)],
+            'tool' => [...$said, ...self::toolProblems($registry, $config)],
+            default => $said,
+        };
     }
 
     /**
@@ -66,6 +75,28 @@ final class FieldChecks
         }
 
         return array_values(array_filter($said, 'is_string'));
+    }
+
+    /**
+     * The fixed values a tool step's declared types cannot take; nothing for a tool that cannot be made here.
+     *
+     * @return list<string>
+     */
+    private static function toolProblems(Registry $registry, array $config): array
+    {
+        $name = $config['tool'] ?? null;
+        $fixed = is_array($config['arguments'] ?? null) ? ToolArguments::fixed($config['arguments']) : [];
+        if ($fixed === [] || ! is_string($name) || ! $registry->hasTool($name)) {
+            return [];
+        }
+
+        try {
+            $tool = ToolNode::resolve($registry, app(), $name);
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return ToolArguments::problems(ToolDescriptions::declared($tool), $fixed);
     }
 
     /**

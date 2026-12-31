@@ -140,6 +140,17 @@ return [
         'max_bytes' => 65536,
     ],
 
+    // The address an agent outside the application calls a flow at, over MCP, with a token made on the page Triggers.
+    // Off until `path` names it: no address answers, so nothing is started by the upgrade. `path` may not be the
+    // dashboard's or the hooks' path or lie under it. `domain` limits it to one domain; `middleware` lists your own,
+    // such as a throttle, and none by default. `wait` is the seconds a call waits for its run to end, 0 to 120.
+    'mcp' => [
+        'path' => env('PLEXUS_MCP_PATH'),
+        'domain' => env('PLEXUS_MCP_DOMAIN'),
+        'middleware' => [],
+        'wait' => 50,
+    ],
+
     // The directories of the library's skills that are read from files: each holds one directory a skill with a
     // SKILL.md in it, as laravel/ai reads them, and a directory that does not exist holds none. A skill of a file wins
     // its name over one saved in the dashboard. Of two files of one name the first one read wins: the directories are

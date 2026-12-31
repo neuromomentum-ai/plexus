@@ -32,6 +32,18 @@ final class RunFailure
     /** A run a step of the type `fail` ended. */
     public const string ENDED = 'ended';
 
+    /**
+     * The failures whose error a caller from outside may read: a sentence of Plexus or of the flow's author. The error
+     * of a stopped run names the person who stopped it, and that of any other may be an exception's own message.
+     */
+    public const array SAID = [self::LIMIT, self::EXPIRED, self::QUEUE, self::ENDED];
+
+    /** The failures of a refused run, whose error is the sentence its caller was refused with. */
+    public const array REFUSED = [
+        'rate', 'budget', 'resting', 'unpriced', 'overlap',
+        self::CHAIN, self::CHAIN_BUDGET, self::EVALUATING, self::INPUT,
+    ];
+
     /** A failure's code in words, for a failed run and for a refused one, as the dashboard says them. */
     public const array WORDS = [
         'provider' => "the model's provider",

@@ -32,6 +32,8 @@ class RawSqlIsBuiltFromCodeTest extends TestCase
         'Dashboard/Resources/TriggersResource.php::last' => 1,
         // A cache store's lock (a LockProvider), not SQL.
         'Fences/Breaker.php::count' => 1,
+        // The lock clauses its three callers write: a yes or no for MySQL, and for PostgreSQL a literal of the call or none.
+        'Support/RowLock.php::of' => 2,
         // $bytes and $id: the copies' name column, cast to binary on MariaDB and MySQL, and their id, both wrapped by the grammar; the names are bound by whereIn.
         'VersionCopies.php::counted' => 3,
     ];

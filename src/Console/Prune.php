@@ -11,6 +11,8 @@ use NeuroMomentum\Plexus\Engine\Ending;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
+use NeuroMomentum\Plexus\Models\AgentCall;
+use NeuroMomentum\Plexus\Models\AgentToken;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\EvaluationResult;
 use NeuroMomentum\Plexus\Models\FailureMail;
@@ -191,9 +193,10 @@ class Prune extends Command
         // Only a database that has run the waits' migration holds a run that waits, a wait, or a run taken on after one.
         $waits = Wait::migrated();
         $halts = Halt::migrated();
-        // Steps, waits, kept states and messages go first, a chunk of runs at a time, because a database may have no
-        // cascading foreign key. A run's messages go by the run, not by their own time, so its question and its answer
-        // go together.
+        $calls = AgentToken::migrated();
+        // Steps, waits, kept states, messages and agents' calls go first, a chunk of runs at a time, because a database
+        // may have no cascading foreign key. A run's messages go by the run, not by their own time, so its question and
+        // its answer go together.
         $runs = 0;
         $undigested = 0;
         $messages = 0;
@@ -210,7 +213,7 @@ class Prune extends Command
             $states = $halts
                 ? Halt::query()->useWritePdo()->whereIn('run_id', $found)->orderBy('run_id')->orderBy('id')->pluck('id')
                 : $found->take(0);
-            $sweep = function () use ($aged, $found, $states, $waits, $halts): array {
+            $sweep = function () use ($aged, $found, $states, $waits, $halts, $calls): array {
                 $ids = $found;
                 if ($halts) {
                     // The kept states first, the order a press and its job hold them in. By their own ids, one by one,
@@ -233,11 +236,10 @@ class Prune extends Command
                     }
                     $this->deleteByOwnIds(Halt::query(), $ids);
                 }
-                Step::query()->whereIn('run_id', $ids)->delete();
                 if ($waits && ! $halts) {
                     Wait::query()->whereIn('run_id', $ids)->delete();
                 }
-                $messages = Message::query()->whereIn('run_id', $ids)->delete();
+                $messages = $this->deleteWhatRunsLeft($ids, $calls);
                 $deleted = $halts
                     ? $ids->sum(fn (int $id) => Run::query()->whereKey($id)->delete())
                     : Run::query()->whereIn('id', $ids)->delete();
@@ -255,6 +257,22 @@ class Prune extends Command
         $this->line("{$undigested} of them had not been digested.");
 
         return $messages;
+    }
+
+    /**
+     * Deletes these runs' steps, messages and, where their table is there, outside agents' calls.
+     *
+     * @param  Collection<int, int>  $runs
+     * @return int how many messages
+     */
+    private function deleteWhatRunsLeft(Collection $runs, bool $calls): int
+    {
+        Step::query()->whereIn('run_id', $runs)->delete();
+        if ($calls) {
+            $this->deleteByOwnIds(AgentCall::query(), $runs);
+        }
+
+        return Message::query()->whereIn('run_id', $runs)->delete();
     }
 
     /**

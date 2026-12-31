@@ -21,11 +21,13 @@ You draw a flow on a dashboard inside your application, at `/plexus`, and your o
 
 Before a version that calls a model can be switched on, you test it. You write a few example questions and describe what a good answer must do. Plexus runs the questions against that version and checks the answers. This is called an evaluation, and the version cannot be switched on until it passes.
 
-When your code, the queue, a schedule, a webhook, an event in your application, the end of another flow's run or a mail starts a flow, Plexus first checks the limits you set. You can limit how many runs one caller or one conversation may start, and how much the flow may spend in a day and a month. You can also have the flow pause for a while when its provider keeps failing. Each run that starts is stored with its steps, so you can read what the model was given, what it answered and what it cost.
+When your code, the queue, a schedule, a webhook, an event in your application, the end of another flow's run, a mail or an agent outside your application starts a flow, Plexus first checks the limits you set. You can limit how many runs one caller or one conversation may start, and how much the flow may spend in a day and a month. You can also have the flow pause for a while when its provider keeps failing. Each run that starts is stored with its steps, so you can read what the model was given, what it answered and what it cost.
 
 Something that happens in your application can start a flow too: a record (an Eloquent model) is created, updated or deleted, or a Laravel event is raised. Your code names the record or the event, and the fields that may go into a run. The end of a flow's run can start another flow, with the fields of its output that you choose. So can a mail: your application receives it and hands it over with `Plexus::received()`, and its sender, recipient, subject and text go into the run. A new trigger only watches. It shows what it would have started, and starts nothing until a person turns it on. See [Triggers](docs/guides/triggers.md).
 
 One flow can call another at one of its steps and go on with what that flow returns. The called flow's own limits are checked first. See [A flow that calls a flow](docs/guides/building-a-flow.md#a-flow-that-calls-a-flow).
+
+You can offer a flow as a tool to an agent outside your application, such as an assistant in an editor. The agent calls it over MCP with a token you made, and gets what the run returned. See [Outside agents](docs/guides/outside-agents.md).
 
 A flow can also stop and wait for a person's yes or no, or for a set time, and go on later. Use it when someone should approve a draft before it is published, for example. See [Waiting](docs/guides/waiting.md).
 
@@ -47,7 +49,7 @@ Plexus fits when you are about to put your first feature that calls a model into
 ## Requirements
 
 - PHP 8.3 or later.
-- Laravel 12 (12.62 or later) or Laravel 13 (13.15 or later), and `laravel/ai` 1.4 or later, which Composer installs with Plexus.
+- Laravel 12 (12.62 or later) or Laravel 13 (13.15 or later), and `laravel/ai` 1.7 or later and `laravel/mcp` 1.4 or later, which Composer installs with Plexus.
 - A database Laravel supports. Plexus is tested on SQLite, MariaDB 11.4, MySQL 8.4 and PostgreSQL 18.
 - An API key for a provider `laravel/ai` supports, but only once a flow calls a model.
 
@@ -134,6 +136,7 @@ A third example, `examples/news.json`, is a flow that a schedule starts: it read
 [Schedules](docs/guides/schedules.md)<br>
 [Webhooks](docs/guides/webhooks.md)<br>
 [Triggers](docs/guides/triggers.md)<br>
+[Outside&nbsp;agents](docs/guides/outside-agents.md)<br>
 [Skills](docs/guides/skills.md)<br>
 [Knowledge](docs/guides/knowledge.md)<br>
 [Fences](docs/guides/fences.md)<br>

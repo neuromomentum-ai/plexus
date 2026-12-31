@@ -180,9 +180,9 @@ export function count(n: number, one: string, many = `${one}s`): string {
 /** Whole cents as an amount with two decimals: 1234 is `12.34`. */
 export const centsText = (cents: number): string => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`
 
-/** The flow card's sign: how many runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail asked for did not end well since the window's first day. */
+/** The flow card's sign: how many runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow, a mail or an outside agent asked for did not end well since the window's first day. */
 export function unattendedWords(n: number, since: string): string {
-  return `Since ${day(since)}, ${count(n, 'run')} asked for by a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail did not end well.`
+  return `Since ${day(since)}, ${count(n, 'run')} asked for by a schedule, a webhook, a record, an event, a flow's end, a call from a flow, a mail or an outside agent did not end well.`
 }
 
 /** US dollars in whole millionths, as `Chain::millionths()` of the server counts a stored cost: the nearest one. */

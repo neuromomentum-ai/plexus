@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
 use NeuroMomentum\Plexus\Exceptions\NotOfThisFlow;
 use NeuroMomentum\Plexus\Exceptions\UnknownFlow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Offers\Answer;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 use NeuroMomentum\Plexus\Support\ThreadRecord;
@@ -63,7 +64,7 @@ class RunFlow extends Command
         if ($this->option('json')) {
             $this->line(json_encode($this->describe($run), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
         } elseif ($run->status === RunStatus::DONE) {
-            $this->line(ThreadRecord::said($run->output) ?? json_encode($run->output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            $this->line(Answer::said($run));
         }
 
         if ($run->status === RunStatus::WAITING) {

@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { secondaryButton30Class, secondaryButtonClass, headingClass, wrapClass, flowBoxClass, wrapLineClass } from '../style'
+import { secondaryButtonClass, headingClass, flowBoxClass } from '../style'
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { copyText } from '../clipboard'
+import PublicAddress from './PublicAddress.vue'
 import StartedListener from './StartedListener.vue'
 import StartedTimeList from './StartedTimeList.vue'
 import StartedTokenList from './StartedTokenList.vue'
+import TokensPart from './TokensPart.vue'
 import { RUN_NOW } from '../runNow'
 import { TIME } from '../schedules/write'
-import { ADDRESS_WORDS, leadWords, NO_TIME, NO_TOKEN, REVOKE_WORDS, staleWords, startedHeading, TIMES_ASLEEP_HEADING, TIMES_ASLEEP_WORDS, TOKENS_ASLEEP_HEADING } from '../trigger'
-import { TOKEN } from '../tokens'
-import type { FlowListener, FlowTrigger, KeptFiring, ListedToken, RunNowRead } from '../types'
+import { ADDRESS_WORDS, leadWords, NO_TIME, REVOKE_WORDS, staleWords, startedHeading, TIMES_ASLEEP_HEADING, TIMES_ASLEEP_WORDS, TOKENS_ASLEEP_HEADING } from '../trigger'
+import type { ListedToken } from '../tokens'
+import type { FlowListener, FlowTrigger, KeptFiring, RunNowRead } from '../types'
 
 // `firings` are the rows shown of what a watching trigger recorded: the flow's own read, and the earlier ones the page added to it.
 const props = defineProps<{ trigger: FlowTrigger; active: number | null; slug: string; can: { run: boolean; trigger: boolean }; runNow: RunNowRead | null; busy?: boolean; alert?: string | null; readAt?: Date | null; failedAt?: Date | null; firings: KeptFiring[]; moreKept: boolean; loadingFirings: boolean; timeNotes?: Record<string, string[]> }>()
@@ -21,19 +22,8 @@ const heading = computed(() => startedHeading(props.trigger.kind, props.active))
 const stale = computed(() => (props.failedAt && props.readAt ? staleWords(props.readAt) : null))
 const lead = computed(() => leadWords(props.trigger.kind, props.active, props.trigger.queue, props.trigger.hooks.off, props.can))
 const alertBox = ref<HTMLElement | null>(null)
+const box = ref<HTMLElement | null>(null)
 const listenerPart = ref<InstanceType<typeof StartedListener> | null>(null)
-const addressBlock = ref<HTMLElement | null>(null)
-// What copying the address said: the line is there from the start, so a screen reader hears it.
-const addressSaid = ref('')
-
-/** The address is copied as the block shows it, without the verb that stands before it. */
-async function copyAddress(): Promise<void> {
-  const address = props.trigger.hooks.address
-
-  if (address !== null) {
-    addressSaid.value = (await copyText(address, addressBlock.value)) ? TOKEN.copied : TOKEN.notCopied
-  }
-}
 
 // A refusal said in the box is moved to, as a dialog's is: the press that caused it was on a button that may have been redrawn.
 watch(
@@ -52,12 +42,13 @@ watch(
   },
 )
 
-defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () => alertBox.value?.focus() })
+// Where the trigger has no part of its own, the box stands for it.
+defineExpose({ focusTrigger: () => (listenerPart.value ?? box.value)?.focus(), focusAlert: () => alertBox.value?.focus() })
 </script>
 
 <template>
   <!-- Told in words, never by colour or a mark alone. "Run now" is the one button, for one who may run: its refusal stands in its place. -->
-  <section :aria-labelledby="headingId" :class="flowBoxClass">
+  <section ref="box" tabindex="-1" :aria-labelledby="headingId" :class="flowBoxClass">
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <h2 :id="headingId" :class="headingClass">{{ heading.text }} <code v-if="heading.code" class="font-mono text-[13px] font-normal">{{ heading.code }}</code></h2>
       <template v-if="can.run && runNow !== null">
@@ -99,30 +90,18 @@ defineExpose({ focusTrigger: () => listenerPart.value?.focus(), focusAlert: () =
 
     <template v-if="trigger.kind === 'trigger.webhook'">
       <p v-if="trigger.hooks.off" class="m-0 max-w-[80ch] text-warn-ink">{{ trigger.hooks.off }}</p>
-      <div v-else-if="trigger.hooks.address" class="flex min-w-0 flex-col gap-1.5">
-        <p class="m-0 font-semibold">The address</p>
-        <code class="block max-w-full whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [overflow-wrap:anywhere]">POST <span ref="addressBlock">{{ trigger.hooks.address }}</span></code>
-        <p :class="wrapLineClass">
-          <button type="button" :class="secondaryButton30Class" @click="copyAddress">{{ TOKEN.copyAddress }}</button>
-          <span role="status" class="text-[13px]" :class="wrapClass">{{ addressSaid }}</span>
-        </p>
-        <p class="m-0 max-w-[80ch] text-muted">{{ ADDRESS_WORDS }}</p>
-      </div>
+      <PublicAddress v-else-if="trigger.hooks.address" :address="trigger.hooks.address" method="POST" :words="ADDRESS_WORDS" />
 
-      <div class="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p class="m-0 font-semibold">Tokens</p>
-        <button
-          v-if="can.trigger && trigger.hooks.address !== null"
-          type="button"
-          :class="secondaryButtonClass"
-          @click="$emit('makeToken')"
-        >
-          {{ TOKEN.make }}
-        </button>
-      </div>
-      <p v-if="trigger.hooks.tokens.length === 0" class="m-0 text-muted">{{ NO_TOKEN }}</p>
-      <StartedTokenList v-else :tokens="trigger.hooks.tokens" :may="can.trigger" :busy="busy" @remove="(token) => $emit('removeToken', token)" />
-      <p class="m-0 max-w-[80ch] text-muted">{{ REVOKE_WORDS(slug, can.trigger) }}</p>
+      <TokensPart
+        :tokens="trigger.hooks.tokens"
+        :may="can.trigger"
+        :makes="can.trigger && trigger.hooks.address !== null"
+        :busy="busy"
+        :foot="REVOKE_WORDS(slug, can.trigger)"
+        quiet
+        @make="$emit('makeToken')"
+        @remove="(token) => $emit('removeToken', token)"
+      />
     </template>
 
     <!-- Times and tokens the active version does not start, after the awake block, so it is not pushed down: listed as the awake ones are, with no "Next:" and no "Add a time". -->

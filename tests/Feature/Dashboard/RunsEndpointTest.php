@@ -574,8 +574,8 @@ class RunsEndpointTest extends TestCase
             '?status[]=done' => 'status must be queued, running, waiting, done, done_failed_step, failed, refused, expired or unwell.',
             '?status[]=expired' => 'status must be queued, running, waiting, done, done_failed_step, failed, refused, expired or unwell.',
             '?status=Unwell' => 'status must be queued, running, waiting, done, done_failed_step, failed, refused, expired or unwell.',
-            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.',
-            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail or unattended.',
+            '?triggered_by=cron' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail, mcp or unattended.',
+            '?triggered_by=Unattended' => 'triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail, mcp or unattended.',
             '?from=yesterday' => 'from must be a date as YYYY-MM-DD.',
             '?from=2026-02-30' => 'from must be a date as YYYY-MM-DD.',
             '?to=2026-13-01' => 'to must be a date as YYYY-MM-DD.',
@@ -1468,6 +1468,17 @@ class RunsEndpointTest extends TestCase
 
         $this->assertSame([$mailed->getKey()], $this->ids('?triggered_by=mail'));
         $this->assertSame([$mailed->getKey()], $this->ids('?triggered_by=unattended'));
+    }
+
+    // Fails without: StartedBy::MCP in StartedBy::ALL and StartedBy::UNATTENDED, which the filter reads
+    public function test_the_runs_list_filters_by_mcp(): void
+    {
+        $version = $this->decide();
+        $this->addRun($version, ['triggered_by' => 'manual']);
+        $asked = $this->addRun($version, ['triggered_by' => 'mcp']);
+
+        $this->assertSame([$asked->getKey()], $this->ids('?triggered_by=mcp'));
+        $this->assertSame([$asked->getKey()], $this->ids('?triggered_by=unattended'));
     }
 
     /** Gives the reader these of the two abilities that send a run on, on a queue that plays outside the request. */

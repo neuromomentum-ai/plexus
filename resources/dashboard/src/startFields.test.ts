@@ -3,6 +3,8 @@ import { ApiError } from './api'
 import { eventFields, type FlowSource, formOfTakes, givenLines, keptFields, recordFields, startForm, startOf, withSource } from './startFields'
 import type { InputTakes, TypedName } from './types'
 import { MAIL_FIELDS, ORDER } from './components/fields/testing'
+import { fieldsToStore } from './components/fields/inputFields'
+import shared from './startForms.fixture.json'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -176,5 +178,14 @@ describe('formOfTakes', () => {
     expect(formOfTakes(record, [])).toEqual({ fields: recordFields(ORDER, ['updated']), source: startOf(record) })
     expect(formOfTakes(listed, [])).toEqual({ fields: [field('order', { type: 'integer' })], source: null })
     expect(formOfTakes(null, [])).toEqual({ fields: null, source: null })
+  })
+})
+
+describe('the cases the server shapes a start by too', () => {
+  // Fails without: the form of Run now drawn with other fields than the server says a run of the version takes.
+  it.each(shared.cases)('draws $name', (held) => {
+    const { fields } = formOfTakes(held.takes as InputTakes, [])
+
+    expect(fieldsToStore(fields ?? [])).toEqual(held.rows)
   })
 })

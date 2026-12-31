@@ -32,6 +32,7 @@ use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PositiveInt;
+use NeuroMomentum\Plexus\Support\PublicAddress;
 use NeuroMomentum\Plexus\Triggers\Mode;
 use NeuroMomentum\Plexus\Triggers\Trigger;
 
@@ -413,17 +414,8 @@ final class TriggerResource
 
         return [
             'address' => $on ? route('plexus-hook', ['slug' => $flow->slug]) : null,
-            'off' => $on ? null : 'No address answers on this host: '.(Hooks::fault() ?? (Hooks::path() === null
-                ? 'its configuration names no path for hooks.'
-                : 'its cached routes hold none; cache them again.')),
-            'tokens' => $rows->map(fn (HookToken $token) => [
-                'id' => $token->getKey(),
-                'name' => $token->name,
-                'last_four' => $token->last_four,
-                'author' => $token->author,
-                'created_at' => EvaluationResource::date($token->created_at),
-                'last_used_at' => EvaluationResource::date($token->last_used_at),
-            ])->all(),
+            'off' => $on ? null : PublicAddress::whyOff(Hooks::fault(), Hooks::path(), 'hooks'),
+            'tokens' => $rows->map(fn (HookToken $token) => TokenResource::row($token))->all(),
         ];
     }
 

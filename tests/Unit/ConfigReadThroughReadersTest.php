@@ -8,8 +8,8 @@ use RecursiveIteratorIterator;
 
 class ConfigReadThroughReadersTest extends TestCase
 {
-    /** The readers themselves: PlexusConfig, and the two Config classes for the keys that are their own. */
-    private const READERS = ['Support/PlexusConfig.php', 'Hooks/Config.php', 'Queued/Config.php'];
+    /** The readers themselves: PlexusConfig, and the Config classes for the keys that are their own. */
+    private const READERS = ['Support/PlexusConfig.php', 'Hooks/Config.php', 'Offers/Config.php', 'Queued/Config.php'];
 
     // Fails without: every read of config/plexus.php through its reader, so a default is written once and the next read is not written by hand.
     public function test_no_setting_is_read_outside_its_reader(): void
@@ -36,8 +36,34 @@ class ConfigReadThroughReadersTest extends TestCase
         $this->assertSame([], $found, "Read through PlexusConfig instead:\n".implode("\n", $found));
     }
 
-    /** What each reader may read: the two Config classes their own keys, PlexusConfig any. */
-    private const OWN_KEYS = ['Support/PlexusConfig.php' => 'plexus', 'Hooks/Config.php' => 'plexus.hooks.', 'Queued/Config.php' => 'plexus.queued.'];
+    // Fails without: the keys PublicAddress reads being a named reader's, as the guards cannot see a group given to it.
+    public function test_only_the_two_readers_of_an_address_name_its_group(): void
+    {
+        $src = dirname(__DIR__, 2).'/src';
+        $callers = [];
+
+        $files = new RecursiveDirectoryIterator($src, RecursiveDirectoryIterator::SKIP_DOTS);
+
+        foreach (new RecursiveIteratorIterator($files) as $file) {
+            $code = $this->withoutComments((string) file_get_contents($file->getPathname()));
+
+            if (preg_match('/\bPublicAddress\s*::\s*of\s*\(/', $code)) {
+                $callers[] = substr($file->getPathname(), strlen($src) + 1);
+            }
+        }
+
+        sort($callers);
+
+        $this->assertSame(['Hooks/Config.php', 'Offers/Config.php'], $callers);
+    }
+
+    /** What each reader may read: a Config class its own keys, PlexusConfig any. */
+    private const OWN_KEYS = [
+        'Support/PlexusConfig.php' => 'plexus',
+        'Hooks/Config.php' => 'plexus.hooks.',
+        'Offers/Config.php' => 'plexus.mcp.',
+        'Queued/Config.php' => 'plexus.queued.',
+    ];
 
     // Fails without: the guard seeing a read written across lines, through config()->get or the facade, or with a key built at run time.
     public function test_no_setting_is_read_in_any_spelling_outside_its_reader_nor_another_readers_key(): void
@@ -67,7 +93,7 @@ class ConfigReadThroughReadersTest extends TestCase
         ksort($readersRead);
 
         // The readers' own reads are seen, so the matcher is not passing for seeing nothing.
-        $this->assertSame(['Hooks/Config.php', 'Queued/Config.php', 'Support/PlexusConfig.php'], array_keys($readersRead));
+        $this->assertSame(['Hooks/Config.php', 'Offers/Config.php', 'Queued/Config.php', 'Support/PlexusConfig.php'], array_keys($readersRead));
 
         $this->assertSame([], $found, "Read through PlexusConfig, or the reader whose key it is, instead:\n".implode("\n", $found));
     }

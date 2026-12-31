@@ -59,6 +59,21 @@ export function problemsWithApplication(body: unknown): { lines: string[]; appli
   }
 }
 
+/**
+ * What a 422 says of settings that were not saved: the refusal's own message with the sentences of the host's check, or
+ * the problems where it has none, else `failed`.
+ */
+export function settingsRefusal(body: unknown, failed: string): string {
+  const message = messageOf(body)
+  const { lines, application } = problemsWithApplication(body)
+
+  if (message !== null) {
+    return [message, ...application].join(' ')
+  }
+
+  return lines.length > 0 ? lines.join(' ') : failed
+}
+
 /** What an answer of a switch or a delete means: done, or stale or not known (the page reads the flow again after both), or the sentence the box says. */
 export function timesOutcome(status: number, body: unknown): { done: boolean; stamp: string | null; stale: boolean; readAgain?: true; alert: string | null } {
   const refused = (alert: string, stale = false) => ({ done: false, stamp: null, stale, alert })

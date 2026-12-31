@@ -8,7 +8,7 @@ import ArgumentsField from './ArgumentsField.vue'
 import { mountsApps, press } from '../../testing'
 import { nodeOfType } from '../../graph/testing'
 
-const ARGUMENTS: Field = { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each reaches the tool as a text.' }
+const ARGUMENTS: Field = { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each is written as a text and reaches the tool as the type the tool declares.' }
 
 /** A chat trigger, then the tool node `fetch` whose arguments are drawn. */
 const GRAPH: Graph = {
@@ -79,11 +79,11 @@ describe('ArgumentsField', () => {
 
     expect(labels(root)).toEqual(['feeds'])
     expect(root.textContent).toContain('The names of the feeds to read, separated by commas.')
-    expect(root.querySelector('#arguments-help')!.textContent!.trim()).toBe('The arguments read_feed takes, as the tool names them. Each reaches the tool as a text.')
+    expect(root.querySelector('#arguments-help')!.textContent!.trim()).toBe('The arguments read_feed takes, as the tool names them.')
     expect(sent).toEqual([])
   })
 
-  // Fails without: the type every argument reaches the tool as, said in words beside its name.
+  // Fails without: what is written for an argument, a text, said in words beside its name.
   it("says beside each argument's name that it is a text", async () => {
     const { root } = await drawn({ feeds: 'tech' })
     const label = document.getElementById(root.querySelector('[role=textbox]')!.getAttribute('aria-labelledby')!)!

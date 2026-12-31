@@ -19,6 +19,7 @@ The pages of the documentation, by what you need: to start, to build, or to look
 - [Schedules](guides/schedules.md): starting a flow by the clock, the scheduler's line and what a schedule's run is.
 - [Webhooks](guides/webhooks.md): starting a flow from another service, a hook's address, tokens and answers.
 - [Triggers](guides/triggers.md): starting a flow when a record changes, a Laravel event is raised, a flow's run ends or your application hands over a mail, what goes into the run, and how a new trigger watches first.
+- [Outside agents](guides/outside-agents.md): a flow offered as a tool over MCP to an agent outside your application, the address and its tokens, and what the agent is told.
 - [Settings](guides/settings.md): the dashboard's Settings page, its values and the catalog of models.
 - [Skills](guides/skills.md): named bodies of instructions an agent loads, the library they are kept in, what a version holds of them and how a load runs.
 - [Knowledge in the library](guides/knowledge.md): documents kept in Plexus and given whole to an agent, written in the dashboard.

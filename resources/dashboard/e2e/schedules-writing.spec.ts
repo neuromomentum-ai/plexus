@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { toolBoxOf } from './agents'
 import { STARTED_LINE } from './canvas'
 import { VIEWER } from './demo'
 import { applied, changed, DECIDE_READ, type Row, recordsDialogs, scan, sideways, SKETCH_READ, timesOf } from './page'
@@ -662,8 +663,8 @@ test('Switch off: the whole list is sent with the entry off and nothing else cha
 test('the line under the box takes no gap while it is empty, and is seen while it says something', async ({ page }) => {
   const now = await opened(page)
   saved(page, now, { ...SAVED, list: [{ ...MONDAY, on: false }, MONTH_END, ODD] })
-  // The block the page puts next under the box: the flow's fences.
-  const next = page.getByRole('region', { name: 'Its fences', exact: true })
+  // The block the page puts next under the box: the flow as a tool.
+  const next = toolBoxOf(page)
 
   /** The distance between the bottom of the box and the top of the next block, and the gap the page puts between its blocks. */
   const distance = async () => {

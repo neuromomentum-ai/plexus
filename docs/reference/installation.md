@@ -1,10 +1,10 @@
 # Installation
 
-This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, the steps that install it, and what the updates to 0.6.2, 0.6.0, 0.5.0, 0.4.1 and 0.4.0 ask of you. Read it before you install Plexus in an application, and again before you update it.
+This page lists what Plexus needs from PHP, Laravel and the database, the migrations it brings, the steps that install it, and what the updates to 0.7.0, 0.6.2, 0.6.0, 0.5.0, 0.4.1 and 0.4.0 ask of you. Read it before you install Plexus in an application, and again before you update it.
 
 ## Requirements and install
 
-Plexus needs PHP 8.3 or later, Laravel 12 (12.62 or later) or Laravel 13 (13.15 or later), and `laravel/ai` 1.4 or later, which Composer installs with it. The schedules (see [Schedules](../guides/schedules.md)) need the cron library `dragonmantank/cron-expression` (`^3.4`), the range the framework itself asks for, which Laravel installs already.
+Plexus needs PHP 8.3 or later, Laravel 12 (12.62 or later) or Laravel 13 (13.15 or later), and `laravel/ai` 1.7 or later and `laravel/mcp` 1.4 or later, which Composer installs with it. The schedules (see [Schedules](../guides/schedules.md)) need the cron library `dragonmantank/cron-expression` (`^3.4`), the range the framework itself asks for, which Laravel installs already.
 
 The suite runs on every push on SQLite under Laravel 12 and Laravel 13 (PHP 8.3 and 8.4), on MariaDB 11.4, once with the `mariadb` driver and once with the `mysql` driver (`utf8mb4` with Laravel's default collation, strict mode), on MySQL 8.4 and on PostgreSQL 18, each in a job of its own in the CI. `make test-pgsql` runs it on PostgreSQL 18, and exits with the suite's own status; `make test-mysql` runs it on MySQL 8.4. On MySQL a JSON column does not keep the order of an object's keys, so a case set's groups, the settings and the maps of an exported file come back in MySQL's own order; nothing Plexus compares or hashes depends on that order. A save of a flow's settings whose only difference is a number's type (`10` to `10.0`) is not always stored on MySQL: its JSON compares the two as equal, and MySQL writes a row only when a value in it changes. The save is stored when it changes another value of the row too, as it does in a later second than the one the row's `updated_at` holds, since a save writes `updated_at`. In that same second the stored number keeps its type, and each save of the float from a freshly read flow is a change again (another settings change is recorded and the host's settings check is asked). MariaDB, SQLite and PostgreSQL store it at once. A flow's cases are the same on MySQL: a group threshold that an earlier release stored as `1` becomes `1.0` when the equal set is given again in a later second than the one the row's `updated_at` holds and stays `1` in the same one, and no case change is recorded either way, since the hash of the cases has not moved. An option saved as `15` over a stored `15.0`, or the reverse, records a change; the number is stored there when the save also changes who set the option or by which way, or comes in a later second than the option's last, and until it is stored each such save records a change again. A version's layout is stricter on MySQL: the dashboard's save of one whose only difference is a number's type (`100.0` to `100`) is sent, the stored number keeps its type and each repeat from a freshly read version is sent again, in any second, since that save keeps the version's date and so changes nothing else in the row; a save that changes another value of the layout stores the numbers with the type given, and so does a save from code that writes `updated_at`, in a later second than the one stored. A classify node's classes and the case judge's list of knowledge bases are put back in key order before they are used, though the node's ports, and how the dashboard draws them, still follow the order the database gives. The dashboard's list of the evaluations of a version uses a window function, so MySQL needs 8.0 or newer and MariaDB 10.2 or newer (SQLite 3.25 or newer).
 
@@ -22,7 +22,7 @@ php artisan migrate
 
 `plexus:install` publishes `config/plexus.php` and copies the dashboard's built files to `public/vendor/plexus`; run it again after each update of the package (see [Where it lives](../guides/dashboard.md#where-it-lives)). To work on Plexus itself, install it from a checkout: see [Installing from a checkout](../../CONTRIBUTING.md#installing-from-a-checkout).
 
-The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty-six tables, all prefixed `plexus_`. They are twenty-one, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
+The service provider and the `Plexus` facade are discovered automatically. The migrations create twenty-eight tables, all prefixed `plexus_`. They are twenty-three, and `php artisan migrate` runs those not yet run, so run it after every update of the package: until a migration has run, what needs it fails as the database fails it, except where this list says otherwise.
 
 - `2026_11_27_000001_create_plexus_tables` makes the eight tables `plexus_flows`, `plexus_versions`, `plexus_threads`, `plexus_runs`, `plexus_messages`, `plexus_steps`, `plexus_evaluations` and `plexus_evaluation_results`.
 - `2026_12_01_000001_add_limit_reason_and_turn_to_plexus_evaluations` adds the columns `limit_usd`, `ended_because` and `turn` to `plexus_evaluations`.
@@ -45,10 +45,55 @@ The service provider and the `Plexus` facade are discovered automatically. The m
 - `2026_12_28_000001_add_failed_steps_to_plexus_runs` adds one column, `failed_steps`, with a default of 0, to `plexus_runs`, for how many steps of a run failed and were left by their port `error`. It changes no column and no row that exists, and a run stored before it reads 0. Until it has run, a step still leaves by `error` and its run goes on, and nothing counts it. Once seen, the column is remembered in the cache under `plexus:runs-failed-steps`. After rolling the migration back, or restoring a database from before it, run `php artisan cache:forget plexus:runs-failed-steps`: until you do, a run whose step leaves by `error` fails as the database fails it.
 - `2026_12_29_000001_create_plexus_halts` makes the table `plexus_halts`, with what a run that failed or was stopped needs to go on (see [What a run records](run-records.md#what-a-run-records)). It changes no column and no row that exists. Until it has run, no such state is kept, and `plexus:prune` deletes old runs without it. The table has two foreign keys, one to `plexus_runs` and one to `plexus_flows`, which wait for transactions that are open on the two tables, as [The migration and its locks](#the-migration-and-its-locks) says of those of `plexus_waits`, so run it at a quiet hour where those tables are busy. Once seen, the table is remembered in the cache under `plexus:halts-table`. After rolling the migration back, or restoring a database from before it, run `php artisan cache:forget plexus:halts-table`: until you do, `plexus:prune`, the dashboard's list of runs, a run's page and a start of a flow with a budget fail as the database fails them.
 - `2026_12_30_000001_create_plexus_failure_mails` makes the table `plexus_failure_mails`, one row for each flow whose failed run was mailed, with the runs of that flow that failed in the hour after it. It changes no column and no row that exists, and has no foreign key. Until it has run, no failed run is mailed. Once seen, the table is remembered in the cache under `plexus:failure-mails-table`. After rolling the migration back, or restoring a database from before it, run `php artisan cache:forget plexus:failure-mails-table`.
+- `2026_12_31_000001_create_plexus_agent_tokens` makes the table `plexus_agent_tokens`, for the tokens of outside agents (see [Outside agents](../guides/outside-agents.md)), and alters nothing that exists. A token is stored as a hash, with its last four characters.
+- `2026_12_31_000002_create_plexus_agent_calls` makes the table `plexus_agent_calls`, which records the token that started each run of an outside agent, and alters nothing that exists. Until both migrations have run, no token can be made, and an address that you have named for outside agents starts nothing: it answers a request that brings a token with 500 and the fixed sentence "The run could not be asked for.", and one without a token with 401. The table has two foreign keys, one to `plexus_agent_tokens` and one to `plexus_runs`; the second waits for transactions that are open on that table, as [The migration and its locks](#the-migration-and-its-locks) says of those of `plexus_waits`, so run it at a quiet hour where runs are busy. Once seen, the two tables are remembered in the cache under `plexus:agent-calls-table`. After rolling the two migrations back, or restoring a database from before them, run `php artisan cache:forget plexus:agent-calls-table`.
 
-A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or that the model would see under the name `LoadSkill`, is refused wherever an agent's tools are made, before any model is asked, with "The tool "loader" is laravel/ai's skill loader: Plexus gives an agent its skills itself, so it cannot be registered as a tool." or "The tool "loader" is named LoadSkill, as the tool that loads a skill is: give it another name." (see [Running](../guides/skills.md#running)). The models, the facade and the console commands are the surface of the package, and the dashboard (see [The dashboard](../guides/dashboard.md)) is the one thing it routes by default: the address `plexus` and what lies beneath it. Where a host names a path for hooks it routes one address more, the webhook's (see [Webhooks](../guides/webhooks.md)). A second publish tag, `plexus-views`, copies the view of the digest mail into your application (see [Housekeeping](housekeeping.md#housekeeping)).
+A registered tool that is `laravel/ai`'s own `LoadSkill` (or a class of it), or that the model would see under the name `LoadSkill`, is refused wherever an agent's tools are made, before any model is asked, with "The tool "loader" is laravel/ai's skill loader: Plexus gives an agent its skills itself, so it cannot be registered as a tool." or "The tool "loader" is named LoadSkill, as the tool that loads a skill is: give it another name." (see [Running](../guides/skills.md#running)). The models, the facade and the console commands are the surface of the package, and the dashboard (see [The dashboard](../guides/dashboard.md)) is the one thing it routes by default: the address `plexus` and what lies beneath it. Where a host names a path for hooks it routes one address more, the webhook's (see [Webhooks](../guides/webhooks.md)), and where it names one for outside agents, theirs (see [Outside agents](../guides/outside-agents.md)). A second publish tag, `plexus-views`, copies the view of the digest mail into your application (see [Housekeeping](housekeeping.md#housekeeping)).
 
 Configure at least one provider in the `config/ai.php` of `laravel/ai`, as that package describes. The dashboard's Settings page says of each provider named there whether it has a key, and never shows, stores or takes one (see [Settings](../guides/settings.md)). An agent node that names no provider and no model uses the SDK's defaults. A flow that holds no agent, judge or classify node needs no provider at all. The breaker and the digest use the application's cache store, and the digest its mailer: for the breaker to rest a flow for every process, the store must be one the processes share (the `array` store is not).
+
+## Updating to 0.7.0
+
+With 0.7.0 you can offer a flow as a tool to an agent outside your application, which calls it over MCP (see [Outside agents](../guides/outside-agents.md)). If you come from 0.5, read [Updating to 0.6.0](#updating-to-060) first.
+
+An application that requires `^0.6` does not get 0.7.0 from `composer update`. When you have read this part, run `composer require neuromomentum/plexus:^0.7`. If Composer says that `laravel/ai` is locked to an older version, add `-W` to the command. Then run, in this order:
+
+```bash
+php artisan migrate
+php artisan plexus:install
+php artisan queue:restart
+```
+
+The first makes two tables, `plexus_agent_tokens` and `plexus_agent_calls`, and changes no column and no row that exists. One of them has a foreign key to `plexus_runs`, so run it at a quiet hour where runs are busy: [Installing](#installing) says what the key waits for and what to do after rolling the migrations back. The second command copies the dashboard's new files. The third is there because a worker keeps the code it started with.
+
+If your application caches its routes, run `php artisan route:cache` again too. With the old cache the dashboard can neither save an offer nor make or delete a token.
+
+**What starts paid runs.** The update by itself starts none. The address of outside agents is off until you name its path in `plexus.mcp.path` (`PLEXUS_MCP_PATH`), and no flow is offered until a person offers it. Those whom your gate `triggerPlexus` allows can offer a flow and make a token, and each call with a token may start a run that is paid for. So look at who has that gate (see [Who may open it](../guides/dashboard.md#who-may-open-it)).
+
+**A run's `triggered_by`** may now be `mcp`. If your code chooses by this value, such as in a listener of `RunEnded`, give it a branch for `mcp`.
+
+### The two packages
+
+Plexus now needs `laravel/ai` 1.7 or later, where 1.4 was enough, and a package it did not need before, `laravel/mcp` 1.4 or later. If your own code uses either of them in an older version, read that package's changelog.
+
+Laravel discovers the service provider of `laravel/mcp`, whether you name a path or not. In your application it does this:
+
+- It loads the file `routes/ai.php` where there is one. If yours has a file of that name for something else, rename it.
+- It adds two global middlewares. They change no answer of your own routes, except that the authorization pages of Laravel Passport get the headers `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, so they no longer open inside a frame.
+- Where Passport is installed, it adds the scope `mcp:use` to Passport's.
+
+### The arguments of a tool step
+
+A step of the type `tool` used to give your tool each argument as a text. It now gives each as the type that the tool's `schema()` declares (see [`tool`](node-types.md#tool)). An agent that calls the tool gave typed values before, and still does.
+
+**What happens without a change.**
+
+- A tool that declares a number, a yes or no, a list or a group gets that from a tool step, where it got a text.
+- A text that cannot be read as the declared type fails the step. So does one that is not among the values the tool allows for that argument.
+- An argument of another type than a text, or one with allowed values, is left out of the call when it is empty and not required, and sent as null when it is empty, required and nullable. Your tool got an empty text for it before.
+- A version whose fixed value does not fit still runs and fails at its tool step. It can no longer be saved, drafted or imported until the value is mended.
+
+**How to find what to change.** Look at the `schema()` of each tool that your application registers with `Plexus::tool()`. One that declares only texts, with no allowed values, gets what it got before, and so does `read_feed`. For any other, check that its `handle()` takes the declared types, and look at the tool steps that use it.
 
 ## Updating to 0.6.2
 
@@ -106,6 +151,14 @@ An active version is not the only one that can run. An older version is still us
 4. Only then take the old name out of your code and update the package.
 
 After the update, do not activate one of the older versions again.
+
+## Going back to 0.6.5
+
+Before you go back to 0.6.5, stop offering every flow that is offered to outside agents. The box "Outside agents" on the page Triggers lists them, and each is ended on its flow's page. 0.6.5 answers `settings.tool is not a known key` to every later save of such a flow's settings, and saves nothing.
+
+0.6.5 has no address for outside agents, and its tool step gives a tool every argument as a text again.
+
+After you go back, run `php artisan plexus:install` and `php artisan queue:restart`, and `php artisan route:cache` if your application caches its routes. The tables `plexus_agent_tokens` and `plexus_agent_calls` may stay.
 
 ## Going back to 0.6.4
 

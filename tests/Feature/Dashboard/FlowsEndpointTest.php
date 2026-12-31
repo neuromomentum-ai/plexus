@@ -378,7 +378,10 @@ class FlowsEndpointTest extends TestCase
 
         $response = $this->getJson('/plexus/api/flows/decide')->assertOk();
         // Beside `flow` the answer holds `trigger`, `can`, `fences`, `actor`, `run_now`, `cases_box` and `threads_box`.
-        $this->assertSame(['flow', 'trigger', 'can', 'fences', 'actor', 'run_now', 'cases_box', 'threads_box'], array_keys($response->json()));
+        $this->assertSame(
+            ['flow', 'trigger', 'can', 'fences', 'actor', 'run_now', 'cases_box', 'threads_box', 'tool'],
+            array_keys($response->json()),
+        );
         $this->assertSame('decide', $response->json('flow.slug'));
 
         $this->getJson('/plexus/api/flows/DECIDE')->assertNotFound()->assertExactJson(['message' => 'Not found.']);

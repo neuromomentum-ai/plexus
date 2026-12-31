@@ -2,18 +2,25 @@
 
 namespace NeuroMomentum\Plexus\Tests\Feature;
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Graph\Graph;
+use NeuroMomentum\Plexus\Models\AgentCall;
 use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Offers\Answer;
+use NeuroMomentum\Plexus\Offers\Calls;
+use NeuroMomentum\Plexus\Offers\Tokens;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Queued\WaitingRuns;
 use NeuroMomentum\Plexus\Registry;
@@ -64,6 +71,62 @@ class AdmissionOutsideATransactionTest extends TestCase
         }
 
         $this->assertSame('rate', $refusal->reason);
+    }
+
+    // Fails without: useWritePdo() on the look for an outside agent's run and on each read of the wait for its end
+    public function test_an_outside_agents_run_is_read_from_the_write_connection(): void
+    {
+        $this->decide([]);
+        [$token] = $this->app->make(Tokens::class)->make('desk-agent', null);
+        $run = Run::create([
+            'flow_id' => $this->flow->getKey(), 'version_id' => $this->version->getKey(), 'triggered_by' => 'mcp',
+            'status' => 'done', 'input' => [], 'output' => ['text' => 'Three stories.'], 'started_at' => now(),
+        ]);
+        $calls = $this->app->make(Calls::class);
+        $calls->record($token, $run);
+        Exceptions::fake();
+        DB::connection()->setReadPdo(new \PDO('sqlite::memory:'));
+
+        $said = Answer::after($calls->startedBy($token, $run->getKey()), $token);
+
+        $this->assertSame('Three stories.', (string) $said->content());
+        // A read that fails during the wait is reported, and the run told as it was.
+        Exceptions::assertNothingReported();
+    }
+
+    // Fails without: prune's own delete of the calls, on SQLite, whose keys are off only outside a transaction
+    public function test_a_pruned_runs_call_goes_where_the_foreign_keys_are_off(): void
+    {
+        $this->decide([]);
+        config(['plexus.retention_days' => 30]);
+        [$token] = $this->app->make(Tokens::class)->make('desk-agent', null);
+        $run = Run::create([
+            'flow_id' => $this->flow->getKey(), 'version_id' => $this->version->getKey(), 'triggered_by' => 'mcp',
+            'status' => 'done', 'input' => [], 'started_at' => now()->subDays(40),
+        ]);
+        $this->app->make(Calls::class)->record($token, $run);
+
+        Schema::withoutForeignKeyConstraints(fn () => $this->artisan('plexus:prune')->assertExitCode(0)->run());
+
+        $this->assertSame([0, 0], [Run::count(), AgentCall::count()]);
+    }
+
+    // Fails without: a second attempt at the delete of a token, tried only where no transaction is open around it
+    public function test_a_token_is_deleted_after_a_deadlock(): void
+    {
+        $tokens = $this->app->make(Tokens::class);
+        [$token] = $tokens->make('desk-agent', null);
+        $fallen = false;
+        DB::listen(function (QueryExecuted $query) use (&$fallen) {
+            if (! $fallen && str_starts_with($query->sql, 'delete from "plexus_agent_tokens"')) {
+                $fallen = true;
+
+                throw new \PDOException('Deadlock found when trying to get lock');
+            }
+        });
+
+        $this->assertTrue($tokens->delete($token->getKey()));
+        $this->assertTrue($fallen);
     }
 
     // Fails without: useWritePdo() on the breaker's question about a run's handled steps

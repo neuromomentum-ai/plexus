@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from '@playwright/test'
-import { token } from './api'
+import { writeHeaders } from './api'
 import { VIEWER } from './demo'
-import { changed, DECIDE_READ, NO_HOOK_ADDRESS, type Row, scan, sideways } from './page'
+import { changed, DECIDE_READ, NO_HOOK_ADDRESS, type Row, scan, sideways, withClipboard, TOKEN_SHAPE } from './page'
 
 // The tokens of a flow's webhook, on the flow's page: "Make a token", the dialog that asks a name and shows the token
 // once, each token's "Delete" and its question, and "Copy the address". They are made and deleted for real on the
@@ -11,17 +11,8 @@ import { changed, DECIDE_READ, NO_HOOK_ADDRESS, type Row, scan, sideways } from 
 // answer changed, never the HTML; the tokens the box lists are the real ones. The demo is not a secure context, so its
 // clipboard is given a stand-in that keeps what it was given in `window.__copied`.
 
-declare global {
-  interface Window {
-    __copied?: string
-  }
-}
-
 const ADDRESS = 'https://example.test/hooks/decide'
-const SHAPE = /plx_[0-9A-Za-z]{40}/
 const UNSOUND = "A token's name must be 1 to 64 letters, digits, - or _."
-
-const headers = async (api: APIRequestContext, more: Record<string, string> = {}) => ({ Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...more })
 
 interface Listed {
   id: number
@@ -37,7 +28,7 @@ async function listed(api: APIRequestContext): Promise<Listed[]> {
 /** Makes a token through the API, as one who may set; answers its id. The token itself is dropped here. */
 async function made(api: APIRequestContext, name: string): Promise<number> {
   await api.get('/plexus/api/flows/decide')
-  const answer = await api.post('/plexus/api/flows/decide/hook-tokens', { data: { name }, headers: await headers(api) })
+  const answer = await api.post('/plexus/api/flows/decide/hook-tokens', { data: { name }, headers: await writeHeaders(api) })
   expect(answer.status(), await answer.text()).toBe(201)
 
   return ((await answer.json()) as { made: { id: number } }).made.id
@@ -49,23 +40,12 @@ test.afterEach(async ({ page, request }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 
   for (const token of (await listed(request)).filter((one) => one.name.startsWith('e2e-'))) {
-    const answer = await request.delete(`/plexus/api/flows/decide/hook-tokens/${token.id}`, { headers: await headers(request) })
+    const answer = await request.delete(`/plexus/api/flows/decide/hook-tokens/${token.id}`, { headers: await writeHeaders(request) })
     expect([200, 404]).toContain(answer.status())
   }
 
   expect((await listed(request)).filter((one) => one.name.startsWith('e2e-'))).toEqual([])
 })
-
-/** The clipboard of a secure page, with a stand-in that keeps what it was given. */
-async function withClipboard(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: (text: string) => { window.__copied = text; return Promise.resolve() } },
-      configurable: true,
-    })
-  })
-}
 
 /** The flow's page as one started by a webhook with an active version 2; its tokens are the real ones. */
 async function opened(page: Page, options: { viewer?: boolean; off?: boolean; ability?: { trigger?: boolean } } = {}): Promise<void> {
@@ -105,7 +85,7 @@ async function making(page: Page, name: string): Promise<{ dialog: Locator; toke
   await dialog.getByRole('button', { name: 'Make the token' }).click()
   await expect(dialog.getByRole('heading', { name: `The token ${name} is made` })).toBeVisible()
   const token = (await dialog.locator('code').innerText()).trim()
-  expect(token).toMatch(new RegExp(`^${SHAPE.source}$`))
+  expect(token).toMatch(new RegExp(`^${TOKEN_SHAPE.source}$`))
 
   return { dialog, token }
 }
@@ -167,7 +147,7 @@ test('a token is made, shown once with a way to copy it, and kept nowhere after 
 
   for (const [place, text] of Object.entries({ ...kept, answer })) {
     expect(text, place).not.toContain(token)
-    expect(text, place).not.toMatch(SHAPE)
+    expect(text, place).not.toMatch(TOKEN_SHAPE)
   }
 })
 
@@ -383,9 +363,9 @@ test('one who may not set is shown no Make a token and no Delete, and the routes
   await expect(webhookBoxOf(page).getByRole('button', { name: 'Copy the address' })).toBeVisible()
   await scan(page)
 
-  const post = await request.post('/plexus/api/flows/decide/hook-tokens', { data: { name: 'e2e-viewer' }, headers: await headers(request, VIEWER) })
+  const post = await request.post('/plexus/api/flows/decide/hook-tokens', { data: { name: 'e2e-viewer' }, headers: await writeHeaders(request, VIEWER) })
   expect(post.status()).toBe(403)
-  const del = await request.delete(`/plexus/api/flows/decide/hook-tokens/${id}`, { headers: await headers(request, VIEWER) })
+  const del = await request.delete(`/plexus/api/flows/decide/hook-tokens/${id}`, { headers: await writeHeaders(request, VIEWER) })
   expect(del.status()).toBe(403)
 
   expect((await listed(request)).map((one) => one.name).filter((name) => name.startsWith('e2e-'))).toEqual(['e2e-keep'])

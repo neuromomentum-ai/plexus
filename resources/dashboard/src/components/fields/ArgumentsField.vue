@@ -91,13 +91,13 @@ function focusIn(label: string): void {
   void nextTick(() => document.querySelector<HTMLElement>(`[aria-labelledby="${label}"]`)?.focus())
 }
 
-/** Every argument reaches the tool as a text. */
+/** The word beside each argument: what is written for it is a text. */
 const TEXT = typeName('string')
 
 const labelId = `${props.id}-label`
 const helpId = `${props.id}-help`
 const help = computed(() =>
-  named.value === null ? "This tool's arguments are not said here. Add one by its name." : `The arguments ${props.tool} takes, as the tool names them. Each reaches the tool as a text.`,
+  named.value === null ? "This tool's arguments are not said here. Add one by its name." : `The arguments ${props.tool} takes, as the tool names them.`,
 )
 </script>
 

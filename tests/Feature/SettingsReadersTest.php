@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 
 use NeuroMomentum\Plexus\Hooks\Config as HooksConfig;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Offers\Config as OffersConfig;
 use NeuroMomentum\Plexus\Queued\Config as QueuedConfig;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -41,7 +42,7 @@ class SettingsReadersTest extends TestCase
     // Fails without: readers that hold nothing, so no value read once outlives a change of config().
     public function test_no_reader_holds_a_value(): void
     {
-        foreach ([PlexusConfig::class, HooksConfig::class, QueuedConfig::class] as $reader) {
+        foreach ([PlexusConfig::class, HooksConfig::class, OffersConfig::class, QueuedConfig::class] as $reader) {
             $this->assertSame([], (new \ReflectionClass($reader))->getProperties(), $reader);
         }
     }
@@ -53,7 +54,12 @@ class SettingsReadersTest extends TestCase
         $this->assertSame(1, $this->statics("<?php class A { function f() { static\n  \$memo = []; } }"));
         $this->assertSame(0, $this->statics('<?php class A { public static function f(): static { return new static(static::g()); } }'));
 
-        foreach (['src/Support/PlexusConfig.php', 'src/Hooks/Config.php', 'src/Queued/Config.php'] as $reader) {
+        $readers = [
+            'src/Support/PlexusConfig.php', 'src/Support/PublicAddress.php',
+            'src/Hooks/Config.php', 'src/Offers/Config.php', 'src/Queued/Config.php',
+        ];
+
+        foreach ($readers as $reader) {
             $this->assertSame(0, $this->statics((string) file_get_contents(dirname(__DIR__, 2).'/'.$reader)), $reader);
         }
     }

@@ -3,6 +3,7 @@ import { h, ref } from 'vue'
 import { ApiError } from '../api'
 import { drawn, keepsItsEdits, leaves, line, pressed, replace, route, save, typeIn } from '../drafts/testing'
 import { read, write, type Entry as Draft } from '../drafts/store'
+import { notOffered } from '../offers/fixture'
 import Schedules from '../pages/Schedules.vue'
 import Versions from '../pages/Versions.vue'
 import { RUN_INPUT } from '../runInput'
@@ -39,6 +40,7 @@ const shown = ({ slug, name, kind, schedules, stamp, takes, runs_now }: Schedule
   threads_box: null,
   actor: null,
   run_now: null,
+  tool: notOffered,
 })
 
 /** The flow whose page is open: the route gives the same page another one. */

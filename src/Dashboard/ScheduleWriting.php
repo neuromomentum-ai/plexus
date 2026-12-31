@@ -29,16 +29,9 @@ final class ScheduleWriting
     /** @return array{0: int, 1: array<string, mixed>} the status and the answer */
     public function save(Flow $flow, mixed $schedules, string $stamp): array
     {
-        return (new Flow)->getConnection()->transaction(function () use ($flow, $schedules, $stamp) {
-            $row = Flow::query()->whereKey($flow->getKey())->lockForUpdate()->first();
-            if ($row === null) {
-                return NotFound::pair();
-            }
+        $stampOf = TriggerResource::stamp(...);
 
-            if (! hash_equals(TriggerResource::stamp($row), $stamp)) {
-                return [409, ['message' => self::STALE]];
-            }
-
+        return StampedRow::write($flow, $stamp, $stampOf, self::STALE, function (Flow $row) use ($schedules) {
             $settings = is_array($row->settings) ? $row->settings : [];
             $stored = $settings['schedules'] ?? null;
             $stored = is_array($stored) ? array_values($stored) : [];
@@ -67,7 +60,7 @@ final class ScheduleWriting
             }
 
             return [200, ['saved' => true, 'stamp' => TriggerResource::stamp($row->refresh())] + ($warnings === [] ? [] : ['warnings' => (object) $warnings])];
-        }, 3);
+        });
     }
 
     /**

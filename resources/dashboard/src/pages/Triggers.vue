@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import AskFirst, { type AskSend } from '../components/AskFirst.vue'
 import DoneAndRefused from '../components/DoneAndRefused.vue'
 import LineParts from '../components/LineParts.vue'
+import OutsideAgents from '../components/OutsideAgents.vue'
 import PageState from '../components/PageState.vue'
 import StaleLine from '../components/StaleLine.vue'
 import TriggersOfFlows from '../components/TriggersOfFlows.vue'
@@ -24,13 +25,14 @@ const { data, state, message, readAt, quietFailedAt, reload } = useResource<Trig
 const flows = computed(() => toldApart(data.value?.flows ?? []))
 const queue = computed(() => data.value?.queue ?? null)
 const may = computed(() => data.value?.can.trigger === true)
-/** What stands above the list, or in its place while the tables are not there. */
+/** What stands above the list, or in its place while the triggers' tables are not there. */
 const sign = computed(() => (data.value?.migrated === false ? 'tables' : flows.value.length > 0 && queue.value !== null ? 'queue' : null))
 /** The names the application registers; null where it registers none. */
 const registered = computed(() => (data.value === null ? null : emptyWords(data.value.registered)))
 const reader = readerWords()
 
 const list = ref<InstanceType<typeof TriggersOfFlows> | null>(null)
+const agentsBox = ref<InstanceType<typeof OutsideAgents> | null>(null)
 const question = ref<InstanceType<typeof AskFirst> | null>(null)
 const asking = computed(() => question.value?.isOpen === true)
 const open = computed(() => asking.value || list.value?.isOpen === true)
@@ -62,8 +64,9 @@ const { said, say, alertBox, press, readWritten, refused, land } = useKeptFocus<
   // Asked before the row is drawn anew: what is taken out of it has no row.
   vanished: (on) => {
     const slug = on.closest<HTMLElement>('[data-trigger]')?.dataset.trigger
+    const agents = on.closest<HTMLElement>('[data-agents]')
 
-    return () => focusFlow(slug)
+    return () => (agents === null ? focusFlow(slug) : agents.focus(STILL))
   },
   mayReread: () => !busy.value,
   leaves: () => writing.value,
@@ -77,10 +80,10 @@ const { writing, busy, alert, writeAtOnce, saidIfMade, writeAsked, lastRead } = 
 })
 const refusedOf = useRefusedOf(alert, () => changing.name)
 
-// A hidden tab reads nothing, and one shown again reads at once. An open question or menu holds the reads, and one is
-// made when it closes; a write holds them too, and is followed by its own.
+// A hidden tab reads nothing, and one shown again reads at once. An open question, menu or window holds the reads, and
+// one is made when it closes; a write holds them too, and is followed by its own.
 usePoll(
-  () => state.value === 'ready' && !open.value && !busy.value,
+  () => state.value === 'ready' && !open.value && !busy.value && agentsBox.value?.isOpen !== true,
   () => reload(true),
   REREAD_MS,
   () => true,
@@ -189,6 +192,7 @@ async function set(slug: string, mode: FlowListener['mode']): Promise<void> {
       <p class="m-0 max-w-[70ch] text-muted">{{ NOTHING.how }}</p>
       <p class="m-0 max-w-[70ch] text-muted [overflow-wrap:anywhere]"><LineParts :parts="(registered ?? NOTHING.none).parts" /></p>
     </div>
+    <OutsideAgents v-if="data?.migrated" ref="agentsBox" :agents="data.agents" :may="may" :busy="busy" :reread="() => reload(true)" @said="say" />
   </PageState>
 
   <!-- Kept while it is open: a read that takes the right away must not close it under the hand. -->

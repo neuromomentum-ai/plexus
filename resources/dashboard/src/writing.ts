@@ -21,6 +21,9 @@ export function hasPage(name: string): boolean {
 /** The words of the button that opens a long text in a wide view. */
 export const OPEN_WIDE = 'Open wide'
 
+/** The words of the button that reads a thing anew after an answer that left it old or unknown. */
+export const READ_AGAIN = 'Read it again'
+
 export const savedSentence = (name: string): string => `${name} is saved.`
 export const deletedSentence = (name: string): string => `${name} is deleted.`
 

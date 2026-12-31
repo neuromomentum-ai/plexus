@@ -11,7 +11,7 @@ import importFlow from './ImportFlow.vue?raw'
 import newFlow from './NewFlow.vue?raw'
 import uploadFiles from './UploadFiles.vue?raw'
 import addModel from './AddModel.vue?raw'
-import makeToken from './MakeToken.vue?raw'
+import tokenDialog from './TokenDialog.vue?raw'
 import scheduleForm from './ScheduleForm.vue?raw'
 import runNow from './RunNow.vue?raw'
 import evaluateVersion from './EvaluateVersion.vue?raw'
@@ -29,7 +29,7 @@ const MIGRATED: [string, string, string][] = [
   ['ImportFlow', importFlow, 'import-flow'],
   ['NewFlow', newFlow, 'new-flow'],
   ['UploadFiles', uploadFiles, 'upload-files'],
-  ['MakeToken', makeToken, 'make-token'],
+  ['TokenDialog', tokenDialog, 'make-token'],
   ['ScheduleForm', scheduleForm, 'schedule-form'],
   ['RunNow', runNow, 'run-now'],
   ['EvaluateVersion', evaluateVersion, 'evaluate-version'],
@@ -283,8 +283,8 @@ describe('useModal', () => {
     expect(stopEvaluation).not.toContain('failureOf(')
   })
 
-  it('has MakeToken say that the token is shown only now from one place, its held option', () => {
+  it('has TokenDialog say that the token is shown only now from one place, its held option', () => {
     // Fails without: the held Escape and the undone closing say it by the one `held` of useModal, not each by its own line.
-    expect(makeToken.split('TOKEN.onlyNow').length - 1).toBe(1)
+    expect(tokenDialog.split('TOKEN.onlyNow').length - 1).toBe(1)
   })
 })

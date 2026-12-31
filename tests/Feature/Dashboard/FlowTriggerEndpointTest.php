@@ -15,6 +15,7 @@ use NeuroMomentum\Plexus\Hooks\Tokens;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Offers\Tokens as AgentTokens;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
@@ -696,6 +697,7 @@ class FlowTriggerEndpointTest extends TestCase
         $this->travelTo('2026-12-07 05:10:00');
         // Asked of the schema once and remembered, by whichever read asks first.
         Wait::migrated();
+        AgentTokens::migrated();
         $off = $this->statements();
 
         $this->travelTo('2026-12-07 04:00:00');
@@ -775,7 +777,10 @@ class FlowTriggerEndpointTest extends TestCase
 
         $response = $this->getJson('/plexus/api/flows/decide')->assertOk();
 
-        $this->assertSame(['flow', 'trigger', 'can', 'fences', 'actor', 'run_now', 'cases_box', 'threads_box'], array_keys($response->json()));
+        $this->assertSame(
+            ['flow', 'trigger', 'can', 'fences', 'actor', 'run_now', 'cases_box', 'threads_box', 'tool'],
+            array_keys($response->json()),
+        );
         $this->assertSame(
             json_decode(json_encode($this->app->make(FlowResource::class)->summary(Flow::bySlug('decide'))), true),
             $response->json('flow'),

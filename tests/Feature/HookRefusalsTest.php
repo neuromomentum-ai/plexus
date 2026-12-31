@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use Laravel\Mcp\Server\Middleware\AddAuthorizationFramingHeaders;
+use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 use NeuroMomentum\Plexus\Events\RunEnded;
 use NeuroMomentum\Plexus\Http\Controllers\HookController;
 use NeuroMomentum\Plexus\Jobs\RunQueued;
@@ -121,6 +123,15 @@ class HookRefusalsTest extends TestCase
         $this->assertSame(0, Run::count());
         Queue::assertNothingPushed();
         $this->assertSame([null, null], [$row->fresh()->last_used_at, $others->fresh()->last_used_at], 'A token sent to another flow\'s address was not used.');
+    }
+
+    // Fails without: the MCP package's provider among the tests' providers, whose global middlewares a hook passes.
+    public function test_a_hook_is_asked_through_the_mcp_packages_middlewares(): void
+    {
+        $kernel = $this->app->make(Kernel::class);
+
+        $this->assertTrue($kernel->hasMiddleware(AddWwwAuthenticateHeader::class));
+        $this->assertTrue($kernel->hasMiddleware(AddAuthorizationFramingHeaders::class));
     }
 
     public function test_a_header_out_of_shape_is_the_same_401_and_makes_no_statement()

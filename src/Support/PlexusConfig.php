@@ -8,9 +8,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * The readers of config('plexus.…'): each reads config() at its call and holds nothing, since a host may change a
- * setting at run time. Hooks\Config and Queued\Config read the keys that are their own; every other read is here.
- * Where two places read one key differently, each reading has its own reader.
+ * The readers of config('plexus.…'): each reads at its call and holds nothing, and each reading of a key has its own
+ * reader. Hooks\Config, Offers\Config and Queued\Config read their own keys, an address through PublicAddress.
  */
 final class PlexusConfig
 {

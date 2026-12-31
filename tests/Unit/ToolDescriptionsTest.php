@@ -3,9 +3,11 @@
 namespace NeuroMomentum\Plexus\Tests\Unit;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\JsonSchema\Types\Type;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\LookupTool;
+use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\ToolDescriptions;
 use NeuroMomentum\Plexus\Tools\ReadFeed;
@@ -110,5 +112,71 @@ class ToolDescriptionsTest extends TestCase
         $descriptions->arguments('counted');
 
         $this->assertSame(1, $made);
+    }
+
+    // Fails without: declared() reading each argument's type, named values, need and leave to be null from the one reading of the schema.
+    public function test_what_a_tool_declares_of_its_arguments_is_read_from_its_schema(): void
+    {
+        $tool = new class extends LookupTool
+        {
+            public function schema(JsonSchema $schema): array
+            {
+                return [
+                    'text' => $schema->string()->required(),
+                    'size' => $schema->string()->enum(['small', 'large']),
+                    'count' => $schema->integer()->enum([1, 2, null])->nullable()->required(),
+                    'either' => $schema->union(['number', 'string']),
+
+                    '7' => $schema->boolean(),
+                ];
+            }
+        };
+
+        $said = fn (string $type, array $oneOf = [], bool $required = false, bool $nullable = false) => [
+            'type' => $type,
+            'one_of' => $oneOf,
+            'required' => $required,
+            'nullable' => $nullable,
+        ];
+
+        $this->assertSame([
+            'text' => $said('string', required: true),
+            'size' => $said('string', ['small', 'large']),
+            'count' => $said('integer', ['1', '2'], true, true),
+            'either' => $said('number'),
+
+            7 => $said('boolean'),
+        ], ToolDescriptions::declared($tool));
+    }
+
+    // Fails without: a schema of an argument that names no type read as a text.
+    public function test_an_argument_with_no_type_is_read_as_a_text(): void
+    {
+        if (! method_exists(JsonSchemaTypeFactory::class, 'anyOf')) {
+            $this->markTestSkipped('This Laravel writes no schema without a type: it has no anyOf().');
+        }
+
+        $declared = ToolDescriptions::declared(new class extends LookupTool
+        {
+            public function schema(JsonSchema $schema): array
+            {
+                return ['any' => $schema->anyOf([$schema->integer(), $schema->boolean()])];
+            }
+        });
+
+        $this->assertSame('string', $declared['any']['type']);
+    }
+
+    // Fails without: declared() answering nothing for a schema that cannot be read or names no argument.
+    public function test_a_schema_that_cannot_be_read_or_names_nothing_declares_nothing(): void
+    {
+        $this->assertSame([], ToolDescriptions::declared(new QuietTool));
+        $this->assertSame([], ToolDescriptions::declared(new class extends LookupTool
+        {
+            public function schema(JsonSchema $schema): array
+            {
+                return ['q' => new class extends Type {}];
+            }
+        }));
     }
 }

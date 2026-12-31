@@ -24,6 +24,7 @@ import {
 import { STORED } from '../evaluation'
 import { pageWordsOf } from '../graph/words'
 import type { EvaluationEstimate, StartedEvaluation } from '../types'
+import { READ_AGAIN } from '../writing'
 import { controlClass, labelClass, noteClass } from './fields/style'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
@@ -396,7 +397,7 @@ defineExpose({ open, close })
           :class="accentButtonClass"
           @click="readAgain"
         >
-          Read it again
+          {{ READ_AGAIN }}
         </button>
         <button
           v-if="!reading && estimate !== null && stage === 'ready'"

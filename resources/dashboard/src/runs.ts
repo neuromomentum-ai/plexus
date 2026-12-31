@@ -34,7 +34,7 @@ export function askedBy(triggeredBy: string, caller: string | null): string {
   }
 
   const name = caller === null ? '' : caller.slice(caller.indexOf(':') + 1)
-  const prefixes: Record<string, string> = { [STARTED_BY.schedule]: 'schedule:', [STARTED_BY.webhook]: 'hook:', [STARTED_BY.record]: 'record:', [STARTED_BY.event]: 'event:', [STARTED_BY.flow]: 'flow:', [STARTED_BY.subflow]: 'flow:', [STARTED_BY.mail]: 'mailbox:' }
+  const prefixes: Record<string, string> = { [STARTED_BY.schedule]: 'schedule:', [STARTED_BY.webhook]: 'hook:', [STARTED_BY.record]: 'record:', [STARTED_BY.event]: 'event:', [STARTED_BY.flow]: 'flow:', [STARTED_BY.subflow]: 'flow:', [STARTED_BY.mail]: 'mailbox:', [STARTED_BY.mcp]: 'agent:' }
   const prefix = prefixes[triggeredBy]
 
   if (prefix === undefined || caller === null || !caller.startsWith(prefix) || name === '') {
@@ -49,6 +49,7 @@ export function askedBy(triggeredBy: string, caller: string | null): string {
     [STARTED_BY.flow]: `by the end of a run of the flow ${name}`,
     [STARTED_BY.subflow]: `by a call from the flow ${name}`,
     [STARTED_BY.mail]: `by a mail for the mailbox ${name}`,
+    [STARTED_BY.mcp]: `by an outside agent with the token ${name}`,
   }
 
   return sentences[triggeredBy]!

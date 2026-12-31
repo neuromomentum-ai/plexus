@@ -6,6 +6,31 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+A flow can be offered as a tool to an agent outside your application, which calls it over MCP.
+
+An application that requires `^0.6` does not get this version from `composer update`: run `composer require neuromomentum/plexus:^0.7`. Then run `php artisan migrate`, which adds two new tables and changes no stored row, `php artisan plexus:install` to copy the dashboard's new files, and `php artisan queue:restart`, since a worker keeps the code it started with. If you cache your routes, run `php artisan route:cache` again too. See [Updating to 0.7.0](docs/reference/installation.md#updating-to-070).
+
+### Before you update
+
+- Plexus now needs `laravel/ai` 1.7 or later and a new package, `laravel/mcp` 1.4 or later. The service provider of `laravel/mcp` runs in your application whether you offer a flow or not. Among other things it loads the file `routes/ai.php` where there is one. See [The two packages](docs/reference/installation.md#the-two-packages).
+- A `tool` step now gives your tool each argument as the type its `schema()` declares. It gave every argument as a text before. A text that is not of that type, or not among the values the tool allows, now fails the step. A tool that declares only texts, with no allowed values, gets what it got before. See [The arguments of a tool step](docs/reference/installation.md#the-arguments-of-a-tool-step).
+- A run's `triggered_by` may be `mcp`, for a run that an outside agent's call started. Code that chooses by this value needs a branch for it.
+- `triggerPlexus` now also allows offering a flow to outside agents and making their tokens. A call with such a token may start a run that is paid for, so check who has the gate.
+- If you go back to 0.6.5 later, stop offering every flow first: 0.6.5 refuses each save of the settings of a flow that is offered. See [Going back to 0.6.5](docs/reference/installation.md#going-back-to-065).
+
+### Added
+
+- A flow can be offered as a tool to outside agents, by a name and a text that says what it does, in the new box "As a tool for outside agents" on its page. A call starts a run of the active version behind the flow's fences, waits for it, and gives the agent what it returned. See [Outside agents](docs/guides/outside-agents.md).
+- The page Triggers has the box "Outside agents", with the address the agents call, the flows offered and the agents' tokens. A token may call every flow that is offered or only those chosen for it.
+- The configuration group `mcp` names the address and says how long a call waits for its run, 50 seconds unless you set another time. No address answers until `PLEXUS_MCP_PATH` or `mcp.path` names one.
+- The tool `run_result`, by which an agent asks for what a run it started gave, when the call did not wait long enough.
+- The runs' filter by who triggered a run has `mcp`. A failed run of an outside agent is mailed to `failures.to`, as a webhook's is.
+- The dashboard has three new routes, `PUT api/flows/{slug}/tool`, `POST api/agent-tokens` and `DELETE api/agent-tokens/{id}`. The answer of `GET api/flows/{slug}` has `tool`, and that of `GET api/triggers` has `agents`.
+
+### Changed
+
+- Saving, drafting or importing a graph refuses a fixed value of a `tool` step that does not fit the type or the allowed values the tool declares for it. A stored version that holds one still runs, and fails at that step.
+
 ## [0.6.5] - 2026-12-30
 
 A step `For each` repeats steps for each item of a list.

@@ -202,12 +202,13 @@ class DemoListenersTest extends TestCase
         $this->assertSame(['record:orders', "record:orders:refused:rate:{$refused->queued_at->utc()->format('Y-m-d\TH:i')}"], [$refused->caller, $refused->request_key]);
     }
 
-    // Fails without: the four flows seeded before `conversed` and `fenced`: the first run of the list, which other browser tests make into theirs, would be a refused one.
+    // Fails without: the outside agents' calls stored before the runs listed first: the first run of the
+    // list, which other browser tests make into theirs, would be another.
     public function test_the_runs_listed_first_are_those_they_were(): void
     {
         $first = Run::query()->with('flow')->orderByDesc('id')->limit(11)->get()->map(fn (Run $run) => $run->flow->slug)->all();
 
-        $this->assertSame(['fenced', 'newsletter', 'supplier-digest', 'weekly-report', 'weekly-report', 'weekly-report', 'morning-news', 'morning-news', 'cased', 'assistant', 'assistant'], $first);
+        $this->assertSame(['fenced', 'newsletter', 'supplier-digest', 'weekly-report', 'weekly-report', 'weekly-report', 'morning-news', 'morning-news', 'tenders', 'tenders', 'tenders'], $first);
     }
 
     // Fails without: the demo's records and event registered by its provider under the names its flows listen to.

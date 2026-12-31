@@ -30,9 +30,10 @@ final class InputFields
 
     public const MOST = 50;
 
-    private const TEXT = ['name' => 'text', 'type' => 'string', 'required' => true];
+    public const TEXT = ['name' => 'text', 'type' => 'string', 'required' => true];
 
-    private const SINGULARS = ['string' => 'a text', 'number' => 'a number', 'integer' => 'a whole number', 'boolean' => 'true or false'];
+    /** A value of each type a field may have, as a sentence names it. */
+    public const SINGULARS = ['string' => 'a text', 'number' => 'a number', 'integer' => 'a whole number', 'boolean' => 'true or false', 'group' => 'a group of fields'];
 
     private const PLURALS = ['string' => 'texts', 'number' => 'numbers', 'integer' => 'whole numbers', 'boolean' => 'true or false'];
 
@@ -126,29 +127,38 @@ final class InputFields
      *
      * @param  list<array<string, mixed>>  $fields  as of() reads them
      * @param  array<string, mixed>  $input
+     * @param  ?int  $most  the sentences after which the look ends, null for all of them
      * @return array<string, list<string>>
      */
-    public static function misfits(array $fields, array $input): array
+    public static function misfits(array $fields, array $input, ?int $most = null): array
     {
-        return self::misfitsAt($fields, $input, '');
+        $problems = [];
+        $said = 0;
+        foreach (self::misfitsAt($fields, $input, '') as $path => $sentence) {
+            $problems[$path][] = $sentence;
+            if (++$said === $most) {
+                break;
+            }
+        }
+
+        return $problems;
     }
 
     /**
-     * misfits() of a group's own fields, each path under `$at`.
+     * misfits() of a group's own fields, each path under `$at`, one at a time as they are asked for.
      *
      * @param  list<array<string, mixed>>  $fields
      * @param  array<string, mixed>  $input
-     * @return array<string, list<string>>
+     * @return \Generator<string, string> a sentence by its field's path
      */
-    private static function misfitsAt(array $fields, array $input, string $at): array
+    private static function misfitsAt(array $fields, array $input, string $at): \Generator
     {
-        $problems = [];
         foreach ($fields as $field) {
             $path = $at.$field['name'];
             $value = $input[$field['name']] ?? null;
             if ($value === null) {
                 if (($field['required'] ?? false) === true) {
-                    $problems[$path][] = "{$path} is required";
+                    yield $path => "{$path} is required";
                 }
 
                 continue;
@@ -157,28 +167,24 @@ final class InputFields
             $list = ($field['list'] ?? false) === true;
             if ($field['type'] === 'group') {
                 if ($list) {
-                    self::listOfGroups($field, $value, $path, $problems);
+                    yield from self::listOfGroups($field, $value, $path);
                 } elseif (self::isGroup($value)) {
-                    $problems = array_merge($problems, self::misfitsAt($field['fields'], $value, "{$path}."));
+                    yield from self::misfitsAt($field['fields'], $value, "{$path}.");
                 } else {
-                    $problems[$path][] = "{$path} must be a group of fields";
+                    yield $path => "{$path} must be ".self::SINGULARS['group'];
                 }
 
                 continue;
             }
 
             if ($list) {
-                if (! is_array($value) || ! array_is_list($value) || array_filter($value, fn (mixed $item) => ! self::fits($field['type'], $item)) !== []) {
-                    $problems[$path][] = "{$path} must be a list of ".self::PLURALS[$field['type']];
-                }
+                yield from self::listOfValues($field, $value, $path);
             } elseif (! self::fits($field['type'], $value)) {
-                $problems[$path][] = "{$path} must be ".self::SINGULARS[$field['type']];
+                yield $path => "{$path} must be ".self::SINGULARS[$field['type']];
             } elseif (isset($field['one_of']) && ! in_array($value, $field['one_of'], true)) {
-                $problems[$path][] = "{$path} must be one of ".implode(', ', $field['one_of']);
+                yield $path => self::oneOf($path, $field);
             }
         }
-
-        return $problems;
     }
 
     /**
@@ -351,16 +357,39 @@ final class InputFields
         return $misfits;
     }
 
-    /** @param  array<string, list<string>>  $problems */
-    private static function listOfGroups(array $field, mixed $value, string $path, array &$problems): void
+    /**
+     * Of the items that are none of the values the field allows only the first is said.
+     *
+     * @return \Generator<string, string>
+     */
+    private static function listOfValues(array $field, mixed $value, string $path): \Generator
+    {
+        if (! is_array($value) || ! array_is_list($value) || array_filter($value, fn (mixed $item) => ! self::fits($field['type'], $item)) !== []) {
+            yield $path => "{$path} must be a list of ".self::PLURALS[$field['type']];
+
+            return;
+        }
+        $first = array_key_first(isset($field['one_of']) ? array_diff($value, $field['one_of']) : []);
+        if ($first !== null) {
+            yield "{$path}.{$first}" => self::oneOf("{$path}.{$first}", $field);
+        }
+    }
+
+    public static function oneOf(string $path, array $field): string
+    {
+        return "{$path} must be one of ".implode(', ', $field['one_of']);
+    }
+
+    /** @return \Generator<string, string> */
+    private static function listOfGroups(array $field, mixed $value, string $path): \Generator
     {
         if (! is_array($value) || ! array_is_list($value) || array_filter($value, fn (mixed $item) => ! self::isGroup($item)) !== []) {
-            $problems[$path][] = "{$path} must be a list of groups";
+            yield $path => "{$path} must be a list of groups";
 
             return;
         }
         foreach ($value as $place => $item) {
-            $problems = array_merge($problems, self::misfitsAt($field['fields'], $item, "{$path}.{$place}."));
+            yield from self::misfitsAt($field['fields'], $item, "{$path}.{$place}.");
         }
     }
 

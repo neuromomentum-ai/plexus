@@ -4,6 +4,8 @@ namespace NeuroMomentum\Plexus;
 
 use Illuminate\Contracts\Container\Container;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
+use Laravel\Ai\Contracts\Tool;
+use NeuroMomentum\Plexus\Engine\Template;
 use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Skills\Library;
 use Throwable;
@@ -41,6 +43,58 @@ final class ToolDescriptions
         return $this->read($name)['arguments'];
     }
 
+    /**
+     * What a tool's schema says of each argument, by name; empty where it cannot be read or names none.
+     *
+     * @return array<string, array{type: string, one_of: list<string>, required: bool, nullable: bool}>
+     */
+    public static function declared(Tool $tool): array
+    {
+        try {
+            $schema = self::schema($tool);
+        } catch (Throwable) {
+            return [];
+        }
+
+        $required = $schema['required'] ?? [];
+        $declared = [];
+        foreach ($schema['properties'] ?? [] as $name => $said) {
+            // A nullable type is a list of names; an `anyOf` names none, and its argument stays a text.
+            $named = (array) ($said['type'] ?? []);
+            $types = array_values(array_diff($named, ['null']));
+            $declared[$name] = [
+                'type' => $types[0] ?? 'string',
+                'one_of' => self::oneOf($said['enum'] ?? []),
+                'required' => in_array((string) $name, $required, true),
+                'nullable' => in_array('null', $named, true),
+            ];
+        }
+
+        return $declared;
+    }
+
+    /**
+     * The tool's arguments as one JSON Schema of an object; throws what the host's schema throws.
+     *
+     * @return array<string, mixed>
+     */
+    private static function schema(Tool $tool): array
+    {
+        $types = new JsonSchemaTypeFactory;
+
+        return $types->object($tool->schema($types))->toArray();
+    }
+
+    /** @return list<string> the named values as a template writes each */
+    private static function oneOf(array $values): array
+    {
+        $named = array_filter($values, fn (mixed $value) => $value !== null);
+
+        $written = fn (mixed $value) => Template::text($value instanceof \BackedEnum ? $value->value : $value);
+
+        return array_values(array_map($written, $named));
+    }
+
     /** @return array{description: ?string, arguments: ?list<array{name: string, description: ?string}>} */
     private function read(string $name): array
     {
@@ -60,15 +114,15 @@ final class ToolDescriptions
             $description = null;
         }
 
-        // An application's own Type throws in toArray(): the arguments are then not said.
+        // An application's own Type throws as it is written out: the arguments are then not said.
         try {
             $arguments = [];
-            foreach ($tool->schema(new JsonSchemaTypeFactory) as $argument => $type) {
+            foreach (self::schema($tool)['properties'] ?? [] as $argument => $type) {
                 // A name that is not UTF-8 cannot be encoded, nor written in a setting.
                 if (! mb_check_encoding((string) $argument, 'UTF-8')) {
                     continue;
                 }
-                $said = $type->toArray()['description'] ?? null;
+                $said = $type['description'] ?? null;
                 $arguments[] = ['name' => (string) $argument, 'description' => is_string($said) ? Library::text($said) : null];
             }
         } catch (Throwable) {

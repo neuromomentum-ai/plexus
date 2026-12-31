@@ -435,7 +435,7 @@ for (const width of [375, 1280]) {
     await open(page, width)
 
     await fits(page, width, 11)
-    await expect(page.getByRole('main').getByRole('button')).toHaveCount(0)
+    await expect(list(page).getByRole('button')).toHaveCount(0)
     await expect(page.getByText("A trigger is turned on by someone who may set a flow's times, or with php artisan plexus:settings {flow} --trigger=on.", { exact: true })).toBeVisible()
     await page.screenshot({ path: `test-results/triggers/reader-${width}.png`, animations: 'disabled', fullPage: true })
     await scan(page)
@@ -443,7 +443,8 @@ for (const width of [375, 1280]) {
 
   for (const [words, change, sentences] of [
     ['queue', (read: Read) => { read.queue = QUEUE }, [QUEUE, 'A trigger that watches still records. Set a queue connection that a worker plays.', '11 triggers: 5 on, 4 watching only, 2 off.']],
-    ['no-tables', (read: Read) => { Object.assign(read, { migrated: false, flows: [] }) }, ['Triggers need tables that are not in this database yet.', "Run php artisan migrate. Until then no record, no event, no flow's end and no mail starts a flow."]],
+    ['no-tables', (read: Read) => { Object.assign(read, { migrated: false, flows: [], agents: null }) }, ['Triggers need tables that are not in this database yet.', "Run php artisan migrate. Until then no record, no event, no flow's end and no mail starts a flow."]],
+    ['no-agent-tables', (read: Read) => { read.agents = null }, ['11 triggers: 5 on, 4 watching only, 2 off.', 'Outside agents need tables that are not in this database yet. Run php artisan migrate.']],
     ['nothing', (read: Read) => { Object.assign(read, { flows: [], registered: { records: ['orders', 'products', 'invoices'], events: ['order-paid'], mailboxes: [] } }) }, ["No flow starts at a record, an event, the end of a flow's run or a mail yet.", 'Give a flow a version that starts at a record trigger, an event trigger, a flow trigger or a mail trigger on its canvas, and activate it. It appears here and only watches until someone turns it on.', 'Your application registers the records orders, products and invoices and the event order-paid.']],
     ['nothing-registered', (read: Read) => { Object.assign(read, { flows: [], registered: { records: [], events: [], mailboxes: [] } }) }, ["No flow starts at a record, an event, the end of a flow's run or a mail yet.", 'Your application registers no record, no event and no mailbox. It names them in its code with Plexus::record(), Plexus::event() and Plexus::mailbox(); then a flow can start at one. A flow trigger needs none of them.']],
   ] as const) {
@@ -455,7 +456,7 @@ for (const width of [375, 1280]) {
       for (const sentence of sentences) {
         await expect(page.getByText(sentence, { exact: true })).toBeVisible()
       }
-      await expect(list(page)).toHaveCount(words === 'queue' ? 1 : 0)
+      await expect(list(page)).toHaveCount(words === 'queue' || words === 'no-agent-tables' ? 1 : 0)
       await holds(page, page.getByRole('main'))
       await page.screenshot({ path: `test-results/triggers/state-${words}-${width}.png`, animations: 'disabled' })
       await scan(page)

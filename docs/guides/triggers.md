@@ -12,6 +12,8 @@ A mail can start a flow as well. Your application receives it and hands it over 
 
 A node of another flow can play a flow that starts at any of these, whether its trigger is on or only watches. Such a run's `triggered_by` is `subflow`, and its `caller` is `flow:<slug>`, the slug of the flow that calls (see [A flow that calls a flow](building-a-flow.md#a-flow-that-calls-a-flow)).
 
+An agent outside your application can call such a flow as a tool too, once you offer it, whatever the mode of its trigger. The run's `triggered_by` is then `mcp` (see [Outside agents](outside-agents.md)).
+
 A new trigger only watches. It records what it would have started, and starts nothing until a person turns it on (see [A new trigger only watches](#a-new-trigger-only-watches)).
 
 You need a queue with a worker (see [A queue worker for Plexus](background-runs.md#a-queue-worker-for-plexus)) and the migration `2026_12_14_000001_create_plexus_listeners_and_firings_and_add_chain_run_id_to_plexus_runs` (see [Installing](../reference/installation.md#installing)). Until it has run, no event is heard, `Plexus::received()` answers an empty list, and a version with one of these triggers is not activated: `A version that starts at a record, an event, the end of a flow's run or a mail cannot be activated here yet: run the migrations.` A trigger with a window also needs your application's scheduler to run `plexus:schedule` every minute (see [Housekeeping](../reference/housekeeping.md#housekeeping)).
@@ -299,7 +301,7 @@ On the canvas you tick these fields. The panel lists what the newest version of 
 
 A condition of a flow trigger compares a path that `fields` lists, as `{"field": "order.id", "equals": 4711}` does. It takes `equals`, `not_equals`, `in`, `contains` or `not_contains`. A run that ended without that field does not meet it, whichever of the five it is, so a trigger with a condition starts nothing at a failed run.
 
-Every stored run of the named flow counts when it ends, whatever started it: your code, a chat, a schedule, a webhook, another trigger or a call from another flow. A run that waits at a node has not ended. These start nothing and are not recorded:
+Every stored run of the named flow counts when it ends, whatever started it: your code, a chat, a schedule, a webhook, another trigger, an outside agent or a call from another flow. A run that waits at a node has not ended. These start nothing and are not recorded:
 
 - a run that an evaluation plays;
 - a refusal that was not stored, such as that of a chat's turn (see [A refused run](fences.md#a-refused-run));

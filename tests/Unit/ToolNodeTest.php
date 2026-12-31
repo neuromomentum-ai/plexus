@@ -2,11 +2,17 @@
 
 namespace NeuroMomentum\Plexus\Tests\Unit;
 
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\Type;
+use Laravel\Ai\Tools\Request;
 use NeuroMomentum\Plexus\Engine\RunContext;
+use NeuroMomentum\Plexus\Engine\Template;
 use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\LookupTool;
+use NeuroMomentum\Plexus\Tests\Support\TypedTool;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Tools\ReadFeed;
 
 class ToolNodeTest extends TestCase
 {
@@ -72,5 +78,86 @@ class ToolNodeTest extends TestCase
         $this->assertNotSame([], $node->problems(['tool' => 'lookup', 'arguments' => 'q']));
         $this->assertNotSame([], $node->problems(['tool' => 'lookup', 'arguments' => ['q' => 1]]));
         $this->assertNotSame([], $node->problems(['tool' => 'lookup', 'arguments' => ['a', 'b']]));
+    }
+
+    // Fails without: run() handing the tool what ToolArguments makes of the templates, the step keeping their texts.
+    public function test_the_tool_gets_each_argument_in_its_declared_type_and_the_step_keeps_the_texts(): void
+    {
+        $this->registry->tool('typed', fn () => new TypedTool);
+        $context = new RunContext(['n' => '4', 'tags' => ['a']]);
+        $templates = ['n' => ' {{ input.n }} ', 'tags' => '{{ input.tags }}', 'deep' => '', 'other' => '{{ input.n }}'];
+
+        $outcome = $this->node()->run(['tool' => 'typed', 'arguments' => $templates], $context);
+
+        $typed = ['n' => 4, 'tags' => ['a'], 'other' => '4'];
+        $this->assertSame(['result' => json_encode($typed)], $outcome->output);
+        $texts = ['n' => ' 4 ', 'tags' => '["a"]', 'deep' => '', 'other' => '4'];
+        $this->assertSame(['arguments' => $texts], $context->taken());
+    }
+
+    // Fails without: the rendered texts given to the step before anything that can throw.
+    public function test_a_step_that_fails_before_the_call_keeps_the_rendered_texts(): void
+    {
+        $this->registry->tool('typed', fn () => new TypedTool);
+        $this->registry->tool('gone', 'App\\Tools\\Missing');
+
+        $sentences = [
+            'typed' => 'The argument n must be a whole number.',
+            'gone' => 'names a class that does not exist',
+        ];
+        foreach ($sentences as $tool => $sentence) {
+            $context = new RunContext(['n' => 'ten']);
+            try {
+                $this->node()->run(['tool' => $tool, 'arguments' => ['n' => '{{ input.n }}']], $context);
+                $this->fail("{$tool} should not be called.");
+            } catch (\UnexpectedValueException $error) {
+                $this->assertStringContainsString($sentence, $error->getMessage());
+            }
+            $this->assertSame(['arguments' => ['n' => 'ten']], $context->taken());
+        }
+    }
+
+    // Fails without: a schema that cannot be read leaving every argument a text, at a run.
+    public function test_a_tool_whose_schema_cannot_be_read_gets_texts_and_adds_no_problem(): void
+    {
+        $this->registry->tool('own_type', fn () => new class extends TypedTool
+        {
+            public function schema(JsonSchema $schema): array
+            {
+                return ['n' => new class extends Type {}];
+            }
+        });
+        $context = new RunContext([]);
+
+        $outcome = $this->node()->run(['tool' => 'own_type', 'arguments' => ['n' => 'ten']], $context);
+
+        $this->assertSame(['result' => '{"n":"ten"}'], $outcome->output);
+    }
+
+    // Fails without: the texts of read_feed's numbers and items handed to it as they are, the empty one included.
+    public function test_the_news_example_gives_read_feed_the_same_texts_as_before(): void
+    {
+        $got = new \ArrayObject;
+        $this->registry->tool('read_feed', fn () => new class($got) extends ReadFeed
+        {
+            public function __construct(private \ArrayObject $got) {}
+
+            public function handle(Request $request): string
+            {
+                $this->got->exchangeArray($request->all());
+
+                return '';
+            }
+        });
+        $news = json_decode((string) file_get_contents(__DIR__.'/../../examples/news.json'), true);
+        $config = array_column($news['version']['graph']['nodes'], 'config', 'id')['read'];
+        $items = [['feed' => 'laravel', 'title' => 'One', 'link' => 'https://example.com/one']];
+        $sent = ['feeds' => 'laravel', 'limit' => '10', 'since_hours' => '24'];
+
+        $this->node()->run($config, new RunContext(['items' => $items]));
+        $this->assertSame($sent + ['items' => Template::text($items)], $got->getArrayCopy());
+
+        $this->node()->run($config, new RunContext([]));
+        $this->assertSame($sent + ['items' => ''], $got->getArrayCopy());
     }
 }

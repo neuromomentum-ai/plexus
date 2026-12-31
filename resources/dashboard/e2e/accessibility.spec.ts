@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import { AGENT_BOXES, openedBox } from './agents'
 import { MARKUP, VIEWER } from './demo'
 import { openSections } from './head'
 import { MAIL_FLOW } from './mail'
-import { articleNamed, hold, RUNS_READ, scan } from './page'
+import { articleNamed, atEveryWidth, hold, RUNS_READ, scan } from './page'
 import { flowReadWithScheduler } from './scheduler'
 import { PATH } from './editable'
 import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE } from './knowledge'
@@ -202,6 +203,20 @@ test('Triggers', async ({ page }) => {
   await page.goto('/plexus/triggers')
   await expect(page.getByText(/^11 triggers: /)).toBeVisible()
   await scan(page)
+})
+
+// Fails without: a box of the outside agents, its buttons drawn, with a finding of axe
+// or wider than the window at a width.
+test('the boxes of the outside agents, at every width', async ({ page }) => {
+  // A page is loaded for each box, and scanned at each width.
+  test.slow()
+
+  for (const shown of AGENT_BOXES) {
+    await test.step(shown.name, async () => {
+      await openedBox(page, shown)
+      await atEveryWidth(page, shown.name)
+    })
+  }
 })
 
 test('Components', async ({ page }) => {

@@ -214,7 +214,7 @@ class Run extends Model
         return $this->clockFrom()?->lessThanOrEqualTo(now()->subMinutes(app(Options::class)->abandonedMinutes())) === true;
     }
 
-    /** Runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail asked for, that no one was watching. */
+    /** Runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow, a mail or an outside agent asked for, unwatched. */
     public function scopeUnattended(Builder $query): void
     {
         $query->whereIn('triggered_by', StartedBy::UNATTENDED);

@@ -3,7 +3,8 @@ import { ADDRESS_WORDS, canvasLine, WATCHING_WORDS, entryWords, missedWords, NEV
 import { listensTo } from './graph/shape'
 import { startOf } from './startFields'
 import { eventListenerOf, listenerOf } from './listener/fixture'
-import type { FlowTrigger, ListedToken, ScheduleEntry } from './types'
+import type { ListedToken } from './tokens'
+import type { FlowTrigger, ScheduleEntry } from './types'
 import { TIMES_QUEUE, TRIGGER_QUEUE } from './testing'
 
 const P = 'How this flow is started'

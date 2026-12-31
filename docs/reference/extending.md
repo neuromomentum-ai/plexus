@@ -42,7 +42,7 @@ class LookupTool implements Tool
 }
 ```
 
-The tool's `schema()` names its arguments. A `tool` node that gives it an argument the schema does not name is refused by the dashboard's save and noted by an import. A tool that cannot be made there, or whose schema cannot be read or names no argument, has its arguments taken as they are.
+The tool's `schema()` names its arguments. A `tool` node that gives it an argument the schema does not name is refused by the dashboard's save and noted by an import. A tool that cannot be made there, or whose schema cannot be read or names no argument, has its arguments taken as they are. The schema also says the type of each argument, and a `tool` node turns its text into that type before it calls your tool, so `handle()` gets a number where the schema declares one, as it does from a model (see [`tool`](node-types.md#tool)).
 
 A node type is a class that extends `Node`. Extend it rather than implementing the `NodeType` interface directly: the interface may gain methods, and `Node` gives each a default. A node type names its type, its ports for a config, and runs:
 

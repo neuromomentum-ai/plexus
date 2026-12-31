@@ -7,7 +7,7 @@ import type { BaseDetail, WriteAnswer } from '../types'
 import { FILE_REFUSALS, type FileRefusal, MAX_BYTES, storedBytes, storedText } from './files'
 import { UNKNOWN_BASE } from './library'
 import { has, isObject, phpTrim, sentences, swapped, without } from '../plain'
-import { brokenFields, countLine, placeProblems, problemsAlert } from '../writing'
+import { brokenFields, countLine, placeProblems, problemsAlert, READ_AGAIN } from '../writing'
 import { count, figure } from '../format'
 
 /**
@@ -41,7 +41,7 @@ export const WRITE = {
   deleteBase: 'Delete the knowledge base',
   deleteDocument: 'Delete the document',
   deleting: 'Deleting…',
-  readAgain: 'Read it again',
+  readAgain: READ_AGAIN,
   deletedMeanwhile: 'This knowledge base has been deleted since you opened it: your text is kept here; copy it.',
   documentGone: 'This document is no longer in the library: your text is kept here; copy it, and add it again as a new document.',
   baseGoneWithDocument: 'This knowledge base has been deleted since you opened it, with its documents: your text is kept here; copy it.',

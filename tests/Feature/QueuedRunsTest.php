@@ -390,12 +390,22 @@ class QueuedRunsTest extends TestCase
         $this->assertSame(['mail', 'queued'], [Run::sole()->triggered_by, Run::sole()->status]);
     }
 
+    // Fails without: StartedBy::MCP in StartedBy::QUEUED
+    public function test_a_queued_run_can_be_started_by_an_outside_agent(): void
+    {
+        Queue::fake();
+
+        $this->app->make(QueuedRuns::class)->ask($this->flow, ['text' => 'Hi'], StartedBy::MCP, 'agent:desk-agent');
+
+        $this->assertSame(['mcp', 'agent:desk-agent'], [Run::sole()->triggered_by, Run::sole()->caller]);
+    }
+
     // Fails without: the sentence of a queued run's kinds composed from StartedBy::QUEUED
     public function test_an_unknown_kind_is_refused_with_the_queued_kinds_named()
     {
         Queue::fake();
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('A queued run is manual, schedule, webhook, record, event, flow or mail.');
+        $this->expectExceptionMessage('A queued run is manual, schedule, webhook, record, event, flow, mail or mcp.');
 
         $this->app->make(QueuedRuns::class)->ask($this->flow, ['text' => 'Hi'], 'cron');
     }

@@ -3,6 +3,7 @@ import { h, nextTick, ref } from 'vue'
 import { ApiError, UnreadAnswer } from '../api'
 import Versions from './Versions.vue'
 import { listenerOf } from '../listener/fixture'
+import { notOffered, offered } from '../offers/fixture'
 import type { Callers, FlowListener, FlowShown, ListedVersion, NodeCall, ScheduleEntry } from '../types'
 import { configuredAt, DELETE_UNANSWERED, mountsApps, NO_ANSWERS, TIMES_READ_AGAIN, TIMES_UNREAD, TIMES_UNSHOWN, TRIGGER_READ_AGAIN, TRIGGER_UNREAD, TRIGGER_UNSHOWN, AnchorStub, words } from '../testing'
 import { buttonNamed, pressing, questionOf, storedOf, submitting } from './testing'
@@ -26,6 +27,7 @@ const shown = (stamp: string, schedules: ScheduleEntry[]): FlowShown => ({
   threads_box: null,
   actor: null,
   run_now: null,
+  tool: notOffered,
 })
 
 /** A version of the flow, as its list gives it. */
@@ -434,6 +436,25 @@ describe("A flow's page: a trigger that listens", () => {
   })
 })
 
+describe("A flow's page: the window of a webhook's token", () => {
+  // Fails without: the focus given to the box as the window closes, where a read has taken the button that opened it.
+  it('leaves the focus in the box once the right went', async () => {
+    const flow = shown('a', [])
+    const webhook: FlowShown = { ...flow, trigger: { ...flow.trigger, kind: 'trigger.webhook', hooks: { address: 'https://example.test/hook', off: null, tokens: [] } } }
+    await open(webhook)
+    buttonOf('Make a token').focus()
+    await press('Make a token')
+    post.mockRejectedValueOnce(new ApiError(403))
+    await save()
+    await came({ ...webhook, can: { ...webhook.can, trigger: false } })
+    await press('Cancel')
+    await settled()
+
+    expect(root.querySelector('dialog[open]')).toBeNull()
+    expect(document.activeElement).toBe([...root.querySelectorAll('h2')].find((heading) => words(heading).startsWith('How this flow is started'))!.closest('section'))
+  })
+})
+
 describe('The answer of a deleted token', () => {
   const FAILED = 'It could not be deleted.'
   const ENDED = 'Your session has ended: reload the page to delete it.'
@@ -657,5 +678,52 @@ describe("A flow's page: the versions of other flows a version calls", () => {
 
     await opened({}, { edit: false })
     expect(words(root)).not.toContain('Draft with')
+  })
+})
+
+describe("A flow's page: the flow as a tool", () => {
+  // Fails without: the box given the page's own read of the flow, and what it says given to the page's line.
+  it('reads the flow again after an offer is ended, and then says so', async () => {
+    await open({ ...shown('a', []), tool: offered })
+    await press('Stop offering')
+    await save()
+    await came(shown('a', []))
+
+    expect(root.textContent).toContain('This flow is not offered.')
+    expect([...root.querySelectorAll('[role="status"]')].map((line) => line.textContent)).toContain('The flow is no longer offered.')
+  })
+
+  // Fails without: the page's new read given to the box before the save that got no answer is looked for in it.
+  it('finds in the flow read again a save that got no answer', async () => {
+    await open({ ...shown('a', []), tool: offered })
+    await press('Edit')
+    put.mockRejectedValueOnce(new ApiError(502))
+    const name = root.querySelector<HTMLInputElement>('dialog[open] input')!
+    name.value = 'stories'
+    name.dispatchEvent(new Event('input'))
+    await save()
+    await came({ ...shown('a', []), tool: { ...offered, offer: { ...offered.offer!, name: 'stories' } } })
+
+    expect(root.querySelector('dialog[open]')).toBeNull()
+    expect([...root.querySelectorAll('[role="status"]')].map((line) => line.textContent)).toContain('The tool is saved.')
+  })
+
+  // Fails without: a box of its own for each flow, so that its question and its write say nothing on another's page.
+  it('says nothing of it on the page of another flow', async () => {
+    await open({ ...shown('a', []), tool: offered })
+    await press('Stop offering')
+    let wrote: (body: unknown) => void = () => {}
+    put.mockReturnValueOnce(new Promise((resolve) => (wrote = resolve)))
+    await save()
+    slug.value = 'other'
+    await settled()
+    const other = shown('b', [])
+    await came({ ...other, flow: { ...other.flow, slug: 'other' } })
+    expect(root.querySelector('dialog[open]')).toBeNull()
+    wrote({})
+    await settled()
+    await came({ ...other, flow: { ...other.flow, slug: 'other' } })
+
+    expect(root.textContent).not.toContain('no longer offered')
   })
 })

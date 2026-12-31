@@ -160,7 +160,8 @@ class AuthorizeTest extends TestCase
     }
 
     /**
-     * The writes of a flow's runs, times, tokens, fences, trigger's mode and cases, by name: methods, URI, ability.
+     * The writes of a flow's runs, times, tokens, fences, trigger's mode, offer and cases, and of agents' tokens,
+     * by name: methods, URI, ability.
      *
      * @var array<string, array{0: list<string>, 1: string, 2: string}>
      */
@@ -172,6 +173,9 @@ class AuthorizeTest extends TestCase
         'plexus.api.schedules.check' => [['POST'], 'plexus/api/schedules/check', 'triggerPlexus'],
         'plexus.api.flows.hook-tokens.store' => [['POST'], 'plexus/api/flows/{slug}/hook-tokens', 'triggerPlexus'],
         'plexus.api.flows.hook-tokens.destroy' => [['DELETE'], 'plexus/api/flows/{slug}/hook-tokens/{id}', 'triggerPlexus'],
+        'plexus.api.flows.tool.update' => [['PUT'], 'plexus/api/flows/{slug}/tool', 'triggerPlexus'],
+        'plexus.api.agent-tokens.store' => [['POST'], 'plexus/api/agent-tokens', 'triggerPlexus'],
+        'plexus.api.agent-tokens.destroy' => [['DELETE'], 'plexus/api/agent-tokens/{id}', 'triggerPlexus'],
         'plexus.api.flows.cases.store' => [['POST'], 'plexus/api/flows/{slug}/cases', 'casePlexus'],
         'plexus.api.flows.cases.update' => [['PUT'], 'plexus/api/flows/{slug}/cases/{id}', 'casePlexus'],
         'plexus.api.flows.cases.destroy' => [['DELETE'], 'plexus/api/flows/{slug}/cases/{id}', 'casePlexus'],

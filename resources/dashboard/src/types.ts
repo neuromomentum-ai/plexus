@@ -1,5 +1,7 @@
 /** The API's shapes, as the resource classes under src/Dashboard/Resources give them. Dates are ISO 8601 in UTC, money decimal strings. */
 
+import type { ListedToken } from './tokens'
+import type { AgentsRead, ToolRead } from './offers'
 import type { SourceKind } from './graph/shape'
 import type { GoOn, GoOnDetail } from './runs/goingOn'
 import type { RunItem, RunLoop } from './runs/items'
@@ -216,7 +218,7 @@ export interface FlowSummary {
   last_evaluated: { version: { id: number; number: number }; evaluation: EvaluationSummary } | null
 }
 
-/** A flow as the list has it: the summary and the runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail asked for that did not end well in the window. */
+/** A flow as the list has it: the summary and the runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow, a mail or an outside agent asked for that did not end well in the window. */
 export interface ListedFlow extends FlowSummary {
   unattended_unwell: number
 }
@@ -1217,16 +1219,6 @@ export interface ScheduleEntry {
   missed?: string | null
 }
 
-/** A token as the flow's answer lists it: never its hash and never the token. */
-export interface ListedToken {
-  id: number
-  name: string
-  last_four: string
-  author: string | null
-  created_at: string | null
-  last_used_at: string | null
-}
-
 /**
  * A start of a flow kept with what it was given, as `GET flows/{slug}/starts` answers it: how it started, the number of
  * its version (none for a trial's firing), the name, event and subject of a record, an event, a flow whose run ended or a
@@ -1390,6 +1382,7 @@ export interface FlowShown {
   threads_box: ThreadsBox | null
   actor: string | null
   run_now: RunNowRead | null
+  tool: ToolRead
 }
 
 /**
@@ -1705,11 +1698,15 @@ export interface TriggersFlow {
   day: { started: number; refused: number }
 }
 
-/** What `GET api/triggers` answers: whether the tables are there, the queue's sentence, the reader's ability, the names the application registers and the flows. */
+/**
+ * What `GET api/triggers` answers: whether the tables are there, the queue's sentence, the reader's ability, the names
+ * the application registers, the flows, and the outside agents, null while their tables are not there.
+ */
 export interface TriggersRead {
   migrated: boolean
   queue: string | null
   can: { trigger: boolean }
   registered: { records: string[]; events: string[]; mailboxes: string[] }
   flows: TriggersFlow[]
+  agents: AgentsRead | null
 }

@@ -4,10 +4,10 @@ import { count, date, plural } from './format'
 import { lineJson } from './json'
 import type { LinePart } from './lineParts'
 import { LATE_MS } from './schedules/page'
-import { problemsWithApplication } from './triggerWrite'
+import { settingsRefusal } from './triggerWrite'
 import type { FlowListener, KeptFiring, ListenerCondition } from './types'
 import { IS_WORDS } from './values/conditions'
-import { type LostWords, messageOf, SESSION_ENDED, writeRefusal } from './api'
+import { type LostWords, SESSION_ENDED, writeRefusal } from './api'
 
 /** The words of a trigger at a record, an event, a flow's end or a mail on the flow's page: pure functions of what the flow's answer holds. */
 
@@ -370,14 +370,7 @@ export function modeOutcome(status: number, body: unknown): { done: boolean; sta
   }
 
   if (status === 422) {
-    const message = messageOf(body)
-    const { lines: problems, application } = problemsWithApplication(body)
-
-    if (message !== null) {
-      return refused([message, ...application].join(' '))
-    }
-
-    return refused(problems.length > 0 ? problems.join(' ') : FAILED)
+    return refused(settingsRefusal(body, FAILED))
   }
 
   const words = { forbidden: 'You may not set this trigger.', ended: SESSION_ENDED, stale: STALE, failed: FAILED, lost: UNANSWERED }

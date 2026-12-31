@@ -244,6 +244,7 @@ class FailedRunTest extends TestCase
         )->startedBy;
 
         $this->assertSame('a webhook', $said(StartedBy::WEBHOOK));
+        $this->assertSame('an outside agent', $said(StartedBy::MCP));
         $this->assertSame("the application's code or the console", $said(StartedBy::MANUAL));
     }
 

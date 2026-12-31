@@ -57,7 +57,7 @@ class FlowRowSessionsTest extends TestCase
         TestCase::tearDown();
     }
 
-    // Fails without the lock in ScheduleWriting::save (->lockForUpdate()): the read does not wait, sees the budget
+    // Fails without the lock in StampedRow::write (->lockForUpdate()): the read does not wait, sees the budget
     // the page's flow had, and the save writes it back over the one the other committed: 200, and the old budget.
     public function test_a_save_of_the_times_that_waited_for_the_flows_row_keeps_the_budget_the_other_committed_meanwhile(): void
     {
@@ -90,7 +90,7 @@ class FlowRowSessionsTest extends TestCase
         );
     }
 
-    // The test of a save of the fences. Fails without the lock in FenceWriting::save (->lockForUpdate()): the read does
+    // The test of a save of the fences. Fails without the lock in StampedRow::write (->lockForUpdate()): the read does
     // not wait, sees the times the page's flow had, and the save writes them back over the ones the other committed.
     public function test_a_save_of_the_fences_that_waited_for_the_flows_row_keeps_the_times_the_other_committed_meanwhile(): void
     {

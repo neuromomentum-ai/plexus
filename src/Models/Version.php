@@ -28,6 +28,7 @@ use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Sources;
 use NeuroMomentum\Plexus\Support\Canonical;
 use NeuroMomentum\Plexus\Support\Json;
+use NeuroMomentum\Plexus\Support\Number;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Triggers\Listeners;
 use NeuroMomentum\Plexus\Triggers\Trigger;
@@ -682,8 +683,7 @@ class Version extends Model
             if (! isset($ids[$id]) || ! is_array($position)) {
                 continue;
             }
-            $x = Graph::coordinate($position['x'] ?? null);
-            $y = Graph::coordinate($position['y'] ?? null);
+            [$x, $y] = [Number::finite($position['x'] ?? null), Number::finite($position['y'] ?? null)];
             if ($x === null || $y === null) {
                 continue;
             }

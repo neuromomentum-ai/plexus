@@ -22,8 +22,9 @@ class TokenRecordersTest extends TestCase
 
     protected function withThePatternAlready($app): void
     {
-        $app['config']->set('telescope', ['ignore_paths' => ['plexus/api/flows/*/hook-tokens']]);
-        $app['config']->set('debugbar', ['except' => ['plexus/api/flows/*/hook-tokens']]);
+        $patterns = ['plexus/api/flows/*/hook-tokens', 'plexus/api/agent-tokens'];
+        $app['config']->set('telescope', ['ignore_paths' => $patterns]);
+        $app['config']->set('debugbar', ['except' => $patterns]);
     }
 
     protected function withBothAndTheDashboardOff($app): void
@@ -35,8 +36,14 @@ class TokenRecordersTest extends TestCase
     #[DefineEnvironment('withBoth')]
     public function test_telescope_and_debugbar_keep_their_entries_and_gain_the_address(): void
     {
-        $this->assertSame(['nova-api*', 'plexus/api/flows/*/hook-tokens'], config('telescope.ignore_paths'));
-        $this->assertSame(['telescope*', 'plexus/api/flows/*/hook-tokens'], config('debugbar.except'));
+        $this->assertSame(
+            ['nova-api*', 'plexus/api/flows/*/hook-tokens', 'plexus/api/agent-tokens'],
+            config('telescope.ignore_paths'),
+        );
+        $this->assertSame(
+            ['telescope*', 'plexus/api/flows/*/hook-tokens', 'plexus/api/agent-tokens'],
+            config('debugbar.except'),
+        );
     }
 
     #[DefineEnvironment('withBothAndAPath')]
@@ -53,11 +60,25 @@ class TokenRecordersTest extends TestCase
         $this->assertSame('plexus/api/flows/decide/hook-tokens', trim(route('plexus.api.flows.hook-tokens.store', 'decide', false), '/'));
     }
 
+    // Fails without: the address that answers an agent's made token left out of both recorders.
+    #[DefineEnvironment('withBoth')]
+    public function test_the_address_of_an_agents_token_is_left_out_too(): void
+    {
+        // As both packages match a request against their patterns.
+        $made = request()->create(route('plexus.api.agent-tokens.store'), 'POST');
+
+        $this->assertTrue($made->is(...config('telescope.ignore_paths')));
+        $this->assertTrue($made->is(...config('debugbar.except')));
+    }
+
     #[DefineEnvironment('withThePatternAlready')]
     public function test_a_pattern_already_there_is_not_added_twice(): void
     {
-        $this->assertSame(['plexus/api/flows/*/hook-tokens'], config('telescope.ignore_paths'));
-        $this->assertSame(['plexus/api/flows/*/hook-tokens'], config('debugbar.except'));
+        $this->assertSame(
+            ['plexus/api/flows/*/hook-tokens', 'plexus/api/agent-tokens'],
+            config('telescope.ignore_paths'),
+        );
+        $this->assertSame(['plexus/api/flows/*/hook-tokens', 'plexus/api/agent-tokens'], config('debugbar.except'));
     }
 
     #[DefineEnvironment('withBothAndTheDashboardOff')]

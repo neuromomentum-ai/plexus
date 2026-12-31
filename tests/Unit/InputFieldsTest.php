@@ -251,6 +251,24 @@ class InputFieldsTest extends TestCase
         $this->assertSame($copy, $input);
     }
 
+    // Fails without: each item's sentences added to those before it, where a copy of them all for each takes minutes.
+    public function test_a_long_list_of_groups_is_read_in_one_pass(): void
+    {
+        $fields = [['name' => 'items', 'type' => 'group', 'list' => true, 'fields' => self::SOUND]];
+        $items = array_fill(0, 150_000, []);
+
+        // Seconds of the processor's own time, of which one pass takes a small part of one.
+        set_time_limit(30);
+        try {
+            $misfits = InputFields::misfits($fields, ['items' => $items]);
+        } finally {
+            set_time_limit(0);
+        }
+
+        $this->assertCount(150_000, $misfits);
+        $this->assertSame(['items.149999.order is required'], $misfits['items.149999.order']);
+    }
+
     // Fails without: check() throwing InputDoesNotFit with the version's number, the problems and the sentence in its message.
     public function test_check_throws_where_the_input_does_not_fit_the_version(): void
     {

@@ -77,6 +77,9 @@ class DemoServiceProvider extends ServiceProvider
         // The library's skills from files are the demo's own (workbench/resources/skills), not the skeleton's.
         config(['plexus.skills.paths' => [dirname(__DIR__, 2).'/resources/skills']]);
 
+        // The address outside agents call, so that the box of a flow and the page Triggers show one.
+        config(['plexus.mcp.path' => 'agents/mcp']);
+
         // The demo of forms.spec.ts alone (demo-forms in docker-compose.yml) names a highest temperature in config.
         if (env('PLEXUS_DEMO_FORMS') === '1') {
             config(['plexus.temperatures' => ['demo-agent' => 0.7]]);

@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Ai\Events\StepCompleted;
+use Laravel\Mcp\Facades\Mcp;
+use Laravel\Mcp\Server\McpServiceProvider;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\EnvironmentKeys;
 use NeuroMomentum\Plexus\Agents\FlowAgent;
@@ -35,10 +37,13 @@ use NeuroMomentum\Plexus\Evaluation\Checks;
 use NeuroMomentum\Plexus\Events\RunWaiting;
 use NeuroMomentum\Plexus\Fences\Fences;
 use NeuroMomentum\Plexus\Hooks\Config;
+use NeuroMomentum\Plexus\Http\Middleware\AgentToken as AgentTokenMiddleware;
 use NeuroMomentum\Plexus\Http\Middleware\Authorize;
 use NeuroMomentum\Plexus\Http\Middleware\CreditsSettings;
 use NeuroMomentum\Plexus\Mail\MailWaits;
+use NeuroMomentum\Plexus\Models\AgentToken;
 use NeuroMomentum\Plexus\Models\FailureMail;
+use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Tick;
@@ -64,6 +69,7 @@ use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Nodes\TransformNode;
 use NeuroMomentum\Plexus\Nodes\WebhookTrigger;
+use NeuroMomentum\Plexus\Offers\Offer;
 use NeuroMomentum\Plexus\Redaction\PatternRedactor;
 use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Support\Options;
@@ -110,7 +116,8 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->scoped(Pins::class);
         $this->app->scoped(Reach::class);
         // Scoped: whether the migration of each has run is asked at most once a request and once a queued job.
-        foreach ([Wait::class, Halt::class, Tick::class, Listener::class, FailureMail::class] as $model) {
+        $later = [Wait::class, Halt::class, Tick::class, Listener::class, FailureMail::class, AgentToken::class];
+        foreach ($later as $model) {
             $this->app->scoped($model::MIGRATED, fn () => $model::tableThere());
         }
         Event::listen(RunWaiting::class, [MailWaits::class, 'handle']);
@@ -165,8 +172,9 @@ class PlexusServiceProvider extends ServiceProvider
     }
 
     /**
-     * The address that answers a made token, once and in clear, is left out of Telescope's and Debugbar's records, for
-     * whichever of the two is installed. A config that is absent is not made, and a pattern already there is not added again.
+     * The addresses that answer a made token, once and in clear, are left out of Telescope's and Debugbar's records,
+     * for whichever of the two is installed. A config that is absent is not made, and a pattern already there is not
+     * added again.
      */
     private function leaveTokenAddressOutOfRecorders(): void
     {
@@ -176,7 +184,8 @@ class PlexusServiceProvider extends ServiceProvider
             return;
         }
 
-        $pattern = ($prefix === '' ? '' : $prefix.'/').'api/flows/*/hook-tokens';
+        $under = $prefix === '' ? '' : $prefix.'/';
+        $patterns = [$under.'api/flows/*/hook-tokens', $under.'api/agent-tokens'];
 
         foreach (['telescope' => 'ignore_paths', 'debugbar' => 'except'] as $package => $key) {
             if (! is_array(config($package))) {
@@ -186,8 +195,9 @@ class PlexusServiceProvider extends ServiceProvider
             $held = config("{$package}.{$key}", []);
             $held = is_array($held) ? $held : [];
 
-            if (! in_array($pattern, $held, true)) {
-                config(["{$package}.{$key}" => [...$held, $pattern]]);
+            $missing = array_filter($patterns, fn (string $pattern) => ! in_array($pattern, $held, true));
+            if ($missing !== []) {
+                config(["{$package}.{$key}" => [...$held, ...$missing]]);
             }
         }
     }
@@ -196,6 +206,8 @@ class PlexusServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'plexus');
+        // Registered here, so that it runs before the model's own checks of the settings.
+        Flow::saving(Offer::guard(...));
         $this->app['router']->aliasMiddleware('plexus.can', Authorize::class);
         $this->app['router']->aliasMiddleware('plexus.credits', CreditsSettings::class);
 
@@ -226,6 +238,8 @@ class PlexusServiceProvider extends ServiceProvider
             ], fn ($value) => ! in_array($value, [null, '', []], true)), __DIR__.'/../routes/hooks.php');
         }
 
+        $this->openToOutsideAgents();
+
         if ($this->app->runningInConsole()) {
             $this->publishes([
                 __DIR__.'/../config/plexus.php' => config_path('plexus.php'),
@@ -241,6 +255,29 @@ class PlexusServiceProvider extends ServiceProvider
             ], 'plexus-views');
 
             $this->commands([ImportFlow::class, Examples::class, ExportFlow::class, RunFlow::class, ActivateVersion::class, FlowSettings::class, Cases::class, Evaluate::class, Overrule::class, Prune::class, Digest::class, RunSchedules::class, HookTokens::class, Copies::class, Install::class]);
+        }
+    }
+
+    /**
+     * The outside agents' address, registered as the hooks' is, where a sound path is named (Offers\Config says why one
+     * is not). laravel/mcp's provider is registered too, for a host that turned its discovery off.
+     */
+    private function openToOutsideAgents(): void
+    {
+        $path = Offers\Config::path();
+        if ($path === null) {
+            return;
+        }
+        $this->app->register(McpServiceProvider::class);
+
+        if (! $this->app->routesAreCached()) {
+            $domain = Offers\Config::domain();
+            // The group puts the token's middleware on the package's own answers to GET and DELETE too.
+            Route::group(
+                ['middleware' => [...Offers\Config::middleware(), AgentTokenMiddleware::class]]
+                    + ($domain === null ? [] : ['domain' => $domain]),
+                fn () => Mcp::web($path, Offers\Server::class)->name('plexus-mcp'),
+            );
         }
     }
 }

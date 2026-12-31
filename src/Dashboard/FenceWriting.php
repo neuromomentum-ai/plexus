@@ -38,16 +38,7 @@ final class FenceWriting
     /** @return array{0: int, 1: array<string, mixed>} the status and the answer */
     public function save(Flow $flow, mixed $fences, string $stamp): array
     {
-        return (new Flow)->getConnection()->transaction(function () use ($flow, $fences, $stamp) {
-            $row = Flow::query()->whereKey($flow->getKey())->lockForUpdate()->first();
-            if ($row === null) {
-                return NotFound::pair();
-            }
-
-            if (! hash_equals(self::stamp($row), $stamp)) {
-                return [409, ['message' => self::STALE]];
-            }
-
+        return StampedRow::write($flow, $stamp, self::stamp(...), self::STALE, function (Flow $row) use ($fences) {
             $problems = self::problems($fences);
             if ($problems !== []) {
                 return [422, ['message' => self::UNSOUND, 'problems' => (object) $problems]];
@@ -77,7 +68,7 @@ final class FenceWriting
             }
 
             return [200, ['saved' => true, 'stamp' => self::stamp($row->refresh())]];
-        }, 3);
+        });
     }
 
     /**

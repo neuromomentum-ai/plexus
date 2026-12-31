@@ -12,6 +12,7 @@ use Illuminate\Support\Str;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
+use NeuroMomentum\Plexus\Dashboard\OfferWriting;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
@@ -30,6 +31,8 @@ use NeuroMomentum\Plexus\Models\Skill;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Offers\Calls;
+use NeuroMomentum\Plexus\Offers\Tokens;
 use NeuroMomentum\Plexus\Plexus;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Queued\Schedules;
@@ -251,12 +254,15 @@ class DemoSeeder extends Seeder
 
         $this->waited($plexus);
 
-        // None of these has a run.
+        // No run of these yet: `offered` calls `tenders` below.
         $this->taking($plexus, (new Flow)->getConnection());
 
         // Last of every demo's flows, so that each before them keeps its id; neither has a run.
         $this->rated($plexus);
         $this->mailed($plexus);
+
+        // After `looped` and `taking`, whose flows it offers, and before the runs below, which stay the first listed.
+        $this->offered();
 
         $this->priced(fn () => $this->branched($plexus));
         $this->priced(fn () => $this->wentOn($plexus));
@@ -796,9 +802,10 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * Three flows for e2e/run-now.spec.ts, seeded after the times and without a run: `order-note`, whose
+     * Three flows for e2e/run-now.spec.ts, seeded after the times: `order-note`, whose
      * trigger names an order, a tone and tags, with a time `morning`; `tenders`, whose list holds a group; and `thanks-note`,
-     * off, at the event `order-paid`, which names no fields and which it has never caught.
+     * off, at the event `order-paid`, which names no fields and which it has never caught. `tenders` is made before
+     * the calls `offered` stores for it.
      */
     private function taking(Plexus $plexus, Connection $db): void
     {
@@ -807,14 +814,17 @@ class DemoSeeder extends Seeder
             ['name' => 'morning', 'cron' => '0 8 * * *', 'timezone' => 'UTC', 'input' => ['order' => 1042, 'tone' => 'warm', 'tags' => ['late', 'fragile']], 'on' => true],
         ]])]);
 
-        $this->saysDone($plexus, 'tenders', 'Tenders', ['type' => 'trigger.manual', 'config' => ['input' => [
+        $fields = [
             ['name' => 'notice', 'type' => 'group', 'required' => true, 'fields' => [
                 ['name' => 'title', 'type' => 'string', 'required' => true],
                 ['name' => 'value', 'type' => 'number'],
                 ['name' => 'above_threshold', 'type' => 'boolean'],
             ]],
             ['name' => 'documents', 'type' => 'string', 'list' => true],
-        ]]]);
+        ];
+        $trigger = ['type' => 'trigger.manual', 'config' => ['input' => $fields]];
+        $made = now()->subHours(16)->toDateTimeString();
+        $this->at($made, fn () => $this->saysDone($plexus, 'tenders', 'Tenders', $trigger));
 
         $noting = $this->saysDone($plexus, 'thanks-note', 'Thanks note', ['type' => 'trigger.event', 'config' => ['event' => 'order-paid']]);
         Mode::set(Flow::findOrFail($noting->flow_id), Trigger::of($noting), Mode::OFF);
@@ -1091,6 +1101,51 @@ class DemoSeeder extends Seeder
         // The ends of the runs `listened` played, told as a run's end is told.
         foreach (Run::where('flow_id', $flows['paid-order-thanks']->getKey())->where('triggered_by', StartedBy::RECORD)->where('status', RunStatus::DONE)->orderBy('id')->get() as $run) {
             $this->container->make(Firings::class)->ofRun($run);
+        }
+    }
+
+    /**
+     * Offers `tenders`, with fourteen calls in the last day, and `morning-stories`, which has no active version, to
+     * outside agents (e2e/outside-agents.spec.ts). Two tokens: one for every flow, one never used for the second.
+     */
+    private function offered(): void
+    {
+        $tenders = Flow::where('slug', 'tenders')->sole();
+        $stories = Flow::where('slug', 'morning-stories')->sole();
+        $tokens = app(Tokens::class);
+
+        // An hour before the first call. A token in clear is dropped as it is made.
+        $offered = now()->subHours(15)->toDateTimeString();
+        [$editor] = $this->at($offered, function () use ($tenders, $stories, $tokens): array {
+            foreach ([
+                [$tenders, 'tenders', 'Takes a tender notice and its documents, and says it is done.'],
+                [$stories, 'morning_stories', "Gathers this morning's stories and gives a short digest of them."],
+            ] as [$flow, $name, $text]) {
+                $offer = ['name' => $name, 'text' => $text];
+                [$status] = app(OfferWriting::class)->save($flow, $offer, OfferWriting::stamp($flow), 'Ona');
+                if ($status !== 200) {
+                    throw new \RuntimeException("The demo could not offer {$flow->slug}.");
+                }
+            }
+            [$editor] = $tokens->make('editor-assistant', null, 'Ona');
+            $tokens->make('desk-agent', [$stories->getKey()], 'Ona');
+
+            return [$editor];
+        });
+
+        $version = $tenders->activeVersion;
+        foreach (range(14, 1) as $hoursAgo) {
+            $called = now()->subHours($hoursAgo)->toDateTimeString();
+            $this->at($called, function () use ($version, $editor, $tokens, $hoursAgo): void {
+                $input = ['notice' => ['title' => 'Harbour dredging']];
+                $attributes = ['caller' => Tokens::caller($editor->name), 'queued_at' => now()];
+                $run = $this->container->make(Interpreter::class)
+                    ->run($version, $input, trigger: StartedBy::MCP, attributes: $attributes);
+                app(Calls::class)->record($editor, $run);
+                if ($hoursAgo === 1) {
+                    $tokens->used($editor);
+                }
+            });
         }
     }
 

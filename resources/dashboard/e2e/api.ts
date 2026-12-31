@@ -12,13 +12,20 @@ export async function tokenOfPage(page: Page): Promise<string> {
   return decodeURIComponent((await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')!.value)
 }
 
+/** The headers of a write to the demo's API, as the dashboard sends it: the token is the one a read has set. */
+export const writeHeaders = async (
+  api: APIRequestContext,
+  more: Record<string, string> = {},
+): Promise<Record<string, string>> =>
+  ({ Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...more })
+
 /**
  * A write to the demo's API, as the dashboard sends it: with the token the demo set in its cookie, which a read gives.
  */
 export async function write(api: APIRequestContext, address: string, data: object, headers: Record<string, string> = {}): Promise<APIResponse> {
   await api.get('/plexus/api/flows')
 
-  return api.post(address, { data, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api), ...headers } })
+  return api.post(address, { data, headers: await writeHeaders(api, headers) })
 }
 
 /** A run as the demo gives it now, of the shape `T` that the test reads. */
@@ -41,6 +48,6 @@ export async function setMode(api: APIRequestContext, slug: string, mode: Mode):
     return
   }
 
-  const answer = await api.put(`${flow}/trigger`, { data: { mode, stamp }, headers: { Accept: 'application/json', 'X-XSRF-TOKEN': await token(api) } })
+  const answer = await api.put(`${flow}/trigger`, { data: { mode, stamp }, headers: await writeHeaders(api) })
   expect(answer.status(), await answer.text()).toBe(200)
 }

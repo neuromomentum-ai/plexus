@@ -1,0 +1,145 @@
+{
+  "cases": [
+    {
+      "name": "a start by hand whose trigger declares fields",
+      "takes": {
+        "version": 1,
+        "trigger": "trigger.manual",
+        "source": null,
+        "on": [],
+        "named": [],
+        "fields": [
+          { "name": "tone", "type": "string", "required": true, "one_of": ["warm", "plain"] },
+          { "name": "tags", "type": "string", "list": true },
+          { "name": "order", "type": "group", "fields": [{ "name": "total", "type": "number" }, { "name": "paid", "type": "boolean" }] },
+          { "name": "lines", "type": "group", "list": true, "fields": [{ "name": "quantity", "type": "integer", "required": true }] }
+        ]
+      },
+      "rows": [
+        { "name": "tone", "type": "string", "required": true, "one_of": ["warm", "plain"] },
+        { "name": "tags", "type": "string", "list": true },
+        { "name": "order", "type": "group", "fields": [{ "name": "total", "type": "number" }, { "name": "paid", "type": "boolean" }] },
+        { "name": "lines", "type": "group", "list": true, "fields": [{ "name": "quantity", "type": "integer", "required": true }] }
+      ]
+    },
+    {
+      "name": "a chat whose trigger declares fields",
+      "takes": {
+        "version": 2,
+        "trigger": "trigger.chat",
+        "source": null,
+        "on": [],
+        "named": [],
+        "fields": [{ "name": "text", "type": "string", "required": true }, { "name": "language", "type": "string" }]
+      },
+      "rows": [{ "name": "text", "type": "string", "required": true }, { "name": "language", "type": "string" }]
+    },
+    {
+      "name": "a record's start, with a field nobody typed",
+      "takes": {
+        "version": 3,
+        "trigger": "trigger.record",
+        "source": "orders",
+        "on": ["created", "updated"],
+        "named": [
+          { "name": "id", "type": "integer", "list": false },
+          { "name": "total", "type": "any", "list": false },
+          { "name": "tags", "type": "string", "list": true }
+        ],
+        "fields": null
+      },
+      "rows": [
+        { "name": "event", "type": "string", "one_of": ["created", "updated"] },
+        { "name": "key", "type": "string" },
+        {
+          "name": "fields",
+          "type": "group",
+          "fields": [{ "name": "id", "type": "integer" }, { "name": "total", "type": "any" }, { "name": "tags", "type": "string", "list": true }]
+        },
+        { "name": "changed", "type": "string", "list": true, "one_of": ["id", "total", "tags"] }
+      ]
+    },
+    {
+      "name": "a record nobody registers",
+      "takes": { "version": 4, "trigger": "trigger.record", "source": "carts", "on": [], "named": [], "fields": null },
+      "rows": [
+        { "name": "event", "type": "string" },
+        { "name": "key", "type": "string" },
+        { "name": "fields", "type": "group" },
+        { "name": "changed", "type": "string", "list": true }
+      ]
+    },
+    {
+      "name": "an event whose registration names fields",
+      "takes": {
+        "version": 5,
+        "trigger": "trigger.event",
+        "source": "order-paid",
+        "on": [],
+        "named": [{ "name": "order", "type": "integer", "list": false }, { "name": "note", "type": "any", "list": false }],
+        "fields": null
+      },
+      "rows": [{ "name": "fields", "type": "group", "fields": [{ "name": "order", "type": "integer" }, { "name": "note", "type": "any" }] }]
+    },
+    {
+      "name": "the end of a flow's run, a path as groups",
+      "takes": {
+        "version": 6,
+        "trigger": "trigger.flow",
+        "source": "order-follow-up",
+        "on": ["done", "failed"],
+        "named": [
+          { "name": "order.id", "type": "integer", "list": false },
+          { "name": "summary", "type": "string", "list": false },
+          { "name": "order.tags", "type": "string", "list": true },
+          { "name": "order.buyer.name", "type": "any", "list": false }
+        ],
+        "fields": null
+      },
+      "rows": [
+        { "name": "run", "type": "integer" },
+        { "name": "status", "type": "string", "one_of": ["done", "failed"] },
+        { "name": "failure", "type": "string" },
+        {
+          "name": "fields",
+          "type": "group",
+          "fields": [
+            {
+              "name": "order",
+              "type": "group",
+              "fields": [
+                { "name": "id", "type": "integer" },
+                { "name": "tags", "type": "string", "list": true },
+                { "name": "buyer", "type": "group", "fields": [{ "name": "name", "type": "any" }] }
+              ]
+            },
+            { "name": "summary", "type": "string" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a mail",
+      "takes": {
+        "version": 7,
+        "trigger": "trigger.mail",
+        "source": "support",
+        "on": [],
+        "named": [
+          { "name": "from", "type": "string", "list": false },
+          { "name": "to", "type": "string", "list": false },
+          { "name": "subject", "type": "string", "list": false },
+          { "name": "text", "type": "string", "list": false }
+        ],
+        "fields": null
+      },
+      "rows": [
+        {
+          "name": "fields",
+          "type": "group",
+          "fields": [{ "name": "from", "type": "string" }, { "name": "to", "type": "string" }, { "name": "subject", "type": "string" }, { "name": "text", "type": "string" }]
+        }
+      ]
+    }
+  ]
+}

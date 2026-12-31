@@ -142,7 +142,10 @@ class TriggerAbilitiesTest extends TestCase
     {
         $this->scheduled([$this->entry()]);
 
-        $this->assertSame(['flow', 'trigger', 'can', 'fences', 'actor', 'run_now', 'cases_box', 'threads_box'], array_keys($this->getJson('/plexus/api/flows/decide')->assertOk()->json()));
+        $this->assertSame(
+            ['flow', 'trigger', 'can', 'fences', 'actor', 'run_now', 'cases_box', 'threads_box', 'tool'],
+            array_keys($this->getJson('/plexus/api/flows/decide')->assertOk()->json()),
+        );
     }
 
     /**
@@ -159,6 +162,10 @@ class TriggerAbilitiesTest extends TestCase
             'save the fences' => ['PUT', '/plexus/api/flows/decide/fences', ['fences' => [], 'stamp' => '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'], 'fencePlexus'],
             'make a token' => ['POST', '/plexus/api/flows/decide/hook-tokens', ['name' => 'crm'], 'triggerPlexus'],
             'delete a token' => ['DELETE', '/plexus/api/flows/decide/hook-tokens/1', [], 'triggerPlexus'],
+            'offer a tool' => ['PUT', '/plexus/api/flows/decide/tool',
+                ['tool' => null, 'stamp' => 'x'], 'triggerPlexus'],
+            'make an agent token' => ['POST', '/plexus/api/agent-tokens', ['name' => 'desk'], 'triggerPlexus'],
+            'delete an agent token' => ['DELETE', '/plexus/api/agent-tokens/1', [], 'triggerPlexus'],
         ];
     }
 

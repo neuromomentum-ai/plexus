@@ -1,4 +1,5 @@
 import { eventListenerOf, flowListenerOf, listenerOf, mailListenerOf } from '../listener/fixture'
+import { agentsOf } from '../offers/fixture'
 import type { ScheduleLast, SchedulesRead, TriggersFlow, TriggersRead } from '../types'
 
 const LISTENER_KEYS: Pick<TriggersFlow['listener'], 'flow' | 'config' | 'when' | 'coalesce' | 'pending'> = { flow: null, config: {}, when: [], coalesce: null, pending: 0 }
@@ -51,5 +52,6 @@ export const triggersReadOf = (over: Partial<TriggersRead> = {}): TriggersRead =
   can: { trigger: true },
   registered: { records: ['orders', 'products', 'invoices'], events: ['order-paid'], mailboxes: [] },
   flows: statesOf(),
+  agents: agentsOf(),
   ...over,
 })

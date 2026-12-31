@@ -375,9 +375,9 @@ describe('clock', () => {
 describe('unattendedWords', () => {
   it('says how many unattended runs did not end well since the window\'s first day, as day() writes it', () => {
     // Fails without: unattendedWords() in format.ts.
-    expect(unattendedWords(1, '2026-12-02')).toBe("Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail did not end well.")
-    expect(unattendedWords(3, '2026-12-02')).toBe("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail did not end well.")
-    expect(unattendedWords(1000, '2026-12-02')).toBe("Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail did not end well.")
+    expect(unattendedWords(1, '2026-12-02')).toBe("Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record, an event, a flow's end, a call from a flow, a mail or an outside agent did not end well.")
+    expect(unattendedWords(3, '2026-12-02')).toBe("Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow's end, a call from a flow, a mail or an outside agent did not end well.")
+    expect(unattendedWords(1000, '2026-12-02')).toBe("Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event, a flow's end, a call from a flow, a mail or an outside agent did not end well.")
   })
 })
 

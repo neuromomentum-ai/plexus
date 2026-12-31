@@ -10,7 +10,7 @@ A flow file is JSON. It is what `plexus:export` writes and `plexus:import` reads
 | --- | --- |
 | `plexus` | The file format's number, `1`. |
 | `flow.slug`, `flow.name` | The flow's slug and its name (at most 255 characters). The flow is made on the first import. |
-| `flow.settings` | The flow's operating settings (see [Fences](../guides/fences.md)), an object, `{}` when there are none. An import applies them only when it makes the flow, and an existing flow keeps its own, saying so in a note when the file's differ: `The flow <slug> already exists here and keeps its own settings; the file's settings differ from them and were not taken.` They are not part of the hash. |
+| `flow.settings` | The flow's operating settings (see [Fences](../guides/fences.md)), an object, `{}` when there are none. An import applies them only when it makes the flow, and an existing flow keeps its own, saying so in a note when the file's differ: `The flow <slug> already exists here and keeps its own settings; the file's settings differ from them and were not taken.` They are not part of the hash. The offer of the flow to outside agents, the key `tool`, is never in the file: an export leaves it out, and an import drops one it finds (see [Outside agents](../guides/outside-agents.md)). |
 | `version.note` | A free note. It is not part of the hash. |
 | `version.graph.schema` | The graph format's number, `1`. |
 | `version.graph.nodes` | A list of `{id, type, config, position}`. `position` (`x`, `y`) is optional; it is the version's layout, kept for an editor and not part of any hash. |

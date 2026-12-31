@@ -21,4 +21,15 @@ class Address
 
         return trim((string) $path, " \t\n\r\0\x0B/");
     }
+
+    /**
+     * Whether the dashboard registers its routes. A path that is off is off; the root is on only with a domain of its
+     * own, and a domain is read as PHP reads it, so that '0' is none.
+     */
+    public static function isOn(): bool
+    {
+        $prefix = self::prefix();
+
+        return $prefix !== null && ($prefix !== '' || (bool) PlexusConfig::domain());
+    }
 }

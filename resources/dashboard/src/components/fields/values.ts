@@ -9,6 +9,7 @@ import type { Field, GraphNode, GuardDetail, ModelEffort, ModelSetting, Registry
 import { MODEL_WORDS, notSentWords, settingsOf, TEMPERATURE, temperatureBox, unnamed } from './model'
 import { emptyQuoted, has, isObject, isStrings, replacedAt, sentence, strings } from '../../plain'
 import { pathWords } from '../../format'
+import { nextTicked } from './ticked'
 
 type Config = Record<string, unknown>
 
@@ -223,10 +224,9 @@ export function numberFault(read: ReturnType<typeof numberFrom>, min?: number, m
   return outside ? rangeWords(min, max) : null
 }
 
-/** The list of a `names` field after a name is ticked (appended) or unticked (taken out where it is); an empty list is nothing. */
+/** The list of a `names` field after a name is ticked or unticked; an empty list is nothing. */
 export function nextNames(current: unknown, name: string, ticked: boolean): unknown[] | undefined {
-  const list = Array.isArray(current) ? [...current] : []
-  const next = ticked ? (list.includes(name) ? list : [...list, name]) : list.filter((item) => item !== name)
+  const next = nextTicked<unknown>(Array.isArray(current) ? current : [], name, ticked)
 
   return next.length === 0 ? undefined : next
 }

@@ -738,7 +738,7 @@ describe("an agent's structured answer", () => {
 describe("a tool's arguments and an output's data", () => {
   const TOOL_FORM: Field[] = [
     { key: 'tool', label: 'Tool', kind: 'choice', help: 'The name of a registered tool. Required.', options: 'tools' },
-    { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each reaches the tool as a text.' },
+    { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each is written as a text and reaches the tool as the type the tool declares.' },
   ]
   const DATA_FORM: Field[] = [{ key: 'data', label: 'Data', kind: 'values', help: "Extra named values of the answer. The names text, fixed, ended_at and route are the output's own and may not be used." }]
   const tools = registry({ tools: ['read_feed'], tool_details: [{ name: 'read_feed', description: null, brought_by: [], arguments: [{ name: 'feeds', description: 'The feeds to read.' }] }] })

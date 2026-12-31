@@ -20,8 +20,10 @@ use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
 use NeuroMomentum\Plexus\Models\Evaluation;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Version;
+use NeuroMomentum\Plexus\Offers\Offer;
 use NeuroMomentum\Plexus\Skills\Library;
 use NeuroMomentum\Plexus\Support\Canonical;
+use NeuroMomentum\Plexus\Support\IsoTime;
 use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
@@ -118,7 +120,7 @@ class Portable
             $problems[] = 'flow.settings must be an object';
             $settings = [];
         } else {
-            $unsound = Flow::settingsProblems($settings);
+            $unsound = Flow::settingsProblems($settings = Offer::without($settings));
             array_push($problems, ...$unsound);
             // The host's checks, asked as the flow's save would ask them: only of sound settings that make a flow, and
             // with a flow of the file's slug, which has no row yet. A flow that exists keeps its own settings.
@@ -230,7 +232,7 @@ class Portable
 
                 // A flow that exists keeps its own; a file that holds others says they were not taken.
                 if (! $flow->wasRecentlyCreated) {
-                    if ($holdsSettings && self::differ($settings, $flow->settings ?? [])) {
+                    if ($holdsSettings && self::differ($settings, Offer::without((array) $flow->settings))) {
                         $notes[] = "The flow {$slug} already exists here and keeps its own settings; the file's settings differ from them and were not taken.";
                     }
                     if ($set !== null && self::differ($set->toArray(), $flow->cases)) {
@@ -303,7 +305,7 @@ class Portable
             'flow' => [
                 'slug' => $version->flow->slug,
                 'name' => $version->flow->name,
-                'settings' => Settings::written($version->flow->settings),
+                'settings' => Settings::written(Offer::without($version->flow->settings)),
             ],
             'version' => [
                 'note' => $version->note,
@@ -469,7 +471,7 @@ class Portable
             return 'its runs are not a whole number';
         }
         if (isset($carried['finished_at'])) {
-            if (! is_string($carried['finished_at']) || ! self::parses($carried['finished_at'])) {
+            if (! is_string($carried['finished_at']) || ! IsoTime::reads($carried['finished_at'])) {
                 return 'its finished_at is not a time';
             }
         }
@@ -511,7 +513,7 @@ class Portable
                 }
                 if (! is_array($over) || ! is_string($over['by'] ?? null) || trim($over['by']) === ''
                     || ! is_string($over['note'] ?? null) || trim($over['note']) === ''
-                    || ! is_string($over['at'] ?? null) || ! self::parses($over['at'])) {
+                    || ! is_string($over['at'] ?? null) || ! IsoTime::reads($over['at'])) {
                     return 'an overrule lacks its who, its when or its note';
                 }
             }
@@ -558,27 +560,6 @@ class Portable
     {
         $evaluation->results()->delete();
         $evaluation->delete();
-    }
-
-    /**
-     * Whether a carried time is an ISO 8601 date-time as an export writes it, with a date that exists. A date alone is
-     * not one, nor is a time a timestamp column cannot hold (MySQL and MariaDB: 1970-01-01 00:00:01 to 2038-01-19
-     * 03:14:07 UTC): it is named malformed here, not raised by the database.
-     */
-    private static function parses(string $time): bool
-    {
-        if (preg_match('/^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/D', $time, $parts) !== 1) {
-            return false;
-        }
-        try {
-            $parsed = Carbon::parse($time);
-        } catch (\Throwable) {
-            return false;
-        }
-
-        // An impossible date (the 30th of February) would roll over into another; it is refused instead.
-        return $parsed->format('Y-m-d') === $parts[1]
-            && $parsed->getTimestamp() >= 1 && $parsed->getTimestamp() <= 2147483647;
     }
 
     /** A carried time in the application's own zone, the zone every other time is stored in. */

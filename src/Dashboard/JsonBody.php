@@ -17,6 +17,9 @@ final class JsonBody
     /** Fifty times with inputs, or a flow's fences: a fixed bound, of a save and of the check of a typed time. */
     public const MAX_BYTES = 262144;
 
+    /** The input of one run: the default of a webhook's body, and the fixed bound where no setting names another. */
+    public const RUN_BYTES = 65536;
+
     public const NOT_JSON = 'The body must be JSON.';
 
     public const NOT_AN_OBJECT = 'The body must be a JSON object.';
@@ -65,6 +68,36 @@ final class JsonBody
         $body = self::read($request->getContent());
 
         return is_string($body) ? response()->json(['message' => $body], 422) : $body;
+    }
+
+    /**
+     * The body of a caller from outside, or the answer that refuses it, which no cache keeps: too long by the header,
+     * with nothing read, or by one byte read past the bound, never the whole; then its kind and its shape.
+     *
+     * @return array<array-key, mixed>|JsonResponse
+     */
+    public static function fromOutside(Request $request, int $maxBytes): array|JsonResponse
+    {
+        $refused = fn (string $message, int $status) => response()
+            ->json(['message' => $message], $status, ['Cache-Control' => 'no-store']);
+
+        $length = $request->headers->get('Content-Length');
+        if (is_string($length) && preg_match('/\A[0-9]+\z/', $length) === 1) {
+            $digits = ltrim($length, '0');
+            if (strlen($digits) >= 13 || (int) $digits > $maxBytes) {
+                return $refused(self::tooLong($maxBytes), 413);
+            }
+        }
+        $content = (string) stream_get_contents($request->getContent(true), $maxBytes + 1);
+        if (strlen($content) > $maxBytes) {
+            return $refused(self::tooLong($maxBytes), 413);
+        }
+        if (! $request->isJson()) {
+            return $refused(self::NOT_JSON, 415);
+        }
+        $body = self::read($content);
+
+        return is_string($body) ? $refused($body, 422) : $body;
     }
 
     /**

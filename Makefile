@@ -136,14 +136,14 @@ ui-check: ui-build
 	git status --short -- dist
 	test -z "$$(git status --porcelain -- dist)"
 
-# The demos of the browser test: `demo` for the `dashboard` project and the fourteen that each have a demo of their own, one
+# The demos of the browser test: `demo` for the `dashboard` project and the fifteen that each have a demo of their own, one
 # per project whose files write rows others read (docker-compose.yml; resources/dashboard/playwright.config.ts says which
 # files).
-BROWSER_DEMOS = demo demo-overruling demo-evaluating demo-documents demo-skills demo-writing demo-knowledge demo-knowledge-writing demo-triggers-writing demo-settings demo-journey demo-waiting demo-values demo-forms demo-subflow
+BROWSER_DEMOS = demo demo-overruling demo-evaluating demo-documents demo-skills demo-writing demo-knowledge demo-knowledge-writing demo-triggers-writing demo-settings demo-journey demo-waiting demo-values demo-forms demo-subflow demo-agents
 
-# The browser test (Playwright, in the browser service) against the fifteen demo services, which it reaches by name inside
+# The browser test (Playwright, in the browser service) against the sixteen demo services, which it reaches by name inside
 # the Compose network (each demo installs the dashboard's files into itself as it starts). Always the seeded databases,
-# whatever PLEXUS_DEMO_DB the caller's environment holds. All fifteen are started and waited for together; each has a
+# whatever PLEXUS_DEMO_DB the caller's environment holds. All sixteen are started and waited for together; each has a
 # database of its own, so the files that write run side by side. The demos are stopped and removed after the run,
 # whatever the result, and the target fails if the test failed. A failed run keeps the demos' logs (each server's and
 # queue worker's output) beside the traces, in one file, resources/dashboard/test-results/demo.log, where each line begins

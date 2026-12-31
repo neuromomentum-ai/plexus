@@ -1,7 +1,8 @@
 import { clock, date, day, wallClock } from './format'
 import { sameConfig } from './graph/edit'
 import { listensTo, NOT_SET } from './graph/shape'
-import type { FlowListener, FlowTrigger, ListedToken, ScheduleEntry } from './types'
+import { type ListedToken, tokensFoot } from './tokens'
+import type { FlowListener, FlowTrigger, ScheduleEntry } from './types'
 
 /** The words of the box that says how a flow is started: pure functions of what the flow's answer holds. */
 
@@ -18,9 +19,7 @@ export const ADDRESS_WORDS =
 
 /** What the tokens' list says of making and deleting one: nothing here does either. */
 export const REVOKE_WORDS = (slug: string, may = false): string =>
-  may
-    ? 'A token is shown once, when it is made. Deleting one shuts out whoever holds it, at once.'
-    : `A token is shown once, when it is made. php artisan plexus:hook-token ${slug} <name> makes one, and with --revoke deletes it.`
+  tokensFoot(may, `php artisan plexus:hook-token ${slug} <name> makes one, and with --revoke deletes it.`)
 
 /** The headings of the box's lists of what a flow holds and its active version does not start. */
 export const TIMES_ASLEEP_HEADING = 'Times, asleep'

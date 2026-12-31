@@ -1,12 +1,14 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { AGENT_BOXES, openedBox } from './agents'
 import { newestRun } from './api'
 import { barOf, chooseShown, chooseShownAndRead, checkAnswered, foldOf, graphOf, nodesOf, noteOf, saidOf, typesOf, typesUnread, wordsOf, zoomShown } from './canvas'
 import { MODEL, PATH, sentOf, withEfforts } from './editable'
 import { ARRANGER, MARKUP, VIEWER } from './demo'
 import { filledFromTheMail, MAIL_FLOW, mailBoxOf, openMailTrigger } from './mail'
-import { ALL_WIDTHS, articleNamed, atEveryWidth, box, dialogOf, panelOf, recordedOf, scan } from './page'
+import { ALL_WIDTHS, articleNamed, atEveryWidth, box, dialogOf, panelOf, recordedOf, scan, WIDTHS } from './page'
 import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE } from './knowledge'
 import { DRAFT_MESSAGE, NEW_SKILL, OFFICE_HOURS, OFFICE_HOURS_EDIT, SKILLS_PAGE } from './skills'
+import { fits } from './tables'
 
 // The suite's TypeScript has no Node types (see import.spec.ts): the one thing taken of Buffer, to give a file its bytes, is
 // declared here, and Playwright runs this file in Node, where it is.
@@ -2241,3 +2243,20 @@ test.describe('a mail trigger', () => {
     })
   }
 })
+
+// The boxes of the outside agents as one who may offer and make tokens sees them, with the buttons; nothing is pressed.
+for (const width of WIDTHS) {
+  test.describe(`the boxes of the outside agents at ${width} px`, () => {
+    test.use({ viewport: { width, height: 900 }, extraHTTPHeaders: {} })
+
+    for (const shown of AGENT_BOXES) {
+      // Fails without: a name, text, token line or button that ends beyond the box, or makes it or the page scroll.
+      test(`${shown.name} keeps inside its box`, async ({ page }) => {
+        const found = await openedBox(page, shown)
+        await fits(page, found)
+        const path = `test-results/outside-agents/${shown.name.replaceAll(' ', '-')}-${width}.png`
+        await found.screenshot({ path, animations: 'disabled' })
+      })
+    }
+  })
+}

@@ -24,7 +24,7 @@ final class StartsResource
     /** How many starts one answer holds at most, the newest. */
     private const NEWEST = 20;
 
-    /** The triggers whose flows answer the runs started by hand, at a time, by a webhook or by a call. */
+    /** The triggers whose flows answer the runs started by hand, at a time, by a webhook or call, or by an agent. */
     private const BY_HAND = [ManualTrigger::TYPE, ScheduleTrigger::TYPE, WebhookTrigger::TYPE];
 
     /** A value's PHP type to the type a field is given; a float is a number. */
@@ -33,9 +33,9 @@ final class StartsResource
     public function __construct(private readonly Registry $registry) {}
 
     /**
-     * The newest starts of the flow by the trigger of its newest version: runs that one of Trigger::KINDS started and
-     * the firings a trial kept, or runs started by hand, at a time, by a webhook or by a call. None for a chat or no
-     * version.
+     * The newest starts of the flow by the trigger of its newest version: runs of Trigger::KINDS and the trial's
+     * firings, or runs by hand, at a time, by a webhook or a call. An outside agent's runs are listed for both.
+     * None for a chat or no version.
      *
      * @return list<array<string, mixed>> each {at, by, version, source, event, subject, input}
      */
@@ -43,7 +43,9 @@ final class StartsResource
     {
         $type = $flow->versions()->orderByDesc('number')->first()?->startsAt($this->registry);
         if (in_array($type, self::BY_HAND, true)) {
-            return $this->runs($flow, [StartedBy::MANUAL, StartedBy::SCHEDULE, StartedBy::WEBHOOK, StartedBy::SUBFLOW]);
+            $by = [StartedBy::MANUAL, StartedBy::SCHEDULE, StartedBy::WEBHOOK, StartedBy::SUBFLOW, StartedBy::MCP];
+
+            return $this->runs($flow, $by);
         }
         if (! isset(Trigger::KINDS[$type ?? ''])) {
             return [];
@@ -51,7 +53,7 @@ final class StartsResource
 
         $firings = Firing::query()->where('flow_id', $flow->getKey())->where('state', Firing::TRIAL)
             ->orderByDesc('id')->limit(self::NEWEST)->get()->map(self::fromFiring(...))->all();
-        $starts = [...$this->runs($flow, Trigger::words()), ...$firings];
+        $starts = [...$this->runs($flow, [...Trigger::words(), StartedBy::MCP]), ...$firings];
         // Stored dates hold whole seconds, and a tie keeps its order: a run goes before a firing of the same second.
         usort($starts, fn (array $one, array $other) => strcmp((string) $other['at'], (string) $one['at']));
 

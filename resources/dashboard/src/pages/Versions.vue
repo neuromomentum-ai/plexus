@@ -10,6 +10,7 @@ import FlowCasesBox from '../components/FlowCasesBox.vue'
 import FlowConversationsBox from '../components/FlowConversationsBox.vue'
 import FlowFences from '../components/FlowFences.vue'
 import FlowRuns from '../components/FlowRuns.vue'
+import FlowTool from '../components/FlowTool.vue'
 import GraphMap from '../components/GraphMap.vue'
 import ImportFlow from '../components/ImportFlow.vue'
 import LineParts from '../components/LineParts.vue'
@@ -25,7 +26,7 @@ import Unreadable from '../components/Unreadable.vue'
 import WhatChanged from '../components/WhatChanged.vue'
 import { borderedOffClass, borderedOnClass, buttonOffClass, buttonOnClass } from '../components/fields/style'
 import AskFirst, { type AskSend, type AskWords } from '../components/AskFirst.vue'
-import { apiUrl, outcomeOfSend, remove } from '../api'
+import { apiUrl } from '../api'
 import { changedSince, fileWithout, TONE_INK, verdict } from '../evaluation'
 import { history } from '../evaluations/against'
 import { VERSION_STATE } from '../evaluations/names'
@@ -45,14 +46,14 @@ import { timeId, useAskedTime } from '../schedules/asked'
 import { useHeld } from '../schedules/held'
 import { SCHEDULE_TRIGGER } from '../schedules/page'
 import { entriesOf, savedWords } from '../schedules/write'
-import { deleteOutcome, TOKEN } from '../tokens'
+import { useTokenDelete } from '../tokens'
 import { heldSkillsLines } from '../skills/words'
 import { useActivate } from '../versions/activate'
 import { callsLines } from '../versions/calls'
 import { behindLibraryWords, behindWords, goneWords, unreadableWords } from '../versions/documents'
 import { DRAFTS, offeredDrafts, useDraft } from '../versions/draft'
 import { useRefresh } from '../versions/refresh'
-import type { Callers, FlowShown, ListedToken, ListedVersion, VersionSummary } from '../types'
+import type { Callers, FlowShown, ListedVersion, VersionSummary } from '../types'
 
 const props = defineProps<{ slug: string }>()
 
@@ -337,26 +338,7 @@ async function tokenMade(): Promise<void> {
   await reloadShown(true)
 }
 
-function deleteToken(token: ListedToken): void {
-  if (busy.value) {
-    return
-  }
-
-  const send: AskSend = async () => {
-    writing.value = true
-    const outcome = await outcomeOfSend(() => remove<unknown>(`flows/${encodeURIComponent(props.slug)}/hook-tokens/${token.id}`), deleteOutcome)
-
-    writing.value = false
-
-    if (outcome.deleted) {
-      await reloadShown(true)
-    }
-
-    return { done: outcome.deleted, alert: outcome.alert, closed: outcome.deleted ? () => sayTime(TOKEN.deleted(token.name)) : undefined }
-  }
-
-  askFirst(TOKEN.deleteWords(token.name), send)
-}
+const deleteToken = useTokenDelete({ at: ({ id }) => `flows/${encodeURIComponent(props.slug)}/hook-tokens/${id}`, busy, writing, reread: () => reloadShown(true), say: sayTime, ask: askFirst })
 
 /** An evaluation started: its page is where it is watched. */
 function wasStarted(id: number): void {
@@ -460,6 +442,7 @@ const rows = computed(() =>
   />
   <p v-else-if="shownState !== 'loading'" class="m-0 text-muted">How this flow is started could not be read.</p>
   <SaidLine :said="timeSaid" :reading="readingAgain" />
+  <FlowTool v-if="shown" :key="shown.flow.slug" :shown="shown" :reread="() => reloadShown(true)" @said="sayTime" />
   <p role="status" :class="fencesSaid ? 'm-0 font-medium text-pass-ink' : 'sr-only'">{{ fencesSaid }}</p>
   <FlowFences v-if="shown" :fences="shown.fences" :can="shown.can.fences" :slug="slug" />
   <p v-else-if="shownState !== 'loading'" class="m-0 text-muted">{{ FENCES.unread }}</p>
@@ -638,7 +621,7 @@ const rows = computed(() =>
 
   <EvaluateVersion v-if="data?.can.evaluate" ref="evaluateDialog" @started="wasStarted" />
 
-  <MakeToken v-if="shown?.can.trigger || makeToken?.isOpen" ref="makeToken" :slug="slug" @made="tokenMade" @failed="reloadShown(true)" />
+  <MakeToken v-if="shown?.can.trigger || makeToken?.isOpen" ref="makeToken" :slug="slug" @made="tokenMade" @failed="reloadShown(true)" @gone="focusTheBox" />
   <AskFirst v-if="shown?.can.trigger || question?.isOpen" ref="question" @done="refocus?.()" @gone="refocus?.()" />
   <RunNow v-if="shown?.can.run || runDialog?.isOpen" ref="runDialog" :slug="slug" @asked="wasAsked" @failed="readAfterRun" />
 </template>

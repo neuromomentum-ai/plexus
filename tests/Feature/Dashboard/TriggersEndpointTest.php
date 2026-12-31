@@ -144,6 +144,11 @@ class TriggersEndpointTest extends TestCase
             'can' => ['trigger' => true],
             'registered' => ['records' => ['invoices', 'orders'], 'events' => ['order-paid'], 'mailboxes' => []],
             'flows' => [],
+            'agents' => [
+                'address' => null,
+                'off' => 'No address answers on this host: its configuration names no path for outside agents.',
+                'offered' => [], 'tokens' => [],
+            ],
         ], $this->triggers());
     }
 
@@ -366,6 +371,11 @@ class TriggersEndpointTest extends TestCase
             $this->assertSame([], self::on('plexus_firings', $statements));
             $this->assertSame([
                 'migrated' => false, 'queue' => null, 'can' => ['trigger' => true], 'registered' => ['records' => ['orders'], 'events' => [], 'mailboxes' => []], 'flows' => [],
+                'agents' => [
+                    'address' => null,
+                    'off' => 'No address answers on this host: its configuration names no path for outside agents.',
+                    'offered' => [], 'tokens' => [],
+                ],
             ], $this->triggers());
         });
     }

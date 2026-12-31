@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use NeuroMomentum\Plexus\Http\Controllers\AgentTokensController;
 use NeuroMomentum\Plexus\Http\Controllers\CallsController;
 use NeuroMomentum\Plexus\Http\Controllers\CasesController;
 use NeuroMomentum\Plexus\Http\Controllers\DocumentsController;
@@ -14,6 +15,7 @@ use NeuroMomentum\Plexus\Http\Controllers\HookTokensController;
 use NeuroMomentum\Plexus\Http\Controllers\KnowledgeController;
 use NeuroMomentum\Plexus\Http\Controllers\ListenerController;
 use NeuroMomentum\Plexus\Http\Controllers\NotFoundController;
+use NeuroMomentum\Plexus\Http\Controllers\OfferController;
 use NeuroMomentum\Plexus\Http\Controllers\OverrulingController;
 use NeuroMomentum\Plexus\Http\Controllers\RegistryController;
 use NeuroMomentum\Plexus\Http\Controllers\ReturnsController;
@@ -86,6 +88,10 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     Route::put('api/flows/{slug}/fences', [FencesController::class, 'save'])
         ->middleware(['plexus.can:fencePlexus', 'plexus.credits'])
         ->name('plexus.api.flows.fences.update');
+    // Offers the flow as a tool to outside agents, changes its name and text or ends the offer, from the stamp read.
+    Route::put('api/flows/{slug}/tool', [OfferController::class, 'save'])
+        ->middleware(['plexus.can:triggerPlexus', 'plexus.credits'])
+        ->name('plexus.api.flows.tool.update');
     // What a trigger at a record, an event, the end of a flow's run or a mail recorded while it watches, twenty a page,
     // newest first; ?before=<id> answers those older than it. Every reader may read them.
     Route::get('api/flows/{slug}/firings', [ListenerController::class, 'firings'])->name('plexus.api.flows.firings');
@@ -124,6 +130,13 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
     Route::delete('api/flows/{slug}/hook-tokens/{id}', [HookTokensController::class, 'destroy'])
         ->middleware('plexus.can:triggerPlexus')
         ->name('plexus.api.flows.hook-tokens.destroy');
+    // Makes a token of an outside agent and answers it once: it is kept only as its hash.
+    Route::post('api/agent-tokens', [AgentTokensController::class, 'store'])
+        ->middleware('plexus.can:triggerPlexus')
+        ->name('plexus.api.agent-tokens.store');
+    Route::delete('api/agent-tokens/{id}', [AgentTokensController::class, 'destroy'])
+        ->middleware('plexus.can:triggerPlexus')
+        ->name('plexus.api.agent-tokens.destroy');
 
     Route::get('api/versions/{id}', [VersionsController::class, 'show'])->name('plexus.api.versions.show');
     Route::get('api/versions/{id}/compare/{other}', [VersionsController::class, 'compare'])->name('plexus.api.versions.compare');

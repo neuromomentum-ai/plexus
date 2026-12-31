@@ -38,6 +38,9 @@ use NeuroMomentum\Plexus\Triggers\Trigger;
  */
 class QueuedRuns
 {
+    /** What is said where a run is asked for in a request and the queue would play it there. */
+    public const INSIDE = "Nothing was started: this host's queue would play the run inside the request.";
+
     /** What a job's timeout adds to the flow's deadline: the time to store an ending after the last step. */
     public const SLACK_SECONDS = 30;
 

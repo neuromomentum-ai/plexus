@@ -673,7 +673,7 @@ parameters:
 			path: src/Dashboard/Resources/FenceResource.php
 
 		-
-			message: '#^Offset ''breaker''\|''budget''\|''chain_budget''\|''limits''\|''refused''\|''schedules''\|''time_limit''\|''trigger'' on array\{\} on left side of \?\? does not exist\.$#'
+			message: '#^Offset ''breaker''\|''budget''\|''chain_budget''\|''limits''\|''refused''\|''schedules''\|''time_limit''\|''tool''\|''trigger'' on array\{\} on left side of \?\? does not exist\.$#'
 			identifier: nullCoalesce.offset
 			count: 2
 			path: src/Dashboard/Resources/FenceResource.php
@@ -970,7 +970,7 @@ parameters:
 			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string\|null given\.$#'
 			identifier: argument.type
 			count: 2
-			path: src/Dashboard/Resources/TriggerResource.php
+			path: src/Dashboard/Resources/TokenResource.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
@@ -1801,12 +1801,6 @@ parameters:
 			path: src/History.php
 
 		-
-			message: '#^Cannot call method gt\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/Hooks/Tokens.php
-
-		-
 			message: '#^Call to function is_array\(\) with string\|null will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
@@ -1919,12 +1913,6 @@ parameters:
 			identifier: method.notFound
 			count: 1
 			path: src/Http/Controllers/HookController.php
-
-		-
-			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Http/Controllers/HookTokensController.php
 
 		-
 			message: '#^Method NeuroMomentum\\Plexus\\Http\\Controllers\\OverrulingController\:\:play\(\) should return NeuroMomentum\\Plexus\\Models\\EvaluationResult\|null but returns Illuminate\\Database\\Eloquent\\Model\|null\.$#'

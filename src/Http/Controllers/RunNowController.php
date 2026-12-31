@@ -15,11 +15,9 @@ use NeuroMomentum\Plexus\Http\IdempotencyKey;
  */
 class RunNowController
 {
-    private const MAX_BYTES = 65536;
-
     public function __invoke(Request $request, string $slug, RunNow $runNow): JsonResponse
     {
-        $read = FlowBody::read($request, $slug, self::MAX_BYTES);
+        $read = FlowBody::read($request, $slug, JsonBody::RUN_BYTES);
         if ($read instanceof JsonResponse) {
             return $read;
         }

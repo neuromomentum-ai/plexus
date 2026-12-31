@@ -179,6 +179,10 @@ export const pairLineClass = 'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-
 export const codeBlockClass = 'm-0 w-full whitespace-pre-wrap break-words rounded-lg border border-line bg-ground px-3 py-2.5 font-mono text-[13px] leading-5'
 /** A row of lines one under another, with a rule over it. */
 export const ruledRowClass = 'flex flex-col gap-0.5 border-t border-line px-[18px] py-3'
+/** A row of a list inside a box of a flow's page or of the triggers', with a rule over each but the first. */
+export const boxRowClass = 'flex min-w-0 flex-col gap-0.5 border-t border-line py-2.5 first:border-t-0 first:pt-1'
+/** An address others call, or a token made, in the mono face, whole on as many lines as it takes. */
+export const addressCodeClass = 'block max-w-full whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [overflow-wrap:anywhere]'
 /** The box that says what failed. */
 export const failBoxClass = 'flex flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink'
 /** A box of an evaluation's page. */

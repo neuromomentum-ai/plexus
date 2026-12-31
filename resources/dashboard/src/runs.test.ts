@@ -49,6 +49,13 @@ describe('askedBy', () => {
     expect(askedBy('mail', 'mailbox:support')).toBe('by a mail for the mailbox support')
   })
 
+  // Fails without: the prefix `agent:` and the words of an outside agent in askedBy().
+  it('names the token of an outside agent, and says nothing of a caller of another shape', () => {
+    expect(askedBy('mcp', 'agent:desk-agent')).toBe('by an outside agent with the token desk-agent')
+    expect(askedBy('mcp', 'hook:desk-agent')).toBe('')
+    expect(askedBy('mcp', null)).toBe('')
+  })
+
   // Fails without: the flow kind in both maps of askedBy().
   it('says which flow ended of a run a flow started, and nothing of a caller of another shape', () => {
     expect(askedBy('flow', 'flow:order-follow-up')).toBe('by the end of a run of the flow order-follow-up')

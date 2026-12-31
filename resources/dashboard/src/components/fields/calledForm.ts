@@ -1,5 +1,5 @@
 import { computed, type ComputedRef } from 'vue'
-import { formOfTakes, UNREAD, useKept, type StartSource } from '../../startFields'
+import { rowsOfTakes, UNREAD, useKept, type StartSource } from '../../startFields'
 import type { NodeCall } from '../../types'
 import type { InputField } from './inputFields'
 import { keepIfSame } from './values'
@@ -21,9 +21,6 @@ export const fieldsSaid = (called: CalledForm | null): InputField[] | null => (c
 
 /** What is said of a filled field the called version does not name; null where it does not say its fields. */
 export const notTakenWords = (called: CalledForm | null): string | null => (fieldsSaid(called) === null ? null : `Version ${called!.version} of ${called!.flow} does not take it.`)
-
-/** The field a run is given by a version that names none. */
-const TEXT: InputField = { name: 'text', type: 'string', list: false, required: false, values: [], fields: [] }
 
 /** The form of what a node's call takes, the same for as long as the call says the same; null with no version to name. */
 export function useCalledForm(call: () => NodeCall | undefined): ComputedRef<CalledForm | null> {
@@ -48,12 +45,10 @@ export function useCalledForm(call: () => NodeCall | undefined): ComputedRef<Cal
     }
 
     const { flow, version, takes } = held.value
-    const { fields, source } = formOfTakes(takes, kept.value ?? [])
+    const { fields, source, from: said } = rowsOfTakes(takes, kept.value ?? [])
 
     if (source === null) {
-      const named = (takes.fields ?? []).length > 0
-
-      return { flow, version, fields: fields ?? (named ? null : [TEXT]), source, from: fields !== null ? 'version' : named ? 'unshown' : 'text' }
+      return { flow, version, fields, source, from: said }
     }
 
     const unnamed = source.kind === 'event' && source.named.length === 0

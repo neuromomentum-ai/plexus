@@ -3,14 +3,19 @@
 namespace NeuroMomentum\Plexus\Fences;
 
 use Cron\CronExpression;
+use Illuminate\Support\Str;
 use NeuroMomentum\Plexus\Models\Flow;
+use NeuroMomentum\Plexus\Offers\Offer;
 use NeuroMomentum\Plexus\Support\Json;
 use NeuroMomentum\Plexus\Triggers\Mode;
 
 /** The shape of a flow's settings, checked where they enter: the console and a flow file's import. */
 final class Settings
 {
-    private const KEYS = ['limits', 'budget', 'chain_budget', 'breaker', 'time_limit', 'schedules', 'refused', 'trigger'];
+    /** The known keys, in the order their checks run; each key's check is the method of its name in camel case. */
+    private const KEYS = [
+        'limits', 'budget', 'chain_budget', 'breaker', 'time_limit', 'schedules', 'refused', 'trigger', 'tool',
+    ];
 
     public const MAX_SCHEDULES = 50;
 
@@ -47,42 +52,41 @@ final class Settings
             }
         }
 
-        if (array_key_exists('limits', $settings)) {
-            array_push($faults, ...self::limits($settings['limits']));
-        }
-        if (array_key_exists('budget', $settings)) {
-            array_push($faults, ...self::budget($settings['budget']));
-        }
-        if (array_key_exists('chain_budget', $settings) && ! self::aboveNothing($settings['chain_budget'])) {
-            $faults[] = self::fault(['chain_budget'], 'must be a number above 0');
-        }
-        if (array_key_exists('breaker', $settings)) {
-            array_push($faults, ...self::breaker($settings['breaker']));
-        }
-        if (array_key_exists('time_limit', $settings)) {
-            $limit = $settings['time_limit'];
-            if (! is_int($limit) || $limit < 1 || $limit > 600) {
-                $faults[] = self::fault(['time_limit'], 'must be an integer from 1 to 600');
+        foreach (self::KEYS as $key) {
+            if (array_key_exists($key, $settings)) {
+                $check = Str::camel($key);
+                array_push($faults, ...self::{$check}($settings[$key]));
             }
-        }
-        if (array_key_exists('schedules', $settings)) {
-            array_push($faults, ...self::schedules($settings['schedules']));
-        }
-        if (array_key_exists('refused', $settings)) {
-            array_push($faults, ...self::refused($settings['refused']));
-        }
-        if (array_key_exists('trigger', $settings)) {
-            array_push($faults, ...self::trigger($settings['trigger']));
         }
 
         return $faults;
+    }
+
+    /** @return list<array{at: list<string|int>, sentence: string}> */
+    private static function chainBudget(mixed $budget): array
+    {
+        return self::aboveNothing($budget) ? [] : [self::fault(['chain_budget'], 'must be a number above 0')];
+    }
+
+    /** @return list<array{at: list<string|int>, sentence: string}> */
+    private static function timeLimit(mixed $limit): array
+    {
+        return is_int($limit) && $limit >= 1 && $limit <= 600
+            ? []
+            : [self::fault(['time_limit'], 'must be an integer from 1 to 600')];
+    }
+
+    /** @return list<array{at: list<string|int>, sentence: string}> */
+    private static function tool(mixed $tool): array
+    {
+        return Offer::faults($tool);
     }
 
     /**
      * @param  list<string|int>  $at
      * @return array{at: list<string|int>, sentence: string}
      */
-    private static function fault(array $at, string $wrong): array
+    public static function fault(array $at, string $wrong): array
     {
         return ['at' => $at, 'sentence' => 'settings.'.implode('.', $at)." {$wrong}"];
     }

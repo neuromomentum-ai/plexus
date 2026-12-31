@@ -7,8 +7,11 @@ final class Template
     /** A path holds no brace and no space. */
     private const PATH = '[^{}\s]+';
 
-    /** A placeholder: two braces round one path; spaces beside the path are allowed. */
-    private const PLACEHOLDER = '/\{\{\s*('.self::PATH.')\s*\}\}/';
+    /** Two braces round one path; spaces beside the path are allowed. */
+    private const BRACES = '\{\{\s*('.self::PATH.')\s*\}\}';
+
+    /** A placeholder wherever it stands. */
+    private const PLACEHOLDER = '/'.self::BRACES.'/';
 
     /** Whether a value is a bare path, as a placeholder holds between its braces. */
     public static function isPath(mixed $value): bool
@@ -22,6 +25,12 @@ final class Template
         preg_match_all(self::PLACEHOLDER, $template, $found);
 
         return $found[1];
+    }
+
+    /** The path of a template that is one placeholder and nothing else, else null. */
+    public static function alone(string $template): ?string
+    {
+        return preg_match('/\A'.self::BRACES.'\z/', $template, $found) === 1 ? $found[1] : null;
     }
 
     /** Replaces each {{ path }} with the value at that path; an array becomes JSON, a missing value nothing. */

@@ -1,8 +1,9 @@
 import type { Change, Fences, FlowListener } from '../types'
 import { REASONS, type Reason } from './form'
-import { emptyQuoted, isObject, list, sentence, shown, uncapital, without } from '../plain'
+import { emptyQuoted, isObject, list, sentence, sentences, shown, uncapital, without } from '../plain'
 import { chainSum, plural } from '../format'
 import { lineJson } from '../json'
+import { isOffer, offerRows } from '../offers'
 
 /** What the dashboard says of a flow's fences and of the changes of its settings, in words. */
 
@@ -99,7 +100,8 @@ export interface ChangeRow {
   became: string
 }
 
-type Said = ChangeRow & { short: string }
+/** A row with its phrase; an empty one is not said. */
+export type Said = ChangeRow & { short: string }
 
 const NONE = 'none'
 
@@ -375,14 +377,16 @@ function rowsOf({ key, was, became }: Change['changes'][number], currency: strin
                   ? timeRows(was, became)
                   : key === 'trigger'
                     ? triggerRows(was, became)
-                    : null
+                    : key === 'tool'
+                      ? changedRows(was, became, isOffer, offerRows)
+                      : null
 
   return said !== null && said.length > 0 ? said : [{ setting: key, was: lineJson(was), became: lineJson(became), short: `${key} changed` }]
 }
 
 /**
- * The change as a table of what each setting was and became, a row for each thing changed. What the words cannot tell (a key
- * that is not a fence, a time or the trigger, or a value not of the shape the words are of) is a row of its JSON, before and after.
+ * The change as a table of what each setting was and became, a row for each thing changed. What the words cannot tell
+ * (a key they do not name, or a value not of the shape they are of) is a row of its JSON, before and after.
  */
 export function changeRows(change: Change, currency = ''): ChangeRow[] {
   return change.changes.flatMap((one) => rowsOf(one, currency)).map(({ setting, was, became }) => ({ setting, was, became }))
@@ -393,7 +397,7 @@ export function recentLine(change: Change, currency = ''): string {
   const phrases = change.changes.flatMap((one) => {
     const rows = rowsOf(one, currency)
 
-    return one.key === 'schedules' && rows.every((row) => row.setting.startsWith('Time ')) ? [`the times, ${rows.map((row) => row.short).join(', ')}`] : rows.map((row) => row.short)
+    return one.key === 'schedules' && rows.every((row) => row.setting.startsWith('Time ')) ? [`the times, ${rows.map((row) => row.short).join(', ')}`] : sentences(rows.map((row) => row.short))
   })
 
   return `${phrases.join('; ')}.`

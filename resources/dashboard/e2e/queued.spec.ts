@@ -124,8 +124,8 @@ async function flowsUnwell(page: Page, counts: Record<string, number>): Promise<
   )
 }
 
-const one = 'Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail did not end well.'
-const three = 'Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail did not end well.'
+const one = 'Since 2 Dec 2026, 1 run asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow, a mail or an outside agent did not end well.'
+const three = 'Since 2 Dec 2026, 3 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow, a mail or an outside agent did not end well.'
 
 const answered = (page: Page) => page.getByRole('heading', { name: /^Answered/ })
 const refusal = { status: 'refused', failure: 'budget', output: { text: 'Closed for today.' }, answered: 'Closed for today.' }
@@ -148,13 +148,13 @@ test('the runs list says Refused and overlap of a run a schedule asked for, and 
   await expect(row.getByRole('cell', { name: 'schedule', exact: true })).toBeVisible()
 })
 
-test('the runs filter offers schedule, webhook, record, event, flow, subflow and mail after evaluation, and asking for any of them is answered', async ({ page }) => {
+test('the runs filter offers schedule, webhook, record, event, flow, subflow, mail and mcp after evaluation, and asking for any of them is answered', async ({ page }) => {
   await page.goto('/plexus/runs')
 
   const select = page.getByLabel('Triggered by')
-  await expect(select.locator('option')).toHaveText(['Any', 'manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'schedule, webhook, record, event, flow, subflow or mail'])
+  await expect(select.locator('option')).toHaveText(['Any', 'manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'mcp', 'schedule, webhook, record, event, flow, subflow, mail or mcp'])
   // How many of each the demo holds, of which the page lists the newest fifty; a webhook, a call and a mail asked for none.
-  for (const [kind, found] of [['schedule', 1], ['webhook', 0], ['record', 27], ['event', 3], ['flow', 50], ['subflow', 0], ['mail', 0], ['unattended', 50]] as const) {
+  for (const [kind, found] of [['schedule', 1], ['webhook', 0], ['record', 27], ['event', 3], ['flow', 50], ['subflow', 0], ['mail', 0], ['mcp', 14], ['unattended', 50]] as const) {
     await select.selectOption(kind)
     const asked = page.waitForResponse((response) => response.url().includes('/plexus/api/runs?') && response.url().includes(`triggered_by=${kind}`))
     await page.getByRole('button', { name: 'Show' }).click()
@@ -574,7 +574,7 @@ for (const [name, open, said] of pages) {
   })
 }
 
-test("a flow's card says how many runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow or a mail asked for did not end well, one and several", async ({ page }) => {
+test("a flow's card says how many runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow, a mail or an outside agent asked for did not end well, one and several", async ({ page }) => {
   // Fails without: the sign's paragraph in Flows.vue (:191-197).
   await flowsUnwell(page, { decide: 3, cased: 1 })
   await page.goto('/plexus/flows')
@@ -622,7 +622,7 @@ for (const width of [375, 1280, 1920, 2560]) {
     await flowsUnwell(page, { decide: 1000 })
     await page.goto('/plexus/flows')
     const card = articleNamed(page, 'Decide, then act')
-    const sign = card.getByText('Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow or a mail did not end well.', { exact: true })
+    const sign = card.getByText('Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow, a mail or an outside agent did not end well.', { exact: true })
     await expect(sign).toBeVisible()
 
     const outer = (await card.boundingBox())!

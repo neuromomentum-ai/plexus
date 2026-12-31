@@ -6,6 +6,7 @@ use Illuminate\Database\MySqlConnection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laravel\Ai\AiServiceProvider;
+use Laravel\Mcp\Server\McpServiceProvider;
 use NeuroMomentum\Plexus\PlexusServiceProvider;
 use Orchestra\Testbench\TestCase as Orchestra;
 
@@ -88,6 +89,7 @@ abstract class TestCase extends Orchestra
     {
         return [
             AiServiceProvider::class,
+            McpServiceProvider::class,
             PlexusServiceProvider::class,
         ];
     }

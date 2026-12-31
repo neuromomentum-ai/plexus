@@ -3,7 +3,7 @@ import { computed, nextTick, shallowRef, watch } from 'vue'
 import { sameConfig, type Graph } from '../../graph/edit'
 import { sourceKey } from '../../graph/shape'
 import { focusControlAfter } from '../../navigation'
-import { GIVEN } from '../../startFields'
+import { GIVEN, unshownWords } from '../../startFields'
 import { wrapClass } from '../../style'
 import type { Field, GraphNode, TypedName } from '../../types'
 import { givenFrom, missing, notTaken, recast, withoutUnread, type GivenLevel, type GivenState } from '../../values/given'
@@ -130,7 +130,7 @@ const help = computed(() => {
   }
 
   return from === 'unshown'
-    ? `This form cannot show the fields version ${version} of ${flow} names.`
+    ? unshownWords(version, flow)
     : `What the called run is given: the fields version ${version} of ${flow} names. Each is written here, with the control of its type, or chosen from the run.`
 })
 const described = computed(() => ariaDescribedBy(...new Set([...props.describedBy.split(' '), helpId])))

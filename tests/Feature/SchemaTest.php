@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Tick;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Tests\Support\WithoutAgentTokensMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutChainMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutCopiesMigration;
 use NeuroMomentum\Plexus\Tests\Support\WithoutHaltsMigration;
@@ -32,6 +33,7 @@ use NeuroMomentum\Plexus\VersionCopies;
 class SchemaTest extends TestCase
 {
     use RefreshDatabase;
+    use WithoutAgentTokensMigration;
     use WithoutChainMigration;
     use WithoutCopiesMigration;
     use WithoutHaltsMigration;
@@ -720,7 +722,7 @@ class SchemaTest extends TestCase
         $source = file_get_contents($path);
         $mine = ['plexus_options', 'plexus_catalog_models', 'plexus_option_changes'];
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && ! in_array($name, $mine, true))->sort()->values()->all();
-        $this->assertCount(23, $others);
+        $this->assertCount(25, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -987,7 +989,7 @@ class SchemaTest extends TestCase
         $migration = require $path;
         $source = file_get_contents($path);
         $others = collect(Schema::getTables())->pluck('name')->filter(fn (string $name) => str_starts_with($name, 'plexus_') && $name !== 'plexus_version_copies')->sort()->values()->all();
-        $this->assertCount(25, $others);
+        $this->assertCount(27, $others);
         $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
         $version = $this->app->make(Plexus::class)->import(json_decode(file_get_contents(__DIR__.'/../fixtures/decide.json'), true));
 
@@ -1285,7 +1287,9 @@ class SchemaTest extends TestCase
     public function test_the_waits_migration_sends_mysql_and_mariadb_the_three_run_columns_at_the_end()
     {
         foreach (['mysql', 'mariadb'] as $driver) {
-            $this->app['config']->set('database.connections.pretended', ['driver' => $driver, 'host' => '127.0.0.1', 'database' => 'none', 'username' => 'none', 'password' => '']);
+            $this->app['config']->set('database.connections.pretended', [
+                'driver' => $driver, 'host' => '127.0.0.1', 'database' => 'none', 'username' => 'none', 'password' => '',
+            ]);
             // Laravel keeps a connection under its name: one left by a pass of another driver would answer this one.
             DB::purge('pretended');
             $default = DB::getDefaultConnection();
@@ -1585,5 +1589,124 @@ class SchemaTest extends TestCase
         $this->assertSame([...$whole, 0], $mended);
         $this->assertSame('2026-12-14 08:02:30', $kept);
         $this->assertSame(1, $rows);
+    }
+
+    /** @return list<string> the files of the outside agents' two tables, the tokens first */
+    private function agentMigrations(): array
+    {
+        return array_map(fn (string $name) => __DIR__."/../../database/migrations/{$name}.php", [
+            '2026_12_31_000001_create_plexus_agent_tokens', '2026_12_31_000002_create_plexus_agent_calls',
+        ]);
+    }
+
+    // Fails without: the two tables with these columns, the unique names, hashes and runs, and the two foreign keys
+    public function test_the_outside_agents_tables_have_these_columns_indexes_and_keys(): void
+    {
+        $columns = fn (string $table) => array_column(Schema::getColumns($table), 'name');
+        $this->assertSame(
+            ['id', 'name', 'token_hash', 'last_four', 'flows', 'author', 'created_at', 'last_used_at'],
+            $columns('plexus_agent_tokens'),
+        );
+        $this->assertSame(['id', 'token_id', 'run_id', 'created_at'], $columns('plexus_agent_calls'));
+        $this->assertContains([['name'], true], $this->indexes('plexus_agent_tokens'));
+        $this->assertContains([['token_hash'], true], $this->indexes('plexus_agent_tokens'));
+        $this->assertContains([['run_id'], true], $this->indexes('plexus_agent_calls'));
+        $this->assertContains([['created_at'], false], $this->indexes('plexus_agent_calls'));
+        foreach (['plexus_agent_tokens', 'plexus_agent_calls'] as $table) {
+            foreach (Schema::getIndexes($table) as $index) {
+                $this->assertLessThanOrEqual(48, strlen($index['name']), $index['name']);
+            }
+        }
+        $this->assertSame($this->agentCallKeys(), $this->foreignKeys('plexus_agent_calls'));
+    }
+
+    /** @return list<array{list<string>, string, string}> the two keys of plexus_agent_calls as they are to be */
+    private function agentCallKeys(): array
+    {
+        return [[['run_id'], 'plexus_runs', 'cascade'], [['token_id'], 'plexus_agent_tokens', 'set null']];
+    }
+
+    /** @return list<array{list<string>, string, string}> each foreign key's columns, table and action, sorted */
+    private function foreignKeys(string $table): array
+    {
+        $read = fn (array $key) => [$key['columns'], $key['foreign_table'], $key['on_delete']];
+        $keys = array_map($read, Schema::getForeignKeys($table));
+        sort($keys);
+
+        return $keys;
+    }
+
+    // Fails without: nullable timestamps, which no server gives a default or an ON UPDATE of its own
+    public function test_the_outside_agents_timestamps_have_no_server_default_on_mysql_and_mariadb(): void
+    {
+        $default = DB::getDefaultConnection();
+        foreach (['mysql', 'mariadb'] as $driver) {
+            $this->app['config']->set('database.connections.pretended', ['driver' => $driver, 'host' => '127.0.0.1', 'database' => 'none', 'username' => 'none', 'password' => '']);
+            DB::purge('pretended');
+            DB::setDefaultConnection('pretended');
+            try {
+                // Each table whole, as create() sends it: a pretended connection answers no question of what is there.
+                $sql = implode("\n", array_column(DB::connection('pretended')->pretend(function () {
+                    foreach ($this->agentMigrations() as $path) {
+                        (require $path)->up();
+                    }
+                }), 'query'));
+            } finally {
+                DB::setDefaultConnection($default);
+            }
+
+            $this->assertStringContainsString('`created_at` timestamp null', $sql, $driver);
+            $this->assertStringContainsString('`last_used_at` timestamp null', $sql, $driver);
+            $this->assertStringNotContainsStringIgnoringCase('on update', $sql, $driver);
+            $this->assertStringNotContainsStringIgnoringCase('default current_timestamp', $sql, $driver);
+        }
+    }
+
+    // Fails without: migrations that make their two tables alone and add what a start killed midway left out
+    public function test_the_outside_agents_migrations_add_two_tables_and_run_again_after_a_kill(): void
+    {
+        $others = [
+            'plexus_flows', 'plexus_versions', 'plexus_threads', 'plexus_runs', 'plexus_steps', 'plexus_hook_tokens',
+            'plexus_settings_changes',
+        ];
+        $shape = fn () => array_map(fn (string $table) => [Schema::getColumns($table), Schema::getIndexes($table)], $others);
+
+        [$before, $without, $after, $whole, $bare, $mended] = $this->withoutAgentTokensMigration(function () use ($shape) {
+            [$tokens, $calls] = array_map(fn (string $path) => require $path, $this->agentMigrations());
+            $made = fn () => array_map(function (string $table) {
+                $indexes = $this->indexes($table);
+                sort($indexes);
+
+                return [$indexes, $this->foreignKeys($table)];
+            }, ['plexus_agent_tokens', 'plexus_agent_calls']);
+            $without = $shape();
+            $tokens->up();
+            $calls->up();
+            $after = $shape();
+            $whole = $made();
+
+            Schema::table('plexus_agent_tokens', fn ($table) => $table->dropUnique(['name']));
+            Schema::table('plexus_agent_calls', fn ($table) => $table->dropIndex(['created_at']));
+            Schema::table('plexus_agent_calls', function ($table) {
+                $table->dropForeign(['token_id']);
+                $table->dropForeign(['run_id']);
+            });
+            $bare = $this->foreignKeys('plexus_agent_calls');
+            $tokens->up();
+            $calls->up();
+            $mended = $made();
+
+            $calls->down();
+            $tokens->down();
+            $before = $shape();
+            $tokens->up();
+            $calls->up();
+
+            return [$before, $without, $after, $whole, $bare, $mended];
+        });
+
+        $this->assertSame([$without, $without], [$after, $before], 'Running or rolling back touched another table.');
+        $this->assertSame([], $bare);
+        $this->assertSame($whole, $mended);
     }
 }

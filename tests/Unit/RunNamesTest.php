@@ -50,9 +50,10 @@ final class RunNamesTest extends TestCase
         $this->assertSame('flow', StartedBy::FLOW);
         $this->assertSame('subflow', StartedBy::SUBFLOW);
         $this->assertSame('mail', StartedBy::MAIL);
-        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail'], StartedBy::ALL);
-        $this->assertSame(['manual', 'schedule', 'webhook', 'record', 'event', 'flow', 'mail'], StartedBy::QUEUED);
-        $this->assertSame(['schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail'], StartedBy::UNATTENDED);
+        $this->assertSame('mcp', StartedBy::MCP);
+        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'mcp'], StartedBy::ALL);
+        $this->assertSame(['manual', 'schedule', 'webhook', 'record', 'event', 'flow', 'mail', 'mcp'], StartedBy::QUEUED);
+        $this->assertSame(['schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'mcp'], StartedBy::UNATTENDED);
     }
 
     // Fails without: a wait's kind and answer equal to the words its row holds, and the answers after which the run goes on.

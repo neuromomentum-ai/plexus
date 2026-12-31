@@ -3,12 +3,10 @@
 namespace NeuroMomentum\Plexus\Hooks;
 
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\UniqueConstraintViolationException;
-use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Exceptions\HookTokenRefused;
-use NeuroMomentum\Plexus\Fences\Settings;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\HookToken;
+use NeuroMomentum\Plexus\Support\BearerToken;
 use NeuroMomentum\Plexus\Support\ExactMatch;
 
 /**
@@ -18,15 +16,15 @@ use NeuroMomentum\Plexus\Support\ExactMatch;
  */
 class Tokens
 {
-    public const PREFIX = 'plx_';
+    public const PREFIX = BearerToken::PREFIX;
 
-    public const LENGTH = 40;
+    public const LENGTH = BearerToken::LENGTH;
 
-    public const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    public const ALPHABET = BearerToken::ALPHABET;
 
-    public const SHAPE = '/\Aplx_[0-9A-Za-z]{40}\z/';
+    public const SHAPE = BearerToken::SHAPE;
 
-    public const NAME = Settings::SCHEDULE_NAME;
+    public const NAME = BearerToken::NAME;
 
     /** The caller of the runs a token starts. */
     public static function caller(string $name): string
@@ -36,7 +34,7 @@ class Tokens
 
     public static function hash(#[\SensitiveParameter] string $token): string
     {
-        return hash('sha256', $token);
+        return BearerToken::hash($token);
     }
 
     /**
@@ -50,37 +48,14 @@ class Tokens
      */
     public function make(Flow $flow, string $name, ?string $by = null): array
     {
-        if (preg_match(self::NAME, $name) !== 1) {
-            throw new HookTokenRefused('unsound', "A token's name must be 1 to 64 letters, digits, - or _.");
-        }
-
-        $token = self::PREFIX;
-        for ($drawn = 0; $drawn < self::LENGTH; $drawn++) {
-            // The system's randomness, and no source a host or a test can set: Str::random() can be given a fixed sequence.
-            $token .= self::ALPHABET[random_int(0, 61)];
-        }
+        BearerToken::checkName($name);
+        $token = BearerToken::fresh();
 
         $row = (new HookToken)->getConnection()->transaction(function () use ($flow, $name, $by, $token) {
             Flow::query()->whereKey($flow->getKey())->lockForUpdate()->first();
+            $held = HookToken::query()->where('flow_id', $flow->getKey());
 
-            $lowered = strtolower($name);
-            foreach (HookToken::query()->where('flow_id', $flow->getKey())->pluck('name') as $held) {
-                if (strtolower((string) $held) === $lowered) {
-                    return null;
-                }
-            }
-
-            try {
-                // In a savepoint: on PostgreSQL a violation aborts the whole transaction, an outer one included.
-                return HookToken::query()->withSavepointIfNeeded(fn () => HookToken::create([
-                    'flow_id' => $flow->getKey(), 'name' => $name, 'token_hash' => self::hash($token),
-                    'last_four' => substr($token, -4), 'author' => Actor::named($by), 'created_at' => now(),
-                ]));
-            } catch (UniqueConstraintViolationException) {
-                // Another maker took the name, or the hash, between the read and the insert. Answered after the
-                // transaction, so that nothing of the statement's message (its bindings hold the hash) is let out.
-                return null;
-            }
+            return BearerToken::store($held, $name, $token, $by, ['flow_id' => $flow->getKey()]);
         });
 
         if ($row === null) {
@@ -108,33 +83,17 @@ class Tokens
      */
     public function find(#[\SensitiveParameter] string $token): ?HookToken
     {
-        if (preg_match(self::SHAPE, $token) !== 1) {
-            return null;
-        }
-
-        $hash = self::hash($token);
-
-        $row = HookToken::query()
+        $rows = HookToken::query()
             ->join('plexus_flows', 'plexus_flows.id', '=', 'plexus_hook_tokens.flow_id')
-            ->where('plexus_hook_tokens.token_hash', $hash)
-            ->select('plexus_hook_tokens.*', 'plexus_flows.slug as flow_slug')
-            ->first();
+            ->select('plexus_hook_tokens.*', 'plexus_flows.slug as flow_slug');
 
-        return $row !== null && hash_equals((string) $row->token_hash, $hash) ? $row : null;
+        return BearerToken::row($rows, 'plexus_hook_tokens.token_hash', $token);
     }
 
     /** Writes when the token was last used, when the row in hand holds none or one a minute old or older. */
     public function used(HookToken $token): void
     {
-        $last = $token->last_used_at;
-        if ($last !== null && $last->gt(now()->subMinute())) {
-            return;
-        }
-
-        $now = now();
-        HookToken::query()->whereKey($token->getKey())->update(['last_used_at' => $now]);
-        $token->last_used_at = $now;
-        $token->syncOriginalAttribute('last_used_at');
+        BearerToken::used($token);
     }
 
     /** @return Collection<int, HookToken> the flow's tokens, by id */

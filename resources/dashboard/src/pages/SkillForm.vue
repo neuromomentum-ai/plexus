@@ -4,8 +4,10 @@ import { useRouter } from 'vue-router'
 import { get, outcomeOfSend, post, put } from '../api'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import WritingForm from '../components/WritingForm.vue'
+import TickList from '../components/fields/TickList.vue'
 import WideEditor from '../components/fields/WideEditor.vue'
 import { borderOf } from '../components/fields/style'
+import { nextTicked } from '../components/fields/ticked'
 import { useKeptForm } from '../drafts/form'
 import { useSaveState } from '../saveState'
 import { focusFirstProblem } from '../navigation'
@@ -36,7 +38,7 @@ import { sentence, withoutSaid } from '../plain'
 import { brokenNamed, keptName, nameRefusal, OPEN_WIDE, savedSentence, whoseName } from '../writing'
 import type { Registry, SkillAnswer, SkillsAnswer } from '../types'
 import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
-import { formLabelClass, helpClass, wrapClass, bareSetOf } from '../style'
+import { formLabelClass, helpClass, wrapClass } from '../style'
 import FieldFaults from '../components/FieldFaults.vue'
 import WarnDot from '../components/WarnDot.vue'
 import NameInput from '../components/NameInput.vue'
@@ -150,17 +152,21 @@ const idOf = (field: SkillField, part: 'help' | 'error') => pathId(ids, `${field
 const described = (field: SkillField, help = true) =>
   ariaDescribedBy(help ? idOf(field, 'help') : null, problems.value[field].length > 0 ? idOf(field, 'error') : null)
 /** The tools a problem of the tools names: their boxes are invalid, drawn with the failing outline. */
-const refused = computed(() => new Set(refusedTools(problems.value.tools)))
-/** Each box is described by what its tool does, and by the tools' problem while there is one. */
-const boxDescribed = (at: number) => ariaDescribedBy(`${ids}-tool-${at}-text`, problems.value.tools.length > 0 ? idOf('tools', 'error') : null)
+const refused = computed(() => refusedTools(problems.value.tools))
+const toolRows = computed(() => choices.value.map((tool) => ({ value: tool.name, name: tool.name, note: tool.text, warn: tool.missing })))
 const invalid = (field: SkillField) => ariaInvalid(problems.value[field])
 
 const nameInput = ref<InstanceType<typeof NameInput> | null>(null)
 const lineInput = ref<InstanceType<typeof DescriptionField> | null>(null)
 const textArea = ref<HTMLTextAreaElement | null>(null)
-const toolSet = ref<HTMLFieldSetElement | null>(null)
+const toolSet = ref<InstanceType<typeof TickList> | null>(null)
 const writing = ref<InstanceType<typeof WritingForm> | null>(null)
 const wide = ref<InstanceType<typeof WideEditor> | null>(null)
+
+function turnTool(name: string, on: boolean): void {
+  draft.value.tools = nextTicked(draft.value.tools, name, on)
+  typed('tools')
+}
 
 /** A field typed in again loses what was said of it. */
 function typed(field: SkillField): void {
@@ -172,12 +178,7 @@ function focusFirst(): void {
     name: () => nameInput.value,
     description: () => lineInput.value,
     instructions: () => textArea.value,
-    // The first box of a tool the problem names; the first box when none can be told.
-    tools: () => {
-      const boxes = [...(toolSet.value?.querySelectorAll('input') ?? [])]
-
-      return boxes.find((box) => refused.value.has(box.value)) ?? boxes[0]
-    },
+    tools: () => toolSet.value,
   }, writing.value?.alertElement() ?? null)
 }
 
@@ -374,32 +375,18 @@ function cancel(): void {
       />
     </div>
 
-    <fieldset ref="toolSet" :class="bareSetOf('gap-2')" :aria-describedby="described('tools')">
-      <legend class="mb-1 p-0 font-semibold">{{ WRITE.toolsLegend }}</legend>
-      <!-- Each tool is a target of at least 44 px; the box is named by the tool, and described by what it does. -->
-      <label
-        v-for="(tool, at) in choices"
-        :key="tool.name"
-        class="box-border flex min-h-11 min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-solid px-3 py-2.5"
-        :class="refused.has(tool.name) ? 'border-fail' : 'border-line'"
-      >
-        <input
-          v-model="draft.tools"
-          type="checkbox"
-          :value="tool.name"
-          :aria-labelledby="`${ids}-tool-${at}`"
-          :aria-describedby="boxDescribed(at)"
-          :aria-invalid="refused.has(tool.name) ? 'true' : undefined"
-          class="m-0 mt-px size-[18px] flex-none cursor-pointer accent-ink"
-          @change="typed('tools')"
-        />
-        <span class="flex min-w-0 flex-col gap-0.5">
-          <span :id="`${ids}-tool-${at}`" class="font-mono text-[13px] font-medium [overflow-wrap:anywhere]">{{ tool.name }}</span>
-          <span :id="`${ids}-tool-${at}-text`" class="whitespace-pre-wrap [overflow-wrap:anywhere]" :class="tool.missing ? 'text-warn-ink' : 'text-muted'">{{ tool.text }}</span>
-        </span>
-      </label>
+    <TickList
+      ref="toolSet"
+      :legend="WRITE.toolsLegend"
+      :rows="toolRows"
+      :ticked="draft.tools"
+      :describedby="described('tools')"
+      :refused="refused"
+      :error-id="problems.tools.length > 0 ? idOf('tools', 'error') : null"
+      @turn="turnTool"
+    >
       <p :id="idOf('tools', 'help')" :class="helpClass">{{ choices.length === 0 ? WRITE.noTool : WRITE.toolsHelp }}</p>
       <FieldFaults :id="idOf('tools', 'error')" :lines="problems.tools" />
-    </fieldset>
+    </TickList>
   </WritingForm>
 </template>

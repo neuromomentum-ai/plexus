@@ -1,19 +1,19 @@
-<script setup lang="ts">
-import { secondaryButton30Class } from '../style'
+<script setup lang="ts" generic="Token extends ListedToken">
+import { boxRowClass, monoClass, secondaryButton30Class, wrapLineClass } from '../style'
 import { tokenWords } from '../trigger'
-import type { ListedToken } from '../types'
+import type { ListedToken } from '../tokens'
 
-// The list of a flow's tokens, as the box draws it awake and asleep: one markup, so the two cannot drift.
-defineProps<{ tokens: ListedToken[]; may: boolean; busy?: boolean }>()
-defineEmits<{ remove: [token: ListedToken] }>()
+// A list of tokens of one kind, one markup for all; `line` gives what stands under a name, where it is not a webhook's.
+defineProps<{ tokens: Token[]; may: boolean; busy?: boolean; line?: (token: Token) => string }>()
+defineEmits<{ remove: [token: Token] }>()
 </script>
 
 <template>
   <ul role="list" class="m-0 flex list-none flex-col p-0">
-    <li v-for="token in tokens" :key="token.id" class="flex min-w-0 flex-col gap-0.5 border-t border-line py-2.5 first:border-t-0 first:pt-1">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <li v-for="token in tokens" :key="token.id" :class="boxRowClass">
+      <div :class="wrapLineClass">
         <h3 class="m-0 font-mono text-[13px] font-semibold [overflow-wrap:anywhere]">{{ token.name }}</h3>
-        <span class="font-mono text-[13px] text-muted">plx_…{{ token.last_four }}</span>
+        <span class="text-muted" :class="monoClass">plx_…{{ token.last_four }}</span>
         <button
           v-if="may"
           type="button"
@@ -25,7 +25,7 @@ defineEmits<{ remove: [token: ListedToken] }>()
           Delete
         </button>
       </div>
-      <p class="m-0 [overflow-wrap:anywhere]">{{ tokenWords(token) }}</p>
+      <p class="m-0 [overflow-wrap:anywhere]">{{ (line ?? tokenWords)(token) }}</p>
     </li>
   </ul>
 </template>

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { h } from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { h, nextTick, ref, type Ref } from 'vue'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import VersionActions from './VersionActions.vue'
 import { editsReason } from '../evaluations/evaluate'
+import { FLOW_UNREAD } from '../runNow'
 import type { Callers, NodeCall, VersionDetail } from '../types'
 import { button, configuredAt, mountsApps, words } from '../testing'
 
@@ -29,9 +30,11 @@ function versionOf(over: Partial<VersionDetail> = {}): VersionDetail {
   } as unknown as VersionDetail
 }
 
+let router: Router
+
 /** Mounts the actions with a router, the save's one button as the default slot. */
-async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayEdit?: boolean; said?: string; callers?: Callers } = {}): Promise<HTMLElement> {
-  const router = createRouter({
+async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayEdit?: boolean; number?: Ref<string>; edited?: Ref<boolean>; shown?: Ref<VersionDetail>; said?: string; callers?: Callers; onAsked?: (run: number, of: { id: number; number: number }) => void } = {}): Promise<HTMLElement> {
+  router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/flows/:slug/versions/:number', name: 'canvas', component: { render: () => null } },
@@ -45,17 +48,20 @@ async function mounted(over: { version?: VersionDetail; isEdited?: boolean; mayE
         VersionActions,
         {
           slug: 'support',
-          number: '3',
-          version: over.version ?? versionOf(),
+          number: over.number?.value ?? '3',
+          version: over.shown?.value ?? over.version ?? versionOf(),
           flowName: 'Support',
           callers: over.callers ?? null,
-          isEdited: over.isEdited ?? false,
+          isEdited: over.edited?.value ?? over.isEdited ?? false,
           mayEdit: over.mayEdit ?? true,
           said: over.said ?? '',
           saidFailing: false,
           otherAnswer: null,
           readAgain: () => Promise.resolve(true),
           readList: () => Promise.resolve(true),
+          flowKind: 'trigger.manual',
+          actor: 'Ona',
+          onAsked: over.onAsked,
         },
         { default: () => h('button', { type: 'button', class: 'save' }, 'Save as version 4') },
       ),
@@ -125,8 +131,26 @@ describe('VersionActions', () => {
       expect(button.getAttribute('aria-disabled')).toBe('true')
       const described = document.getElementById(button.getAttribute('aria-describedby')!)!
       expect(described.tagName).toBe('P')
-      expect(described.textContent).toBe(editsReason(true, true, true))
+      expect(described.textContent).toBe(editsReason(true, { run: false, evaluate: true, activate: true }))
     }
+  })
+
+  // Fails without: the button Run version N for one who may run, before Evaluate, and none for a version that cannot be run here.
+  it('draws Run version N before Evaluate, for one who may run a version this application can run', async () => {
+    const runs = { change: true, export: true, edit: true, activate: true, evaluate: true, run: true }
+    const named = (root: HTMLElement) => [...root.querySelectorAll('button:not(.save)')].map((one) => one.textContent?.trim())
+
+    expect(named(await mounted({ version: versionOf({ number: 7, can: runs }) }))).toEqual(['Run version 7', 'Evaluate', 'Activate'])
+    expect(named(await mounted({ version: versionOf({ number: 7, can: runs, readable: false }) }))).not.toContain('Run version 7')
+    expect(named(await mounted({ version: versionOf({ number: 7, can: { ...runs, run: false } }) }))).toEqual(['Evaluate', 'Activate'])
+
+    const alone = await mounted({ version: versionOf({ number: 7, can: { ...runs, edit: false, activate: false, evaluate: false } }), mayEdit: false })
+    expect(named(alone)).toEqual(['Run version 7'])
+
+    const edited = button(await mounted({ version: versionOf({ number: 7, can: runs }), isEdited: true }), 'Run version 7')
+    expect(edited.getAttribute('aria-disabled')).toBe('true')
+    expect(edited.disabled).toBe(false)
+    expect(document.getElementById(edited.getAttribute('aria-describedby')!)!.textContent).toBe(editsReason(true, { run: true, evaluate: true, activate: true }))
   })
 
   it('draws the default slot last in the group, after the Draft group', async () => {
@@ -172,5 +196,140 @@ describe('VersionActions', () => {
     expect(root.querySelector('[role="status"]')).toBeNull()
     expect(root.querySelector('button')).toBeNull()
     expect(root.querySelector('dialog')).toBeNull()
+  })
+})
+
+describe('VersionActions: a run of the version shown', () => {
+  const runs = { change: true, export: true, edit: true, activate: true, evaluate: true, run: true }
+  const READ = { version: 7, calls_model: false, refusal: null, reason: null, spent: { amount: '0.41', currency: 'USD', day: null }, takes: null }
+  const answers = (read: () => Response) =>
+    vi.fn(async (url: string) => (url.endsWith('/run') ? read() : new Response(JSON.stringify({ run: 9001, status: 'queued' }), { status: 202 })))
+  const shown = (over: Partial<VersionDetail> = {}) => versionOf({ id: 42, number: 7, can: runs, ...over })
+
+  // Fails without: the press reading what the version's run would meet and opening the window with it, as a draft's.
+  it('reads the version\'s run and opens the window of a draft', async () => {
+    const sent = answers(() => new Response(JSON.stringify(READ)))
+    vi.stubGlobal('fetch', sent)
+    const root = await mounted({ version: shown() })
+
+    button(root, 'Run version 7').click()
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull())
+
+    expect(sent.mock.calls[0]![0]).toContain('/versions/42/run')
+    expect(document.querySelector('dialog[open]')!.textContent).toContain('Version 7, a draft, is run once on the queue.')
+    expect(document.querySelector('dialog[open]')!.textContent).toContain('Ona')
+  })
+
+  // Fails without: the active version's window left as built, with no draft named.
+  it('opens the window of Run now for the active version', async () => {
+    vi.stubGlobal('fetch', answers(() => new Response(JSON.stringify(READ))))
+    const root = await mounted({ version: shown({ state: 'active' }) })
+
+    button(root, 'Run version 7').click()
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull())
+
+    expect(document.querySelector('dialog[open]')!.textContent).toContain('Version 7, the active one, is run once on the queue.')
+  })
+
+  // Fails without: the sentence said where the version's run could not be read, and nothing opened.
+  it('says that the read failed, and opens nothing', async () => {
+    vi.stubGlobal('fetch', answers(() => new Response('', { status: 500 })))
+    const root = await mounted({ version: shown() })
+
+    button(root, 'Run version 7').click()
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe(FLOW_UNREAD))
+
+    expect(document.querySelector('dialog[open]')).toBeNull()
+  })
+
+  // Fails without: no window opened for a version that gave way to another while the press read.
+  it('opens no window once another version is shown', async () => {
+    const version = ref(shown())
+    vi.stubGlobal('fetch', answers(() => new Response(JSON.stringify(READ))))
+    const root = await mounted({ shown: version })
+
+    button(root, 'Run version 7').click()
+    version.value = shown({ id: 43, number: 8 })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(document.querySelector('dialog[open]')).toBeNull()
+  })
+
+  // Fails without: the window of a run left open over another version than the one it was opened for.
+  it('closes the window when another version is opened', async () => {
+    vi.stubGlobal('fetch', answers(() => new Response(JSON.stringify(READ))))
+    const number = ref('3')
+    const root = await mounted({ version: shown(), number })
+    button(root, 'Run version 7').click()
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull())
+
+    number.value = '4'
+    await nextTick()
+
+    expect(document.querySelector('dialog[open]')).toBeNull()
+  })
+
+  // Fails without: no window opened over edits made while the press read, also where the reading took them off the drawing.
+  it('opens no window once the graph was edited while the press read', async () => {
+    vi.stubGlobal('fetch', answers(() => new Response(JSON.stringify(READ))))
+    const edited = ref(false)
+    const root = await mounted({ version: shown(), edited })
+
+    button(root, 'Run version 7').click()
+    edited.value = true
+    await nextTick()
+    edited.value = false
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(document.querySelector('dialog[open]')).toBeNull()
+  })
+
+  // Fails without: one press held until its window is there, where the window reads what the event gave before it opens.
+  it('opens one window for two presses, and one key for the run', async () => {
+    const event = { ...READ, takes: { version: 7, trigger: 'trigger.event', source: 'order.paid', on: [], named: [], fields: null } }
+    let kept: (value: Response) => void = () => {}
+    const sent = vi.fn((url: string) => (url.endsWith('/run') ? Promise.resolve(new Response(JSON.stringify(event))) : new Promise<Response>((resolve) => (kept = resolve))))
+    vi.stubGlobal('fetch', sent)
+    const root = await mounted({ version: shown() })
+
+    button(root, 'Run version 7').click()
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2))
+    button(root, 'Run version 7').click()
+    await nextTick()
+
+    expect(sent).toHaveBeenCalledTimes(2)
+    kept(new Response(JSON.stringify({ fields: [{ name: 'order', type: 'string' }] })))
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull())
+  })
+
+  // Fails without: the page told of the run a press with a lost answer asked for, once a second press finds it.
+  it('tells the page of the run an earlier press asked for', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/run') ? READ : { run: 9001, status: 'queued' }))))
+    const asked: number[][] = []
+    const root = await mounted({ version: shown(), onAsked: (run, of) => asked.push([run, of.id, of.number]) })
+
+    button(root, 'Run version 7').click()
+    await vi.waitFor(() => expect(document.querySelector('dialog[open] form')).not.toBeNull())
+    document.querySelector('dialog[open] form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+
+    await vi.waitFor(() => expect(asked).toEqual([[9001, 42, 7]]))
+    expect(document.querySelector('dialog[open]')).not.toBeNull()
+  })
+
+  // Fails without: the run asked for told to the page by its number, the window closed and the focus back on the button.
+  it('tells the page of the run asked for, and stays', async () => {
+    vi.stubGlobal('fetch', answers(() => new Response(JSON.stringify(READ))))
+    const asked: number[][] = []
+    const root = await mounted({ version: shown(), onAsked: (run, of) => asked.push([run, of.id, of.number]) })
+
+    button(root, 'Run version 7').focus()
+    button(root, 'Run version 7').click()
+    await vi.waitFor(() => expect(document.querySelector('dialog[open] form')).not.toBeNull())
+    document.querySelector('dialog[open] form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+
+    await vi.waitFor(() => expect(asked).toEqual([[9001, 42, 7]]))
+    expect(router.currentRoute.value.path).toBe('/flows/support/versions/3')
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect(document.activeElement).toBe(button(root, 'Run version 7'))
   })
 })

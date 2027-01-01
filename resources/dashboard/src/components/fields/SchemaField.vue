@@ -7,7 +7,7 @@ import { ANSWER, added, faults, listed, moved, reasonSentence, schemaOf, stored,
 import AnswerRow, { newRow, rowsOf, withEdited, type Row } from './AnswerRow.vue'
 import PasteSchema from './PasteSchema.vue'
 import StoredOnly from './StoredOnly.vue'
-import { labelClass, noteClass, rowButtonClass } from './style'
+import { fieldHelpClass, labelClass, noteClass, rowButtonClass } from './style'
 import { useRereads } from './rereads'
 import type { StoredEntry } from './values'
 import { focusAfter, removeRow } from '../../navigation'
@@ -150,13 +150,14 @@ const orderId = `${props.id}-order`
 <template>
   <div v-if="reason !== null" class="flex min-w-0 flex-col gap-1">
     <StoredOnly :id="id" :label="field.label" :value="value" :problems="[]" :why="reasonSentence(reason)" @restart="restart" />
-    <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
+    <slot />
+    <p v-if="help !== null" :id="helpId" :class="fieldHelpClass">{{ help }}</p>
   </div>
 
   <div v-else :id="id" role="group" :aria-labelledby="labelId" :aria-describedby="describedBy || undefined" class="flex min-w-0 flex-col gap-4">
     <div class="flex min-w-0 flex-col gap-2.5">
       <span :id="labelId" :class="labelClass">{{ field.label }}</span>
-      <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
+      <p v-if="help !== null" :id="helpId" :class="fieldHelpClass">{{ help }}</p>
 
       <p v-if="rows.length === 0" :class="[noteClass, 'text-muted']">{{ value === undefined ? ANSWER.noAnswer : ANSWER.noField }}</p>
 
@@ -186,6 +187,7 @@ const orderId = `${props.id}-order`
     </div>
 
     <AlsoStored :id="`${id}-also`" :label="ANSWER.alsoStored" :help="alsoHelp" :entries="keys" @remove="removeKey" />
+    <slot />
     <PasteSchema ref="pasteDialog" @read="pasted" />
   </div>
 </template>

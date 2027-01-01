@@ -24,7 +24,7 @@ async function drawn(
         field,
         value: held.value,
         id: 'one',
-        describedBy: '',
+        describedBy: more.help === undefined ? '' : 'one-help',
         nodeId: 'each_item',
         help: more.help ?? null,
         changed: null,
@@ -118,14 +118,14 @@ describe('ValueField', () => {
     expect(root.querySelector('p')).toBeNull()
   })
 
-  // Fails without: the sentence of a value that is gone under the choice, and the choice described by it.
+  // Fails without: the sentence of a value that is gone under the choice, and the choice described by it before its help.
   it('says under the choice that its value is gone', async () => {
     const line = 'Reads pick_news › news, and pick_news gives no news'
     const problems = ['reads nodes.pick_news.news, and pick_news gives no news', 'at_most must be a whole number']
-    const { root } = await drawn(LIST, 'nodes.pick_news.news', { problems })
+    const { root } = await drawn(LIST, 'nodes.pick_news.news', { problems, help: 'The list it reads.' })
 
     expect(words(root.querySelector('[role="alert"]'))).toBe(line)
-    expect(describing(root, choice(root))).toContain(line)
+    expect(describing(root, choice(root))).toContain(`${line} The list it reads.`)
   })
 
   // Fails without: the sentence of a loop's setting, which begins with the setting's key, or the one of a wrong side.
@@ -137,6 +137,15 @@ describe('ValueField', () => {
     const { root } = await drawn(LIST, 'nodes.pick_news.text', { problems: [problem] })
 
     expect(root.querySelector('[role="alert"]')?.textContent).toBe(line)
+  })
+
+  // Fails without: the sentence of a setting that holds no path, under a choice drawn at fault.
+  it('says at the field that it needs a value', async () => {
+    const problems = ['list must be a path of the run', 'at_most must be a whole number']
+    const { root } = await drawn(LIST, undefined, { problems })
+
+    expect(words(root.querySelector('[role="alert"]'))).toBe('list must be a path of the run')
+    expect(choice(root).classList).toContain('border-fail')
   })
 
   // Fails without: a stored value that is no path shown as stored, and taken out in one press.

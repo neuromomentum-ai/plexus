@@ -24,8 +24,7 @@ describe('RunAnswerChoice', () => {
     const box = root.querySelector('fieldset')!
 
     expect(words(box.querySelector('legend'))).toBe('The answer of run 812')
-    expect(box.querySelector('p')!.textContent).toBe('Line one.\nLine two.')
-    expect(box.querySelector('p')!.classList).toContain('whitespace-pre-wrap')
+    expect(box.querySelector('p.whitespace-pre-wrap')!.textContent).toBe('Line one.\nLine two.')
     expect(group.getAttribute('aria-label')).toBe('What the answer of run 812 is')
     expect(radios.map((one) => [words(one), one.getAttribute('aria-checked')])).toEqual([['A good example', 'false'], ['A bad example', 'false']])
   })
@@ -35,8 +34,7 @@ describe('RunAnswerChoice', () => {
     const answer = exampleForm({ order: 'A1', route: [{ node: 'ask', port: 'yes' }], earlier: [{ text: 'First' }], ended_at: 'done', fixed: true })
     const box = drawn({ answer }).root.querySelector('fieldset')!
 
-    expect(words(box.querySelector('p'))).toBe('The output holds no text.')
-    expect(box.querySelector('p')!.classList).toContain('text-muted')
+    expect(words(box.querySelector('p.text-muted'))).toBe('The output holds no text.')
     expect([...box.querySelectorAll('dt')].map(words)).toEqual(['order'])
   })
 
@@ -44,7 +42,7 @@ describe('RunAnswerChoice', () => {
   it('lists the other fields under the text of an answer', () => {
     const box = drawn({ answer: exampleForm({ text: 'Done.', order: 'A1' }) }).root.querySelector('fieldset')!
 
-    expect(words(box.querySelector('p'))).toBe('Done.')
+    expect(words(box.querySelector('p.whitespace-pre-wrap'))).toBe('Done.')
     expect([...box.querySelectorAll('dt')].map(words)).toEqual(['order'])
   })
 

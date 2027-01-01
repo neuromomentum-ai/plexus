@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { token } from './api'
 import { chooseShownAndRead, stateOf } from './canvas'
 import { NAME } from './demo'
-import { field, panelOf, scan, sideways, versionCardOf } from './page'
+import { field, openGroup, panelOf, scan, sideways, versionCardOf } from './page'
 import { isSaveOfSkilled, NEW_SKILL, REACHES, SKILLED_VERSIONS, skillsOf, VALID } from './skills'
 
 // A skill's whole journey in the dashboard, against the demo's seeded flow `skilled` (workbench/database/seeders/DemoSeeder.php):
@@ -47,6 +47,7 @@ test.beforeEach(async ({ page }) => {
 async function opened(page: Page, number: number): Promise<void> {
   await page.goto(`${SKILLED_VERSIONS}/${number}`)
   await chooseShownAndRead(page)
+  await openGroup(page, 'Knowledge, tools and skills')
   await expect(skillsOf(page)).toBeVisible()
 }
 
@@ -65,6 +66,7 @@ test('a skill written in the form is ticked on the agent and saved into a versio
   // Given to the agent, which brings a tool and so needs three turns, and saved.
   await opened(page, 1)
   await skillsOf(page).getByRole('checkbox', { name: SKILL, exact: true }).check()
+  await openGroup(page, 'Conversation and turns')
   await panelOf(page).getByLabel('Max steps', { exact: true }).fill('3')
   await expect(stateOf(page)).toHaveText(VALID)
   const button = page.getByRole('button', { name: /^Save as version \d+$/ })
@@ -250,6 +252,8 @@ test.describe('a version given demo-agent, played', () => {
     // Ticked on the agent, which is given the model that plays turns and three of them (load, tool, answer), and saved.
     await opened(page, 1)
     await skillsOf(page).getByRole('checkbox', { name: PLAYED, exact: true }).check()
+    await openGroup(page, 'Conversation and turns')
+    await openGroup(page, 'Model')
     await panelOf(page).getByLabel('Max steps', { exact: true }).fill('3')
     await panelOf(page).getByLabel('Model', { exact: true }).selectOption('demo-agent')
     await expect(stateOf(page)).toHaveText(VALID)
@@ -317,6 +321,7 @@ test.describe('a version given demo-agent, played', () => {
     // The first turn had nothing from an earlier one.
     await expect(page.getByText(/^Had the skill/)).toHaveCount(0)
     // The tool it called, with what the demo's tool answers, in what the node returned.
+    await shown.getByRole('radio', { name: 'JSON' }).first().click()
     const returned = shown.locator('pre').filter({ hasText: 'The demo sends nothing.' })
     await expect(returned).toHaveCount(1)
     await expect(returned).toContainText(/"name":\s*"send_message"/)
@@ -347,6 +352,7 @@ test.describe('a version given demo-agent, played', () => {
     await expect(took).not.toHaveClass(/text-warn-ink/)
     await expect(page.getByText(/^Loaded the skill/)).toHaveCount(0)
     // It still called the tool, once.
+    await shown.getByRole('radio', { name: 'JSON' }).first().click()
     await expect(shown.locator('pre').filter({ hasText: 'The demo sends nothing.' })).toHaveCount(1)
     await expect(page.getByText('Reading the graph…', { exact: true })).toHaveCount(0)
     const y = async (locator: Locator) => (await locator.boundingBox())!.y

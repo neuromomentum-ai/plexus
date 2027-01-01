@@ -8,9 +8,9 @@ import { focusFell } from '../navigation'
 import { callsModel, usdCell } from '../runs/called'
 import { failureReason, failureWords, shortReason, STOPPED } from '../runs/failures'
 import { wentOnWords } from '../runs/goingOn'
-import { grouped, type ItemGroup, opened, type RoutePart } from '../runs/items'
+import { ENDS_THE_RUN, endsRun, grouped, type ItemGroup, opened, type RoutePart } from '../runs/items'
 import { RUN_STATUS } from '../runs/names'
-import { WAIT, waitedMs, waitOfStep } from '../runs/waits'
+import { timeOfStep, WAIT } from '../runs/waits'
 import { wrapClass } from '../style'
 import type { RunDetail, RunStep } from '../types'
 
@@ -115,16 +115,15 @@ function failedRow(step: RunStep): string {
   return next ? `${said}${/[.!?…]$/.test(said) ? '' : '.'} Tried again, try ${next.number} of ${next.of}.` : said
 }
 
-/** A step's time in words: how long it waited when it did, since its own time is then only the time played. */
+/** A step's time in words. */
 function timeWords(step: RunStep): string {
   if (step === props.waitingStep) {
     return ''
   }
 
-  const its = waitOfStep(props.run.waits ?? [], step.sequence)
-  const waited = its === null ? null : waitedMs(its)
+  const time = timeOfStep(step, props.run.waits ?? [])
 
-  return waited === null ? duration(step.duration_ms) : WAIT.waited(waited)
+  return time.waited ? WAIT.waited(time.ms) : duration(time.ms)
 }
 
 const last = computed(() => props.run.steps.at(-1))
@@ -135,7 +134,7 @@ function leftBy(step: RunStep): string {
     return ''
   }
 
-  return step === last.value && step.type === 'output' ? 'ends the run' : (step.port ?? '')
+  return endsRun(step, last.value) ? ENDS_THE_RUN : (step.port ?? '')
 }
 
 const stepCost = (step: RunStep) => usdCell(step) ?? (step.cost_usd === null && !callsModel(step) ? '' : usd(step.cost_usd))
@@ -202,7 +201,7 @@ const firstCell = 'pl-[18px] max-sm:pl-3.5'
                 Running
               </span>
               <span v-else-if="line.step === waitingStep" class="inline-flex items-center gap-1.5 font-semibold text-warn-ink"><WaitMark :size="12" />{{ WAIT.waitingMark }}</span>
-              <span v-else :class="leftBy(line.step) === 'ends the run' ? 'text-muted' : ''">{{ leftBy(line.step) }}</span>
+              <span v-else :class="leftBy(line.step) === ENDS_THE_RUN ? 'text-muted' : ''">{{ leftBy(line.step) }}</span>
             </td>
             <td v-if="line.step === working" :class="cell" class="whitespace-nowrap text-right font-mono text-[13px] max-sm:pr-3.5">{{ workingMs === null ? '' : elapsed(workingMs) }}</td>
             <td v-else :class="cell" class="whitespace-nowrap text-right text-muted max-sm:pr-3.5">{{ timeWords(line.step) }}</td>

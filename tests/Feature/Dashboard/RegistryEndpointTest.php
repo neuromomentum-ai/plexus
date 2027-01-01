@@ -20,6 +20,7 @@ use NeuroMomentum\Plexus\Nodes\NodeType;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
+use NeuroMomentum\Plexus\Tests\Support\GroupedNode;
 use NeuroMomentum\Plexus\Tests\Support\LookupTool;
 use NeuroMomentum\Plexus\Tests\Support\QuietTool;
 use NeuroMomentum\Plexus\Tests\Support\WithoutKnowledgeMigration;
@@ -121,7 +122,8 @@ class RegistryEndpointTest extends TestCase
             'key' => 'output',
             'label' => 'Structured answer',
             'kind' => 'schema',
-            'help' => 'What the model must answer, as named fields. A condition and a text after this node can read each of them.',
+            'help' => 'Name fields here when later steps need parts of the answer, as a number of stars or a list of titles. The model must then answer in these fields, and a condition or a text after this step can read each one. Leave it empty for an answer in plain text.',
+            'section' => 'answer',
         ], $output);
     }
 
@@ -190,8 +192,36 @@ class RegistryEndpointTest extends TestCase
 
         $raw = collect($this->getJson('/plexus/api/registry')->assertOk()->json('nodes'))->firstWhere('type', 'host.raw');
 
-        $this->assertSame(['type' => 'host.raw', 'trigger' => false, 'calls_model' => true, 'form' => []], array_diff_key($raw, ['failure' => true]));
+        $this->assertSame(['type' => 'host.raw', 'trigger' => false, 'calls_model' => true, 'form' => [], 'says' => null, 'sections' => []], array_diff_key($raw, ['failure' => true]));
         $this->assertSame(['try_again', 'on_failure'], array_column($raw['failure'], 'key'));
+    }
+
+    // Fails without: says and sections in the registry's answer, each with an answer of its own on Node.
+    public function test_a_type_written_before_groups_answers_no_sentence_and_no_group(): void
+    {
+        $this->app->make(Registry::class)->node(new ClosureNode('host.plain', ClosureNode::spends()));
+
+        $nodes = $this->getJson('/plexus/api/registry')->assertOk()->json('nodes');
+        $plain = collect($nodes)->firstWhere('type', 'host.plain');
+
+        $this->assertNull($plain['says']);
+        $this->assertSame([], $plain['sections']);
+    }
+
+    // Fails without: the registry handing on what a host's type says of itself, as written.
+    public function test_a_hosts_type_that_names_groups_is_answered_as_it_wrote_them(): void
+    {
+        $this->app->make(Registry::class)->node(new GroupedNode);
+
+        $nodes = $this->getJson('/plexus/api/registry')->assertOk()->json('nodes');
+        $grouped = collect($nodes)->firstWhere('type', 'host.grouped');
+
+        $this->assertSame('Stamps a text with a mark of your own.', $grouped['says']);
+        $mark = ['name' => 'mark', 'title' => 'The mark', 'says' => 'What is stamped and how often.', 'when_empty' => 'No mark'];
+        $this->assertSame([$mark], $grouped['sections']);
+        $sections = array_map(fn (array $field) => $field['section'] ?? null, $grouped['form']);
+        $this->assertSame([null, 'mark', 'mark'], $sections);
+        $this->assertSame(2, $grouped['form'][2]['when_empty']);
     }
 
     // Fails without: the key `failure` of each type in the answer.
@@ -205,7 +235,7 @@ class RegistryEndpointTest extends TestCase
         foreach (['agent', 'tool'] as $type) {
             $this->assertSame(['try_again', 'on_failure'], $shown($type), $type);
         }
-        $this->assertSame('Each try counts in the run\'s budget. A tool that already did part of its work does it again.', $nodes['tool']['failure'][0]['help']);
+        $this->assertSame('How many more times the step is tried when it fails. Each try counts in the run\'s budget. A tool that already did part of its work does it again.', $nodes['tool']['failure'][0]['help']);
         $this->assertNotSame($nodes['tool']['failure'][0]['help'], $nodes['agent']['failure'][0]['help']);
         $this->assertSame($nodes['judge']['failure'][0]['help'].' A tool the agent already called may be called again.', $nodes['agent']['failure'][0]['help']);
         foreach (['guard', 'approval', 'transform', 'foreach', 'host.plain'] as $type) {

@@ -27,7 +27,7 @@ import NothingNamed from './NothingNamed.vue'
 import OutputParts from './OutputParts.vue'
 import RunAnswerChoice from './RunAnswerChoice.vue'
 import StoredOnly from './fields/StoredOnly.vue'
-import { borderOf, checkClass, noteClass, stackedRowBoxClass } from './fields/style'
+import { fieldHelpClass, borderOf, checkClass, noteClass, stackedRowBoxClass } from './fields/style'
 import { keyMaker, removedAt, same, without } from '../plain'
 import { faultAria } from './fields/ids'
 import { boxedAreaClass, formButtonClass, formLabelClass, helpClass, inputClass, linkButtonClass } from '../style'
@@ -283,7 +283,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
           :class="[inputClass, borderOf(errorsOf('id').length > 0), 'font-mono text-[13px]']"
           @input="emit('typed', 'id')"
         />
-        <p :id="`${ids}-id-help`" :class="helpClass">{{ CASES.idHelp }}</p>
+        <p :id="`${ids}-id-help`" :class="fieldHelpClass">{{ CASES.idHelp }}</p>
         <FieldFaults :id="errorId('id')" :lines="errorsOf('id')" />
       </div>
       <div class="flex min-w-0 flex-col gap-1">
@@ -327,7 +327,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
           :class="[boxedAreaClass, borderOf(errorsOf(`turns.${at}`).length > 0)]"
           @input="setState(at, { ...turn.state, text: { text: ($event.target as HTMLTextAreaElement).value } })"
         ></textarea>
-        <p :id="`${ids}-turn-${at}-help`" :class="helpClass">{{ CASES.turnHelp }}</p>
+        <p :id="`${ids}-turn-${at}-help`" :class="fieldHelpClass">{{ CASES.turnHelp }}</p>
         <InputForm
           v-if="form.fields.length > 1"
           :id="`${ids}-turn-${at}`"
@@ -363,7 +363,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
           :class="[boxedAreaClass, borderOf(errorsOf(`turns.${at}`).length > 0)]"
           @input="emit('typed', `turns.${at}`)"
         ></textarea>
-        <p :id="`${ids}-turn-${at}-help`" :class="helpClass">{{ CASES.turnHelp }}</p>
+        <p :id="`${ids}-turn-${at}-help`" :class="fieldHelpClass">{{ CASES.turnHelp }}</p>
       </template>
       <p v-if="moreId(at) !== null" :id="moreId(at)!" :class="helpClass">
         <LineParts :parts="alsoOf(at)!" />
@@ -452,7 +452,7 @@ const markClass = (does: boolean) => `ml-2 rounded-full border border-solid px-2
           <StoredOnly v-if="!Array.isArray(example.earlier)" :id="`${ids}-${kind}-${at}-earlier`" :label="CASES.earlier" :value="example.earlier.stored" :problems="[]" :why="CASES.earlierWhy" @restart="changeExample(kind, at, { earlier: [] } as Partial<OutputForm>)" />
           <div v-else-if="showsEarlier(example)" role="group" :aria-labelledby="`${ids}-${kind}-${at}-earlier-heading`" class="flex min-w-0 flex-col gap-2">
             <span :id="`${ids}-${kind}-${at}-earlier-heading`" :class="formLabelClass">{{ CASES.earlier }}</span>
-            <p :class="helpClass">{{ CASES.earlierHelp }}</p>
+            <p :class="fieldHelpClass">{{ CASES.earlierHelp }}</p>
             <fieldset v-for="(output, place) in example.earlier" :key="place" :class="stackedRowBoxClass">
               <legend :class="legendClass">{{ CASES.earlierN(place + 1) }}</legend>
               <label :for="`${ids}-${kind}-${at}-earlier-${place}-text`" :class="formLabelClass">{{ CASES.text }}</label>

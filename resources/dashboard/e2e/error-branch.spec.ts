@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { newestRun } from './api'
 import { cardOf, checkAnswered, chooseByRowOrFitted, drawnAndKnown, handleOfPort, middleOf, problemsOf, rowOf, saveButton, stateOf } from './canvas'
-import { ALL_WIDTHS, atEveryWidth, panelGroupOf, panelOf, scan, sidewaysOfPanel, still } from './page'
+import { ALL_WIDTHS, atEveryWidth, openGroup, panelGroupOf, panelOf, scan, sidewaysOfPanel, still } from './page'
 
 // An error branch over the demo's seeded flow `morning-news` (workbench/database/seeders/DemoSeeder.php, `branched`):
 // `summarize` is tried again twice and then left by `error`, in version 1 to `give_up`, which ends the run as failed, and
@@ -28,6 +28,7 @@ test("a step's settings for a failure, at every width", async ({ page }) => {
       }
       await chooseByRowOrFitted(page, 'summarize')
 
+      await openGroup(page, 'When this step fails')
       const group = panelGroupOf(page, 'When this step fails')
       await expect(group).toBeVisible()
       await expect(group.getByLabel('Try again', { exact: true })).toHaveValue('twice')
@@ -71,6 +72,7 @@ test('a step is set to leave by the port error, the port is connected, and the v
   const port = handleOfPort(page, 'notify', 'p1')
   await expect(port).toHaveCount(0)
 
+  await openGroup(page, 'When this step fails')
   await panelOf(page).getByLabel('Then', { exact: true }).selectOption({ label: 'Leave by the port error' })
   const problem = problemsOf(page).getByRole('button', { name: NOWHERE, exact: true })
   await expect(problem).toBeVisible()

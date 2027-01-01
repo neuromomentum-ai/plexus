@@ -8,7 +8,7 @@ import ErrorLine from '../components/ErrorLine.vue'
 import FieldFaults from '../components/FieldFaults.vue'
 import NameCrumb from '../components/NameCrumb.vue'
 import WideEditor from '../components/fields/WideEditor.vue'
-import { borderOf } from '../components/fields/style'
+import { fieldHelpClass, borderOf } from '../components/fields/style'
 import { useKeptForm } from '../drafts/form'
 import { useSaveState } from '../saveState'
 import { focusDrawn, focusFirstProblem } from '../navigation'
@@ -36,7 +36,7 @@ import { announceSkill } from '../skills/write'
 import type { BaseAnswer, BaseDocument, DocumentAnswer, KnowledgeAnswer, WriteAnswer } from '../types'
 import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
 import { newest, phpTrim, sentence, withoutSaid } from '../plain'
-import { formLabelClass, helpClass, tallNameInputClass, wrapClass } from '../style'
+import { formLabelClass, tallNameInputClass, wrapClass } from '../style'
 
 /**
  * The form of a new document at `/knowledge/:name/documents/new`, and of a stored one, read without the rest of its base,
@@ -355,7 +355,7 @@ function cancel(): void {
         :class="[tallNameInputClass, borderOf(problems.name.length > 0)]"
         @input="typed('name')"
       />
-      <p :id="idOf('name-help')" :class="helpClass">{{ DOCUMENT.nameHelp }}</p>
+      <p :id="idOf('name-help')" :class="fieldHelpClass">{{ DOCUMENT.nameHelp }}</p>
       <FieldFaults :id="idOf('name-error')" :lines="problems.name" />
     </div>
 
@@ -402,7 +402,9 @@ function cancel(): void {
         @input="typed('text')"
       ></textarea>
       <div class="flex flex-wrap gap-x-6 gap-y-1">
-        <p :id="idOf('text-help')" :class="[helpClass, 'max-w-[80ch] flex-[1_1_420px]']">{{ DOCUMENT.textHelp }}</p>
+        <p :id="idOf('text-help')" :class="[fieldHelpClass, 'max-w-[80ch] flex-[1_1_420px]']">
+          {{ DOCUMENT.textHelp }}
+        </p>
         <!-- Past 256 KiB it is said in the failing ink, its number saying it too. -->
         <p :id="idOf('text-count')" :class="['m-0 whitespace-nowrap', count.over ? 'font-medium text-fail-ink' : 'text-muted']">{{ count.text }}</p>
       </div>
@@ -421,10 +423,10 @@ function cancel(): void {
       />
     </div>
 
-    <template #after-foot>
-      <!-- What a node is sent of this document, once the form holds a name and a text. -->
-      <div role="note" class="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface px-5 py-4">
-        <h2 class="m-0 text-sm font-semibold leading-5">{{ DOCUMENT.noteHeading }}</h2>
+    <template #side>
+      <!-- What a node is sent of this document, once the form holds a name and a text. It takes the focus, so that a long text is scrolled by keyboard; the outline is inside, where the column does not cut it. -->
+      <div role="note" tabindex="0" :aria-labelledby="`${ids}-sent`" class="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface px-5 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink">
+        <h2 :id="`${ids}-sent`" class="m-0 text-sm font-semibold leading-5">{{ DOCUMENT.noteHeading }}</h2>
         <p class="m-0 max-w-[80ch] text-muted">{{ DOCUMENT.noteLead }}</p>
         <pre
           v-if="preview !== null"

@@ -131,7 +131,7 @@ const inner = typeChoices(true)
 </script>
 
 <template>
-  <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems ?? [], field.key, true)" @restart="restart" />
+  <StoredOnly v-if="stored" :id="id" :label="field.label" :value="value" :problems="problemsOf($props.problems ?? [], field.key, true)" @restart="restart" />
 
   <FieldGroup v-else :id="id" :label="field.label" :described-by="describedBy" :help="help">
     <p v-if="chat" class="m-0 rounded-lg border border-solid border-line bg-ground px-3 py-2 text-[13px] leading-[18px] text-muted" :class="wrapClass">

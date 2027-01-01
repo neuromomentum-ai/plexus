@@ -34,12 +34,7 @@
             22
         ],
         "file": [
-            894
-        ]
-    },
-    "resources/dashboard/src/components/NodeForm.vue": {
-        "file": [
-            711
+            868
         ]
     },
     "resources/dashboard/src/components/OverrulePlay.vue": {
@@ -111,11 +106,8 @@
         ]
     },
     "resources/dashboard/src/components/fields/values.ts": {
-        "complexity": [
-            21
-        ],
         "file": [
-            514
+            513
         ]
     },
     "resources/dashboard/src/components/modal.ts": {
@@ -210,26 +202,18 @@
             18
         ]
     },
-    "resources/dashboard/src/output.ts": {
-        "complexity": [
-            23
-        ],
-        "lines": [
-            59
-        ]
-    },
     "resources/dashboard/src/pages/Canvas.vue": {
         "complexity": [
             23,
             16
         ],
         "file": [
-            1421
+            1356
         ]
     },
     "resources/dashboard/src/pages/Evaluation.vue": {
         "file": [
-            592
+            591
         ]
     },
     "resources/dashboard/src/pages/KnowledgeBaseForm.vue": {
@@ -247,22 +231,12 @@
             16
         ],
         "file": [
-            582
-        ]
-    },
-    "resources/dashboard/src/pages/Settings.vue": {
-        "file": [
-            503
+            504
         ]
     },
     "resources/dashboard/src/pages/Versions.vue": {
         "file": [
             509
-        ]
-    },
-    "resources/dashboard/src/plain.ts": {
-        "markers": [
-            1
         ]
     },
     "resources/dashboard/src/registry.ts": {
@@ -322,7 +296,7 @@
     },
     "resources/dashboard/src/types.ts": {
         "file": [
-            1169
+            1141
         ]
     },
     "resources/dashboard/src/values/editor.ts": {

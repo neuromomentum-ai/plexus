@@ -4,7 +4,6 @@ import { FROM_RUN } from '../cases/fromRun'
 import { writeExample, type ExampleForm } from '../cases/examples'
 import { replyOf } from '../output'
 import { isObject, without } from '../plain'
-import { wrapClass } from '../style'
 import { faultAria } from './fields/ids'
 import PairSwitch from './fields/PairSwitch.vue'
 import { rowLegendClass, stackedRowBoxClass } from './fields/style'
@@ -45,9 +44,7 @@ const reply = computed(() => {
   <div :id="id" class="flex min-w-0 flex-col gap-3">
     <fieldset v-if="reply !== null" :class="stackedRowBoxClass">
       <legend :class="rowLegendClass">{{ FROM_RUN.legend(run) }}</legend>
-      <ReplyBody v-slot="{ text }" :reply="reply">
-        <p :class="`m-0 whitespace-pre-wrap ${wrapClass}`">{{ text }}</p>
-      </ReplyBody>
+      <ReplyBody :reply="reply" :label="FROM_RUN.legend(run)" />
     </fieldset>
     <div class="flex min-w-0 flex-col gap-1">
       <PairSwitch :id="id" :name="FROM_RUN.choice(run)" :sides="sides" :side="side" :invalid="faults.length > 0" :describedby="described('')" @turn="$emit('mark', $event)" required />

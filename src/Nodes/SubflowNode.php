@@ -32,6 +32,12 @@ class SubflowNode extends Node implements Waits
         return self::TYPE;
     }
 
+    public function says(): ?string
+    {
+        return 'Runs another flow inside this run and goes on when that run has ended: '
+            .'by out when it is done, by failed when it failed, by refused when it could not start.';
+    }
+
     public function canFail(): bool
     {
         return false;
@@ -60,9 +66,13 @@ class SubflowNode extends Node implements Waits
     public function form(): array
     {
         return [
-            ['key' => 'flow', 'label' => 'Flow', 'kind' => 'choice', 'help' => 'One of the flows here. Its run is played inside this run, and this node goes on when that run has ended.', 'options' => 'flows'],
-            // Its help names the called version, so the dashboard writes it.
-            ['key' => 'input', 'label' => 'Input', 'kind' => 'given'],
+            ['key' => 'flow', 'label' => 'Flow', 'kind' => 'choice',
+                'help' => 'The flow this step runs. Its run is played inside this run, '
+                    .'and this step goes on when that run has ended. Required.',
+                'options' => 'flows'],
+            ['key' => 'input', 'label' => 'Input', 'kind' => 'given',
+                'help' => 'What the called flow is given, by the fields it takes. '
+                    .'Each is a text of your own or a value of this run.'],
         ];
     }
 

@@ -8,7 +8,7 @@ import { nodeOfType } from '../../graph/testing'
 import { COMPARE_SENTENCES, type Step, compareOf, fieldsetAt, fieldsets, valueAdded, valueRowOf } from './testing'
 import { REFUND, URGENT } from '../../values/testing'
 
-const CASES: Field = { key: 'cases', label: 'Cases', kind: 'cases', help: 'Tried in order. The first that holds names the port the run leaves by. Required.' }
+const CASES: Field = { key: 'cases', label: 'Cases', kind: 'cases', help: 'A help of the field.' }
 
 const SORT: Given[] = [
   { path: 'text', type: 'string' },

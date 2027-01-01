@@ -96,4 +96,18 @@ class DemoSkillTest extends TestCase
         ], $versions[2]['held_skills']);
         $this->assertSame(DemoSeeder::OLDER_DRAFT, Version::findOrFail($versions[1]['id'])->skills['draft-message']['instructions']);
     }
+
+    // Fails without: the demo's one draft's run, so that Runs shows no run of the kind `draft` from the editor.
+    public function test_the_draft_of_held_skills_has_one_run_from_the_editor(): void
+    {
+        $this->seed(DemoSeeder::class);
+        Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
+
+        [$run] = $this->getJson('/plexus/api/runs?triggered_by=draft')->assertOk()->assertJsonCount(1, 'runs')->json('runs');
+
+        $this->assertSame(['held-skills', 'done'], [$run['flow']['slug'], $run['status']]);
+        $this->getJson("/plexus/api/runs/{$run['id']}")->assertOk()
+            ->assertJsonPath('run.version.number', 2)
+            ->assertJsonPath('run.caller', 'editor:ada@example.com');
+    }
 }

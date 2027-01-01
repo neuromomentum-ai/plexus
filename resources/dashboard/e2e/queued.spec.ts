@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { applied, articleNamed, box, changed, scan, sideways, type Row } from './page'
+import { step } from './faked-run'
+import { applied, articleNamed, box, changed, EVERY_FLOW, flowsWith, pastTheMinute, type Row, scan, sideways } from './page'
 
 // A run that waits on the queue and a stored refusal, on the pages that exist: the runs' list, a run's page and a flow's
 // card. The rows a test needs are the demo's real answer changed in the test, never the HTML. It writes nothing.
@@ -148,13 +149,13 @@ test('the runs list says Refused and overlap of a run a schedule asked for, and 
   await expect(row.getByRole('cell', { name: 'schedule', exact: true })).toBeVisible()
 })
 
-test('the runs filter offers schedule, webhook, record, event, flow, subflow, mail and mcp after evaluation, and asking for any of them is answered', async ({ page }) => {
+test('the runs filter offers draft after manual and schedule, webhook, record, event, flow, subflow, mail and mcp after evaluation, and asking for any of them is answered', async ({ page }) => {
   await page.goto('/plexus/runs')
 
   const select = page.getByLabel('Triggered by')
-  await expect(select.locator('option')).toHaveText(['Any', 'manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'mcp', 'schedule, webhook, record, event, flow, subflow, mail or mcp'])
-  // How many of each the demo holds, of which the page lists the newest fifty; a webhook, a call and a mail asked for none.
-  for (const [kind, found] of [['schedule', 1], ['webhook', 0], ['record', 27], ['event', 3], ['flow', 50], ['subflow', 0], ['mail', 0], ['mcp', 14], ['unattended', 50]] as const) {
+  await expect(select.locator('option')).toHaveText(['Any', 'manual', 'draft', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'mcp', 'schedule, webhook, record, event, flow, subflow, mail or mcp'])
+  // How many of each the demo holds, of which the page lists the newest fifty; a webhook, a call and a mail asked for none, and the editor one.
+  for (const [kind, found] of [['draft', 1], ['schedule', 1], ['webhook', 0], ['record', 27], ['event', 3], ['flow', 50], ['subflow', 0], ['mail', 0], ['mcp', 14], ['unattended', 50]] as const) {
     await select.selectOption(kind)
     const asked = page.waitForResponse((response) => response.url().includes('/plexus/api/runs?') && response.url().includes(`triggered_by=${kind}`))
     await page.getByRole('button', { name: 'Show' }).click()
@@ -186,6 +187,22 @@ test('the runs list says Queued of a run a webhook asked for, and webhook as who
   await expect(row.getByRole('cell', { name: 'webhook', exact: true })).toBeVisible()
 })
 
+test("the seeded draft's run is found by draft, which its column says", async ({ page }) => {
+  // Fails without: the demo's draft's run (DemoSeeder::draftRun()).
+  await page.goto('/plexus/runs?triggered_by=draft')
+
+  const rows = page.getByRole('region', { name: 'The runs' }).getByRole('row').filter({ has: page.getByRole('cell') })
+  await expect(rows).toHaveCount(1)
+  await expect(rows.getByRole('cell', { name: 'draft', exact: true })).toBeVisible()
+})
+
+test("a draft's run that waits on the queue says that it came from the editor", async ({ page }) => {
+  // Fails without: the words of the caller `editor:` in askedBy() of runs.ts.
+  await opened(page, { triggered_by: 'draft', caller: 'editor:ada@example.com', queued_at: '2026-12-07T08:00:00+00:00', expires_at: '2026-12-07T08:15:00+00:00' })
+
+  await expect(page.getByText('Asked for on 7 Dec 2026, 08:00 UTC from the editor by ada@example.com.', { exact: false })).toBeVisible()
+})
+
 const hooked = { status: 'done', triggered_by: 'webhook', caller: 'hook:github', input: { event: 'order.paid', order: { id: 1042 } }, asked: null }
 
 const overlap = { status: 'refused', failure: 'overlap', triggered_by: 'schedule', output: { text: '' }, answered: '' }
@@ -195,8 +212,9 @@ const lapsed = {
   expired_error: 'The run waited on the queue for more than 15 minutes and was not played.', triggered_by: 'schedule', caller: 'schedule:monday-morning',
 }
 const waits = { status: 'queued', expired: false, queued_at: '2026-12-07T08:00:00+00:00', expires_at: '2026-12-07T08:15:00+00:00', expired_error: null, triggered_by: 'schedule', caller: 'schedule:monday-morning' }
-const waitingWords =
-  'Asked for on 7 Dec 2026, 08:00 UTC by the schedule monday-morning. If no worker takes it by 7 Dec 2026, 08:15 UTC, it is not played. This page reads itself again every 10 seconds.'
+/** What a waiting run says of itself: every second in the first minute of its page, every 10 seconds after it. */
+const waitingWords = (every = 'second') =>
+  `Asked for on 7 Dec 2026, 08:00 UTC by the schedule monday-morning. If no worker takes it by 7 Dec 2026, 08:15 UTC, it is not played. This page reads itself again every ${every}.`
 const startedAt = new Date('2026-12-07T08:05:00Z')
 
 test('the status filter offers every status, and asking for each new one is answered', async ({ page }) => {
@@ -233,27 +251,33 @@ test('a run past its minutes says it was not played, when it was asked for and b
 })
 
 test('a waiting run says since when it waits, reads itself again until it ends and once more, and says that it ended', async ({ page }) => {
+  // Fails without: the first minute of useWatchedRun() (the page would say and read every 10 seconds from the start).
   await page.clock.install({ time: startedAt })
-  const reads = await readAgain(page, [waits, { status: 'done', expired: false, output: { text: 'The answer.' }, answered: 'The answer.', ended_at: 'done' }])
+  const answers: Row[] = [waits]
+  const reads = await readAgain(page, answers)
 
-  await expect(page.getByText(waitingWords)).toBeVisible()
+  await expect(page.getByText(waitingWords())).toBeVisible()
   await expect(page.getByRole('status', { name: "The run's status" })).toHaveText('')
-  expect(await reads.count()).toBe(1)
 
+  await pastTheMinute(page, reads.id)
+  await expect(page.getByText(waitingWords('10 seconds'))).toBeVisible()
+
+  answers[0] = { status: 'done', expired: false, output: { text: 'The answer.' }, answered: 'The answer.', ended_at: 'done' }
   await page.clock.runFor(10_000)
   await expect(page.getByText('Done', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('The answer.')).toBeVisible()
-  await expect(page.getByText(waitingWords)).toHaveCount(0)
+  await expect(page.getByText(waitingWords('10 seconds'))).toHaveCount(0)
   await expect(page.getByRole('status', { name: "The run's status" })).toHaveText(`Run ${reads.id} is now Done.`)
 
   // Once more after its end, for the runs that its end may have started, and, once that is answered, no more.
+  const found = await reads.count()
   const last = page.waitForResponse((answer) => new URL(answer.url()).pathname === `/plexus/api/runs/${reads.id}`)
   await page.clock.runFor(10_000)
-  await expect.poll(reads.count).toBe(3)
+  await expect.poll(reads.count).toBe(found + 1)
   await (await last).finished()
   await applied(page)
   await page.clock.runFor(30_000)
-  expect(await reads.count()).toBe(3)
+  expect(await reads.count()).toBe(found + 1)
   // A read the clock's last tick made may still be on its way to the route: it is let go of, so that no test ends with one in flight.
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
@@ -261,7 +285,7 @@ test('a waiting run says since when it waits, reads itself again until it ends a
 test('a run that waits is not read again once its page is left', async ({ page }) => {
   await page.clock.install({ time: startedAt })
   const reads = await readAgain(page, [waits])
-  await expect(page.getByText(waitingWords)).toBeVisible()
+  await expect(page.getByText(waitingWords())).toBeVisible()
 
   await page.getByRole('link', { name: 'Runs', exact: true }).first().click()
   await expect(page.getByRole('heading', { name: 'Runs', exact: true })).toBeVisible()
@@ -273,19 +297,15 @@ test('a run that waits is not read again once its page is left', async ({ page }
 })
 
 test('a step chosen on the page of a run that runs is still the one chosen when the run is read again', async ({ page }) => {
-  const step = (sequence: number, node: string) => ({
-    sequence, node_id: node, type: 'agent', port: null, duration_ms: 10, cost_usd: null, provider: null, model: null, input_tokens: 0, output_tokens: 0,
-    cache_read_tokens: 0, cache_write_tokens: 0, input: null, output: null, error: null, failure: null, loaded_skills: [], turns: null, kept_skills: [],
-  })
-  const running = { status: 'running', expired: false, steps: [step(1, 'first-node'), step(2, 'second-node')] }
+  const running = { status: 'running', expired: false, steps: [step(1, 'first-node', 'agent', null, 10, false), step(2, 'second-node', 'agent', null, 10, false)] }
   await page.clock.install({ time: startedAt })
   const reads = await readAgain(page, [running])
 
   await page.getByRole('button', { name: 'second-node' }).click()
   await expect(page.getByRole('button', { name: 'second-node' })).toHaveAttribute('aria-pressed', 'true')
-  // A run being played is read every 2 seconds.
-  await page.clock.runFor(2_000)
-  await expect.poll(() => reads.count()).toBe(2)
+  // A run being played is read every second for the first minute.
+  await page.clock.runFor(1_000)
+  await expect.poll(() => reads.count()).toBeGreaterThanOrEqual(2)
   await page.clock.runFor(1_000)
   await expect(page.getByRole('button', { name: 'second-node' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('heading', { name: /^Step 2,/ })).toBeVisible()
@@ -508,7 +528,7 @@ const pages: [string, (page: Page) => Promise<void>, Said?][] = [
     'the page of a waiting run with its asked line',
     async (page) => {
       await opened(page, waits)
-      await expect(page.getByText(waitingWords)).toBeVisible()
+      await expect(page.getByText(waitingWords())).toBeVisible()
     },
   ],
   [
@@ -536,7 +556,7 @@ const pages: [string, (page: Page) => Promise<void>, Said?][] = [
     "a flow's card",
     async (page) => {
       await flowsListed(page)
-      await page.goto('/plexus/flows')
+      await page.goto(flowsWith('Decide, then act'))
       await expect(articleNamed(page, 'Decide, then act').getByText('2 runs, none failed')).toBeVisible()
     },
     {
@@ -577,7 +597,7 @@ for (const [name, open, said] of pages) {
 test("a flow's card says how many runs a schedule, a webhook, a record, an event, a flow's end, a call from a flow, a mail or an outside agent asked for did not end well, one and several", async ({ page }) => {
   // Fails without: the sign's paragraph in Flows.vue (:191-197).
   await flowsUnwell(page, { decide: 3, cased: 1 })
-  await page.goto('/plexus/flows')
+  await page.goto(EVERY_FLOW)
 
   await expect(articleNamed(page, 'Decide, then act').getByText(three, { exact: true })).toBeVisible()
   await expect(articleNamed(page, 'Cased').getByText(one, { exact: true })).toBeVisible()
@@ -588,7 +608,7 @@ test("a flow's card says how many runs a schedule, a webhook, a record, an event
 test("a flow's card with none says nothing of them", async ({ page }) => {
   // Fails without: the `flow.unattended_unwell > 0` condition of the sign in Flows.vue (:191).
   await flowsUnwell(page, {})
-  await page.goto('/plexus/flows')
+  await page.goto(EVERY_FLOW)
 
   await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
   await expect(page.getByText(/did not end well/)).toHaveCount(0)
@@ -598,7 +618,7 @@ test("a flow's card with none says nothing of them", async ({ page }) => {
 test('"Show these runs" opens the runs list narrowed to them, and the form shows what the address carries', async ({ page }) => {
   // Fails without: the two new options of Runs.vue (:166, :178; the selects cannot show a value they do not offer).
   await flowsUnwell(page, { decide: 3 })
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Decide, then act'))
   const asked = page.waitForResponse((response) => response.url().includes('/plexus/api/runs?') && response.url().includes('status=unwell'))
   await page.getByRole('link', { name: 'Show these runs of Decide, then act' }).click()
 
@@ -620,7 +640,7 @@ for (const width of [375, 1280, 1920, 2560]) {
     // A pin for wrapping: the sign's words break at spaces at every width tried, so `[overflow-wrap:anywhere]` and `min-w-0` are not what holds it.
     await page.setViewportSize({ width, height: 900 })
     await flowsUnwell(page, { decide: 1000 })
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Decide, then act'))
     const card = articleNamed(page, 'Decide, then act')
     const sign = card.getByText('Since 2 Dec 2026, 1,000 runs asked for by a schedule, a webhook, a record, an event, a flow\'s end, a call from a flow, a mail or an outside agent did not end well.', { exact: true })
     await expect(sign).toBeVisible()

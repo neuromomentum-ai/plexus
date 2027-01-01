@@ -10,7 +10,7 @@ import { useFlowTitle } from '../flowTitle'
 import { queryPage } from '../plain'
 import { useResource } from '../resource'
 import type { FlowShown, SettingsChanges } from '../types'
-import { cellClass, pageColumnClass } from '../style'
+import { cellClass, frameColumnClass } from '../style'
 
 /**
  * The changes of a flow's settings, at `/flows/:slug/settings-changes`: every save, newest first, fifty to a page, each
@@ -36,7 +36,7 @@ const changes = computed(() => (data.value?.data ?? []).map((change) => ({ id: c
 </script>
 
 <template>
-  <div :class="pageColumnClass">
+  <div :class="frameColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :current="FENCES.historyBreadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ FENCES.historyHeading(name) }}</h1>

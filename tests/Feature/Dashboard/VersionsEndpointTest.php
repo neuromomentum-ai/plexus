@@ -85,7 +85,7 @@ class VersionsEndpointTest extends TestCase
         $this->assertCount(4, $body['graph']['edges']);
         $this->assertSame(['decide' => ['x' => 480, 'y' => 120]], $body['positions']);
         $this->assertSame(['site'], $body['knowledge']);
-        $this->assertSame(['change' => true, 'export' => true, 'edit' => true, 'activate' => false, 'evaluate' => false], $body['can']);
+        $this->assertSame(['change' => true, 'export' => true, 'edit' => true, 'activate' => false, 'evaluate' => false, 'run' => false], $body['can']);
     }
 
     public function test_a_flow_without_an_active_version_says_so(): void
@@ -201,11 +201,11 @@ class VersionsEndpointTest extends TestCase
         Gate::define('viewPlexus', fn (?Authenticatable $user) => true);
         Gate::define('changePlexus', fn (?Authenticatable $user) => true);
         $this->app['env'] = 'testing';
-        $this->getJson($url)->assertOk()->assertJsonPath('version.can', ['change' => true, 'export' => false, 'edit' => false, 'activate' => false, 'evaluate' => false]);
+        $this->getJson($url)->assertOk()->assertJsonPath('version.can', ['change' => true, 'export' => false, 'edit' => false, 'activate' => false, 'evaluate' => false, 'run' => false]);
 
         Gate::define('exportPlexus', fn (?Authenticatable $user) => true);
         Gate::define('changePlexus', fn (?Authenticatable $user) => false);
-        $this->getJson($url)->assertOk()->assertJsonPath('version.can', ['change' => false, 'export' => true, 'edit' => false, 'activate' => false, 'evaluate' => false]);
+        $this->getJson($url)->assertOk()->assertJsonPath('version.can', ['change' => false, 'export' => true, 'edit' => false, 'activate' => false, 'evaluate' => false, 'run' => false]);
     }
 
     public function test_can_evaluate_follows_its_own_gate(): void

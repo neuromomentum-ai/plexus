@@ -5,6 +5,8 @@ import { sevenRuns } from '../chain/fixture'
 import { FAILED_AT_SEVEN, itemRows, lastAtWork, loopDone, numbered, SKIPPED_ONE } from '../runs/fixture'
 import { mountsApps, setVisible } from '../testing'
 import { ApiError, UnreadAnswer } from '../api'
+import { STEP_MS } from '../runs/inOrder'
+import { FAST_FOR_MS, FAST_POLL_MS } from '../runs'
 import type { GoOnDetail } from '../runs/goingOn'
 import type { RunAnswer, RunChain, RunStep } from '../types'
 import Run from './Run.vue'
@@ -15,18 +17,27 @@ const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 const marked = vi.hoisted(() => [] as string[][])
 /** What the map was handed to say of the nodes, at each drawing of the page. */
 const counted = vi.hoisted(() => [] as [string, number | string][][])
+/** The graph the map reads and hands to the page; none where null. */
+const mapped = vi.hoisted(() => ({ graph: null as null | { nodes: { id: string }[]; edges: never[] } }))
 
 vi.mock('../components/GraphMap.vue', async () => {
   const { defineComponent, h } = await import('vue')
 
   return {
     default: defineComponent({
-      props: { failed: { type: Set, default: undefined }, visits: { type: Map, default: undefined } },
-      setup: (props) => () => {
-        marked.push([...((props.failed ?? new Set()) as Set<string>)])
-        counted.push([...((props.visits ?? new Map()) as Map<string, number | string>)])
+      emits: ['read'],
+      props: { versionId: { type: Number, default: 0 }, failed: { type: Set, default: undefined }, visits: { type: Map, default: undefined } },
+      setup: (props, { emit }) => {
+        if (mapped.graph !== null) {
+          emit('read', props.versionId, mapped.graph)
+        }
 
-        return h('div')
+        return () => {
+          marked.push([...((props.failed ?? new Set()) as Set<string>)])
+          counted.push([...((props.visits ?? new Map()) as Map<string, number | string>)])
+
+          return h('div')
+        }
       },
     }),
   }
@@ -87,7 +98,7 @@ describe("a run's chain on its page", () => {
     await opened(sevenRuns())
 
     expect(root.querySelector('nav[aria-label="Its chain"]')!.textContent).toContain('Started by Run 5120, which began its chain.')
-    expect([...root.querySelectorAll('h2')].map((heading) => heading.textContent).slice(1, 4)).toEqual([' Answered at end', 'Its chain', 'The route on the graph'])
+    expect([...root.querySelectorAll('h2')].map((heading) => heading.textContent).slice(1, 4)).toEqual(['Answered at end', 'Its chain', 'The route on the graph'])
   })
 
   // Fails without: the run that waits for this one handed to the line under the facts.
@@ -121,11 +132,11 @@ describe("a run's chain on its page", () => {
   // Fails without: the reads of an ended run whose chain goes on, and the one read more after the chain is first found ended.
   it('is read until it ends, and once more', async () => {
     await opened(sevenRuns())
-    await tenSeconds()
+    await vi.advanceTimersByTimeAsync(FAST_POLL_MS)
     expect(reads()).toBe(2)
 
     answer = answerOf(sevenRuns({ unended: null }))
-    await tenSeconds()
+    await vi.advanceTimersByTimeAsync(FAST_POLL_MS)
     expect(reads()).toBe(3)
 
     await tenSeconds()
@@ -189,11 +200,35 @@ describe("a run's chain on its page", () => {
     return parseFloat(left) + parseFloat(width)
   }
 
+  // Fails without: the chain's clock counted from when its reading came while the steps after it are held.
+  it('does not go back while the steps of a newer reading are shown one by one', async () => {
+    const playing = { status: 'running', finished_at: null, duration_ms: null, ended_at: null } as const
+    const steps = numbered(Array.from({ length: 4 }, () => ({ ...itemRows(1, 1)[1]!, item: undefined })))
+    await opened(sevenRuns(), { ...playing, steps: steps.slice(0, 1) })
+    // The next reading is long in coming, and the clock counts on meanwhile.
+    let answered = (_: RunAnswer): void => {}
+    get.mockImplementation(() => new Promise<RunAnswer>((done) => (answered = done)))
+    await vi.advanceTimersByTimeAsync(5000)
+    const ends = [barEnd()]
+
+    answered(answerOf(sevenRuns({ read_at: new Date(Date.parse(sevenRuns().read_at!) + 5000).toISOString() }), { ...playing, steps }))
+    for (let shown = 0; shown < 3; shown++) {
+      await vi.advanceTimersByTimeAsync(shown === 0 ? 0 : STEP_MS)
+      ends.push(barEnd())
+    }
+
+    // The same place on the axis as before the reading came, and on from there.
+    expect(ends[1]).toBeCloseTo(ends[0]!, 0)
+    expect(ends).toEqual([...ends].sort((a, b) => a - b))
+  })
+
   // Fails without: the bar of a run at work growing by the server's clock between two reads.
   it('goes on growing between two reads', async () => {
     await opened(sevenRuns())
     expect(barEnd()).toBeCloseTo(95)
 
+    // No further read is answered: the count between two reads is what is looked at.
+    get.mockImplementation(() => new Promise(() => {}))
     await vi.advanceTimersByTimeAsync(5000)
     // 12.6 s of the axis's 15 s.
     expect(barEnd()).toBeCloseTo(84)
@@ -206,6 +241,105 @@ describe("a run's chain on its page", () => {
     await vi.advanceTimersByTimeAsync(1000)
 
     expect(barEnd()).toBeCloseTo(95)
+  })
+})
+
+describe('a run that plays, on its page', () => {
+  const steps = (count: number) => numbered(Array.from({ length: count }, () => ({ ...itemRows(1, 1)[1]!, item: undefined })))
+  const line = () => root.querySelector('[role="status"][aria-label="The run\'s status"]')!.textContent
+
+  // Fails without: the count of the nodes visited held back with the steps that are held.
+  it('counts the nodes visited of the reading before while steps are held', async () => {
+    const named = steps(3).map((step, i) => ({ ...step, node_id: `n${i}` }))
+    mapped.graph = { nodes: named.map((step) => ({ id: step.node_id })), edges: [] }
+    await opened(null, { status: 'running', finished_at: null, duration_ms: null, ended_at: null, output: null, steps: named.slice(0, 1) })
+    answer = answerOf(null, { steps: named })
+    await vi.advanceTimersByTimeAsync(FAST_POLL_MS)
+    expect(root.textContent).toContain('1 of 3 nodes were visited.')
+
+    await vi.advanceTimersByTimeAsync(2 * STEP_MS)
+    expect(root.textContent).toContain('3 of 3 nodes were visited.')
+    mapped.graph = null
+  })
+
+  // Fails without: the page drawn from the steps shown in order, the run's end said after the last of them.
+  it('shows the new steps one after another and the end after the last', async () => {
+    await opened(null, { status: 'running', finished_at: null, duration_ms: null, ended_at: null, output: null, steps: steps(1) })
+    answer = answerOf(null, { steps: steps(4), output: { text: 'Sent.' } })
+    await vi.advanceTimersByTimeAsync(FAST_POLL_MS)
+
+    expect(rows()).toHaveLength(2)
+    expect(root.textContent).toContain('Running')
+    expect(line()).toBe('')
+
+    await vi.advanceTimersByTimeAsync(2 * STEP_MS)
+    expect(rows()).toHaveLength(4)
+    expect(root.textContent).toContain('Sent.')
+    expect(line()).toBe('Run 5122 is now Done.')
+  })
+
+  // Fails without: the focus brought to the next round's box, and a screen reader told of it, once its steps are shown.
+  it('goes to the next round of a wait once the steps before it are shown', async () => {
+    const asks = (round: number, answered: boolean) => ({
+      id: round, node_id: 'review', kind: 'person', round, rounds: 3, question: 'Send it?', shown: null, due_at: null, answer: answered ? 'no' : null, note: null,
+      answered_by: null, answered_at: answered ? '2026-12-13T12:20:00Z' : null, resumed_at: answered ? '2026-12-13T12:20:00Z' : null, step: round * 2, waiting_since: '2026-12-13T12:10:00Z', run: null,
+    })
+    const waiting = { status: 'waiting', finished_at: null, duration_ms: null, ended_at: null, output: null }
+    const box = () => [...root.querySelectorAll<HTMLElement>('h2')].find((heading) => heading.textContent!.includes('Waiting for a person'))
+    await opened(null, { ...waiting, steps: steps(2), waits: [asks(1, false)] }, { approve: true })
+    root.querySelector('textarea')!.focus()
+
+    answer = { ...answerOf(null, { ...waiting, steps: steps(4), waits: [asks(1, true), asks(2, false)] }), can: { approve: true } }
+    await tenSeconds()
+    expect([rows().length, box(), line()]).toEqual([3, undefined, ''])
+    expect(document.activeElement).toBe(root.querySelector('h1'))
+
+    await vi.advanceTimersByTimeAsync(STEP_MS)
+    expect(box()).toBeDefined()
+    expect(document.activeElement).toBe(box())
+    expect(line()).toBe('Now waiting: step 4, review, for a person.')
+  })
+})
+
+describe("a step's two values, on its page", () => {
+  const given = (input: unknown) => numbered([{ ...itemRows(1, 1)[1]!, input }])
+  const panel = () => root.querySelector('section[aria-labelledby="step-heading"]')!
+
+  // Fails without: a step's two boxes drawn by the viewer, with the built sentence where nothing is recorded.
+  it('shows what was given by the viewer, and says where nothing is recorded', async () => {
+    await opened(null, { steps: given({ order: 'A1' }) })
+
+    expect(panel().querySelector('[role="radiogroup"]')!.getAttribute('aria-label')).toBe('What the node was given, shown as')
+    expect(panel().textContent).toContain('Nothing recorded.')
+    expect(panel().querySelector('[aria-label="Copy, What it returned"]')).toBeNull()
+  })
+
+  // Fails without: a viewer of its own for each step's value, so a fold opened on one step is closed on the next.
+  it('folds the values of another step anew', async () => {
+    const long = Array.from({ length: 26 }, (_, at) => `line ${at}`).join('\n')
+    const rows = itemRows(1, 2).slice(1)
+    await opened(null, { steps: numbered(rows.map((step) => ({ ...step, input: long, output: long }))) })
+    const open = () => [...panel().querySelectorAll('button[aria-expanded="true"]')]
+
+    for (const button of [...panel().querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')]) {
+      button.click()
+    }
+    await settled()
+    expect(open()).toHaveLength(2)
+
+    ;[...root.querySelectorAll<HTMLButtonElement>('table button')].find((button) => button.textContent!.includes('translate'))!.click()
+    await settled()
+
+    expect(panel().querySelector('h2')!.textContent).toContain('translate')
+    expect(open()).toHaveLength(0)
+  })
+
+  // Fails without: the sentence in place of a value that was not recorded, with no bar over it.
+  it('says nothing was recorded of a step with no value, with no "Copy"', async () => {
+    await opened(null, { steps: given(null) })
+
+    expect(panel().textContent!.split('Nothing recorded.')).toHaveLength(3)
+    expect(panel().textContent).not.toContain('Copy')
   })
 })
 
@@ -378,6 +512,64 @@ describe('Go on, on the page of a run that failed', () => {
     const before = reads()
     await tenSeconds()
     expect(reads()).toBeGreaterThan(before)
+  })
+
+  // Fails without: the first minute started anew by a press of "Go on".
+  it('reads again within a second of a press, long after the minute', async () => {
+    await opened(null, failed)
+    await vi.advanceTimersByTimeAsync(FAST_FOR_MS + 1000)
+    answer = answerOf(null, queued)
+    post.mockResolvedValue(answer)
+    await press()
+    const before = reads()
+    await vi.advanceTimersByTimeAsync(FAST_POLL_MS)
+    expect(reads()).toBe(before + 1)
+  })
+
+  // Fails without: the minute of the run now shown left as it is by the answer of a press on another.
+  it('starts no minute for the answer of a press on a run left behind', async () => {
+    await opened(null, failed)
+    let taken: (value: unknown) => void = () => {}
+    post.mockImplementation(() => new Promise((resolve) => (taken = resolve)))
+    await press()
+    answer = answerOf(null, { id: 5300, status: 'running', finished_at: null, duration_ms: null, ended_at: null })
+    id.value = '5300'
+    await vi.advanceTimersByTimeAsync(FAST_FOR_MS + 1000)
+
+    taken(answerOf(null, queued))
+    await settled()
+    const before = reads(5300)
+    await vi.advanceTimersByTimeAsync(6 * FAST_POLL_MS)
+
+    // Every 2 seconds, and not every second.
+    expect(reads(5300) - before).toBe(3)
+  })
+
+  // Fails without: the answer of a press counted from when it came, and not from the page's last reading.
+  it('counts the time so far from the answer of the press', async () => {
+    await opened(null, failed)
+    await vi.advanceTimersByTimeAsync(600_000)
+    get.mockImplementation(() => new Promise(() => {}))
+    const steps = lastAtWork(numbered(itemRows(1, 2).slice(1, 2))).map((step) => ({ ...step, running_ms: 2_000 }))
+    post.mockResolvedValue(answerOf(null, { ...queued, status: 'running', running_ms: 2_000, steps }))
+    await press()
+
+    expect(root.textContent).toContain('2 s so far')
+    expect(root.textContent).not.toContain('10 min')
+  })
+
+  // Fails without: the first minute started anew by the answer of a wait.
+  it('reads again within a second of an answer of a wait, long after the minute', async () => {
+    const wait = { id: 7, node_id: 'review', kind: 'person', round: 1, rounds: 3, question: 'Send it?', shown: null, due_at: null, answer: null, note: null, answered_by: null, answered_at: null, resumed_at: null, step: 2, waiting_since: '2026-12-13T12:10:00Z', run: null }
+    await opened(null, { status: 'waiting', finished_at: null, waits: [wait] }, { approve: true })
+    await vi.advanceTimersByTimeAsync(FAST_FOR_MS + 1000)
+    answer = answerOf(null, { status: 'waiting', finished_at: null, waits: [{ ...wait, answer: 'yes', answered_at: '2026-12-13T14:21:00Z' }] })
+    post.mockResolvedValue(answer)
+    ;[...root.querySelectorAll('button')].find((one) => one.textContent!.trim() === 'Yes')!.click()
+    await settled()
+    const before = reads()
+    await vi.advanceTimersByTimeAsync(FAST_POLL_MS)
+    expect(reads()).toBe(before + 1)
   })
 
   // Fails without: the reason under the band, and a press of the button that is off kept back.
@@ -723,5 +915,85 @@ describe('Save as a case, on the page of a run', () => {
     await opened(null, {}, { approve: true, case: false })
 
     expect(link()).toBeUndefined()
+  })
+})
+
+describe('the panel of a step while a run plays', () => {
+  const steps = (count: number) => numbered(Array.from({ length: count }, () => ({ ...itemRows(1, 1)[1]!, item: undefined, input: { text: 'The orders' } })))
+  const playing = (count: number): Partial<RunAnswer['run']> => ({ status: 'running', finished_at: null, duration_ms: null, ended_at: null, output: null, steps: lastAtWork(steps(count)) })
+  const heading = () => root.querySelector<HTMLElement>('#step-heading')!
+  const panelButton = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('section[aria-labelledby="step-heading"] button')].find((one) => one.textContent!.trim() === name)
+  const rowButton = (step: number) => [...root.querySelectorAll('table > tbody > tr:first-child')].find((row) => row.querySelector('td')!.textContent!.trim() === String(step))!.querySelector('button')!
+
+  async function next(over: Partial<RunAnswer['run']>): Promise<void> {
+    answer = answerOf(null, over)
+    await vi.advanceTimersByTimeAsync(FAST_POLL_MS)
+  }
+
+  // Fails without: the panel and the focus staying at the step whose value a person uses while the next step begins.
+  it('stays at a step once a person is in its values', async () => {
+    await opened(null, playing(2))
+    const copy = panelButton('Copy')!
+    copy.focus()
+
+    await next(playing(3))
+
+    expect(heading().textContent).toContain('Step 2')
+    expect(document.activeElement).toBe(copy)
+    expect(rows()).toContain('3')
+  })
+
+  // Fails without: an ended run picking no step, so that a going on is followed.
+  it('picks no step of a run that has ended', async () => {
+    await opened(null, playing(2))
+    await next({ status: 'failed', failure: 'node', steps: steps(3) })
+    panelButton('Copy')!.focus()
+
+    answer = answerOf(null, playing(4))
+    await tenSeconds()
+
+    expect(heading().textContent).toContain('Step 4')
+  })
+
+  // Fails without: the way back to following a run.
+  it('goes back to following the run by its button', async () => {
+    await opened(null, playing(3))
+    expect(panelButton('Follow the run')).toBeUndefined()
+
+    rowButton(2).click()
+    await settled()
+    panelButton('Follow the run')!.click()
+    await settled()
+
+    expect(heading().textContent).toContain('Step 3')
+    expect(document.activeElement).toBe(heading())
+    expect(panelButton('Follow the run')).toBeUndefined()
+
+    await next(playing(4))
+    expect(heading().textContent).toContain('Step 4')
+  })
+
+  // Fails without: the focus moved to the panel's heading when the button goes under it at the run's end.
+  it('gives the focus to the heading when the run ends under the button', async () => {
+    await opened(null, playing(3))
+    document.body.append(root)
+    rowButton(2).click()
+    await settled()
+    panelButton('Follow the run')!.focus()
+
+    await next({ steps: steps(3) })
+
+    expect(panelButton('Follow the run')).toBeUndefined()
+    expect(document.activeElement).toBe(heading())
+  })
+
+  // Fails without: no button on a run that has ended, whatever step is picked.
+  it('offers no button on an ended run', async () => {
+    await opened(null, { steps: steps(3) })
+    rowButton(2).click()
+    await settled()
+
+    expect(heading().textContent).toContain('Step 2')
+    expect(panelButton('Follow the run')).toBeUndefined()
   })
 })

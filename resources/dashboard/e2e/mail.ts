@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { chooseShown } from './canvas'
-import { panelGroupOf, panelOf, regionOf } from './page'
+import { onlyRead, panelGroupOf, regionOf } from './page'
 
 // The flow a mail starts and the mail its trigger kept, as mailed() of workbench/database/seeders/DemoSeeder.php stores them.
 export const MAIL_FLOW = '/plexus/flows/support-mail'
@@ -29,5 +29,5 @@ export async function filledFromTheMail(page: Page, form: Locator): Promise<void
 export async function openMailTrigger(page: Page): Promise<void> {
   await page.goto(`${MAIL_FLOW}/versions/1`)
   await chooseShown(page, 'start', 'Mail trigger')
-  await expect(panelGroupOf(page, 'Conditions').or(panelOf(page).getByRole('heading', { name: 'Settings, as stored', level: 3 }))).toBeVisible()
+  await expect(panelGroupOf(page, 'Conditions').or(onlyRead(page))).toBeVisible()
 }

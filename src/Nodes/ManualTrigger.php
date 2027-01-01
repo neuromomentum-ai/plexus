@@ -10,4 +10,9 @@ class ManualTrigger extends InputTrigger
     {
         return self::TYPE;
     }
+
+    public function says(): ?string
+    {
+        return 'Starts the flow when a person presses Run now, or when your application\'s code runs it.';
+    }
 }

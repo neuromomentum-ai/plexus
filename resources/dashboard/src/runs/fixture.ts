@@ -1,4 +1,5 @@
-import type { RunDetail, RunStep } from '../types'
+import { effectScope } from 'vue'
+import type { RunAnswer, RunDetail, RunStep } from '../types'
 
 const LOOP = 'each_item'
 
@@ -73,3 +74,12 @@ export const FAILED_AT_SEVEN = numbered([
 /** What the pure readers of a run ask of it. */
 export const runOf = (status: string, steps: RunStep[], over: Partial<RunDetail> = {}): RunDetail =>
   ({ status, steps, ...over }) as RunDetail
+
+/** An answer of run 412 in this status, with this many steps played. */
+export const reading = (status: string, steps: number, over: Partial<RunDetail> = {}): RunAnswer => ({
+  run: runOf(status, numbered(Array.from({ length: steps }, (_, at) => step(`step_${at + 1}`, 'agent'))), { id: 412, expired: false, ...over }),
+  chain: null,
+})
+
+/** What `make` returns, made in a scope of its own. */
+export const inScope = <T>(make: () => T): T => effectScope().run(make)!

@@ -6,7 +6,8 @@ import { kindFor, kindOf, plainWords, VALUE_KINDS, type Compared, type Kind } fr
 import { compares, conditionsFrom, conditionsToStore, IS, IS_WORDS, isText, type ConditionRow, type FieldKind, type Is } from '../../values/conditions'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
-import { neverEqualLines, noTextLines, rowLines } from './compared'
+import { neverEqualLines, noTextLines, rowLines, storedLines } from './compared'
+import { CONDITION } from './faults'
 import FieldGroup from './FieldGroup.vue'
 import { typeName } from './inputFields'
 import { useKeyedRows, type KeyedRow } from './keyedRows'
@@ -152,7 +153,9 @@ const fieldsOf = (one: Row): { name: string; label: string }[] => {
 
 /** The server's sentences of a condition as its row says them: without the number, and ended by a full stop. */
 const conditionLines = (index: number): string[] =>
-  rowLines(props.problems, 'condition', index).map((line) => `${line.replace(/^condition \d+(: )?/, (_, colon?: string) => (colon === undefined ? 'The condition' : ''))}.`)
+  rowLines(props.problems, 'conditions', index).map(
+    (line) => `${line.replace(CONDITION, (start) => (start.endsWith(': ') ? '' : 'The condition '))}.`,
+  )
 
 /**
  * The notes of a row: under a text word, that a field of a known type other than text never meets it; else each value
@@ -185,7 +188,7 @@ function comparedWords(row: ConditionRow): { value: string | null; kind: string 
 </script>
 
 <template>
-  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problems.filter((problem) => /^(when|condition) /.test(problem))" @restart="restart" />
+  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="storedLines(problems, field.key, 'conditions')" @restart="restart" />
 
   <ol v-else-if="readOnly" role="list" :aria-label="field.label" :class="readRowsClass">
     <li v-for="(row, at) in read" :key="at" class="rounded-lg border border-solid border-line px-3 py-2" :class="wrapClass">

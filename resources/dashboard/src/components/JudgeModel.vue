@@ -12,7 +12,7 @@ import { modelTakesTemperature } from './fields/model'
 import ModelSettings from './fields/ModelSettings.vue'
 import { useAddedModels } from './fields/addedModels'
 import NumberField from './fields/NumberField.vue'
-import { noteClass } from './fields/style'
+import { fieldHelpClass } from './fields/style'
 import { JUDGE_BLOCK, withField } from './fields/values'
 import FieldFaults from './FieldFaults.vue'
 import { has, sentence } from '../plain'
@@ -43,7 +43,11 @@ const lacksModel = computed(() => sentence(props.model.model) === null)
 const temperatureDrawn = computed(() => modelTakesTemperature(props.model.model, withAdded.value))
 const waitingId = computed(() => `${props.id}-model-waits`)
 const waits = (field: Field): boolean => field.key === 'model' && lacksModel.value
-const describedOf = (field: Field): string => ariaDescribedBy(waits(field) ? waitingId.value : '', field.help === undefined || field.help === '' ? '' : helpId(field), said(field.key).length > 0 ? errorId(field.key) : '') ?? ''
+const describedOf = (field: Field): string => ariaDescribedBy(
+  waits(field) ? waitingId.value : '',
+  said(field.key).length > 0 ? errorId(field.key) : '',
+  field.help === undefined || field.help === '' ? '' : helpId(field),
+) ?? ''
 
 const keptPart = (): Part => partOfJudge(props.fields, props.model.model, withAdded.value)
 
@@ -100,9 +104,9 @@ function modelAdded(field: Field, model: string, provider: string): void {
           @invalid="mark(field.key, $event)"
         />
         <AddModelHere v-if="field.key === 'model'" :registry="registry" @added="(model: string, provider: string) => modelAdded(field, model, provider)" />
-        <p v-if="field.help !== undefined && field.help !== ''" :id="helpId(field)" :class="[noteClass, 'text-muted']">{{ field.help }}</p>
         <ErrorLine v-if="waits(field)" :id="waitingId">Choose a model for the judge.</ErrorLine>
         <FieldFaults :id="errorId(field.key)" :lines="said(field.key)" />
+        <p v-if="field.help !== undefined && field.help !== ''" :id="helpId(field)" :class="fieldHelpClass">{{ field.help }}</p>
       </div>
     </div>
     <ModelSettings :model="model.model" :provider="model.provider" :config="model" :registry="withAdded" temperature :stored="null" :version-number="0" :id="`${id}-${JUDGE_BLOCK}`" :faults="faults" :temperature-id="`${id}-temperature`" @update="send" @invalid="mark('\u0000settings', $event)" />

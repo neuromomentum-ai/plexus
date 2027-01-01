@@ -9,6 +9,9 @@ final class StartedBy
 {
     public const string MANUAL = 'manual';
 
+    /** A version that is not the active one, run from the editor. */
+    public const string DRAFT = 'draft';
+
     public const string CHAT = 'chat';
 
     public const string SCHEDULE = 'schedule';
@@ -31,13 +34,13 @@ final class StartedBy
 
     /** Every kind of start a run's row can hold, in the order the runs' filter accepts them. */
     public const array ALL = [
-        self::MANUAL, self::CHAT, self::EVALUATION, self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT,
+        self::MANUAL, self::DRAFT, self::CHAT, self::EVALUATION, self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT,
         self::FLOW, self::SUBFLOW, self::MAIL, self::MCP,
     ];
 
     /** The kinds a queued run can be asked by. */
     public const array QUEUED = [
-        self::MANUAL, self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT, self::FLOW, self::MAIL, self::MCP,
+        self::MANUAL, self::DRAFT, self::SCHEDULE, self::WEBHOOK, self::RECORD, self::EVENT, self::FLOW, self::MAIL, self::MCP,
     ];
 
     /** The kinds no one was watching. */
@@ -46,8 +49,8 @@ final class StartedBy
     ];
 
     /**
-     * A kind of start in words, after "started by". `subflow` has none, since a call is named by the flow that made
-     * it, and `evaluation` has none, since the failure of an evaluation's run is not mailed.
+     * A kind of start in words, after "started by". `subflow`, `draft` and `evaluation` have none: the mail names a
+     * call by its flow and says a draft's run in its own words, and an evaluation's failure is not mailed.
      */
     public const array WORDS = [
         self::CHAT => 'a chat', self::MANUAL => 'hand', self::SCHEDULE => 'a schedule', self::WEBHOOK => 'a webhook',

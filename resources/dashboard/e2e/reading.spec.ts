@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { MARKUP } from './demo'
 import { menuOf, openSections, sectionsOf } from './head'
-import { articleNamed, noScrollOfThePage } from './page'
+import { articleNamed, flowsWith, noScrollOfThePage } from './page'
 
 // Against the demo's seeded database (workbench/database/seeders/DemoSeeder.php): the flow `decide`, with two
 // evaluations of its version played to their end that did not pass (evaluation 1, and evaluation 3 after it), and one manual run whose text is markup that must be shown as text;
@@ -12,7 +12,7 @@ test.afterEach(async ({ page }) => {
 })
 
 test('Flows leads to the flow\'s versions', async ({ page }) => {
-  await page.goto('/plexus')
+  await page.goto(flowsWith('Decide, then act'))
   const flow = articleNamed(page, 'Decide, then act')
   await expect(flow.getByText('decide', { exact: true })).toBeVisible()
   await expect(flow.getByText('None yet')).toBeVisible()
@@ -33,7 +33,7 @@ test('an unknown flow says there is no such thing', async ({ page }) => {
 })
 
 test('the flow\'s band leads to its evaluation, whose first miss opens with the judge\'s words and leads to a run', async ({ page }) => {
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Decide, then act'))
   const flow = articleNamed(page, 'Decide, then act')
   await expect(flow.getByText('Evaluation 3 of version 1 did not pass')).toBeVisible()
   await flow.getByRole('link', { name: 'Read the evaluation' }).click()
@@ -84,8 +84,9 @@ test('the run whose text is markup shows it as text and the page stays as it was
   const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: MARKUP }) })
   await row.getByRole('link', { name: /^Run \d+$/ }).click()
   await expect(page).toHaveURL(/\/plexus\/runs\/\d+$/)
-  await expect(page.getByText(MARKUP, { exact: true })).toBeVisible()
-  await expect(page.getByText('Yes: it is shown as text.', { exact: true })).toBeVisible()
+  const told = page.getByRole('region', { name: 'What was asked and what was answered' })
+  await expect(told.getByText(MARKUP, { exact: true })).toBeVisible()
+  await expect(told.getByText('Yes: it is shown as text.', { exact: true })).toBeVisible()
   await expect(page.locator('img[src="x"]')).toHaveCount(0)
   const id = new URL(page.url()).pathname.split('/').pop()
   await expect(page).toHaveTitle(`Run ${id} · Plexus`)
@@ -119,7 +120,7 @@ test('a problem of a stored graph says "connection" where the engine says "edge"
 })
 
 test('a flow this application cannot run is shown as stored, and so is its evaluation', async ({ page }) => {
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Kept as stored'))
   const flow = articleNamed(page, 'Kept as stored')
   await expect(flow.getByText('This application cannot run this version: it is shown as stored.')).toBeVisible()
   await flow.getByText(/^\d+ problems?$/).click()

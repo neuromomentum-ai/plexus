@@ -3,103 +3,58 @@ import { computed, nextTick, reactive, ref, shallowRef, useId, watch } from 'vue
 import ChainPlace from '../components/ChainPlace.vue'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import GraphMap from '../components/GraphMap.vue'
-import { canvasPlace } from '../navigation'
-import JsonBlock from '../components/JsonBlock.vue'
+import { browserMedia, canvasPlace, prefersStill } from '../navigation'
 import LineParts from '../components/LineParts.vue'
 import ReplyBody from '../components/ReplyBody.vue'
-import ReplyText from '../components/ReplyText.vue'
+import ReplyHead from '../components/ReplyHead.vue'
 import PageState from '../components/PageState.vue'
 import StaleLine from '../components/StaleLine.vue'
+import RunTold from '../components/RunTold.vue'
+import FollowRun from '../components/FollowRun.vue'
 import RunChain from '../components/RunChain.vue'
 import RunActions from '../components/RunActions.vue'
 import RunCost from '../components/RunCost.vue'
 import RunStatus from '../components/RunStatus.vue'
 import RunSteps from '../components/RunSteps.vue'
 import SaidLine from '../components/SaidLine.vue'
+import StepValues from '../components/StepValues.vue'
 import VersionHash from '../components/VersionHash.vue'
 import TurnInput from '../components/TurnInput.vue'
 import WaitBox from '../components/WaitBox.vue'
 import WaitMark from '../components/WaitMark.vue'
 import WarningNote from '../components/WarningNote.vue'
-import { duration, elapsed, figure, money, refusalWords, statusWord, unendedWords } from '../format'
+import { duration, elapsed, figure, money, refusalWords, unendedWords } from '../format'
 import { isSessionEnded, wordsAfterReading } from '../api'
 import { calledWords, callsModel } from '../runs/called'
-import { bracketedCode, failedNodes, failureWords, STOPPED } from '../runs/failures'
+import { bracketedCode, failureWords, STOPPED } from '../runs/failures'
 import { datesLine, GO_ON_LOST, goesOnWords, pressFailure, reasonParts, sendOn } from '../runs/goingOn'
-import { bandLines, mapCounts, wentOnLines } from '../runs/items'
+import { bandLines, noValueWords, wentOnLines } from '../runs/items'
 import { RUN_STATUS, unended } from '../runs/names'
 import { useWaitCount } from '../runs/waitCount'
-import { chipWords, closedWords, earlierRounds, latestWait, nothingYetWords, nowWaitingWords, stoppedLine, WAIT, waitOfStep, type Refusal } from '../runs/waits'
-import { atWork, into, visits } from '../graph/live'
+import { earlierRounds, latestWait, nowWaitingWords, openWaitOf, stoppedLine, WAIT, type Refusal } from '../runs/waits'
 import { firstStepOf, graphFor, visitedSentence } from '../graph/map'
-import { route } from '../graph/route'
+import { useRunMarks } from '../graph/marks'
 import { holds, placeInThread, replyHeading, replyOf } from '../output'
 import { conversationPlace } from '../conversations/page'
-import { usePoll, useTicker } from '../poll'
-import { useResource } from '../resource'
-import { abandonedWords, atWorkWords, expiredWords, playingWords, pollMs, readsAgain, refusedAskedWords, waitingWords } from '../runs'
+import { abandonedWords, aroundId, atWorkWords, expiredWords, playingWords, refusedAskedWords, waitingWords } from '../runs'
 import { keptWords, loadedWords } from '../skills/words'
 import { turnsWords } from '../turns'
-import type { RunAnswer, RunStep, RunWait, VersionDetail } from '../types'
-import { lineIconLowClass, nameLink, subheadClass, headingClass, wrapClass, plainListOf, cardClass, failBoxClass, replyParagraphClass, spreadRowOf } from '../style'
+import { useRefocus } from '../runs/refocus'
+import { useWatchedRun } from '../runs/watched'
+import type { RunAnswer, RunStep, VersionDetail } from '../types'
+import { lineIconLowClass, nameLink, subheadClass, headingClass, wrapClass, plainListOf, cardClass, failBoxClass, spreadRowOf } from '../style'
 import TriangleMark from '../components/TriangleMark.vue'
 
 const props = defineProps<{ id: string }>()
 
-const { data, state, quietFailedAt, readAt: readOn, reload } = useResource<RunAnswer>(() => `runs/${encodeURIComponent(props.id)}`)
+/** Read once: where the browser asks for reduced motion, a reading is shown whole. */
+const still = prefersStill(browserMedia())
 
-const run = computed(() => data.value?.run ?? null)
-const chain = computed(() => data.value?.chain ?? null)
+const { read: data, shown: drawn, behind, told, chainCame, state, quietFailedAt, readAt: readOn, reload, fast, pressed } = useWatchedRun(() => props.id, () => still)
 
-/** Whether a run is still played or waits, or a run of its chain does. */
-const goesOn = ({ run, chain }: RunAnswer): boolean => readsAgain(run) || (chain?.unended ?? null) !== null
-
-/** Whether a run of the chain ended under a minute before the server read it. */
-const justEnded = ({ chain }: RunAnswer): boolean => chain?.rows.some((row) => Date.parse(chain.read_at ?? '') - Date.parse(row.finished_at ?? '') < 60_000) ?? false
-
-// The page is read again, quietly, while its run or the chain goes on; a wait can last for days, so it is read in a visible
-// tab alone. A run's end is stored before the runs that it starts: the page looks once more after it finds that nothing
-// goes on, and after it is opened on a chain that has just ended.
-const lastLook = ref(false)
-watch(data, (read, before) => {
-  lastLook.value = read !== null && !goesOn(read) && (before?.run.id === read.run.id ? goesOn(before) : justEnded(read))
-})
-const played = computed(() => run.value !== null && readsAgain(run.value))
-usePoll(
-  () => data.value !== null && (goesOn(data.value) || lastLook.value),
-  () => reload(true),
-  () => (run.value === null ? 0 : pollMs(run.value)),
-  () => run.value?.status === RUN_STATUS.waiting || (!played.value && chain.value?.unended === RUN_STATUS.waiting),
-)
-
-// What a screen reader is told when a read finds the run in another status than the one shown, at another wait, or its wait
-// answered; nothing on arrival.
-const told = ref('')
-let shown: { id: number; word: string; wait: RunWait | null; halts: number } | null = null
+const run = computed(() => drawn.value?.run ?? null)
+const chain = computed(() => drawn.value?.chain ?? null)
 const { refresh: countWaits } = useWaitCount()
-
-watch(run, (read) => {
-  if (read === null) {
-    return
-  }
-
-  const word = statusWord(read.status, read.expired)
-  const latest = latestWait(read)
-  // A run sent on that has failed again reads the same word as before.
-  const halts = read.halts?.length ?? 0
-
-  if (shown === null || shown.id !== read.id) {
-    told.value = ''
-  } else if (shown.word !== word || halts > shown.halts) {
-    told.value = `Run ${read.id} is now ${word}.`
-    void countWaits(true)
-  } else if (latest !== null && (shown.wait?.id !== latest.id || shown.wait.answer !== latest.answer)) {
-    void countWaits(true)
-    told.value = latest.answer === null ? nowWaitingWords(latest, { sequence: latest.step, node_id: latest.node_id }) : closedWords(latest)
-  }
-
-  shown = { id: read.id, word, wait: latest, halts }
-})
 
 const waiting = computed(() => run.value?.status === RUN_STATUS.waiting)
 const wait = computed(() => (run.value === null ? null : latestWait(run.value)))
@@ -114,6 +69,7 @@ const refused = shallowRef<{ sentence: string; readAgain: boolean; halts?: numbe
 const refusedAlert = ref<HTMLElement | null>(null)
 const waitBox = ref<InstanceType<typeof WaitBox> | null>(null)
 const pageHeading = ref<HTMLElement | null>(null)
+const runTold = ref<InstanceType<typeof RunTold> | null>(null)
 
 watch(
   () => props.id,
@@ -142,6 +98,7 @@ async function settled(runId: number, refusal: Refusal | null): Promise<void> {
     return
   }
 
+  pressed()
   const said = refusal === null ? null : { sentence: refusal.sentence, readAgain: false }
   say(said)
 
@@ -166,19 +123,7 @@ watch(
   },
 )
 
-/**
- * A read took the box with the focus in it: to the next round's box if there is one, else to the page's heading, with
- * no scroll.
- */
-async function refocus(): Promise<void> {
-  await nextTick()
-
-  if (waitBox.value !== null) {
-    waitBox.value.focus()
-  } else {
-    pageHeading.value?.focus({ preventScroll: true })
-  }
-}
+const refocus = useRefocus({ box: waitBox, heading: pageHeading, held: () => behind.value !== null })
 
 const runActions = ref<InstanceType<typeof RunActions> | null>(null)
 const goOnLine = useId()
@@ -202,6 +147,7 @@ watch(
 /** Shows the run as the answer of a press gave it until the next reading; the chain is the one read last. */
 function hold({ run: taken, can }: RunAnswer): null {
   if (data.value !== null && data.value.run.id === taken.id) {
+    readOn.value = new Date()
     data.value = { ...data.value, run: taken, can: can ?? data.value.can }
   }
 
@@ -219,8 +165,8 @@ async function goOn(): Promise<void> {
   const { id } = read
   const halts = read.halts?.length ?? 0
   refused.value = null
-  // So that the same status is heard again.
-  told.value = ''
+  pressed()
+  runTold.value!.forget()
   sending.add(id)
 
   // After an ended session the run is not read again: the reading would only fail.
@@ -266,7 +212,16 @@ async function lookAgain(id: number, halts: number): Promise<void> {
   }
 }
 
-const steps = computed(() => run.value?.steps ?? [])
+// The graph the map read, with the version it belongs to: another run's version never lends its graph to this one.
+const held = ref<{ versionId: number; graph: VersionDetail['graph'] | null } | null>(null)
+const graph = computed(() => (run.value === null ? null : graphFor(held.value, run.value.version.id)))
+
+// After a read that failed the times stand still until the next answer, since they may be out of date.
+const { marks, working, workingMs, waitingStep, steps, standing, now, counted } = useRunMarks(
+  () => run.value,
+  () => graph.value,
+  { stale: () => quietFailedAt.value !== null, counting: () => (chain.value?.unended ?? null) !== null, came: () => readOn.value?.getTime() ?? Date.now() },
+)
 
 /**
  * What a run that has not ended says: that it has not, and how its page reads it, or that it was most likely abandoned.
@@ -278,44 +233,15 @@ const unendedLine = computed(() => {
     return read === null ? '' : (unendedWords(read.status) ?? '')
   }
 
-  return `${unendedWords(read.status)} ${read.abandoned === true ? abandonedWords() : playingWords()}`
+  return `${unendedWords(read.status)} ${read.abandoned === true ? abandonedWords() : playingWords(fast.value)}`
 })
 
-/** The step at work in a run being played, if one is. */
-const working = computed(() => (run.value === null ? null : atWork(run.value.status, steps.value)))
-
-/** The step a run waits at, whose port its answer will write. */
-const waitingStep = computed(() => {
-  const step = steps.value.at(-1)
-
-  return waiting.value && step?.port === null ? step : null
-})
-
-/** The wait while nobody has answered it; an answered one still holds its run until a worker takes the run on. */
-const openWait = computed(() => (wait.value?.answer === null ? wait.value : null))
-
-// The times the server gave count on between reads, once a second by this page's own clock, while a step is at work or the
-// chain goes on. After a read that failed they stand still until the next answer, since they may be out of date.
-const readAt = ref(Date.now())
-const now = ref(Date.now())
-watch(run, () => {
-  readAt.value = Date.now()
-  now.value = readAt.value
-})
-useTicker(() => (working.value !== null || (chain.value?.unended ?? null) !== null) && quietFailedAt.value === null, () => {
-  now.value = Date.now()
-}, 1000)
-
-/** A time the server gave, counted on since it was read; null when it gave none. */
-function counted(ms: number | null | undefined): number | null {
-  return ms === null || ms === undefined ? null : ms + Math.max(0, now.value - readAt.value)
-}
+/** The wait while nobody has answered it. */
+const openWait = computed(() => openWaitOf(run.value))
 
 /** The server's clock now: when it read the chain, counted on since. */
-const chainNow = computed(() => counted(Date.parse(chain.value?.read_at ?? '')) || now.value)
+const chainNow = computed(() => counted(Date.parse(chain.value?.read_at ?? ''), chainCame.value) || now.value)
 
-// The server counts a step's time from its start, a wait included: of a step that waited no time is said while it is at work.
-const workingMs = computed(() => (working.value === null || waitOfStep(run.value?.waits ?? [], working.value.sequence) !== null ? null : counted(working.value.running_ms)))
 const runSoFar = computed(() => (run.value?.status === RUN_STATUS.running ? counted(run.value.running_ms) : null))
 
 /** The text of what was asked or answered, whole from the stored value; the summary's copy is cut. */
@@ -353,13 +279,6 @@ const placed = computed(() => (run.value ? conversationPlace(run.value.thread, r
 
 /** The step the panel shows: the one picked, else the first that called a model, else the first. */
 const picked = ref<number | null>(null)
-// Set back only when another run is read: a read of the same run, again, leaves the reader's choice where it is.
-watch(
-  () => run.value?.id,
-  () => {
-    picked.value = null
-  },
-)
 
 // A step the reader chose takes focus to the panel's heading, which also brings the panel into view on a narrow screen.
 const stepHeading = ref<HTMLElement | null>(null)
@@ -378,9 +297,11 @@ watch(unendedStep, (step) => {
     followed.value = step.sequence
   }
 })
+// Set back only when another run is read: a read of the same run, again, leaves the reader's choice where it is.
 watch(
   () => run.value?.id,
   () => {
+    picked.value = null
     followed.value = unendedStep.value?.sequence ?? null
   },
 )
@@ -395,23 +316,26 @@ const selected = computed<RunStep | null>(
     null,
 )
 
-// The graph the map read, with the version it belongs to: another run's version never lends its graph to this one.
-const held = ref<{ versionId: number; graph: VersionDetail['graph'] | null } | null>(null)
-const graph = computed(() => (run.value === null ? null : graphFor(held.value, run.value.version.id)))
-const lit = computed(() => (graph.value === null ? null : route(steps.value, graph.value.edges, graph.value.nodes)))
-const visited = computed(() => (graph.value === null ? null : visitedSentence(steps.value, graph.value.nodes)))
-/**
- * On the map: the node at work or waiting and its chip, the connection into the one at work, and what the run says of each
- * node.
- */
-const running = computed(() => {
-  if (waitingStep.value !== null) {
-    return { node: waitingStep.value.node_id, words: openWait.value === null ? WAIT.waitingMark : chipWords(openWait.value), waiting: true as const }
-  }
+const going = computed(() => run.value !== null && unended(run.value.status))
 
-  return working.value === null ? null : { node: working.value.node_id, words: workingMs.value === null ? 'running' : `running ${elapsed(workingMs.value)}` }
-})
-const flowing = computed(() => (graph.value === null ? null : into(steps.value, graph.value.edges, graph.value.nodes, working.value)))
+/** Keeps the panel at the step whose values a person uses, while the run goes on. */
+function stay(): void {
+  if (going.value) {
+    picked.value = selected.value?.sequence ?? null
+  }
+}
+
+/** The step the panel follows: the one at work or waited at, else the last shown. */
+const newest = computed(() => unendedStep.value ?? steps.value.at(-1) ?? null)
+
+/** Back to following the run; the button goes, so the panel's heading takes the focus. */
+function follow(): void {
+  followed.value = newest.value?.sequence ?? null
+  picked.value = null
+  void nextTick(() => stepHeading.value?.focus())
+}
+
+const visited = computed(() => (graph.value === null ? null : visitedSentence(behind.value?.run.steps ?? steps.value, graph.value.nodes)))
 /** How much of the graph the run visited, and, while it is played, its step at work. */
 const routeWords = computed(() => [visited.value, working.value === null ? null : atWorkWords(working.value, workingMs.value)].filter((part) => part !== null).join(' '))
 /** The line of what waits, in three parts: its node's id is drawn as an id. */
@@ -420,20 +344,10 @@ const nowWaiting = computed(() => {
     return null
   }
 
-  const id = waitingStep.value.node_id
-  const words = nowWaitingWords(openWait.value, waitingStep.value)
-  const at = words.indexOf(`, ${id}, `) + 2
-
-  return { before: words.slice(0, at), id, after: words.slice(at + id.length) }
+  return aroundId(nowWaitingWords(openWait.value, waitingStep.value), waitingStep.value.node_id)
 })
-const visitCounts = computed(() => (run.value === null ? undefined : mapCounts(run.value, visits(steps.value, graph.value?.nodes ?? []))))
-
-/** The steps whose doing stands: a going on undoes the step it goes on from and those after it. */
-const standing = computed(() => steps.value.filter((step) => !step.undone))
 /** The sentences above what was asked: of each step whose failure the run went on from. */
 const goneOn = computed(() => wentOnLines(run.value?.status ?? '', standing.value, 'The step '))
-/** The nodes that carry the triangle on the map. */
-const failed = computed(() => failedNodes(run.value?.status ?? '', standing.value))
 const dates = computed(() => (run.value === null ? '' : datesLine(run.value)))
 
 /** A node chosen on the map is its first step chosen in the table; a node no step visited does nothing. */
@@ -445,14 +359,8 @@ function chooseNode(nodeId: string): void {
   }
 }
 
-/** What stands for the output of a step that has none. */
-function returnedWords(step: RunStep): string {
-  if (step !== waitingStep.value || openWait.value === null) {
-    return step === unendedStep.value ? 'Nothing yet.' : 'Nothing recorded.'
-  }
-
-  return nothingYetWords(openWait.value)
-}
+/** What stands for the values a step does not hold. */
+const noValues = (step: RunStep) => noValueWords(step, { working: working.value, unended: unendedStep.value, waiting: waitingStep.value, wait: openWait.value })
 
 /** What the shown step called, as its panel says it. */
 const calledRun = computed(() => {
@@ -480,7 +388,7 @@ const tokens = (step: RunStep): [string, number][] => [
     <CrumbSlash />
     <h1 ref="pageHeading" tabindex="-1" class="m-0 text-base font-semibold leading-6 text-ink">Run {{ id }}</h1>
   </nav>
-  <p role="status" aria-label="The run's status" class="sr-only">{{ told }}</p>
+  <RunTold ref="runTold" :run="told" @changed="countWaits(true)" />
 
   <StaleLine :state="state" :failed-at="quietFailedAt" :read-at="readOn" />
   <PageState :state="state">
@@ -508,7 +416,7 @@ const tokens = (step: RunStep): [string, number][] => [
         <RunActions
           ref="runActions"
           :go-on="run.go_on ? { off: !run.go_on.can || goOnHeld, describedby: goOnLine } : null"
-          :case-to="data?.can?.case ? { name: 'case-new', params: { slug: run.flow.slug }, query: { run: run.id } } : null"
+          :case-to="drawn?.can?.case ? { name: 'case-new', params: { slug: run.flow.slug }, query: { run: run.id } } : null"
           @go-on="goOn"
         />
       </div>
@@ -535,10 +443,9 @@ const tokens = (step: RunStep): [string, number][] => [
         :aria-label="waiting ? WAIT.sectionLabel : 'What was asked and what was answered'"
         :class="[cardClass, (run.waits ?? []).length > 0 ? 'gap-3.5 px-[18px] pb-[18px] pt-4 max-sm:gap-3 max-sm:px-3 max-sm:pb-3.5 max-sm:pt-3' : 'gap-2.5 px-[18px] py-4']"
       >
-        <div class="flex flex-col gap-0.5">
-          <h2 :class="subheadClass">Asked</h2>
-          <TurnInput :turn="askedTurn" empty="No text was asked." class="text-[15px] leading-[22px]" />
-        </div>
+        <TurnInput :turn="askedTurn" label="Asked" empty="No text was asked." class="text-[15px] leading-[22px]">
+          <template #name="{ label }"><h2 :class="subheadClass">{{ label }}</h2></template>
+        </TurnInput>
 
         <SaidLine :said="null" :reading="readingAgain.has(run.id) ? GO_ON_LOST.reading : null" />
 
@@ -558,7 +465,7 @@ const tokens = (step: RunStep): [string, number][] => [
 
         <div v-else-if="unendedWords(run.status) !== null" class="flex flex-col gap-1.5">
           <p class="m-0 text-muted">{{ unendedLine }}</p>
-          <p v-if="run.status === RUN_STATUS.queued" class="m-0 text-muted">{{ waitingWords(run) }}</p>
+          <p v-if="run.status === RUN_STATUS.queued" class="m-0 text-muted">{{ waitingWords(run, fast) }}</p>
         </div>
 
         <template v-else-if="waiting">
@@ -568,11 +475,11 @@ const tokens = (step: RunStep): [string, number][] => [
             :key="wait.id"
             :run-id="run.id"
             :wait="wait"
-            :approve="data?.can?.approve === true"
+            :approve="drawn?.can?.approve === true"
             :late="run.late ?? null"
             :now="now"
             :awaited-by="run.awaited_by"
-            :go-on="data?.can?.goOn === true"
+            :go-on="drawn?.can?.goOn === true"
             :settled="settled"
             @pressed="refused = null"
             @gone="refocus"
@@ -601,20 +508,16 @@ const tokens = (step: RunStep): [string, number][] => [
           <h2 :class="subheadClass">
             Refused<template v-if="run.failure">: {{ failureWords(run.failure) }} (<span class="font-mono font-medium text-muted">{{ run.failure }}</span>)</template>
           </h2>
-          <p v-if="reply.text !== null" :class="replyParagraphClass">{{ reply.text }}</p>
+          <p v-if="reply.text !== null" class="m-0 max-w-[70ch] whitespace-pre-wrap break-words text-[15px] leading-[22px]">{{ reply.text }}</p>
           <p v-else-if="run.failure !== 'overlap'" class="m-0 text-muted">{{ refusalWords() }}</p>
           <p v-if="refusedAskedWords(run) !== ''" class="m-0 text-muted">{{ refusedAskedWords(run) }}</p>
         </div>
 
         <div v-else class="flex flex-col gap-1.5">
-          <div class="flex flex-col gap-0.5">
-            <h2 :class="subheadClass">
-              Answered<template v-if="run.ended_at"> at <span class="font-mono font-medium text-ink">{{ run.ended_at }}</span></template>
-            </h2>
-            <p v-if="holds(reply) && replyHeading(run.fixed, run.called_model)" class="m-0 text-[13px] text-muted">{{ replyHeading(run.fixed, run.called_model) }}</p>
-          </div>
-          <ReplyBody v-slot="{ text }" :reply="reply">
-            <ReplyText :text="text" :paragraph-class="replyParagraphClass" />
+          <ReplyBody :reply="reply" label="Answered" class="text-[15px] leading-[22px]">
+            <template #name="{ label }">
+              <ReplyHead tag="h2" :label="label" :at="run.ended_at" :by="holds(reply) ? replyHeading(run.fixed, run.called_model) : null" />
+            </template>
           </ReplyBody>
         </div>
 
@@ -642,12 +545,8 @@ const tokens = (step: RunStep): [string, number][] => [
         <GraphMap
           :key="run.version.id"
           :version-id="run.version.id"
-          :lit="lit"
+          v-bind="marks"
           :chosen="selected === null ? [] : [selected.node_id]"
-          :running="running"
-          :flowing="flowing"
-          :visits="visitCounts"
-          :failed="failed"
           low
           @select="chooseNode"
           @read="(versionId, read) => (held = { versionId, graph: read })"
@@ -679,9 +578,8 @@ const tokens = (step: RunStep): [string, number][] => [
 
       <p v-if="steps.length === 0" class="m-0 text-muted">No step was recorded.</p>
 
-      <!-- Side by side once the row holds both (560 + 20 + 420 px), where the panel stops at 560 px and the table takes
-           the rest. -->
-      <div v-else class="@container/steps flex flex-wrap items-start gap-5">
+      <!-- Side by side once the row holds both (560 + 20 + 420 px): the two boxes share the row. -->
+      <div v-else class="flex flex-wrap items-start gap-5">
         <RunSteps
           :run="run"
           :selected="selected"
@@ -695,7 +593,7 @@ const tokens = (step: RunStep): [string, number][] => [
           v-if="selected"
           aria-labelledby="step-heading"
           tabindex="0"
-          class="flex min-w-0 flex-[1_1_420px] flex-col gap-3 rounded-xl border-2 bg-surface px-[18px] pb-[18px] pt-3.5 @min-[1000px]/steps:max-w-[560px] lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto"
+          class="flex min-w-0 flex-[1_1_420px] flex-col gap-3 rounded-xl border-2 bg-surface px-[18px] pb-[18px] pt-3.5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto"
           :class="selected === waitingStep ? 'border-warn-ink' : 'border-accent'"
         >
           <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -703,6 +601,7 @@ const tokens = (step: RunStep): [string, number][] => [
               Step {{ selected.sequence }}, <span class="font-mono text-[15px] font-medium">{{ selected.node_id }}</span>
             </h2>
             <span class="text-muted">{{ kind(selected) }}</span>
+            <FollowRun v-if="going && picked !== null && selected !== newest" @follow="follow" @gone="stepHeading?.focus()" />
           </div>
 
           <dl v-if="callsModel(selected)" class="m-0 grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-2">
@@ -737,16 +636,7 @@ const tokens = (step: RunStep): [string, number][] => [
 
           <p v-if="calledRun !== null" class="m-0 max-w-[80ch]" :class="wrapClass"><LineParts :parts="calledRun.parts" :link="nameLink" /></p>
 
-          <div class="flex flex-col gap-1">
-            <h3 :class="subheadClass">What the node was given</h3>
-            <JsonBlock v-if="selected.input != null" :key="`${selected.sequence}-input`" :value="selected.input" />
-            <p v-else class="m-0 text-muted">{{ selected === working ? 'Written when the step ends.' : 'Nothing recorded.' }}</p>
-          </div>
-          <div class="flex flex-col gap-1">
-            <h3 :class="subheadClass">What it returned</h3>
-            <JsonBlock v-if="selected.output != null" :key="`${selected.sequence}-output`" :value="selected.output" />
-            <p v-else class="m-0 text-muted">{{ returnedWords(selected) }}</p>
-          </div>
+          <StepValues :step="selected" :none="noValues(selected)" @focusin="stay" @click="stay" />
         </section>
       </div>
     </template>

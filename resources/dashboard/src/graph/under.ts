@@ -24,3 +24,6 @@ export const chipUnder = (card: Box, waits: boolean): Box => under(card, chipTop
 
 /** The line that says how far a loop came. */
 export const lineUnder = (card: Box): Box => under(card, LINE_TOP, LINE_HEIGHT)
+
+/** A node on the map: a card's width, so the map keeps the canvas's arrangement, and a fixed height. */
+export const MAP_HEIGHT = 56

@@ -456,18 +456,18 @@ class TriggerNodesTest extends TestCase
         $this->assertSame([true, false], [$nodes['trigger.event']['trigger'], $nodes['trigger.event']['calls_model']]);
         $this->assertSame(
             [
-                ['key' => 'record', 'label' => 'Record', 'kind' => 'choice', 'help' => 'One of the records your application registered in its code.', 'options' => 'records'],
+                ['key' => 'record', 'label' => 'Record', 'kind' => 'choice', 'help' => 'The record whose changes start the flow. The list holds the records your application registered in its code. Required.', 'options' => 'records'],
                 ['key' => 'on', 'label' => 'Events', 'kind' => 'names', 'help' => 'At least one.', 'options' => ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted']],
                 ['key' => 'when', 'label' => 'Conditions', 'kind' => 'conditions', 'help' => 'At most ten, all of which must hold. With none, every event counts.'],
-                ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events of one record within them make one run, with the fields of the latest. Left empty, each event makes a run.'],
+                ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'How many seconds events are gathered for, from 1 to 3600: events of one subject within that time make one run, with the fields of the latest. Left empty, each event makes a run.'],
             ],
             $nodes['trigger.record']['form'],
         );
         $this->assertSame(
             [
-                ['key' => 'event', 'label' => 'Event', 'kind' => 'choice', 'help' => 'One of the events your application registered in its code.', 'options' => 'events'],
+                ['key' => 'event', 'label' => 'Event', 'kind' => 'choice', 'help' => 'The event that starts the flow. The list holds the events your application registered in its code. Required.', 'options' => 'events'],
                 ['key' => 'when', 'label' => 'Conditions', 'kind' => 'conditions', 'help' => 'At most ten, all of which must hold. With none, every event counts.'],
-                ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events with one subject within them make one run, with the fields of the latest. It gathers only when your application\'s code gives the event a subject. Left empty, each event makes a run.'],
+                ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'How many seconds events are gathered for, from 1 to 3600: events of one subject within that time make one run, with the fields of the latest. It gathers only when your application\'s code gives the event a subject. Left empty, each event makes a run.'],
             ],
             $nodes['trigger.event']['form'],
         );

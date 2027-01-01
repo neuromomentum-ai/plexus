@@ -6,7 +6,7 @@ import { runEndedWords } from '../listener'
 import { STARTED_BY } from '../runs/names'
 import type { StartSource } from '../startFields'
 import type { FlowStart, StartsAnswer } from '../types'
-import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
+import { fieldHelpClass, borderOf, controlClass, labelClass, noteClass } from './fields/style'
 
 /**
  * A choice among the flow's kept starts, newest first, that fills the form below; the slot stands under its help. Nothing is
@@ -23,7 +23,7 @@ const WORDS = {
 
 /** How a run started, by its `triggered_by`. */
 const HOW: Record<string, string> = {
-  manual: 'by hand', schedule: 'at a time', webhook: 'by a webhook', mcp: 'by an outside agent',
+  manual: 'by hand', draft: 'from the editor', schedule: 'at a time', webhook: 'by a webhook', mcp: 'by an outside agent',
 }
 
 const starts = ref<FlowStart[]>([])
@@ -93,7 +93,7 @@ function choose(value: string): void {
       <option value="" disabled></option>
       <option v-for="(start, at) in starts" :key="at" :value="String(at)">{{ wordsOf(start) }}</option>
     </select>
-    <p :id="`${id}-help`" :class="[noteClass, 'text-muted']">{{ WORDS[kind].help }}</p>
+    <p :id="`${id}-help`" :class="fieldHelpClass">{{ WORDS[kind].help }}</p>
     <slot />
   </div>
   <p v-else-if="unread" :class="[noteClass, 'text-muted']">{{ WORDS[kind].unread }}</p>

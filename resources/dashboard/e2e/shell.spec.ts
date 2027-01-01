@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { atRest, HEAD_FROM, menuOf, openSections, sectionsOf } from './head'
-import { sideways } from './page'
+import { sideways, srStatusOf } from './page'
 import { DRAFT_MESSAGE, SKILLS_PAGE } from './skills'
 
 // The demo is seeded (workbench/database/seeders/DemoSeeder.php): its flow `decide` is listed on Flows.
@@ -11,7 +11,7 @@ test('the dashboard opens on Flows, which lists the seeded flow', async ({ page 
   await expect(page.getByRole('link', { name: 'Plexus' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Flows', level: 1 })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Flows', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('status')).toBeAttached()
+  await expect(srStatusOf(page)).toBeAttached()
   await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
   await expect(page.getByText('could not read')).toHaveCount(0)
 })
@@ -189,7 +189,7 @@ test('the section a page is under is marked: as the page on its own page, as the
     evaluation: { cases: { plays: { result_id: number }[] }[] }
   }).evaluation
   const play = evaluation.cases[0]!.plays[0]!.result_id
-  const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
+  const sections = page.getByRole('navigation', { name: 'Sections', exact: true }).getByRole('link')
 
   for (const [address, section, value] of [
     ['/plexus/flows', 'Flows', 'page'],

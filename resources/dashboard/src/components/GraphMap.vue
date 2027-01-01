@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { withCalls } from '../graph/calls'
+import type { RunMarks } from '../graph/marks'
 import { place } from '../graph/place'
 import { useResource } from '../resource'
 import type { VersionDetail } from '../types'
@@ -9,20 +10,11 @@ import ReadingMark from './ReadingMark.vue'
 
 const props = defineProps<{
   versionId: number
-  lit: { nodes: Set<string>; edges: Set<string> } | null
   /** The nodes the page has chosen (on a run's page, the step's node), each ringed; the map itself chooses nothing. */
   chosen: readonly string[]
-  /** The node at work in a run being played, or the one a run waits at (`waiting`), and the words of its chip. */
-  running?: { node: string; words: string; waiting?: true } | null
-  /** The connection the run took into the node at work. */
-  flowing?: string | null
-  /** What the run says of a node: how many times it visited it when more than once, or how far a loop came. */
-  visits?: Map<string, number | string>
-  /** The nodes that failed, each with the triangle above it. */
-  failed?: Set<string>
   /** On a phone the box is as low as its drawing needs, in place of its one height. */
   low?: boolean
-}>()
+} & RunMarks>()
 const emit = defineEmits<{
   select: [id: string]
   /**
@@ -81,6 +73,7 @@ watch(
         :flowing="flowing"
         :visits="visits"
         :failed="failed"
+        :earlier="earlier"
         :open-key="null"
         @select="(id) => emit('select', id)"
       />

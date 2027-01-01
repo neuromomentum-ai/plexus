@@ -6,6 +6,7 @@ import { failureOf, postKeyed } from '../api'
 import { focusFirstInvalid } from '../navigation'
 import { inputOf } from '../runInput'
 import { changedPaths, formFieldsOf, inputFrom, stateFrom, untouchedAsRead, type FormState } from '../runInputForm'
+import { VERSION_STATE } from '../evaluations/names'
 import { alreadyAfter, creditedWords, introWords, newKey, notStarted, RUN_NOW, runOutcome, spentWords } from '../runNow'
 import { keptFor, type KeptRead, startForm, startOf, UNREAD, withSource } from '../startFields'
 import type { RunNowRead } from '../types'
@@ -21,12 +22,12 @@ import { useDialogFoot } from './dialogFoot'
 import DialogForm from './DialogForm.vue'
 
 /**
- * The dialog that runs a flow's active version once on the queue; nothing closes it while a request is in flight. Each
- * opening makes one `Idempotency-Key`, sent with every press and kept nowhere else, so a press after a lost answer is
- * told of the first run (a 200). `failed` follows that 200 too, for the page to read again what may have changed.
+ * Runs one version of a flow once on the queue, the active one unless it is opened for another; a request keeps it open.
+ * Each opening makes one `Idempotency-Key`, sent with each press and kept nowhere, so a press after a lost answer is
+ * told of that run (a 200): `already` names it, and `failed` follows, for the page to read again what may have changed.
  */
 const props = defineProps<{ slug: string }>()
-const emit = defineEmits<{ asked: [run: number]; failed: [] }>()
+const emit = defineEmits<{ asked: [run: number]; already: [run: number]; failed: [] }>()
 
 const ids = useId()
 const modal = useModal({
@@ -45,6 +46,12 @@ const input = ref<InstanceType<typeof RunInput> | null>(null)
 const read = ref<RunNowRead | null>(null)
 const kind = ref<string | null>(null)
 const actor = ref<string | null>(null)
+// The version the window was opened for; null on the flow's page, which runs the one that is active at the press.
+const ofVersion = ref<{ state: string } | null>(null)
+// Set where that version is not the active one: the heading and the first sentence are its own.
+const draft = computed(() => (ofVersion.value?.state === VERSION_STATE.active ? null : ofVersion.value))
+// Named though it is the active one: another may be activated while the window is open.
+const versionNamed = computed(() => (ofVersion.value === null ? {} : { version: read.value!.version }))
 const typed = ref('')
 // A trigger at a record, an event, a flow's end or a mail, whose run is given what it caught; null for another.
 const source = computed(() => startOf(read.value?.takes))
@@ -73,6 +80,9 @@ const earlier = ref<number | null>(null)
 const held = ref(false)
 // The live region of the line about the held run is rendered empty first, so that its text is announced when it is set.
 const said = ref(false)
+// The flow the window was opened for, and which opening this is: a page can go to another under the window.
+let openedFor = ''
+let opening = 0
 
 watch(
   [typed, state],
@@ -82,9 +92,18 @@ watch(
   { deep: true },
 )
 
-async function open(what: RunNowRead, flowKind: string | null, who: string | null): Promise<void> {
+async function open(what: RunNowRead, flowKind: string | null, who: string | null, named: { state: string } | null = null): Promise<void> {
   read.value = what
-  kept.value = await keptFor(props.slug, what.takes)
+  ofVersion.value = named
+  openedFor = props.slug
+  const mine = ++opening
+  const starts = await keptFor(openedFor, what.takes)
+
+  if (mine !== opening) {
+    return
+  }
+
+  kept.value = starts
   filled.value = null
   touched.value = []
   kind.value = flowKind
@@ -128,26 +147,34 @@ function givenInput(): Record<string, unknown> {
   return source.value === null ? input : withSource(source.value, input)
 }
 
+/** What the server makes of a press, and whether the run it tells of was never started. */
+async function answerTo(given: Record<string, unknown>, pressed: string): Promise<{ outcome: ReturnType<typeof runOutcome>; stopped: boolean }> {
+  try {
+    const { status, body } = await postKeyed<unknown>(`flows/${encodeURIComponent(openedFor)}/runs`, given, pressed)
+
+    return { outcome: runOutcome(status, body), stopped: notStarted(status, body) }
+  } catch (error) {
+    const { status, body } = failureOf(error)
+
+    return { outcome: runOutcome(status, body), stopped: false }
+  }
+}
+
 async function submit(): Promise<void> {
   if (busy.value || unknown.value || read.value === null || read.value.refusal !== null || refusedPress.value || earlier.value !== null || key === null) {
     return
   }
 
-  const given = { input: givenInput() }
+  const given = { input: givenInput(), ...versionNamed.value }
+  const mine = opening
 
   busy.value = true
   alert.value = null
-  let outcome: ReturnType<typeof runOutcome>
-  let stopped = false
+  const { outcome, stopped } = await answerTo(given, key)
 
-  try {
-    const answer = await postKeyed<unknown>(`flows/${encodeURIComponent(props.slug)}/runs`, given, key)
-
-    outcome = runOutcome(answer.status, answer.body)
-    stopped = notStarted(answer.status, answer.body)
-  } catch (error) {
-    const fault = failureOf(error)
-    outcome = runOutcome(fault.status, fault.body)
+  // The window this press was made in was left: its answer is not the next window's.
+  if (mine !== opening) {
+    return
   }
 
   busy.value = false
@@ -156,6 +183,7 @@ async function submit(): Promise<void> {
     // Told of the run the first press asked for: it is shown as the 202 shows it, a link to it, and nothing more is asked.
     earlier.value = outcome.run
     held.value = stopped
+    emit('already', outcome.run)
     emit('failed')
     await nextTick()
     said.value = true
@@ -192,8 +220,15 @@ async function submit(): Promise<void> {
   }
 }
 
+/** Closes the window whatever it is doing, and drops one still being opened. */
+function leave(): void {
+  opening++
+  busy.value = false
+  modal.leave()
+}
+
 // `isOpen` keeps the dialog mounted while it is open, whatever the page reads of the ability meanwhile.
-defineExpose({ open, isOpen: computed(() => shown.value) })
+defineExpose({ open, leave, isOpen: computed(() => shown.value) })
 </script>
 
 <template>
@@ -203,8 +238,8 @@ defineExpose({ open, isOpen: computed(() => shown.value) })
     :labelled-by="`${ids}-heading`"
     :described-by="`${ids}-intro`"
   >
-    <DialogForm v-if="read" :ids="ids" :heading="RUN_NOW.heading(slug)" wrap @submit="submit">
-      <p :id="`${ids}-intro`" class="m-0" :class="wrapClass">{{ introWords(read, kind) }}</p>
+    <DialogForm v-if="read" :ids="ids" :heading="draft === null ? RUN_NOW.heading(slug) : RUN_NOW.versionHeading(slug, read.version!)" wrap @submit="submit">
+      <p :id="`${ids}-intro`" class="m-0" :class="wrapClass">{{ introWords(read, kind, draft) }}</p>
 
       <dl class="m-0 flex min-w-0 flex-col gap-2">
         <div class="flex min-w-0 flex-col gap-0.5">

@@ -21,6 +21,11 @@ class OutputNode extends Node
         return 'output';
     }
 
+    public function says(): ?string
+    {
+        return 'Ends the run as done and says what it answers: a text, and named values beside it.';
+    }
+
     public function canFail(): bool
     {
         return false;
@@ -65,8 +70,13 @@ class OutputNode extends Node
     public function form(): array
     {
         return [
-            ['key' => 'text', 'label' => 'Text', 'kind' => 'long_text', 'help' => 'The text of the answer, a template that is {{ last.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_TEXT],
-            ['key' => 'data', 'label' => 'Data', 'kind' => 'values', 'help' => 'Extra named values of the answer. The names text, fixed, ended_at and route are the output\'s own and may not be used.'],
+            ['key' => 'text', 'label' => 'Text', 'kind' => 'long_text',
+                'help' => 'The text the run answers. Leave it empty to answer the text of the step before. '
+                    .'Write a text of your own, with values of earlier steps in it, to answer something else.',
+                'template' => true, 'default' => self::DEFAULT_TEXT],
+            ['key' => 'data', 'label' => 'Data', 'kind' => 'values',
+                'help' => 'Named values the run answers beside its text, for the application that started it. '
+                    .'The names text, fixed, ended_at and route are the output\'s own and may not be used.'],
         ];
     }
 

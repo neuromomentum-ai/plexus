@@ -14,11 +14,14 @@ import FormSection from '../components/FormSection.vue'
 import KeptFields from '../components/KeptFields.vue'
 import KeptFoot from '../components/KeptFoot.vue'
 import KeptPage from '../components/KeptPage.vue'
+import LastCaseChanges from '../components/LastCaseChanges.vue'
+import SetCases from '../components/SetCases.vue'
+import SideLayout from '../components/SideLayout.vue'
 import CaseRefused from '../components/CaseRefused.vue'
 import AlsoStored from '../components/fields/AlsoStored.vue'
 import StoredOnly from '../components/fields/StoredOnly.vue'
 import { alsoStored, ALSO_STORED } from '../components/fields/values'
-import { borderOf, checkClass, offClass } from '../components/fields/style'
+import { fieldHelpClass, borderOf, checkClass, offClass } from '../components/fields/style'
 import { checkPlaces } from '../cases/checks'
 import { useRefusedSummary } from '../cases/refused'
 import { useCaseNodes } from '../cases/nodes'
@@ -39,7 +42,7 @@ import { formOfTakes, useKept as useKeptStart } from '../startFields'
 import type { CasesAnswer, FlowShown, Registry } from '../types'
 import { clone, same } from '../plain'
 import { faultAria, pathId } from '../components/fields/ids'
-import { actionClass, saveActionClass, boxedAreaClass, formLabelClass, helpClass, inputClass, formColumnClass, formActionsClass } from '../style'
+import { actionClass, saveActionClass, boxedAreaClass, formLabelClass, helpClass, inputClass, frameColumnClass, formActionsClass } from '../style'
 
 /**
  * The runs, groups and judge of a flow's case set, at `/flows/:slug/case-set`, saved together with the stamp the page
@@ -165,6 +168,8 @@ watch(
     }
   },
 )
+
+const beside = computed(() => place.value === 'ready' && editable.value)
 
 const idOf = (path: string) => pathId(ids, path)
 /** The options each check of the first case draws, and the label its field says for one, by the check's place. */
@@ -364,184 +369,191 @@ function judgeStoredRemoved(path: string[]): void {
 </script>
 
 <template>
-  <div :class="formColumnClass">
+  <div :class="frameColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :section="{ route: 'cases', text: CASES.breadcrumb }" :current="CASES.setBreadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CASES.setHeading(name) }}</h1>
       <p class="m-0 max-w-[80ch] text-muted">{{ CASES.setLead }}<template v-if="form.first !== null">{{ ' ' }}{{ CASES.firstLead }}</template></p>
     </div>
 
-    <KeptPage :form="kept" :state="place" :forbidden="forbidden" :missing="run.missing.value">
-      <template v-if="data">
-        <!-- A set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
-        <CaseUnreadable v-if="!readable" :problems="data.problems" />
+    <SideLayout shape="form" :side="beside">
+      <KeptPage :form="kept" :state="place" :forbidden="forbidden" :missing="run.missing.value">
+        <template v-if="data">
+          <!-- A set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
+          <CaseUnreadable v-if="!readable" :problems="data.problems" />
 
-        <form v-if="editable" :key="kept.drawn.value" ref="formBox" class="m-0 min-w-0" novalidate @submit.prevent="save">
-          <KeptFields :form="kept">
-            <FilledFromRun v-if="form.first?.from !== undefined" :from="form.first.from" first />
-            <CaseRefused ref="summaryBox" :ids="ids" :summary="summary" :items="said.items" :id-of="idOf" @read-again="readAgain" />
+          <form v-if="editable" :key="kept.drawn.value" ref="formBox" class="m-0 min-w-0" novalidate @submit.prevent="save">
+            <KeptFields :form="kept">
+              <FilledFromRun v-if="form.first?.from !== undefined" :from="form.first.from" first />
+              <CaseRefused ref="summaryBox" :ids="ids" :summary="summary" :items="said.items" :id-of="idOf" @read-again="readAgain" />
 
-            <FormSection :id="`${ids}-runs-heading`" :heading="CASES.runs">
-              <div class="flex max-w-[260px] min-w-0 flex-col gap-1">
-                <label :for="idOf('runs')" :class="formLabelClass">{{ CASES.runsLabel }}</label>
-                <input
-                  :id="idOf('runs')"
-                  v-model="form.set.runs"
-                  type="text"
-                  inputmode="numeric"
-                  autocomplete="off"
-                  :aria-invalid="invalid('runs')"
-                  :aria-describedby="described('runs', `${ids}-runs-help`)"
-                  :class="[inputClass, borderOf(errorsOf('runs').length > 0)]"
-                  @input="typed('runs')"
+              <FormSection :id="`${ids}-runs-heading`" :heading="CASES.runs">
+                <div class="flex max-w-[260px] min-w-0 flex-col gap-1">
+                  <label :for="idOf('runs')" :class="formLabelClass">{{ CASES.runsLabel }}</label>
+                  <input
+                    :id="idOf('runs')"
+                    v-model="form.set.runs"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    :aria-invalid="invalid('runs')"
+                    :aria-describedby="described('runs', `${ids}-runs-help`)"
+                    :class="[inputClass, borderOf(errorsOf('runs').length > 0)]"
+                    @input="typed('runs')"
+                  />
+                  <p :id="`${ids}-runs-help`" :class="fieldHelpClass">{{ CASES.runsHelp }}</p>
+                  <FieldFaults :id="errorId('runs')" :lines="errorsOf('runs')" />
+                </div>
+              </FormSection>
+
+              <FormSection :id="`${ids}-groups-heading`" :heading="CASES.groups" :lead="CASES.groupsHelp">
+                <fieldset v-for="(group, at) in form.set.groups" :key="at" class="m-0 flex min-w-0 flex-col gap-1.5 border-0 border-t border-solid border-line p-0 pt-3.5">
+                  <legend class="float-left mb-1 w-full p-0 font-semibold">{{ CASES.groupN(at + 1) }}</legend>
+                  <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] items-start gap-x-3 gap-y-2.5">
+                    <div class="flex min-w-0 flex-col gap-1">
+                      <label :for="idOf(`groups.${at}.name`)" :class="formLabelClass">{{ CASES.name }}</label>
+                      <input
+                        :id="idOf(`groups.${at}.name`)"
+                        v-model="group.name"
+                        type="text"
+                        autocomplete="off"
+                        spellcheck="false"
+                        :readonly="usedOf(at) > 0"
+                        :aria-invalid="invalid(`groups.${at}.name`)"
+                        :aria-describedby="described(`groups.${at}.name`)"
+                        :class="[inputClass, borderOf(errorsOf(`groups.${at}.name`).length > 0), 'font-mono text-[13px]', usedOf(at) > 0 ? 'bg-badge' : '']"
+                        @input="typed(`groups.${at}.name`)"
+                      />
+                      <FieldFaults :id="errorId(`groups.${at}.name`)" :lines="errorsOf(`groups.${at}.name`)" />
+                    </div>
+                    <div class="flex min-w-0 flex-col gap-1">
+                      <label :for="idOf(`groups.${at}.kind`)" :class="formLabelClass">{{ CASES.kind }}</label>
+                      <select
+                        :id="idOf(`groups.${at}.kind`)"
+                        v-model="group.kind"
+                        :aria-invalid="invalid(`groups.${at}.kind`)"
+                        :aria-describedby="described(`groups.${at}.kind`)"
+                        :class="[inputClass, borderOf(errorsOf(`groups.${at}.kind`).length > 0)]"
+                        @change="typed(`groups.${at}.kind`)"
+                      >
+                        <option value="safety">safety</option>
+                        <option value="quality">quality</option>
+                        <option v-if="group.kind !== 'safety' && group.kind !== 'quality'" :value="group.kind">{{ group.kind }}</option>
+                      </select>
+                      <FieldFaults :id="errorId(`groups.${at}.kind`)" :lines="errorsOf(`groups.${at}.kind`)" />
+                    </div>
+                    <div class="flex min-w-0 flex-col gap-1">
+                      <label :for="idOf(`groups.${at}.threshold`)" :class="formLabelClass">{{ CASES.threshold }}</label>
+                      <input
+                        :id="idOf(`groups.${at}.threshold`)"
+                        v-model="group.threshold"
+                        type="text"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        :aria-invalid="invalid(`groups.${at}.threshold`)"
+                        :aria-describedby="described(`groups.${at}.threshold`, `${ids}-threshold-help`)"
+                        :class="[inputClass, borderOf(errorsOf(`groups.${at}.threshold`).length > 0)]"
+                        @input="typed(`groups.${at}.threshold`)"
+                      />
+                      <FieldFaults :id="errorId(`groups.${at}.threshold`)" :lines="errorsOf(`groups.${at}.threshold`)" />
+                    </div>
+                    <button v-if="usedOf(at) > 0" type="button" disabled :class="[buttonClass, 'cursor-default self-end text-muted']">{{ setLegend(usedOf(at)) }}</button>
+                    <button v-else type="button" :aria-label="CASES.removeGroup(group.name, at + 1)" :class="[buttonClass, 'self-end']" @click="removeGroup(at)">{{ CASES.remove }}</button>
+                  </div>
+                </fieldset>
+                <p :id="`${ids}-threshold-help`" :class="fieldHelpClass">{{ CASES.thresholdHelp }}</p>
+                <div class="border-t border-line pt-3.5">
+                  <button ref="addGroupButton" type="button" :class="[buttonClass, 'inline-flex']" @click="addGroup">{{ CASES.addGroup }}</button>
+                </div>
+              </FormSection>
+
+              <FormSection :id="`${ids}-judge-heading`" :heading="CASES.judge">
+                <label class="flex min-h-7 cursor-pointer items-center gap-2">
+                  <input v-model="form.set.judge.on" type="checkbox" :class="checkClass" />
+                  <span>{{ CASES.judgeOn }}</span>
+                </label>
+                <template v-if="form.set.judge.on">
+                  <JudgeModel :model="form.set.judge.model" :fields="judgeFields" :registry="registryRead.data.value" :id="idOf('judge')" :faults="judgeFaults" @update="judgeModelChanged" @added="registryRead.reload(true)" @invalid="judgeUnsendable.model = $event" />
+                  <div class="flex min-w-0 flex-col gap-1">
+                    <label :for="idOf('judge.instructions')" :class="formLabelClass">{{ CASES.instructions }}</label>
+                    <textarea
+                      :id="idOf('judge.instructions')"
+                      v-model="form.set.judge.instructions"
+                      rows="5"
+                      :aria-invalid="invalid('judge.instructions')"
+                      :aria-describedby="described('judge.instructions')"
+                      :class="[boxedAreaClass, borderOf(errorsOf('judge.instructions').length > 0)]"
+                      @input="typed('judge.instructions')"
+                    ></textarea>
+                    <FieldFaults :id="errorId('judge.instructions')" :lines="errorsOf('judge.instructions')" />
+                  </div>
+                  <div class="flex min-w-0 flex-col gap-1">
+                    <label :id="`${idOf('judge.asked')}-label`" :for="idOf('judge.asked')" :class="formLabelClass">{{ CASES.asked }}</label>
+                    <AskedChoice :id="idOf('judge.asked')" :value="form.set.judge.asked" :graph="newest.graph.value" :described-by="described('judge.asked', `${ids}-judge-asked-help`)" :refused="errorsOf('judge.asked').length > 0" @update="form.set.judge.asked = $event; typed('judge.asked')" />
+                    <p :id="`${ids}-judge-asked-help`" :class="fieldHelpClass">{{ CASES.askedHelp }}</p>
+                    <FieldFaults :id="errorId('judge.asked')" :lines="errorsOf('judge.asked')" />
+                  </div>
+                  <div :id="idOf('judge.not_asked')" class="flex min-w-0 flex-col gap-1">
+                    <span :id="`${ids}-not-asked-label`" :class="formLabelClass">{{ CASES.notAsked }}</span>
+                    <p :id="`${ids}-not-asked-help`" :class="fieldHelpClass">{{ CASES.notAskedHelp }}</p>
+                    <JudgeRules v-if="Array.isArray(form.set.judge.rules)" :id="`${ids}-rules`" :rules="form.set.judge.rules" :graph="newest.graph.value" :number="newest.number.value" @update="judgeRulesChanged" @invalid="judgeUnsendable.rules = $event" />
+                    <StoredOnly v-else :id="`${ids}-rules-stored`" :label="CASES.notAsked" :value="form.set.judge.rules.stored" :problems="[]" @restart="judgeRulesChanged([])" />
+                    <FieldFaults :id="errorId('judge.not_asked')" :lines="errorsOf('judge.not_asked')" />
+                    <p :class="helpClass">{{ versionLine(newest.number.value) }}</p>
+                  </div>
+                  <AlsoStored
+                    v-if="judgeAlso !== null && judgeAlso.temperature.length + judgeAlso.node.length + judgeAlso.options.length > 0"
+                    :id="`${ids}-judge-also`"
+                    :label="CASES.judgeAlso"
+                    :help="null"
+                    :entries="judgeAlso.temperature"
+                    :more="judgeAlsoGroups"
+                    @remove="judgeStoredRemoved"
+                  />
+                </template>
+              </FormSection>
+
+              <!-- A flow with no set yet: its first case, saved with the set. -->
+              <div v-if="form.first !== null" ref="firstFields" class="contents">
+                <CaseFields
+                  :form="form.first"
+                  :registry="registry"
+                  :graph="newest.graph.value"
+                  :number="newest.number.value"
+                  :groups="groupChoices"
+                  :faults="said.byField"
+                  :tried="tried"
+                  :id-of="idOf"
+                  :heading="CASES.firstCase"
+                  :takes="data?.takes ?? null"
+                  :slug="slug"
+                  @typed="typed"
+                  @invalid="waiting = $event"
+                  @moved="moved"
                 />
-                <p :id="`${ids}-runs-help`" :class="helpClass">{{ CASES.runsHelp }}</p>
-                <FieldFaults :id="errorId('runs')" :lines="errorsOf('runs')" />
               </div>
-            </FormSection>
 
-            <FormSection :id="`${ids}-groups-heading`" :heading="CASES.groups" :lead="CASES.groupsHelp">
-              <fieldset v-for="(group, at) in form.set.groups" :key="at" class="m-0 flex min-w-0 flex-col gap-1.5 border-0 border-t border-solid border-line p-0 pt-3.5">
-                <legend class="float-left mb-1 w-full p-0 font-semibold">{{ CASES.groupN(at + 1) }}</legend>
-                <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] items-start gap-x-3 gap-y-2.5">
-                  <div class="flex min-w-0 flex-col gap-1">
-                    <label :for="idOf(`groups.${at}.name`)" :class="formLabelClass">{{ CASES.name }}</label>
-                    <input
-                      :id="idOf(`groups.${at}.name`)"
-                      v-model="group.name"
-                      type="text"
-                      autocomplete="off"
-                      spellcheck="false"
-                      :readonly="usedOf(at) > 0"
-                      :aria-invalid="invalid(`groups.${at}.name`)"
-                      :aria-describedby="described(`groups.${at}.name`)"
-                      :class="[inputClass, borderOf(errorsOf(`groups.${at}.name`).length > 0), 'font-mono text-[13px]', usedOf(at) > 0 ? 'bg-badge' : '']"
-                      @input="typed(`groups.${at}.name`)"
-                    />
-                    <FieldFaults :id="errorId(`groups.${at}.name`)" :lines="errorsOf(`groups.${at}.name`)" />
-                  </div>
-                  <div class="flex min-w-0 flex-col gap-1">
-                    <label :for="idOf(`groups.${at}.kind`)" :class="formLabelClass">{{ CASES.kind }}</label>
-                    <select
-                      :id="idOf(`groups.${at}.kind`)"
-                      v-model="group.kind"
-                      :aria-invalid="invalid(`groups.${at}.kind`)"
-                      :aria-describedby="described(`groups.${at}.kind`)"
-                      :class="[inputClass, borderOf(errorsOf(`groups.${at}.kind`).length > 0)]"
-                      @change="typed(`groups.${at}.kind`)"
-                    >
-                      <option value="safety">safety</option>
-                      <option value="quality">quality</option>
-                      <option v-if="group.kind !== 'safety' && group.kind !== 'quality'" :value="group.kind">{{ group.kind }}</option>
-                    </select>
-                    <FieldFaults :id="errorId(`groups.${at}.kind`)" :lines="errorsOf(`groups.${at}.kind`)" />
-                  </div>
-                  <div class="flex min-w-0 flex-col gap-1">
-                    <label :for="idOf(`groups.${at}.threshold`)" :class="formLabelClass">{{ CASES.threshold }}</label>
-                    <input
-                      :id="idOf(`groups.${at}.threshold`)"
-                      v-model="group.threshold"
-                      type="text"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      :aria-invalid="invalid(`groups.${at}.threshold`)"
-                      :aria-describedby="described(`groups.${at}.threshold`, `${ids}-threshold-help`)"
-                      :class="[inputClass, borderOf(errorsOf(`groups.${at}.threshold`).length > 0)]"
-                      @input="typed(`groups.${at}.threshold`)"
-                    />
-                    <FieldFaults :id="errorId(`groups.${at}.threshold`)" :lines="errorsOf(`groups.${at}.threshold`)" />
-                  </div>
-                  <button v-if="usedOf(at) > 0" type="button" disabled :class="[buttonClass, 'cursor-default self-end text-muted']">{{ setLegend(usedOf(at)) }}</button>
-                  <button v-else type="button" :aria-label="CASES.removeGroup(group.name, at + 1)" :class="[buttonClass, 'self-end']" @click="removeGroup(at)">{{ CASES.remove }}</button>
+              <template #foot>
+                <div :class="formActionsClass">
+                  <button v-if="form.first !== null" type="button" :disabled="kept.waits.value" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink', offClass]" @click="tryFirst">
+                    {{ busy === 'try' ? CASES.trying : CASES.try }}
+                  </button>
+                  <button ref="saveButton" type="submit" :disabled="kept.waits.value" :aria-disabled="busy !== null || blocked ? 'true' : undefined" :class="[actionClass, saveActionClass, offClass]">
+                    {{ busy === 'save' ? CASES.saving : CASES.saveSet }}
+                  </button>
+                  <button type="button" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="kept.cancel(close)">{{ CASES.cancel }}</button>
                 </div>
-              </fieldset>
-              <p :id="`${ids}-threshold-help`" :class="helpClass">{{ CASES.thresholdHelp }}</p>
-              <div class="border-t border-line pt-3.5">
-                <button ref="addGroupButton" type="button" :class="[buttonClass, 'inline-flex']" @click="addGroup">{{ CASES.addGroup }}</button>
-              </div>
-            </FormSection>
-
-            <FormSection :id="`${ids}-judge-heading`" :heading="CASES.judge">
-              <label class="flex min-h-7 cursor-pointer items-center gap-2">
-                <input v-model="form.set.judge.on" type="checkbox" :class="checkClass" />
-                <span>{{ CASES.judgeOn }}</span>
-              </label>
-              <template v-if="form.set.judge.on">
-                <JudgeModel :model="form.set.judge.model" :fields="judgeFields" :registry="registryRead.data.value" :id="idOf('judge')" :faults="judgeFaults" @update="judgeModelChanged" @added="registryRead.reload(true)" @invalid="judgeUnsendable.model = $event" />
-                <div class="flex min-w-0 flex-col gap-1">
-                  <label :for="idOf('judge.instructions')" :class="formLabelClass">{{ CASES.instructions }}</label>
-                  <textarea
-                    :id="idOf('judge.instructions')"
-                    v-model="form.set.judge.instructions"
-                    rows="5"
-                    :aria-invalid="invalid('judge.instructions')"
-                    :aria-describedby="described('judge.instructions')"
-                    :class="[boxedAreaClass, borderOf(errorsOf('judge.instructions').length > 0)]"
-                    @input="typed('judge.instructions')"
-                  ></textarea>
-                  <FieldFaults :id="errorId('judge.instructions')" :lines="errorsOf('judge.instructions')" />
-                </div>
-                <div class="flex min-w-0 flex-col gap-1">
-                  <label :id="`${idOf('judge.asked')}-label`" :for="idOf('judge.asked')" :class="formLabelClass">{{ CASES.asked }}</label>
-                  <AskedChoice :id="idOf('judge.asked')" :value="form.set.judge.asked" :graph="newest.graph.value" :described-by="described('judge.asked', `${ids}-judge-asked-help`)" :refused="errorsOf('judge.asked').length > 0" @update="form.set.judge.asked = $event; typed('judge.asked')" />
-                  <p :id="`${ids}-judge-asked-help`" :class="helpClass">{{ CASES.askedHelp }}</p>
-                  <FieldFaults :id="errorId('judge.asked')" :lines="errorsOf('judge.asked')" />
-                </div>
-                <div :id="idOf('judge.not_asked')" class="flex min-w-0 flex-col gap-1">
-                  <span :id="`${ids}-not-asked-label`" :class="formLabelClass">{{ CASES.notAsked }}</span>
-                  <p :id="`${ids}-not-asked-help`" :class="helpClass">{{ CASES.notAskedHelp }}</p>
-                  <JudgeRules v-if="Array.isArray(form.set.judge.rules)" :id="`${ids}-rules`" :rules="form.set.judge.rules" :graph="newest.graph.value" :number="newest.number.value" @update="judgeRulesChanged" @invalid="judgeUnsendable.rules = $event" />
-                  <StoredOnly v-else :id="`${ids}-rules-stored`" :label="CASES.notAsked" :value="form.set.judge.rules.stored" :problems="[]" @restart="judgeRulesChanged([])" />
-                  <FieldFaults :id="errorId('judge.not_asked')" :lines="errorsOf('judge.not_asked')" />
-                  <p :class="helpClass">{{ versionLine(newest.number.value) }}</p>
-                </div>
-                <AlsoStored
-                  v-if="judgeAlso !== null && judgeAlso.temperature.length + judgeAlso.node.length + judgeAlso.options.length > 0"
-                  :id="`${ids}-judge-also`"
-                  :label="CASES.judgeAlso"
-                  :help="null"
-                  :entries="judgeAlso.temperature"
-                  :more="judgeAlsoGroups"
-                  @remove="judgeStoredRemoved"
-                />
+                <KeptFoot :form="kept" />
               </template>
-            </FormSection>
+            </KeptFields>
+          </form>
+        </template>
+      </KeptPage>
 
-            <!-- A flow with no set yet: its first case, saved with the set. -->
-            <div v-if="form.first !== null" ref="firstFields" class="contents">
-              <CaseFields
-                :form="form.first"
-                :registry="registry"
-                :graph="newest.graph.value"
-                :number="newest.number.value"
-                :groups="groupChoices"
-                :faults="said.byField"
-                :tried="tried"
-                :id-of="idOf"
-                :heading="CASES.firstCase"
-                :takes="data?.takes ?? null"
-                :slug="slug"
-                @typed="typed"
-                @invalid="waiting = $event"
-                @moved="moved"
-              />
-            </div>
-
-            <template #foot>
-              <div :class="formActionsClass">
-                <button v-if="form.first !== null" type="button" :disabled="kept.waits.value" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink', offClass]" @click="tryFirst">
-                  {{ busy === 'try' ? CASES.trying : CASES.try }}
-                </button>
-                <button ref="saveButton" type="submit" :disabled="kept.waits.value" :aria-disabled="busy !== null || blocked ? 'true' : undefined" :class="[actionClass, saveActionClass, offClass]">
-                  {{ busy === 'save' ? CASES.saving : CASES.saveSet }}
-                </button>
-                <button type="button" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="kept.cancel(close)">{{ CASES.cancel }}</button>
-              </div>
-              <KeptFoot :form="kept" />
-            </template>
-          </KeptFields>
-        </form>
+      <template v-if="data !== null" #side>
+        <SetCases v-if="set !== null && set.cases.length > 0" :id="`${ids}-beside-cases`" :cases="set.cases" :groups="Object.keys(set.groups).length" />
+        <LastCaseChanges :id="`${ids}-beside-last`" :slug="slug" :changes="data.changes" />
       </template>
-    </KeptPage>
+    </SideLayout>
   </div>
 </template>

@@ -4,6 +4,7 @@ namespace NeuroMomentum\Plexus\Dashboard\Resources;
 
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
+use NeuroMomentum\Plexus\Dashboard\RunNow;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
 use NeuroMomentum\Plexus\Evaluation\EvaluationStatus;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
@@ -180,11 +181,6 @@ final class VersionResource
      */
     private function built(Version $version): Graph|array
     {
-        if (! is_array($version->graph)) {
-            // The engine reads a graph as an object; a stored value of another shape is a problem to tell, not to throw.
-            return ['graph must be an object'];
-        }
-
         try {
             return $version->graph($this->registry);
         } catch (InvalidGraph $e) {
@@ -441,7 +437,7 @@ final class VersionResource
         $kind = null;
         $staysOff = false;
         // What a version this application cannot read is told; one it can read is asked below.
-        $why = 'This application cannot run this version.';
+        $why = RunNow::UNREADABLE;
 
         $graph = $version->graph;
 
@@ -650,6 +646,7 @@ final class VersionResource
                 'edit' => Abilities::allows($request, 'editPlexus'),
                 'activate' => Abilities::allows($request, 'activatePlexus'),
                 'evaluate' => Abilities::allows($request, 'evaluatePlexus'),
+                'run' => Abilities::allows($request, 'runPlexus'),
             ],
         ];
     }

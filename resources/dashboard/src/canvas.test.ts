@@ -351,11 +351,28 @@ describe('checkSentence', () => {
 describe('checkProblems', () => {
   const UNREACHED = 'no connection reaches this node from the trigger'
   const graph = (nodes: GraphNode[], edges: GraphEdge[] = []) => ({ nodes, edges })
+  /** Each line with the node it leads to. */
+  const lines = (...given: Parameters<typeof checkProblems>) =>
+    checkProblems(...given).map(({ node, text }) => ({ node, text }))
+
+  // Fails without: a problem that carries its own sentence, and none for what is said of the graph or of several nodes.
+  it('gives a problem of a node its own sentence', () => {
+    const four = ['a', 'b', 'c', 'd']
+    const sentence = 'timeout must be a whole number of seconds from 1 to 600'
+    const others = four.slice(1).map((id): [string, string[]] => [id, [UNREACHED]])
+    const byNode = new Map([['a', [sentence, UNREACHED]], ...others])
+
+    expect(checkProblems(graph(four.map((id) => nodeWith(id))), byNode, ['loose'])).toEqual([
+      { node: 'a', text: expect.stringContaining('4 nodes are not reached'), sentence: null },
+      { node: 'a', text: `a: ${sentence}`, sentence },
+      { node: null, text: 'loose', sentence: null },
+    ])
+  })
 
   it('lists a node problem for each, in the order of the graph, then the graph own; a line names its node', () => {
     const nodes = [nodeWith('b'), nodeWith('a'), nodeWith('c')]
 
-    expect(checkProblems(graph(nodes), new Map([['a', ['one', 'two']], ['b', ['three']], ['gone', ['x']]]), ['loose'])).toEqual([
+    expect(lines(graph(nodes), new Map([['a', ['one', 'two']], ['b', ['three']], ['gone', ['x']]]), ['loose'])).toEqual([
       { node: 'b', text: 'b: three' },
       { node: 'a', text: 'a: one' },
       { node: 'a', text: 'a: two' },
@@ -364,17 +381,17 @@ describe('checkProblems', () => {
   })
 
   it.each(['__proto__', 'constructor', 'toString'])('lists the problems of a node named %s', (id) => {
-    expect(checkProblems(graph([nodeWith(id)]), new Map([[id, ['bad']]]), [])).toEqual([{ node: id, text: `${id}: bad` }])
+    expect(lines(graph([nodeWith(id)]), new Map([[id, ['bad']]]), [])).toEqual([{ node: id, text: `${id}: bad` }])
   })
 
   it('is empty when nothing is wrong', () => {
-    expect(checkProblems(graph([nodeWith('a')]), new Map(), [])).toEqual([])
+    expect(lines(graph([nodeWith('a')]), new Map(), [])).toEqual([])
   })
 
   it('keeps a line for each node that is not reached while they are three or fewer', () => {
     const nodes = [nodeWith('a'), nodeWith('b'), nodeWith('c'), nodeWith('start')]
 
-    expect(checkProblems(graph(nodes), new Map([['a', [UNREACHED]], ['b', ['bad', UNREACHED]], ['c', [UNREACHED]]]), [])).toEqual([
+    expect(lines(graph(nodes), new Map([['a', [UNREACHED]], ['b', ['bad', UNREACHED]], ['c', [UNREACHED]]]), [])).toEqual([
       { node: 'a', text: `a: ${UNREACHED}` },
       { node: 'b', text: 'b: bad' },
       { node: 'b', text: `b: ${UNREACHED}` },
@@ -387,7 +404,7 @@ describe('checkProblems', () => {
     const edges = [link('b', 'c'), link('c', 'd'), link('d', 'a'), link('b', 'b')]
     const byNode = new Map([['a', [UNREACHED]], ['b', [UNREACHED, 'bad']], ['c', ['reads nodes.x, and the graph has no node x', UNREACHED]], ['d', [UNREACHED]]])
 
-    expect(checkProblems(graph(nodes, edges), byNode, ['loose'])).toEqual([
+    expect(lines(graph(nodes, edges), byNode, ['loose'])).toEqual([
       { node: 'b', text: '4 nodes are not reached from the trigger: no connection leads to b.' },
       { node: 'b', text: 'b: bad' },
       { node: 'c', text: 'c: reads nodes.x, and the graph has no node x' },
@@ -399,10 +416,10 @@ describe('checkProblems', () => {
     const four = [nodeWith('a'), nodeWith('b'), nodeWith('c'), nodeWith('d')]
     const all = new Map(four.map((one) => [one.id, [UNREACHED]]))
 
-    expect(checkProblems(graph(four, [link('a', 'c'), link('b', 'd')]), all, [])).toEqual([
+    expect(lines(graph(four, [link('a', 'c'), link('b', 'd')]), all, [])).toEqual([
       { node: 'a', text: '4 nodes are not reached from the trigger: no connection leads to a or b.' },
     ])
-    expect(checkProblems(graph(four, [link('d', 'd')]), all, [])).toEqual([
+    expect(lines(graph(four, [link('d', 'd')]), all, [])).toEqual([
       { node: 'a', text: '4 nodes are not reached from the trigger: no connection leads to a, b or 2 more of them.' },
     ])
   })
@@ -411,7 +428,7 @@ describe('checkProblems', () => {
     const four = [nodeWith('a'), nodeWith('b'), nodeWith('c'), nodeWith('d')]
     const all = new Map(four.map((one) => [one.id, [UNREACHED]]))
 
-    expect(checkProblems(graph(four, [link('ghost', 'a'), link('a', 'b'), link('b', 'c'), link('c', 'd')]), all, [])).toEqual([
+    expect(lines(graph(four, [link('ghost', 'a'), link('a', 'b'), link('b', 'c'), link('c', 'd')]), all, [])).toEqual([
       { node: 'a', text: '4 nodes are not reached from the trigger: no connection leads to a.' },
     ])
   })
@@ -420,7 +437,7 @@ describe('checkProblems', () => {
     const four = [nodeWith('d'), nodeWith('c'), nodeWith('b'), nodeWith('a')]
     const all = new Map(four.map((one) => [one.id, [UNREACHED]]))
 
-    expect(checkProblems(graph(four, [link('a', 'b'), link('b', 'c'), link('c', 'd'), link('d', 'a')]), all, [])).toEqual([
+    expect(lines(graph(four, [link('a', 'b'), link('b', 'c'), link('c', 'd'), link('d', 'a')]), all, [])).toEqual([
       { node: 'a', text: '4 nodes are not reached from the trigger: the first is a.' },
     ])
   })

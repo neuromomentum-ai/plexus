@@ -395,4 +395,183 @@ describe('the settings', () => {
       expect(put).toHaveBeenCalled()
     })
   })
+
+  // Fails without: the save button outside the form tied to it, so that a press of it saves.
+  it('saves at a press of the save button', async () => {
+    const root = await open()
+    await typeIn(box(root, 'max_steps'), '25')
+
+    await pressed(root, WORDS.save)
+
+    expect(put).toHaveBeenCalledWith('settings', { stamp: 'a', values: { max_steps: 25 } })
+  })
+
+  // Fails without: the button under the layout naming the form of the side it sends.
+  it('names the form of the side by its id on the save button', async () => {
+    const root = await open()
+    const save = root.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    const form = box(root, 'max_steps').closest('form')!
+
+    expect(form.contains(save)).toBe(false)
+    expect(form.id).not.toBe('')
+    expect(save.getAttribute('form')).toBe(form.id)
+  })
+
+  // Fails without: a refused field of the side found and focused where the button stands outside the form.
+  it('moves the focus to the first refused field, in the side, at a refused save', async () => {
+    const root = await open()
+    await pressed(root, 'Add an address')
+    await typeIn(addressBox(root), 'not an address')
+
+    root.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus()
+    await pressed(root, WORDS.save)
+
+    expect(put).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(addressBox(root))
+    expect(addressBox(root).closest('form')!.parentElement!.previousElementSibling!.textContent).toContain(WORDS.providers)
+  })
+
+  // Fails without: a link of the row leading to its section.
+  it("puts the focus on a section's heading at a press of its link, and leaves the address", async () => {
+    const root = await open()
+    const address = location.href
+    const link = [...root.querySelectorAll('nav a')].find((one) => one.textContent!.trim() === 'Limits') as HTMLAnchorElement
+
+    link.click()
+
+    expect(document.activeElement?.tagName).toBe('H2')
+    expect(document.activeElement?.textContent).toBe('Limits')
+    expect(location.href).toBe(address)
+  })
+
+  // Fails without: the page told that the row stands, and the line of sight read under what the row covers.
+  it('marks a section whose heading stands just under the row', async () => {
+    const root = await open()
+    const limits = [...root.querySelectorAll('h2')].find((one) => one.textContent === 'Limits')!
+
+    expect(root.querySelector('nav')!.hasAttribute('data-sticky-row')).toBe(true)
+
+    for (const [at, heading] of [...root.querySelectorAll('h2')].entries()) {
+      heading.style.scrollMarginTop = '21px'
+      heading.getBoundingClientRect = () => ({ top: heading === limits ? 66 : at < 2 ? -200 : 900 }) as DOMRect
+    }
+    document.documentElement.style.scrollPaddingTop = '45px'
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 5000 })
+    window.dispatchEvent(new Event('scroll'))
+    await drawn()
+
+    expect(root.querySelector('[aria-current="location"]')!.textContent!.trim()).toBe('Limits')
+
+    document.documentElement.style.scrollPaddingTop = ''
+    Reflect.deleteProperty(document.documentElement, 'scrollHeight')
+  })
+
+  /** A page with seventeen providers nobody can use beside two that are used, and a model of Plexus nobody touched. */
+  const crowded = (): PlexusSettings => {
+    const read = settings('a')
+    const unused = Array.from({ length: 17 }, (_, at) => ({ name: `idle-${at}`, set: false, last4: null, default: false, models: 0 }))
+    const brought = { ...read.models[0]!, model: 'brought', from: 'plexus', off: false } as PlexusSettings['models'][number]
+
+    return { ...read, models: [...read.models, brought], providers: [...read.providers, { name: 'openai', set: false, last4: null, default: false, models: 1 }, ...unused] }
+  }
+  const rowsOf = (root: ParentNode, part: string): number =>
+    [...root.querySelectorAll('section')].find((one) => one.querySelector('h2')!.textContent === part)!.querySelectorAll('tbody tr').length
+  const buttonOf = (root: ParentNode, words: string): HTMLButtonElement | undefined =>
+    [...root.querySelectorAll('button')].find((one) => one.textContent!.trim() === words)
+
+  // Fails without: the providers nobody uses held back under one button, which shows them and takes them back.
+  it('holds back the providers nobody uses until their button is pressed', async () => {
+    get.mockResolvedValue(crowded())
+    const root = await open()
+    const button = buttonOf(root, 'Show the 17 providers with no key and no model')!
+
+    expect(rowsOf(root, 'Providers')).toBe(2)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.getElementById(button.getAttribute('aria-controls')!)!.querySelector('table')).not.toBeNull()
+
+    button.click()
+    await drawn()
+
+    expect(rowsOf(root, 'Providers')).toBe(19)
+    expect([button.textContent!.trim(), button.getAttribute('aria-expanded')]).toEqual(['Show less', 'true'])
+  })
+
+  // Fails without: a button drawn only where a row is held.
+  it('draws no button where every row is listed', async () => {
+    const root = await open()
+
+    expect([...root.querySelectorAll('button[aria-expanded]')]).toEqual([])
+  })
+
+  // Fails without: the page keeping a held model shown when an action reads it again.
+  it('keeps a held model shown after an action reads the page again', async () => {
+    get.mockResolvedValue(crowded())
+    const root = await open()
+
+    expect(rowsOf(root, 'Models')).toBe(1)
+
+    await pressed(root, 'Show the 1 model Plexus brings that no node uses')
+    await pressed(root, 'Turn on')
+
+    expect(patch).toHaveBeenCalled()
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(rowsOf(root, 'Models')).toBe(2)
+  })
+
+  /** The crowded page with something set here on Plexus's model, then read again with nothing set on it. */
+  function setHereThenCleared(off: boolean): void {
+    const with_ = (at: string | null, turnedOff: boolean): PlexusSettings => {
+      const all = crowded()
+
+      return { ...all, models: all.models.map((model) => (model.model === 'brought' ? { ...model, at, off: turnedOff } : model)) }
+    }
+    get.mockResolvedValueOnce(with_('2026-12-06T10:00:00Z', off)).mockResolvedValue(with_(null, false))
+  }
+
+  // Fails without: a model acted on staying listed after the read that would hold it back.
+  it.each([
+    ['Back to Plexus', false, '[aria-label="Back to Plexus: brought"]'],
+    ['Turn on', true, '[aria-label="Turn on brought"]'],
+  ])('keeps a model listed that %s was pressed for', async (_action, off, selector) => {
+    setHereThenCleared(off)
+    const root = await open()
+
+    root.querySelector<HTMLButtonElement>(selector)!.click()
+    await drawn()
+
+    expect(patch).toHaveBeenCalled()
+    expect(rowsOf(root, 'Models')).toBe(2)
+    expect(buttonOf(root, 'Show the 1 model Plexus brings that no node uses')).toBeUndefined()
+  })
+
+  // Fails without: a model saved in its dialog staying listed after the read that would hold it back.
+  it('keeps a model listed that was saved in its dialog', async () => {
+    setHereThenCleared(false)
+    const root = await open()
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Edit brought"]')!.click()
+    await drawn()
+    const dialog = document.querySelector('dialog')!
+    const off = [...dialog.querySelectorAll('label')].find((label) => label.textContent!.includes(WORDS.turnItOff))!
+    off.querySelector('input')!.click()
+    dialog.querySelector('form')!.requestSubmit()
+    await drawn()
+
+    expect(patch).toHaveBeenCalled()
+    expect(rowsOf(root, 'Models')).toBe(2)
+  })
+
+  // Fails without: a list whose every row is held drawn as nothing, not as a head over no rows.
+  it('draws no table where every row of a list is held, and keeps the box its button names', async () => {
+    const all = crowded()
+    get.mockResolvedValue({ ...all, models: all.models.slice(1), providers: all.providers.slice(2) })
+    const root = await open()
+    const boxes = [...root.querySelectorAll('button[aria-controls]')].map((button) => document.getElementById(button.getAttribute('aria-controls')!)!)
+
+    expect(boxes.map((one) => one.querySelectorAll('table, ul').length)).toEqual([0, 0])
+
+    await pressed(root, 'Show the 17 providers with no key and no model')
+
+    expect(boxes.map((one) => one.querySelectorAll('table, ul').length)).toEqual([2, 0])
+  })
 })

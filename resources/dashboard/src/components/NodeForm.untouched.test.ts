@@ -5,7 +5,7 @@ import classifyFile from '../../../../tests/fixtures/classify.json?raw'
 import decideFile from '../../../../tests/fixtures/decide.json?raw'
 import stopsFile from '../../../../tests/fixtures/stops.json?raw'
 import type { Graph } from '../graph/edit'
-import { fieldsOf } from '../registry'
+import { fieldsOf, sectionsOf } from '../registry'
 import type { Field } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
@@ -282,6 +282,7 @@ async function mounted(row: Row): Promise<{ root: HTMLElement; config: () => Con
         node: held.node,
         slug: 'untouched',
         form: fieldsOf(REGISTRY, row.type),
+        sections: sectionsOf(REGISTRY, row.type),
         stored,
         was: start.id,
         versionNumber: 1,

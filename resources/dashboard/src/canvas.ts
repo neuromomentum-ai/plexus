@@ -245,6 +245,8 @@ export interface CheckProblem {
   node: string | null
   /** The whole line, a node's with its id before it. */
   text: string
+  /** What the check says of the node, without its id; null for the graph's own and for the line of several nodes. */
+  sentence: string | null
 }
 
 /** More nodes than this that are not reached are said in one line: cutting one connection leaves every node after it unreached. */
@@ -258,10 +260,14 @@ export function checkProblems(graph: { nodes: readonly GraphNode[]; edges: reado
   const unreached = graph.nodes.filter((node) => (byNode.get(node.id) ?? []).includes(UNREACHED_HERE)).map((node) => node.id)
   const together = unreached.length > UNREACHED_APART
   const about = graph.nodes.flatMap((node) =>
-    (byNode.get(node.id) ?? []).filter((text) => !(together && text === UNREACHED_HERE)).map((text) => ({ node: node.id, text: `${node.id}: ${text}` })),
+    (byNode.get(node.id) ?? [])
+      .filter((text) => !(together && text === UNREACHED_HERE))
+      .map((text) => ({ node: node.id, text: `${node.id}: ${text}`, sentence: text })),
   )
 
-  return [...(together ? [unreachedLine(unreached, nodeIds(graph.nodes), graph.edges)] : []), ...about, ...own.map((text) => ({ node: null, text }))]
+  const first = together ? [{ ...unreachedLine(unreached, nodeIds(graph.nodes), graph.edges), sentence: null }] : []
+
+  return [...first, ...about, ...own.map((text) => ({ node: null, text, sentence: null }))]
 }
 
 /**
@@ -269,7 +275,11 @@ export function checkProblems(graph: { nodes: readonly GraphNode[]; edges: reado
  * node to itself, or from a node the graph lacks, aside), which is where a connection was cut or never made; up to two by id, then their number. When a
  * connection leads to each (they go round), the first by id.
  */
-function unreachedLine(unreached: readonly string[], ids: ReadonlySet<string>, edges: readonly GraphEdge[]): CheckProblem {
+function unreachedLine(
+  unreached: readonly string[],
+  ids: ReadonlySet<string>,
+  edges: readonly GraphEdge[],
+): Omit<CheckProblem, 'sentence'> {
   const led = new Set(edges.filter((edge) => edge.from !== edge.to && ids.has(edge.from)).map((edge) => edge.to))
   const sorted = [...unreached].sort(compare)
   const heads = sorted.filter((id) => !led.has(id))

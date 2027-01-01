@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { cardOf, chooseByRowOrFitted, foldOf, handleOfPort, idField, leadsTo, middleOf, nodesOf, problemsOf, saveButton, stateOf, toListButton, typeOf, typesOf, typesUnread } from './canvas'
+import { cardOf, chooseByRowOrFitted, foldOf, handleOfPort, idField, leadsTo, middleOf, nodesOf, problemsOf, saveButton, stateOf, toListButton, typeOf, typesOf, typesUnread, openConnections } from './canvas'
 import { isSaveOfShapable, PATH, SEEDED, sentOf, standing } from './editable'
 import { ARRANGER, VIEWER } from './demo'
-import { ALL_WIDTHS, hold, panelOf, scan, settled, sideways } from './page'
+import { ALL_WIDTHS, hold, onlyRead, openGroup, panelOf, scan, settled, sideways } from './page'
 import { fits } from './tables'
 
 // The shape of a graph edited in the node's panel, against the demo's seeded flow `editable`
@@ -35,8 +35,14 @@ async function opened(page: Page, id?: string): Promise<void> {
   await expect(typesUnread(page)).toHaveCount(0)
 
   if (id !== undefined) {
-    await chooseByRowOrFitted(page, id)
+    await chosenOpen(page, id)
   }
+}
+
+/** A node chosen as `chooseByRowOrFitted` does, the group of its ports and its id open. */
+async function chosenOpen(page: Page, id: string): Promise<void> {
+  await chooseByRowOrFitted(page, id)
+  await openConnections(page)
 }
 
 /** The words of the option a select shows. */
@@ -135,9 +141,9 @@ test('the words of a rename go when the edits are given up, though the node stan
   await panel.getByRole('button', { name: 'Rename', exact: true }).click()
   await expect(editsOf(page)).toHaveText(/^Renamed from writer\./)
 
-  await chooseByRowOrFitted(page, 'route')
+  await chosenOpen(page, 'route')
   await leadsTo(page, 'else').selectOption({ label: 'nowhere' })
-  await chooseByRowOrFitted(page, 'answer')
+  await chosenOpen(page, 'answer')
   await expect(editsOf(page)).not.toHaveText(/^Renamed from /)
   await idField(page).fill('writer')
   await panel.getByRole('button', { name: 'Rename', exact: true }).click()
@@ -158,9 +164,9 @@ test('the words of a rename go when another node is chosen', async ({ page }) =>
   await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
   await expect(editsOf(page)).toHaveText(/^Renamed from answer\./)
 
-  await chooseByRowOrFitted(page, 'route')
+  await chosenOpen(page, 'route')
   await expect(editsOf(page)).not.toHaveText(/^Renamed from /)
-  await chooseByRowOrFitted(page, 'writer')
+  await chosenOpen(page, 'writer')
   await expect(editsOf(page)).not.toHaveText(/^Renamed from /)
   await expect(panelOf(page).getByText('Named answer in version 1.', { exact: true })).toBeVisible()
 })
@@ -171,14 +177,14 @@ test("a rename's status line says the setting that follows, the case and the cas
   await page.goto('/plexus/flows/rated/versions/1')
   await expect(nodesOf(page).first()).toBeVisible()
   await expect(typesUnread(page)).toHaveCount(0)
-  await chooseByRowOrFitted(page, 'sort')
+  await chosenOpen(page, 'sort')
 
   await idField(page).fill('rank')
   await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
   await expect(editsOf(page)).toHaveText(
     "Renamed from sort. 1 setting that reads sort now reads rank. 1 case names sort; it is not changed. The cases' judge is shown nodes.sort.text, and the graph has no node sort.",
   )
-  await chooseByRowOrFitted(page, 'reply')
+  await chosenOpen(page, 'reply')
   const piece = panelOf(page).getByRole('textbox', { name: 'Text', exact: true }).locator('.cm-piece')
   await expect(piece).toHaveAttribute('data-path', 'nodes.rank.text')
   await expect(piece.locator('span').first()).toHaveText('rank › text')
@@ -188,7 +194,7 @@ test("a rename's status line says the setting that follows, the case and the cas
   await expect(cardOf(page, 'sort')).toBeVisible()
   await expect(cardOf(page, 'rank')).toHaveCount(0)
   // Undo gives the choice back as it stood before the rename.
-  await chooseByRowOrFitted(page, 'reply')
+  await chosenOpen(page, 'reply')
   await expect(piece).toHaveAttribute('data-path', 'nodes.sort.text')
   await expect(piece.locator('span').first()).toHaveText('sort › text')
   await expect(page.getByText('Edited, not saved.')).toBeHidden()
@@ -205,7 +211,7 @@ test('each port that leads to a node has a button that goes to it, and nowhere h
   await expect(panel.getByRole('heading', { name: 'answered', level: 2 })).toBeFocused()
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
 
-  await chooseByRowOrFitted(page, 'route')
+  await chosenOpen(page, 'route')
   await leadsTo(page, 'else').selectOption({ label: 'nowhere' })
   await expect(panel.getByRole('button', { name: /^Go to answered/ })).toHaveCount(0)
   // Of the ports: what the node reads has a button of its own, to the node it reads.
@@ -233,7 +239,7 @@ test('deleting a node another port leads to: gone at once, said, the port leads 
   await expect(page.getByRole('listbox', { name: 'The drawing', exact: true })).toBeFocused()
   await expect(page.getByText(standing(true), { exact: true })).toBeVisible()
 
-  await chooseByRowOrFitted(page, 'route')
+  await chosenOpen(page, 'route')
   await expect(shown(leadsTo(page, 'else'))).toHaveText('nowhere')
   await expect(leadsTo(page, 'else').locator('option')).toHaveText(['nowhere', 'answer', 'route', 'declined'])
 
@@ -257,18 +263,22 @@ test('the panel says what a node reads from the run, and goes to the node a read
   await expect(readsOf(page).getByRole('button', { name: 'Go to answer', exact: true })).toHaveAccessibleDescription('nodes.answer.structured.kind')
   await readsOf(page).getByRole('button', { name: 'Go to answer', exact: true }).click()
   await expect(panelOf(page).getByRole('heading', { name: 'answer', level: 2 })).toBeFocused()
+  await openGroup(page, 'Name and connections')
   // The agent has no prompt of its own: its type's default reads the message, which is no node.
   await expect(readsOf(page).getByRole('listitem')).toHaveText(['input.text'])
   await expect(readsOf(page).getByRole('button')).toHaveCount(0)
   await expect(page.getByText('Nothing is edited.', { exact: true })).toBeVisible()
 
   // A node that reads nothing has no such list.
-  await chooseByRowOrFitted(page, 'start')
-  await expect(panelOf(page).getByRole('heading', { name: 'Reads from the run', level: 3 })).toHaveCount(0)
+  await chosenOpen(page, 'start')
+  await openGroup(page, 'Name and connections')
+  await expect(panelOf(page).getByRole('heading', { name: 'Ports', level: 4 })).toBeVisible()
+  await expect(panelOf(page).getByRole('heading', { name: 'Reads from the run', level: 4 })).toHaveCount(0)
 
   const context = await browser.newContext({ extraHTTPHeaders: VIEWER, viewport: { width: 1920, height: 1080 } })
   const viewer = await context.newPage()
   await opened(viewer, 'answered')
+  await openGroup(viewer, 'Name and connections')
   await expect(readsOf(viewer).getByRole('listitem')).toHaveText(['nodes.answer.structured.text Go to answer'])
   await context.close()
 })
@@ -278,7 +288,7 @@ test('a reading of a node the graph no longer has is said in the panel of the no
   await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
   await expect(cardOf(page, 'answer')).toHaveCount(0)
 
-  await chooseByRowOrFitted(page, 'route')
+  await chosenOpen(page, 'route')
   await expect(readsOf(page).getByRole('listitem')).toHaveText(['nodes.answer.structured.kind The graph has no node answer.'])
   await expect(readsOf(page).getByRole('button')).toHaveCount(0)
   await expect(problemsOf(page).getByRole('button')).toHaveText([
@@ -332,9 +342,9 @@ test('more than three nodes that are not reached are one line, which goes to the
   await expect(panelOf(page).getByRole('heading', { name: 'answer', level: 2 })).toBeFocused()
 
   // Three: `start` leads to `answer` again, and `answer` nowhere.
-  await chooseByRowOrFitted(page, 'start')
+  await chosenOpen(page, 'start')
   await leadsTo(page, 'out').selectOption({ label: 'answer' })
-  await chooseByRowOrFitted(page, 'answer')
+  await chosenOpen(page, 'answer')
   await leadsTo(page, 'out').selectOption({ label: 'nowhere' })
   await expect(stateOf(page)).toHaveText('3 problems')
   await expect(problemsOf(page).getByRole('button')).toHaveText([
@@ -375,7 +385,7 @@ test('deleting every node leaves the panel saying nothing is chosen, with the fo
 
   for (const [at, id] of ['start', 'answer', 'route', 'declined', 'answered'].entries()) {
     const left = 5 - at
-    await chooseByRowOrFitted(page, id)
+    await chosenOpen(page, id)
     await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
     await expect(nodesOf(page)).toHaveCount(left - 1)
 
@@ -413,6 +423,7 @@ test('a type pressed in the list of types adds a node of it, chosen and in view;
   await expect(cardOf(page, 'agent')).toBeVisible()
   await expect.poll(() => inDrawing(page, 'agent')).toBe(true)
   // Its ports are the check's to say: once it has answered, the panel has a choice for each.
+  await openConnections(page)
   await expect(leadsTo(page, 'out')).toBeVisible()
 
   await typeOf(page, 'Agent').click()
@@ -427,7 +438,7 @@ test('a type pressed in the list of types adds a node of it, chosen and in view;
   await page.getByRole('button', { name: 'Show as a drawing' }).click()
 
   for (const id of ['agent-2', 'agent']) {
-    await chooseByRowOrFitted(page, id)
+    await chosenOpen(page, id)
     await panel.getByRole('button', { name: 'Delete this node', exact: true }).click()
     await expect(cardOf(page, id)).toHaveCount(0)
   }
@@ -541,7 +552,7 @@ for (const [who, headers] of [
       await opened(page, 'route')
 
       await test.step('has no list of node types and no way to add a node', async () => {
-        await expect(panelOf(page).getByText('Settings, as stored', { exact: true })).toBeVisible()
+        await expect(onlyRead(page)).toBeVisible()
         await expect(typesOf(page)).toHaveCount(0)
         await expect(foldOf(page)).toHaveCount(0)
         await expect(page.getByLabel('Add a node')).toHaveCount(0)
@@ -550,7 +561,7 @@ for (const [who, headers] of [
       await test.step('has no control of the shape in the panel', async () => {
         const panel = panelOf(page)
 
-        await expect(panel.getByText('Settings, as stored', { exact: true })).toBeVisible()
+        await expect(onlyRead(page)).toBeVisible()
         await expect(panel.getByRole('button', { name: 'Rename' })).toHaveCount(0)
         await expect(panel.getByRole('button', { name: 'Delete this node' })).toHaveCount(0)
         await expect(panel.getByLabel(/leads to$/)).toHaveCount(0)
@@ -695,7 +706,7 @@ test('a port dragged from its handle to the middle of another card leads there; 
   await expect(page.getByText(standing(true), { exact: true })).toBeVisible()
 
   expect(await places(page)).toEqual(before)
-  await chooseByRowOrFitted(page, 'start')
+  await chosenOpen(page, 'start')
   await expect(leadsTo(page, 'out')).toHaveValue('declined')
   await toListButton(page).click()
   await expect(says(page, 'out', 'declined')).toBeVisible()
@@ -718,7 +729,7 @@ test('a port let go on its own card\'s middle connects nothing, chooses no node 
   await expect(panel.getByRole('heading', { level: 2 })).not.toBeFocused()
 
   // The same port, still leading where it led.
-  await chooseByRowOrFitted(page, 'answer')
+  await chosenOpen(page, 'answer')
   await expect(leadsTo(page, 'out')).toHaveValue('route')
   expect(await places(page)).toEqual(before)
   expect(await settled(sent)).toEqual([])
@@ -832,7 +843,7 @@ async function shapableOpened(page: Page, id?: string, number = 1): Promise<void
   await expect(stateOf(page)).toHaveText(/^The graph is valid: /)
 
   if (id !== undefined) {
-    await chooseByRowOrFitted(page, id)
+    await chosenOpen(page, id)
   }
 }
 
@@ -857,7 +868,7 @@ test.describe('on shapable', () => {
     await expect(saveButton(page, 2)).toHaveAttribute('aria-disabled', 'true')
     await expect(page.getByText("Mend the graph's problems to save.", { exact: true })).toBeVisible()
 
-    await chooseByRowOrFitted(page, 'route')
+    await chosenOpen(page, 'route')
     await leadsTo(page, 'review').selectOption({ label: 'output' })
     await expect(stateOf(page)).toHaveText('The graph is valid: 6 nodes, 5 connections, 1 node calls a model.')
     await expect(problemsOf(page)).toHaveCount(0)
@@ -905,7 +916,7 @@ test.describe('on shapable', () => {
     await expect(cardOf(page, 'refused')).toBeVisible()
     await expect(cardOf(page, 'declined')).toHaveCount(0)
     // The connection from `route` follows, and nothing reads the old id, so the graph is still valid.
-    await chooseByRowOrFitted(page, 'route')
+    await chosenOpen(page, 'route')
     await expect(leadsTo(page, 'declined')).toHaveValue('refused')
     await expect(stateOf(page)).toHaveText('The graph is valid: 5 nodes, 4 connections, 1 node calls a model.')
     await toListButton(page).click()
@@ -1056,16 +1067,16 @@ test.describe('on shapable', () => {
 
     await typeOf(page, 'Output').click()
     await expect(cardOf(page, 'output')).toBeVisible()
-    await chooseByRowOrFitted(page, 'route')
+    await chosenOpen(page, 'route')
     await leadsTo(page, 'review').selectOption({ label: 'output' })
 
-    await chooseByRowOrFitted(page, 'declined')
+    await chosenOpen(page, 'declined')
     await idField(page).fill('refused')
     await panel.getByRole('button', { name: 'Rename', exact: true }).click()
     await expect(panel.getByRole('heading', { name: 'refused', level: 2 })).toBeVisible()
 
     // `route`'s `else` port leads to `answered`: deleting it leaves the port leading nowhere.
-    await chooseByRowOrFitted(page, 'answered')
+    await chosenOpen(page, 'answered')
     await panel.getByRole('button', { name: 'Delete this node', exact: true }).click()
     await expect(page.getByRole('status', { name: 'Edits', exact: true })).toHaveText('Deleted answered and its connection. Ctrl+Z brings it back.')
     await expect(cardOf(page, 'answered')).toHaveCount(0)

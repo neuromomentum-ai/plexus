@@ -1,6 +1,6 @@
 import { createApp, defineComponent, nextTick, ref, type Ref } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
-import { controlIn, flowPageTitle, focusAfter, focusControlAfter, focusFirstInvalid, firstInvalid, focusHeading, frameOf, inPlace, leaveQuestion, markOf, onlyPlayChanged, pageTitle, pagesAround, pageTo, readAgainAfterStale, scrollFor, scrollToControl, focusDrawn, focusDrawnId, focusFirstProblem, walkToolbar, useMedia, evaluationsPlace } from './navigation'
+import { controlIn, flowPageTitle, focusAfter, focusControlAfter, focusFirstInvalid, firstInvalid, focusHeading, frameOf, inPlace, leaveQuestion, markOf, onlyPlayChanged, pageTitle, pagesAround, pageTo, prefersStill, readAgainAfterStale, scrollFor, showControl, focusDrawn, focusDrawnId, focusFirstProblem, walkToolbar, useMedia, evaluationsPlace } from './navigation'
 
 describe('leaveQuestion', () => {
   it("asks, with the version's number, when something is edited and the page is not going on by its own", () => {
@@ -117,6 +117,12 @@ describe('inPlace', () => {
 
   it('is true when the versions page of one flow changes only its query, the pair compared', () => {
     expect(inPlace(at('versions', { slug: 'support' }), at('versions', { slug: 'support' }))).toBe(true)
+  })
+
+  // Fails without: typing on Flows leaving the focus and the scroll where they are.
+  it('is true when only the query of Flows changes: what was typed and chosen', () => {
+    expect(inPlace(at('flows'), at('flows'))).toBe(true)
+    expect(inPlace(at('flows'), at('runs'))).toBe(false)
   })
 
   it('is false when only the query of Runs changes: another filter or page of runs starts at the top', () => {
@@ -437,20 +443,58 @@ describe('walkToolbar', () => {
   })
 })
 
-describe('scrollToControl', () => {
+describe('showControl', () => {
   afterEach(() => document.body.replaceChildren())
 
   // Fails without: a fault's link scrolls to its field but leaves the focus where it was, or focuses the field's box.
-  it('brings the place of this id to the middle and focuses the control in it', () => {
+  it('brings the control in the place of this id to the middle and focuses it', () => {
     document.body.innerHTML = '<div id="field" tabindex="-1"><label>Id <input></label></div>'
-    const place = document.getElementById('field')!
+    const control = document.querySelector('input')!
     const scrolled: ScrollIntoViewOptions[] = []
-    place.scrollIntoView = (options) => void scrolled.push(options as ScrollIntoViewOptions)
+    control.scrollIntoView = (options) => void scrolled.push(options as ScrollIntoViewOptions)
 
-    scrollToControl('field')
+    showControl('field', 'center')
 
     expect(scrolled).toEqual([{ block: 'center' }])
-    expect(document.activeElement).toBe(place.querySelector('input'))
+    expect(document.activeElement).toBe(control)
+  })
+
+  // Fails without: the focus going past a control that is shut, and to the place itself where no control of it is open.
+  it.each([
+    ['<input type="checkbox" disabled><input type="checkbox" class="to">', '.to'],
+    ['<input type="checkbox" aria-invalid="true" disabled><button class="to">Add</button>', '.to'],
+    ['<input type="checkbox" disabled>', '#field'],
+    ['<p>This tool takes no arguments.</p>', '#field'],
+  ])('focuses what can take the focus in %s', (inside, to) => {
+    document.body.innerHTML = `<div id="field">${inside}</div>`
+
+    showControl('field')
+
+    expect(document.activeElement).toBe(document.querySelector(to))
+  })
+
+  // Fails without: a field that is itself a shut control leading to what stands around it, since it takes no focus.
+  it('goes to what frames a control that is shut itself', () => {
+    document.body.innerHTML = '<div id="frame"><input id="field" disabled></div>'
+
+    showControl('field')
+
+    expect(document.activeElement).toBe(document.getElementById('frame'))
+  })
+
+  // Fails without: what the control and its place are described by seen, the first named last, then the control again.
+  it('brings what is said of the control into view, and the control after it', () => {
+    document.body.innerHTML =
+      '<div id="field" aria-describedby="all"><input aria-describedby="problem help"></div>' +
+      '<p id="problem"></p><p id="help"></p><p id="all"></p>'
+    const scrolled: string[] = []
+    for (const one of document.querySelectorAll('p, input')) {
+      one.scrollIntoView = () => void scrolled.push(one.id || one.localName)
+    }
+
+    showControl('field')
+
+    expect(scrolled).toEqual(['input', 'all', 'help', 'problem', 'input'])
   })
 })
 
@@ -551,4 +595,13 @@ describe('useMedia', () => {
 it('leads to the evaluations of one flow, or to all of them where none is given', () => {
   expect(evaluationsPlace('thanks')).toEqual({ name: 'evaluations', query: { flow: 'thanks' } })
   expect(evaluationsPlace('')).toEqual({ name: 'evaluations', query: {} })
+})
+
+describe('prefersStill', () => {
+  // Fails without: the browser asked whether it wants nothing to move.
+  it('is true where the browser asks for reduced motion, and false where it cannot be asked', () => {
+    const media = (asks: boolean) => (query: string) => ({ matches: asks && query === '(prefers-reduced-motion: reduce)' })
+
+    expect([prefersStill(media(true)), prefersStill(media(false)), prefersStill(undefined)]).toEqual([true, false, false])
+  })
 })

@@ -18,6 +18,7 @@ import MakeToken from '../components/MakeToken.vue'
 import PageState from '../components/PageState.vue'
 import RunNow from '../components/RunNow.vue'
 import ScheduleForm from '../components/ScheduleForm.vue'
+import ShowMore from '../components/ShowMore.vue'
 import SaidLine from '../components/SaidLine.vue'
 import StartedBox from '../components/StartedBox.vue'
 import StateBadge from '../components/StateBadge.vue'
@@ -518,15 +519,14 @@ const rows = computed(() =>
             <RouterLink :to="canvasPlace(slug, version.number)" class="primary-action h-[30px] px-2.5">
               Open the canvas
             </RouterLink>
-            <button
-              type="button"
-              :aria-expanded="isOpen(version)"
-              :aria-controls="`version-graph-${version.id}`"
-              :class="secondaryButton30Class"
-              @click="toggle(version)"
-            >
-              {{ graphButton(isOpen(version)) }}
-            </button>
+            <ShowMore
+              :open="isOpen(version)"
+              :more="graphButton(false)"
+              :less="graphButton(true)"
+              :controls="`version-graph-${version.id}`"
+              :look="secondaryButton30Class"
+              @press="toggle(version)"
+            />
             <!-- The link and what the file lacks are shown under one condition. Its address holds the version's numeric id only. -->
             <template v-if="version.readable && data.can.export">
               <a :href="apiUrl(`versions/${version.id}/export`)" download class="font-medium text-ink underline">Export to a file</a>

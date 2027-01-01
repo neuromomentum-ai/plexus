@@ -55,7 +55,7 @@ A list holds at most 50 fields, and so does a group or a list of groups. A `list
 
 ### `trigger.chat`
 
-Its output is the run's input. The eight triggers behave alike, except that `trigger.mail` puts out an empty text for each of a mail's fields the input does not hold. The run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `record` when a record's event asked for it, `event` when a Laravel event asked for it, `flow` when the end of a flow's run asked for it, `subflow` when a node of another flow called it, `mail` when a mail your application handed over asked for it, `mcp` when an outside agent called it, `manual` otherwise.
+Its output is the run's input. The eight triggers behave alike, except that `trigger.mail` puts out an empty text for each of a mail's fields the input does not hold. The run's `triggered_by` column says how the run was started, whichever trigger node the graph has: `chat` when it ran on a thread, `schedule` when a schedule asked for it, `webhook` when a hook asked for it, `record` when a record's event asked for it, `event` when a Laravel event asked for it, `flow` when the end of a flow's run asked for it, `subflow` when a node of another flow called it, `mail` when a mail your application handed over asked for it, `mcp` when an outside agent called it, `draft` when a version that is not the active one was run from the editor, `manual` otherwise.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -139,7 +139,7 @@ A window needs `plexus:schedule` running every minute. Both settings are part of
 
 ### `trigger.flow`
 
-Output: the run's input, unchanged. This trigger starts a flow when a run of another flow ends `done`, `failed` or `refused`. Every stored run of the named flow counts, however it was started, but these start nothing: a run that an evaluation plays, a refusal that was not stored, a run of `Plexus::run()` that `plexus:prune` closes as abandoned, if it never waited and was never sent on, and a run that ends inside `Plexus::withoutTriggers()`. A new trigger only watches until a person turns it on (see [When a flow's run ends](../guides/triggers.md#when-a-flows-run-ends)). The run's input looks like this:
+Output: the run's input, unchanged. This trigger starts a flow when a run of another flow ends `done`, `failed` or `refused`. Every stored run of the named flow counts, however it was started, but these start nothing: a run that an evaluation plays, a run of a draft tried from the editor and a run it called, a refusal that was not stored, a run of `Plexus::run()` that `plexus:prune` closes as abandoned, if it never waited and was never sent on, and a run that ends inside `Plexus::withoutTriggers()`. A new trigger only watches until a person turns it on (see [When a flow's run ends](../guides/triggers.md#when-a-flows-run-ends)). The run's input looks like this:
 
 ```json
 { "flow": "orders", "run": 812, "status": "done", "failure": null,
@@ -188,10 +188,10 @@ With `stops` the node gains a port for each stop it lists, so a flow can answer 
 | `prompt` | template | `{{ input.text }}` | The message the model is asked. |
 | `provider` | string | the SDK's default | A provider name from `config/ai.php`. The form offers them as a choice, and the provider follows the model where the catalog names the model's provider. |
 | `model` | string | the provider's default | The model id. The form offers the models of Settings (see [Settings](../guides/settings.md)), grouped by provider. A stored id that Settings lacks stays chosen until another is. |
-| `knowledge` | list of names | `[]` | Knowledge bases whose documents go after the instructions, whole, on every call: the version's own, and the library's, which a save copies into the version (see [Knowledge in the library](../guides/knowledge.md)). |
+| `knowledge` | list of names | `[]` | Documents the model reads whole on every call, after its instructions. Tick a base when the answer must rest on your own texts. Each ticked base makes every call longer and dearer. A base of the library is copied into this version when you save. The bases are the version's own and the library's (see [Knowledge in the library](../guides/knowledge.md)). |
 | `history` | string | `thread` | `thread` for every message of the run's thread, `none` for no history, or the name of a registered history builder. |
-| `tools` | list of names | `[]` | Names of registered tools the model may call. |
-| `skills` | list of names | `[]` | Skills of the library this agent may load when a task calls for one; the version holds its own copy of each (see [Skills](../guides/skills.md)). Each brings its own tools. Loading takes a turn: count one to load, one for each tool call and one to answer in `max_steps`, which must be at least 2 unless every skill is given at once. |
+| `tools` | list of names | `[]` | What the model may do while it answers. Each ticked tool is an action of your application the model can call. Tick only what this step needs. A tool is named as it is registered. |
+| `skills` | list of names | `[]` | Instructions for one kind of task, which the model loads when it needs them. The tools a skill brings can be called from the start. Loading takes one turn, so count one more in Max steps for each skill it may load. The skills are the library's, and the version holds its own copy of each (see [Skills](../guides/skills.md)). `max_steps` must be at least 2 unless every skill is given at once. |
 | `preload` | list of names | `[]` | Of the node's `skills`, those the agent is given at once: their instructions go after the node's own and the documents of its knowledge on every call, and the model is not offered them to load (see [A skill given at once](../guides/skills.md#running)). |
 | `output` | JSON Schema | none | A structured answer. It must be an object schema with at least one property. The dashboard builds it as rows three levels deep, with groups and lists of groups (see [Editing a node's settings](../guides/building-a-flow.md)); a later node can read a value inside a group. |
 | `max_steps` | int, 1 to 20 | `1` | How many model turns the SDK may take. See [Tools](#tools). |
@@ -199,7 +199,7 @@ With `stops` the node gains a port for each stop it lists, so a flow can answer 
 | `timeout` | int, 1 to 600 | the SDK's default | Seconds the call may take. A run given a deadline passes the node the whole seconds left of it when that is fewer, and never fewer than 1. |
 | `temperature` | number | none | The temperature sent to the model, from 0 to the highest the model takes. That highest is the one set on the Settings page (see [Settings](../guides/settings.md)), else the one [`plexus.temperatures`](configuration.md) names. For a model of Anthropic the SDK decides: it sends some of them a temperature up to 1 and the others none. A value the model does not take, or one that is no number, is not sent, and the run goes on. A model of Anthropic set to think in `options.thinking` is sent none. A node with no `model` sends none. The form has a "Temperature" field under "Settings of {model}" for a model that takes one. |
 | `options` | object | `{}` | Provider options, passed on as they are (for example `thinking`, or `output_config.effort` for Anthropic and `reasoning.effort` for OpenAI). Where the catalog names a model's efforts, the node's form has an "Effort" choice under "Settings of {model}" that writes this key. A setting that [`plexus.model_settings`](configuration.md) names for the model is a field there too, written at its path. A key of `options` that no field draws is listed under "Also stored in this node" (see [Editing a node's settings](../guides/building-a-flow.md)). |
-| `stops` | list of `refused`, `cut` | `[]` | The ports a refusal and a reply cut short at the token limit leave by, each listed. |
+| `stops` | list of `refused`, `cut` | `[]` | Tick a case to give it a port of its own on the card: the model refused to answer, or its reply was cut at the token limit before it gave an answer. Connect that port to the step that should handle the case. |
 
 Structured output goes through the SDK, which drops some JSON Schema constructs without a word and refuses others. `docs/laravel-ai-notes.md` lists which; it is not repeated here.
 
@@ -227,7 +227,7 @@ A `fail` takes the `fail` port until the judge has failed `retries` times in the
 | `subject` | template | `{{ last.text }}` | The reply to check. |
 | `retries` | int, 0 to 5 | `1` | How many failures go to `fail` before `exhausted`. |
 | `feedback_for` | node id | none | The id of an agent node that gets the feedback. An agent in a [`foreach`](#foreach) loop can be named only by a step of the same loop. The form offers the graph's agent nodes, and "Nobody" for none. |
-| `knowledge` | list of names | `[]` | Knowledge bases whose documents go after the rubric: the version's own, and the library's (see [Knowledge in the library](../guides/knowledge.md)). |
+| `knowledge` | list of names | `[]` | Documents the model reads whole on every call, after its rubric. Tick a base when the answer must rest on your own texts. Each ticked base makes every call longer and dearer. A base of the library is copied into this version when you save. The bases are the version's own and the library's (see [Knowledge in the library](../guides/knowledge.md)). |
 | `provider`, `model`, `max_tokens`, `timeout`, `temperature`, `options` | | | As for `agent`. |
 
 ### `classify`
@@ -243,9 +243,9 @@ An answer that is not one of the labels offered, written exactly, fails the step
 | `classes` | object, required | | The classes, by name. Each is an object whose `labels` is an object of label to meaning (a non-empty string). At least one class; each class has 2 to 20 labels. The form draws each class as a box with its name and its labels, a label with what it means. |
 | `route` | string | the only class | The name of the class whose labels are the ports. May be left out only when there is one class. The form calls it "Leaves by the labels of" and offers the node's classes. |
 | `input` | template | `{{ input.text }}` | The message to classify. |
-| `instructions` | string | none | Your own instructions, placed before the ones Plexus writes from the classes. The documents of `knowledge` are appended. |
+| `instructions` | string | none | Your own words to the model, placed before the instructions Plexus writes from the classes. Leave it empty when the labels say enough. The documents of `knowledge` are appended. |
 | `history` | string | `none` | `none` for no history, `thread` for every message of the run's thread, or the name of a registered history builder. Unlike an agent's, the default is no history. With history the model is told to classify only the last message and to use the earlier ones when it is too short to tell. |
-| `knowledge` | list of names | `[]` | Knowledge bases whose documents go after the instructions: the version's own, and the library's (see [Knowledge in the library](../guides/knowledge.md)). |
+| `knowledge` | list of names | `[]` | Documents the model reads whole on every call, after its instructions. Tick a base when the answer must rest on your own texts. Each ticked base makes every call longer and dearer. A base of the library is copied into this version when you save. The bases are the version's own and the library's (see [Knowledge in the library](../guides/knowledge.md)). |
 | `provider`, `model`, `max_tokens`, `timeout`, `temperature`, `options` | | | As for `agent`. |
 | `stops` | list of `refused`, `cut` | `[]` | As for `agent`; its ports come after the labels. |
 
@@ -578,7 +578,7 @@ A `message` that is no text is a problem of the graph: `message must be a templa
 
 ## When a step fails
 
-A step whose own work can fail has two settings beside its type's, in its `config`. The dashboard draws them as the group "When this step fails", last in the step's form, with the fields "Try again" and "Then". An absent key is the default, and choosing the default in the form takes the key away.
+A step whose own work can fail has two settings beside its type's, in its `config`. The dashboard draws them as the group "When this step fails", after the type's own settings and before the group "Name and connections", with the fields "Try again" and "Then". An absent key is the default, and choosing the default in the form takes the key away.
 
 | Key | Values | Types that show it | Meaning |
 | --- | --- | --- | --- |

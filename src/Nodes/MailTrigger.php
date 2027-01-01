@@ -31,6 +31,11 @@ class MailTrigger extends TriggerNode
         return self::TYPE;
     }
 
+    public function says(): ?string
+    {
+        return 'Starts the flow for each mail your application receives for the mailbox you choose here.';
+    }
+
     public function uses(array $config): array
     {
         return is_string($config['mailbox'] ?? null) ? [Trigger::prefix(StartedBy::MAIL).":{$config['mailbox']}"] : [];
@@ -52,7 +57,10 @@ class MailTrigger extends TriggerNode
     public function form(): array
     {
         return [
-            ['key' => 'mailbox', 'label' => 'Mailbox', 'kind' => 'choice', 'help' => 'One of the mailboxes your application registered in its code.', 'options' => 'mailboxes'],
+            ['key' => 'mailbox', 'label' => 'Mailbox', 'kind' => 'choice',
+                'help' => 'The mailbox whose mail starts the flow. '
+                    .'The list holds the mailboxes your application registered in its code. Required.',
+                'options' => 'mailboxes'],
             self::conditionsField('mail'),
         ];
     }

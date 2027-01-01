@@ -1,19 +1,12 @@
 import type { GraphEdge, GraphNode } from '../types'
-import { BUILT_IN_TYPES, FOR_EACH, TRANSFORM } from './builtIn'
-import { compare, NOT_SET, sentence, strings } from '../plain'
-import { wordsOf } from '../lineParts'
-import { pathWords } from '../values/path'
-import { shapedNames } from '../values/shaped'
-import { callLine } from './calls'
+import { BUILT_IN_TYPES, EACH_PORT, FAILURE_PORT } from './builtIn'
+import { edgeKey, edgeKeys, nodeIds } from './ids'
+import { compare, NOT_SET } from '../plain'
+import { cardRows, type CardStep } from './said'
 
 export type { GraphEdge, GraphNode }
-export { NOT_SET }
-
-/** The port a failed step is left by, and the value of `on_failure` that says so. */
-export const FAILURE_PORT = 'error'
-
-/** The port a loop leads each item to its steps by. */
-export const EACH_PORT = 'each'
+export { EACH_PORT, FAILURE_PORT, NOT_SET }
+export { edgeKey, edgeKeys, nodeIds }
 
 /** Top-left corners, as Vue Flow and the API hold them. */
 export type Positions = Record<string, { x: number; y: number }>
@@ -28,123 +21,27 @@ export const CARD_BORDER = 1
 export const CARD_HEADER = 38
 /** Above and below the port rows. */
 export const CARD_PORTS_PADDING = 8
-/** The line under the header: the model a node calls, or that its type is not registered here. */
+/** One line under the header, of the three a card may have. */
 export const CARD_LINE = 24
 export const CARD_PORT_ROW = 24
 /** Border, header and the ports' padding: 56. */
 export const CARD_BASE = 2 * CARD_BORDER + CARD_HEADER + 2 * CARD_PORTS_PADDING
 
-export function modelOf(node: Pick<GraphNode, 'calls_model' | 'config'>): string | null {
-  const model = node.config.model
-
-  return node.calls_model === true && typeof model === 'string' ? model : null
+/** A card's size: 56 px, 24 px for each of its lines, 24 px for each port, at least one. */
+export function cardSize(node: CardStep & Pick<GraphNode, 'ports'>): { width: number; height: number } {
+  return { width: CARD_WIDTH, height: CARD_BASE + cardRows(node) * CARD_LINE + Math.max(1, node.ports.length) * CARD_PORT_ROW }
 }
 
-/** The names a trigger's `on` may hold, by the trigger's type, in the order a version stores them. */
-const ON_ORDER: Record<string, readonly string[]> = {
-  'trigger.record': ['created', 'updated', 'deleted'],
-  'trigger.flow': ['done', 'failed', 'refused'],
+/** How far under a card's top the middle of its port's row stands. */
+export function portRowY(node: CardStep & Pick<GraphNode, 'ports'>, row: number): number {
+  return CARD_BASE - CARD_PORTS_PADDING + cardRows(node) * CARD_LINE + row * CARD_PORT_ROW + CARD_PORT_ROW / 2 - CARD_BORDER
 }
 
-/**
- * The `on` of a node of the type in that order, so two people who tick alike make one version, a name outside it after
- * them in its place; a value that is no list, and that of a type with no order, as it is.
- */
-export function inEventOrder(type: string, value: unknown): unknown {
-  const order = ON_ORDER[type]
-
-  if (order === undefined || !Array.isArray(value)) {
-    return value
-  }
-
-  const rank = (name: unknown): number => (typeof name === 'string' && order.includes(name) ? order.indexOf(name) : order.length)
-
-  return [...value].sort((a, b) => rank(a) - rank(b))
+/** The size of a card added with these settings, as it stands with one port until the check answers. */
+export function addedCardSize(type: string, config: GraphNode['config']): { width: number; height: number } {
+  // No call yet: the check has not answered for a step that is not there, and a sub-flow's line counts without it.
+  return cardSize({ type, known: true, calls_model: false, config, call: undefined, ports: [] })
 }
-
-/** What a trigger that listens names as its source. */
-export type SourceKind = 'record' | 'event' | 'flow' | 'mail'
-
-/** Each trigger that listens, by its type: its kind, and the key under which its config and its input name the source. */
-export const SOURCES: Record<string, { kind: SourceKind; key: string }> = {
-  'trigger.record': { kind: 'record', key: 'record' },
-  'trigger.event': { kind: 'event', key: 'event' },
-  'trigger.flow': { kind: 'flow', key: 'flow' },
-  'trigger.mail': { kind: 'mail', key: 'mailbox' },
-}
-
-/** The key of a kind's source. */
-export const sourceKey = (kind: SourceKind): string => SOURCES[`trigger.${kind}`]!.key
-
-/**
- * What a trigger that listens names: its source, null where none is named, and a record's events as stored or the
- * endings of a flow's run in their order, none without a source. Null for any other type.
- */
-export function listensTo(type: string, config: GraphNode['config']): { source: string | null; events: string[] } | null {
-  const key = SOURCES[type]?.key
-
-  if (key === undefined) {
-    return null
-  }
-
-  const source = sentence(config[key])
-  const on = type === 'trigger.flow' ? inEventOrder(type, config.on) : config.on
-
-  return { source, events: source === null || ON_ORDER[type] === undefined ? [] : strings(on) }
-}
-
-function triggerLine(type: string, config: GraphNode['config']): string | null {
-  const heard = listensTo(type, config)
-
-  if (heard === null) {
-    return null
-  }
-
-  return heard.events.length === 0 ? (heard.source ?? NOT_SET) : `${heard.source}: ${heard.events.join(', ')}`
-}
-
-/** The names of a Transform's values as its card says them; null for another type, or one with no named value. */
-function valuesLine(node: Pick<GraphNode, 'type' | 'config'>): string | null {
-  return node.type === TRANSFORM ? sentence(shapedNames(node.config.values).join(', ')) : null
-}
-
-/** The list a loop repeats its steps for, in words; null for another type, or where none is chosen. */
-function loopLine(node: Pick<GraphNode, 'type' | 'config'>): string | null {
-  const list = node.type === FOR_EACH ? sentence(node.config.list) : null
-
-  return list === null ? null : pathWords(list)
-}
-
-/** What the line under a card's header says, if it has one. A node that calls a flow always has one. */
-export function cardLine(node: Pick<GraphNode, 'type' | 'known' | 'calls_model' | 'config' | 'call'>): string | null {
-  if (!node.known) {
-    return 'not registered here'
-  }
-
-  const called = callLine(node)
-
-  if (called !== null) {
-    return wordsOf(called.parts)
-  }
-
-  return modelOf(node) ?? valuesLine(node) ?? loopLine(node) ?? triggerLine(node.type, node.config)
-}
-
-export function cardSize(node: Pick<GraphNode, 'type' | 'known' | 'ports' | 'calls_model' | 'config' | 'call'>): { width: number; height: number } {
-  return {
-    width: CARD_WIDTH,
-    height: CARD_BASE + (cardLine(node) === null ? 0 : CARD_LINE) + Math.max(1, node.ports.length) * CARD_PORT_ROW,
-  }
-}
-
-export const nodeIds = (nodes: readonly Pick<GraphNode, 'id'>[]): Set<string> => new Set(nodes.map((node) => node.id))
-
-/** One key for an edge, shared by the drawing and a run's route. NUL appears in no id or port, so no two edges share a key. */
-export function edgeKey(edge: GraphEdge): string {
-  return `${edge.from}\u0000${edge.port}\u0000${edge.to}`
-}
-
-export const edgeKeys = (edges: readonly GraphEdge[]): Set<string> => new Set(edges.map(edgeKey))
 
 /**
  * The graph as it can be drawn: an edge whose end is not a node is left out (and one that repeats another), and an

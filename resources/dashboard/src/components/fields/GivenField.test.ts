@@ -18,7 +18,8 @@ const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
 vi.mock('../../api', async (original) => ({ ...(await original<typeof import('../../api')>()), get }))
 
-const INPUT: Field = { key: 'input', label: 'Input', kind: 'given' }
+const HELP = 'What the called flow is given, by the fields it takes. Each is a text of your own or a value of this run.'
+const INPUT: Field = { key: 'input', label: 'Input', kind: 'given', help: HELP }
 
 const GIVES: Given[] = [
   { path: 'text', type: 'string' },
@@ -111,7 +112,7 @@ describe('the section Input of a sub-flow node', () => {
     expect(words(editorOf('input--field-note'))).toBe('a')
   })
 
-  // Fails without: the fields in the version's order under the label, then the help that names the version and the flow.
+  // Fails without: the field's help drawn where the called version's fields are shown.
   it('draws the fields of the version, and says which version names them', async () => {
     const { root, sent } = await drawn([ORDER, NOTE], { order: { value: 7 }, note: 'Hello' })
     const said = words(root)
@@ -119,7 +120,7 @@ describe('the section Input of a sub-flow node', () => {
     expect(control(root, 'order Whole number, required').value).toBe('7')
     expect(words(editorOf('input--field-note'))).toBe('Hello')
     expect(said.indexOf('order')).toBeLessThan(said.indexOf('note'))
-    expect(describing(root, at('input')).trim()).toBe('What the called run is given: the fields version 5 of Customer note names. Each is written here, with the control of its type, or chosen from the run.')
+    expect(describing(root, at('input')).trim()).toBe(HELP)
     expect(duplicateIds(root)).toEqual([])
     expect(sent).toEqual([])
   })

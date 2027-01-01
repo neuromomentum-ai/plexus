@@ -4,7 +4,7 @@ import { computed, ref, useId } from 'vue'
 import { useModal } from '../modal'
 import ModalDialog from '../ModalDialog.vue'
 import { ANSWER, listed, type Answer } from './answer'
-import { borderOf, inertClass, noteClass } from './style'
+import { fieldHelpClass, borderOf, inertClass } from './style'
 import { secondaryButton28Class } from '../../style'
 import { parseJson } from './values'
 import ErrorLine from '../ErrorLine.vue'
@@ -68,7 +68,7 @@ defineExpose({ open })
   >
     <form class="flex min-w-0 flex-col gap-3.5 px-[18px] py-4" novalidate @submit.prevent="read">
       <h2 :id="`${ids}-heading`" class="m-0 text-lg font-bold leading-[26px]">{{ ANSWER.paste }}</h2>
-      <p v-if="refusal === null" :id="`${ids}-help`" :class="[noteClass, 'text-muted']">{{ ANSWER.pasteHelp }}</p>
+      <p v-if="refusal === null" :id="`${ids}-help`" :class="fieldHelpClass">{{ ANSWER.pasteHelp }}</p>
       <textarea
         ref="area"
         v-model="text"

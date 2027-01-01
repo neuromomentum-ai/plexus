@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 import { added, choose, fieldOf, inPlaceOfStart, typesUnread } from './canvas'
 import { VIEWER } from './demo'
 import { openMailTrigger } from './mail'
-import { dialogOf, fileText, panelGroupOf, panelOf, type Row, violationsOf, WIDTHS } from './page'
+import { dialogOf, fileText, groupHeadOf, HELD_MODELS, onlyRead, openGroup, panelGroupOf, panelOf, type Row, showHeld, violationsOf, WIDTHS } from './page'
 import { PATH } from './editable'
 
 // The pictures of the forms' states, from the seeded demo into test-results/forms/<state>-<width>.png at five widths.
@@ -95,6 +95,7 @@ test('classes', async ({ page }) => {
 test('model-chosen', async ({ page }) => {
   await opened(page, 'editable')
   await choose(page, 'answer')
+  await openGroup(page, 'Model')
   await fieldOf(page, 'Model').selectOption('claude-haiku-4-5')
   await fieldOf(page, 'Temperature').fill('0.7')
   await shoot(page, 'model-chosen', panelOf(page), fieldOf(page, 'Model'))
@@ -104,6 +105,7 @@ test('model-thinking-on', async ({ page }) => {
   await storedWith(page, 'answer', THINKING)
   await opened(page, 'editable')
   await choose(page, 'answer')
+  await openGroup(page, 'Model')
   await expect(panelOf(page).getByText('With thinking on, claude-haiku-4-5 takes no temperature, so none is sent.', { exact: true })).toBeVisible()
   await shoot(page, 'model-thinking-on', panelOf(page), panelGroupOf(page, 'Settings of claude-haiku-4-5'))
 })
@@ -186,11 +188,17 @@ test.describe("an agent's structured answer", () => {
   /** The answer alone, or `part`, as `shootChecked` draws it. */
   const shootAnswer = (page: Page, state: string, part: Locator = answerOf(page)): Promise<void> => shootChecked(page, state, part, answerOf(page))
 
+  /** The open flow's agent chosen, the group of its answer open. */
+  async function chosenAnswer(page: Page): Promise<void> {
+    await choose(page, 'answer')
+    await openGroup(page, 'What it answers')
+  }
+
   /** The editable flow's agent, its answer stored as given. */
   async function answered(page: Page, output: unknown): Promise<void> {
     await storedWith(page, 'answer', { output })
     await opened(page, 'editable')
-    await choose(page, 'answer')
+    await chosenAnswer(page)
   }
 
   async function news(page: Page): Promise<void> {
@@ -218,7 +226,7 @@ test.describe("an agent's structured answer", () => {
 
   test('answer-new-field', async ({ page }) => {
     await opened(page, 'editable')
-    await choose(page, 'answer')
+    await chosenAnswer(page)
     await answerOf(page).getByRole('button', { name: 'Add a field', exact: true }).click()
     await expect(answerRowOf(page, 'New field')).toBeVisible()
     await shootAnswer(page, 'answer-new-field')
@@ -265,7 +273,7 @@ test.describe("an agent's structured answer", () => {
   // The dialog of Paste a schema as it opens, its help sentence drawn.
   test('answer-paste-open', async ({ page }) => {
     await opened(page, 'editable')
-    await choose(page, 'answer')
+    await chosenAnswer(page)
     await answerOf(page).getByRole('button', { name: 'Paste a schema', exact: true }).click()
     await expect(dialogOf(page).getByText('A JSON Schema, as', { exact: false })).toBeVisible()
     await shootChecked(page, 'answer-paste-open', dialogOf(page), dialogOf(page))
@@ -274,7 +282,7 @@ test.describe("an agent's structured answer", () => {
   // The same dialog after not json was read: the refusal stands in the help sentence's place.
   test('answer-paste-refused', async ({ page }) => {
     await opened(page, 'editable')
-    await choose(page, 'answer')
+    await chosenAnswer(page)
     await answerOf(page).getByRole('button', { name: 'Paste a schema', exact: true }).click()
     await dialogOf(page).getByRole('textbox').fill('not json')
     await dialogOf(page).getByRole('button', { name: 'Read it into the list', exact: true }).click()
@@ -350,8 +358,9 @@ test.describe('as one who may only read', () => {
     await storedWith(page, 'answer', THINKING)
     await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
+    await openGroup(page, 'Model')
     await expect(panelOf(page).getByText('With thinking on, claude-haiku-4-5 takes no temperature, so none is sent.', { exact: true })).toBeVisible()
-    await shoot(page, 'stored-agent-panel', panelOf(page), panelOf(page).getByRole('heading', { name: 'Settings, as stored', level: 3 }))
+    await shoot(page, 'stored-agent-panel', panelOf(page), groupHeadOf(page, 'What it is asked'))
   })
 
   // The agent's answer stored as the news schema: a line a field, its path, its type in words and what it is, no button in the part.
@@ -360,6 +369,7 @@ test.describe('as one who may only read', () => {
     await storedWith(page, 'answer', { output: schema })
     await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
+    await openGroup(page, 'What it answers')
     const answer = panelGroupOf(page, 'output')
     await expect(answer).toBeVisible()
     await expect(answer.getByRole('button')).toHaveCount(0)
@@ -371,6 +381,7 @@ test.describe('as one who may only read', () => {
     await storedWith(page, 'answer', { output: { type: 'object', properties: { when: { anyOf: [{ type: 'string' }, { type: 'null' }] } } } })
     await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
+    await openGroup(page, 'What it answers')
     const answer = panelGroupOf(page, 'output')
     await expect(answer.getByText('Rows cannot draw this setting as it is stored.')).toBeVisible()
     await shootChecked(page, 'stored-answer-unreadable', answer, answer)
@@ -394,6 +405,7 @@ test.describe('Settings', () => {
   test('settings-narrow-line', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 1080 })
     await settings(page)
+    await showHeld(page, HELD_MODELS)
     const line = page.getByRole('listitem').filter({ hasText: 'Highest temperature none · no nodes' }).first()
     for (const width of [375, 768]) {
       await page.setViewportSize({ width, height: 1080 })

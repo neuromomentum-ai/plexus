@@ -1,6 +1,7 @@
 import { VERSION_STATE } from '../evaluations/names'
 import { count, date, figure } from '../format'
 import { joinedParts, namesInCode, type LinePart } from '../lineParts'
+import type { Holder } from '../types'
 
 /**
  * What the dashboard says of the library of skills and of one skill: the section's two pages. Names of skills, tools
@@ -18,6 +19,9 @@ export const HIDDEN = 'A file of this name is read in its place, so this one is 
 /** What the page of a name the library does not have says. */
 export const UNKNOWN_SKILL = 'There is no skill of that name in the library.'
 
+/** The heading over where else skills come from, beside the form of a new one. */
+export const SKILLS_FILES = 'Skills from files'
+
 /** The headings and leads of one skill's page, and what it says when a part is empty. */
 export const SKILL_PAGE = {
   instructions: 'Instructions',
@@ -27,10 +31,10 @@ export const SKILL_PAGE = {
   noTool: 'It brings no tool.',
   turns:
     'A skill that brings a tool needs three model turns on its agent, one to load it, one to call the tool and one to answer, unless the agent is given it at once.',
-  holders: 'Versions that hold it',
-  holdersLead: 'Each keeps the text it was saved with. Changing the skill changes none of them.',
-  noHolder: 'No version holds it yet.',
 } as const
+
+/** What HoldersPanel says of a skill, on its page and beside its form. */
+export const SKILL_HOLDERS = { lead: 'Each keeps the text it was saved with. Changing the skill changes none of them.', words: holdsWords }
 
 /** Where a skill is from: saved in the dashboard, or read from a SKILL.md of the application's code. */
 export function originWord(origin: string): string {
@@ -120,7 +124,7 @@ export function toolLine(tool: { name: string; description: string | null; regis
   return tool.description === null ? { text: 'Its description cannot be read here.', missing: true } : { text: tool.description, missing: false }
 }
 
-export function holderName(version: { number: number; flow: { slug: string; name: string } }): string {
+export function holderName(version: Pick<Holder, 'number' | 'flow'>): string {
   return `${version.flow.name}, version ${version.number}`
 }
 

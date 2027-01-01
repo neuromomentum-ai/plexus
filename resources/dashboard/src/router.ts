@@ -88,8 +88,8 @@ export const router = createRouter({
   scrollBehavior: (to, from, saved) => scrollFor(to, from, saved),
 })
 
-// The first page is where a reader starts, and another play of one evaluation or another pair of versions compared is
-// the same page: none moves focus.
+// The first page is where a reader starts, and another play of one evaluation, another pair of versions compared or
+// another search of Flows is the same page: none moves focus.
 router.afterEach((to, from, failure) => {
   if (failure) {
     return

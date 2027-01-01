@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { runNow, write } from './api'
-import { added, choose, chooseShown, drawnAndKnown, fieldOf, leadsTo, problemsOf, saveOf, typeOf } from './canvas'
+import { added, choose, chooseShown, drawnAndKnown, fieldOf, leadsTo, openConnections, problemsOf, saveOf, typeOf } from './canvas'
 import { NAME, VIEWER } from './demo'
 import { ALL_WIDTHS, atEveryWidth, button, dialogNamed, panelGroupOf, panelOf, personBox, PLAYED, regionOf, saveCase, versionCardOf } from './page'
 import { fits } from './tables'
@@ -146,8 +146,10 @@ test('a sub-flow node is added, its input is filled from the run and by hand, an
     await expect(typeOf(page, 'Sub-flow')).toHaveAccessibleDescription('Calls another flow')
     await added(page, 'Sub-flow', 'subflow')
     await choose(page, 'note')
+    await openConnections(page)
     await leadsTo(page, 'refused').selectOption({ label: 'subflow' })
     await choose(page, 'subflow')
+    await openConnections(page)
     await leadsTo(page, 'out').selectOption({ label: 'sorry' })
     await expect(panelOf(page).getByRole('region', { name: '1 problem', exact: true })).toContainText('a sub-flow needs a flow')
   })

@@ -14,7 +14,7 @@ import DialogForm from './DialogForm.vue'
 import FieldFaults from './FieldFaults.vue'
 import { faultAria, pathId } from './fields/ids'
 import { takenWords } from './fields/inputFields'
-import { areaClass, borderOf, fieldNameClass } from './fields/style'
+import { fieldHelpClass, areaClass, borderOf, fieldNameClass } from './fields/style'
 import { DIALOG_WIDTH_WIDE, useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import RefusedSummary from './RefusedSummary.vue'
@@ -168,7 +168,7 @@ defineExpose({ open })
           :class="[inputClass, borderOf(problems.name.length > 0), monoClass]"
           @input="problems = withoutSaid(problems, 'name')"
         />
-        <p :id="idOf('name-help')" :class="helpClass">{{ TOOL.nameHelp }}</p>
+        <p :id="idOf('name-help')" :class="fieldHelpClass">{{ TOOL.nameHelp }}</p>
         <FieldFaults :id="errorId('name')" :lines="problems.name" />
       </div>
 
@@ -183,7 +183,7 @@ defineExpose({ open })
           :class="[areaClass, borderOf(problems.text.length > 0)]"
           @input="problems = withoutSaid(problems, 'text')"
         ></textarea>
-        <p :id="idOf('text-help')" :class="helpClass">{{ TOOL.textHelp }}</p>
+        <p :id="idOf('text-help')" :class="fieldHelpClass">{{ TOOL.textHelp }}</p>
         <FieldFaults :id="errorId('text')" :lines="problems.text" />
       </div>
 
@@ -194,7 +194,7 @@ defineExpose({ open })
           <ul role="list" :class="plainListOf('gap-1')">
             <li v-for="row in rows" :key="row.name" :class="wrapClass"><code :class="fieldNameClass">{{ row.name }}</code> · {{ takenWords(row) }}</li>
           </ul>
-          <p :class="helpClass">{{ TOOL.takesHelp(read.shown) }}</p>
+          <p :class="fieldHelpClass">{{ TOOL.takesHelp(read.shown) }}</p>
         </template>
       </div>
 

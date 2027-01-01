@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { newestRun } from './api'
 import { MARKUP } from './demo'
-import { changed, playPanelOf } from './page'
+import { box, changed, playPanelOf } from './page'
 
 // A reply's other fields and a case's turns each with its run, against the demo's
 // seeded database (workbench/database/seeders/DemoSeeder.php): evaluation 1 of `decide` played declining-2, a case of
@@ -66,7 +66,7 @@ test('a manual run, on a thread of its own, says no turn', async ({ page }) => {
 
 test('a run shows the rest of its output and its input by key, as text, and a thread of three around it', async ({ page }) => {
   const id = await manualRun(page)
-  const body = 'Dear Ada,\n'.padEnd(400, 'x')
+  const body = 'Dear Ada,\n'.padEnd(420, 'x')
   await page.route(`**/plexus/api/runs/${id}`, (route) =>
     changed<{ run: Record<string, unknown> }>(route, ({ run }) => {
       run.input = { text: '', channel: 'web', page: { path: '/contact' } }
@@ -94,20 +94,19 @@ test('a run shows the rest of its output and its input by key, as text, and a th
   await expect(told.getByText('No text was asked.')).toBeVisible()
   await expect(told.getByRole('term').filter({ hasText: 'channel' })).toBeVisible()
   await expect(told.getByRole('definition').filter({ hasText: /^web$/ })).toBeVisible()
-  await expect(told.getByText('"path": "/contact"')).toBeVisible()
+  await expect(told.getByRole('definition').filter({ hasText: /^\/contact$/ })).toBeVisible()
 
   await expect(told.getByText('A draft is ready.')).toBeVisible()
   // Filled in, by no model: it is not called the model's words.
   await expect(told.getByText("Some of this was filled in during the run: it is not all the flow's own words.", { exact: true })).toBeVisible()
   await expect(told.getByText(/the model's own words/)).toHaveCount(0)
   await expect(told.getByRole('heading', { name: 'The rest of the output' })).toBeVisible()
-  await expect(told.getByRole('term')).toHaveText(['channel', 'page', 'kind', 'subject', 'body', 'to'])
+  await expect(told.getByRole('term')).toHaveText(['channel', 'page', 'path', 'kind', 'subject', 'body', 'to'])
   await expect(told.getByText(MARKUP, { exact: true })).toBeVisible()
   await expect(page.locator('img[src="x"]')).toHaveCount(0)
-  await expect(told.getByText('"ada@example.com"')).toBeVisible()
+  await expect(told.getByText('ada@example.com', { exact: true })).toBeVisible()
 
-  // At 375 px a short value sits beside its key, and a long one under it.
-  await page.setViewportSize({ width: 375, height: 800 })
+  // In a wide box a value sits beside its key; at 375 px it stands under it.
   const pair = async (key: string) => {
     const term = told.getByRole('term').filter({ hasText: new RegExp(`^${key}$`) })
     const [dt, dd] = [await term.boundingBox(), await term.locator('xpath=following-sibling::dd').boundingBox()]
@@ -115,18 +114,20 @@ test('a run shows the rest of its output and its input by key, as text, and a th
     return { dt: dt!, dd: dd! }
   }
   for (const key of ['kind', 'channel']) {
-    const short = await pair(key)
-    expect(Math.abs(short.dd.y - short.dt.y), key).toBeLessThan(4)
-    expect(short.dd.x, key).toBeGreaterThan(short.dt.x + short.dt.width)
+    const wide = await pair(key)
+    expect(Math.abs(wide.dd.y - wide.dt.y), key).toBeLessThan(4)
+    expect(wide.dd.x, key).toBeGreaterThan(wide.dt.x + wide.dt.width)
   }
-  const long = await pair('body')
-  expect(long.dd.y).toBeGreaterThanOrEqual(long.dt.y + long.dt.height)
+  await page.setViewportSize({ width: 375, height: 800 })
+  for (const key of ['kind', 'channel', 'body']) {
+    const narrow = await pair(key)
+    expect(narrow.dd.y, key).toBeGreaterThanOrEqual(narrow.dt.y + narrow.dt.height)
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  await page.setViewportSize({ width: 1280, height: 720 })
 
-  // A long value is folded, and opens on a click.
+  // A long value that its box does not show whole is folded, and opens on a click: a wide box would show this one whole.
   await told.getByRole('button', { name: /^Show all/ }).click()
-  await expect(told.getByRole('group', { name: 'body, the output' })).toBeVisible()
+  await expect(told.getByRole('group', { name: 'body, The rest of the output' })).toBeVisible()
 })
 
 test('a play that ended in an error pairs its first turns with the runs it kept, and says where a turn has none', async ({ page }) => {
@@ -205,6 +206,12 @@ test('a play that played every turn gives the runs it kept to its last turns: th
 
   const turns = playPanelOf(page).getByRole('list').first().getByRole('listitem')
   await expect(turns).toHaveCount(3)
+  // A turn has no name over its text: the text and its "Copy" share a row.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const [said, copy] = [await box(turns.nth(0).getByText('One.', { exact: true })), await box(turns.nth(0).getByRole('button', { name: 'Copy, Turn 1', exact: true }))]
+  expect(copy.x).toBeGreaterThanOrEqual(said.x + said.width)
+  expect(copy.y).toBeLessThan(said.y + said.height)
+  expect(said.y).toBeLessThan(copy.y + copy.height)
   await expect(turns.nth(0).getByText('No run is kept for this turn.')).toBeVisible()
   await expect(turns.nth(0).getByRole('link')).toHaveCount(0)
   await expect(turns.nth(1).getByRole('link', { name: 'Run 9002, ended at declined' })).toHaveAttribute('href', '/plexus/runs/9002')

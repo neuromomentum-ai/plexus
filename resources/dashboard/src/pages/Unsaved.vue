@@ -35,7 +35,7 @@ async function discard(entry: Entry, at: number): Promise<void> {
 
 <template>
   <!-- One card: the heading and the note above the rows. -->
-  <div :class="panelClass" class="w-full max-w-[1120px] py-1">
+  <div :class="panelClass" class="w-full py-1">
     <div class="flex min-w-0 flex-col gap-1 px-4 pb-1.5 pt-2.5">
       <h1 :id="headingId" :class="headingClass">{{ KEPT.listHeading }}</h1>
       <p :class="[noteClass, 'text-muted']">{{ KEPT.listNote }}</p>

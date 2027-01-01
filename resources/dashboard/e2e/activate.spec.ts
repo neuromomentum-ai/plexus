@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { tokenOfPage } from './api'
 import { ARRANGER, VIEWER } from './demo'
+import { runOf } from './draft-run'
 import { type Box, describedBy, said as heardOf, scan, sideways, versionCardOf } from './page'
 import { storedTextOf, typeInto } from './values'
 
@@ -17,7 +18,7 @@ test.describe.configure({ mode: 'serial' })
 
 const CANVAS = '/plexus/flows/releasable/versions'
 const NEEDS_EVALUATION = 'A version that calls a model needs a passed evaluation.'
-const UNSAVED = 'Save or discard your edits to evaluate or activate.'
+const UNSAVED = 'Save or discard your edits to run, evaluate or activate.'
 const QUESTION = 'Version 1 answers now: version 2 of Releasable will answer in its place, and version 1 is retired.'
 const ON_AT_ONCE = "This version's trigger was turned on before: it starts runs as soon as the version is active."
 const LATER = 'A component this version uses has changed since it was made: draft it again and evaluate it.'
@@ -257,7 +258,7 @@ test('on Versions, version 3 says why it cannot be activated, version 2 may be, 
   expect(sent).toEqual([])
 })
 
-test('with an edit not saved, one sentence says to save or discard it, for Evaluate and Activate; the edit changed back, both may act again', async ({ page }) => {
+test('with an edit not saved, one sentence says to save or discard it, for Run, Evaluate and Activate; the edit changed back, they may act again', async ({ page }) => {
   await canvasOpened(page, 2)
   await expect(page.getByText('Version 1 is active.', { exact: true })).toBeVisible()
   await expect(activateOf(page)).not.toHaveAttribute('aria-disabled', 'true')
@@ -271,15 +272,19 @@ test('with an edit not saved, one sentence says to save or discard it, for Evalu
   expect(await describedBy(activateOf(page), page)).toEqual([UNSAVED])
   await expect(evaluateOf(page)).toHaveAttribute('aria-disabled', 'true')
   expect(await describedBy(evaluateOf(page), page)).toEqual([UNSAVED])
+  await expect(runOf(page)).toHaveAttribute('aria-disabled', 'true')
+  expect(await describedBy(runOf(page), page)).toEqual([UNSAVED])
   await expect(page.getByText(UNSAVED, { exact: true })).toHaveCount(1)
 
   await pressedInert(page, activateOf(page))
   await pressedInert(page, evaluateOf(page))
+  await pressedInert(page, runOf(page))
 
   await text.fill('Hello. How can I help?')
   await expect(page.getByText('Version 1 is active.', { exact: true })).toBeVisible()
   await expect(activateOf(page)).not.toHaveAttribute('aria-disabled', 'true')
   await expect(evaluateOf(page)).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(runOf(page)).not.toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByText(UNSAVED, { exact: true })).toHaveCount(0)
 })
 

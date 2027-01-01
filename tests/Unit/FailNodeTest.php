@@ -13,7 +13,9 @@ class FailNodeTest extends TestCase
         $fail = new FailNode;
 
         $this->assertSame(['fail', [], false], [$fail->type(), $fail->ports([]), $fail->canFail()]);
-        $this->assertSame([['key' => 'message', 'label' => 'Message', 'kind' => 'long_text', 'help' => 'The run ends as failed with this text.', 'template' => true]], $fail->form());
+        $help = 'What the failed run says went wrong. It stands on the run\'s page and in the mail of a failed run.';
+        $field = ['key' => 'message', 'label' => 'Message', 'kind' => 'long_text', 'help' => $help, 'template' => true];
+        $this->assertSame([$field], $fail->form());
         $this->assertSame(['input.text'], $fail->reads(['message' => 'No news about {{ input.text }}.']));
         $this->assertSame([], $fail->reads([]));
         $this->assertSame([], $fail->problems([]));

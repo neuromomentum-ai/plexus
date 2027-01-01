@@ -1,3 +1,5 @@
+import type { ChangeLine } from '../components/LastChanges.vue'
+import { VALUE } from '../output'
 import type { CaseChange, CaseData, CasesAnswer } from '../types'
 import { JUDGE_KEYS } from './form'
 import { CASE_WORDS, refusalList, type OptionLabel, type TryOutcome } from './outcome'
@@ -30,7 +32,6 @@ export const CASES = {
   checksColumn: 'Checks',
   examplesColumn: 'Good / bad',
   noneInGroup: 'No case of this group.',
-  last: 'Its last changes',
   all: 'All changes of its cases',
   noChange: 'No change of its cases is recorded.',
 
@@ -125,8 +126,8 @@ export const CASES = {
   noTurn: 'No turn.',
   noCheck: 'No check.',
   noExample: 'None.',
-  yes: 'yes',
-  no: 'no',
+  yes: VALUE.yes,
+  no: VALUE.no,
 
   setHeading: (name: string): string => `Runs, groups and judge of ${name}'s cases`,
   setBreadcrumb: 'Runs, groups and judge',
@@ -201,6 +202,9 @@ export function recentParts(change: CaseChange): { who: string; said: string } {
 
   return line.startsWith(`${who} `) ? { who, said: line.slice(who.length + 1) } : { who: '', said: line }
 }
+
+/** The lines of "Its last changes" over these changes of the cases. */
+export const caseLines = (changes: CaseChange[]): ChangeLine[] => changes.map((change) => ({ key: change.id, ...recentParts(change) }))
 
 const GROUP_FIELDS = ['name', 'kind', 'threshold']
 

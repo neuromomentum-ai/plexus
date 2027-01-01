@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ranked } from './finder'
+import { holding, ranked } from './finder'
 
 interface Thing {
   name: string
@@ -57,5 +57,22 @@ describe('ranked', () => {
   it('leaves every candidate as given for no words, and none for words nobody holds', () => {
     expect(find(THINGS, '  ')).toEqual(THINGS.map((thing) => thing.name))
     expect(find(THINGS, 'qwxz')).toEqual([])
+  })
+})
+
+describe('holding', () => {
+  const read = (thing: Thing) => ({ names: [thing.name], line: thing.line })
+
+  // Fails without: a search that only holds back, leaving the order as given where ranking would change it.
+  it('keeps the order given where ranked changes it', () => {
+    expect(holding(THINGS, 'sort', read).map((thing) => thing.name)).toEqual(['only in line', 'resort', 'a sort of name', 'sorter'])
+    expect(find(THINGS, 'sort')[0]).toBe('sorter')
+  })
+
+  // Fails without: a candidate that holds no word left out by both, and nothing typed leaving all.
+  it('leaves out what does not hold every word, as ranked does', () => {
+    expect(holding(THINGS, 'sort name', read).map((thing) => thing.name)).toEqual(['a sort of name'])
+    expect(find(THINGS, 'sort name')).toEqual(['a sort of name'])
+    expect(holding(THINGS, ' ', read)).toEqual(THINGS)
   })
 })

@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { lineIconClass, secondaryButton36Class, subheadClass, wrapClass, secondaryLinkOf, spreadRowOf, cardClass } from '../style'
-import { canvasPlace } from '../navigation'
-import { computed, ref } from 'vue'
+import { lineIconClass, secondaryButton36Class, secondaryButtonClass, subheadClass, wrapClass, secondaryLinkOf, spreadRowOf, cardClass, cardGridClass } from '../style'
+import { computed, ref, useId } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import FlowsFilter from '../components/FlowsFilter.vue'
+import ShowMore from '../components/ShowMore.vue'
+import { askedOf, countsOf, FLOWS, FLOWS_ROWS, listedOf, queryOf, type FlowsAsked } from '../flows/listed'
+import { canvasPlace, focusAfter } from '../navigation'
 import PageState from '../components/PageState.vue'
 import ImportFlow from '../components/ImportFlow.vue'
 import NewFlow from '../components/NewFlow.vue'
@@ -24,8 +28,42 @@ const newFlow = ref<InstanceType<typeof NewFlow> | null>(null)
 const importFlow = ref<InstanceType<typeof ImportFlow> | null>(null)
 const canEdit = computed(() => data.value?.can?.edit === true)
 
+const route = useRoute()
+const router = useRouter()
+const ids = useId()
+const filter = ref<InstanceType<typeof FlowsFilter> | null>(null)
+const nameId = (slug: string): string => `${ids}-name-${slug}`
+
+const asked = computed(() => askedOf(route.query))
+const counts = computed(() => countsOf(data.value?.flows ?? []))
+const listed = computed(() => listedOf(data.value?.flows ?? [], asked.value))
+
+const ask = (next: FlowsAsked) => router.replace({ query: queryOf(next) })
+
+async function showNext(): Promise<void> {
+  const first = listed.value.shown.length
+
+  await ask({ ...asked.value, rows: asked.value.rows + FLOWS_ROWS })
+
+  const added = listed.value.shown[first]
+
+  if (added !== undefined) {
+    focusAfter(nameId(added.slug))
+  }
+}
+
+const searched = computed(() => asked.value.typed.trim() !== '')
+/** What stands in the list's place when nothing is found; '' when something is. */
+const nothing = computed(() => {
+  if (listed.value.found.length > 0 || (data.value?.flows.length ?? 0) === 0) {
+    return ''
+  }
+
+  return searched.value ? FLOWS.nothingNamed(asked.value.of) : (FLOWS.noneOf[asked.value.of] ?? '')
+})
+
 const rows = computed(() =>
-  (data.value?.flows ?? []).map((flow) => ({
+  listed.value.shown.map((flow) => ({
     flow,
     band: flow.latest_version ? verdict(flow.latest_version) : null,
     last: lastEvaluated(flow),
@@ -101,8 +139,24 @@ const versionLineClass = 'flex items-center gap-2 text-base font-semibold leadin
       <span class="font-mono text-[13px] text-ink">php artisan plexus:import flow.json</span>
     </p>
 
+    <FlowsFilter
+      v-if="data && data.flows.length > 0"
+      ref="filter"
+      :asked="asked"
+      :counts="counts"
+      :found="listed.found.length"
+      :all="data.flows.length"
+      @ask="ask"
+    />
+
+    <!-- One element while the list stands, so a screen reader hears the change of its words. -->
+    <p role="status" :class="nothing === '' ? 'sr-only' : 'm-0 text-muted'">{{ nothing }}</p>
+    <button v-if="searched && nothing !== ''" type="button" :class="secondaryButtonClass" class="self-start" @click="filter?.clear()">
+      {{ FLOWS.clear }}
+    </button>
+
     <!-- Cards of at least 720 px, as many to a row as fit: two on a wide screen; a flow alone spans the row. -->
-    <div v-if="rows.length > 0" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,720px),1fr))] gap-5">
+    <div v-if="rows.length > 0" :class="cardGridClass">
       <article
         v-for="{ flow, band, last, warning, behind } in rows"
         :key="flow.slug"
@@ -114,6 +168,7 @@ const versionLineClass = 'flex items-center gap-2 text-base font-semibold leadin
               <h2 class="m-0 text-xl font-bold leading-7">
                 <!-- A flow's name opens its canvas, as "Open the canvas" does; a flow with no version has only its versions' page. -->
                 <RouterLink
+                  :id="nameId(flow.slug)"
                   :to="flow.latest_version ? canvasPlace(flow.slug, flow.latest_version.number) : versionsPath(flow)"
                   class="text-ink no-underline"
                 >
@@ -235,6 +290,10 @@ const versionLineClass = 'flex items-center gap-2 text-base font-semibold leadin
           <p v-if="band.caveat" class="m-0 flex-[1_1_100%] text-muted">{{ band.caveat }}</p>
         </div>
       </article>
+    </div>
+
+    <div v-if="listed.next > 0" class="mt-3.5 flex">
+      <ShowMore :open="null" :more="FLOWS.next(listed.next)" :look="secondaryButtonClass" @press="showNext" />
     </div>
   </PageState>
 </template>

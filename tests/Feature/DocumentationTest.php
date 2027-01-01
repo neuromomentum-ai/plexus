@@ -556,7 +556,7 @@ class DocumentationTest extends TestCase
         }
         $this->assertStringContainsString('1 to '.Conditions::MOST.' conditions', $section);
         $this->assertStringContainsString('at most '.FlowTrigger::MOST_FIELDS, $section);
-        foreach (['takes no window', 'a run that an evaluation plays', 'a refusal that was not stored', 'a run of `Plexus::run()` that `plexus:prune` closes as abandoned, if it never waited and was never sent on'] as $words) {
+        foreach (['takes no window', 'a run that an evaluation plays', 'a run of a draft tried from the editor and a run it called', 'a refusal that was not stored', 'a run of `Plexus::run()` that `plexus:prune` closes as abandoned, if it never waited and was never sent on'] as $words) {
             $this->assertStringContainsString($words, $section);
         }
         $this->assertStringContainsString('| `returns` |', $this->page('docs/reference/extending.md'));
@@ -1016,7 +1016,7 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString("`{$ending}`", $part);
         }
         foreach ([
-            'at most '.FlowTrigger::MOST_FIELDS, 'newest version', '`gives()`', 'only `text`', 'only watches', 'an evaluation plays',
+            'at most '.FlowTrigger::MOST_FIELDS, 'newest version', '`gives()`', 'only `text`', 'only watches', 'an evaluation plays', 'a run of a draft tried from the editor, and a run it called',
             'refusal that was not stored', '`plexus:prune` closes as abandoned', '`Plexus::withoutTriggers()`',
             // The first run is at depth 0, so a chain holds one run more than it is deep.
             'one start then plays up to '.[5 => 'five', 6 => 'six', 7 => 'seven'][PlexusConfig::CHAIN_DEPTH + 1].' runs', '(fences.md#a-chains-budget)',
@@ -1094,6 +1094,20 @@ class DocumentationTest extends TestCase
         $this->assertContains('records', $lists);
         foreach (array_unique($lists) as $list) {
             $this->assertStringContainsString("`{$list}`", $named);
+        }
+    }
+
+    // Fails without: the page for hosts naming says(), sections(), section and when_empty.
+    public function test_the_extending_page_names_the_groups_of_a_form(): void
+    {
+        $part = $this->between(
+            'A node type that extends `Node` may describe its settings',
+            '<!-- sample: node-form -->',
+            'docs/reference/extending.md',
+        );
+
+        foreach (['`says()`', '`sections()`', '`section`', '`when_empty`'] as $name) {
+            $this->assertStringContainsString($name, $part);
         }
     }
 
@@ -1752,7 +1766,7 @@ class DocumentationTest extends TestCase
             'is live with it as it was.' => ['resources/dashboard/src/skills/write.ts', 'docs/guides/dashboard.md'],
             'A version keeps its own copy of each skill it uses, so nothing here goes live until a new version is saved and evaluated.' => ['resources/dashboard/src/skills/words.ts', 'docs/guides/dashboard.md'],
             'A version keeps its own copy of each base it uses, so nothing here goes live until a new version is drafted and evaluated.' => ['resources/dashboard/src/knowledge/library.ts', 'docs/guides/knowledge.md'],
-            'A trigger has no settings.' => ['resources/dashboard/src/components/NodeForm.vue', 'docs/guides/building-a-flow.md'],
+            'A trigger has no settings.' => ['resources/dashboard/src/components/OtherSettings.vue', 'docs/guides/building-a-flow.md'],
             'The id is the same: type another to rename.' => ['resources/dashboard/src/components/NodeId.vue', 'docs/guides/building-a-flow.md'],
         ];
 
@@ -1878,6 +1892,46 @@ class DocumentationTest extends TestCase
 
         $this->assertStringContainsString('the button is described by its port\'s name, so two ports that lead to one node give two buttons a screen reader tells apart', $panel);
         $this->assertStringContainsString(':aria-describedby="`${ids}-port-${i}`"', file_get_contents(__DIR__.'/../../resources/dashboard/src/components/NodePanel.vue'));
+    }
+
+    // Fails without: the canvas page saying how a step's form is arranged.
+    public function test_the_canvas_page_says_how_the_form_of_a_step_is_arranged(): void
+    {
+        $source = __DIR__.'/../../resources/dashboard/src/';
+        $said = file_get_contents($source.'graph/said.ts');
+        $part = $this->between('**The groups of a form.**', "\n", 'docs/guides/building-a-flow.md');
+
+        $values = file_get_contents($source.'components/fields/values.ts');
+        $this->assertStringContainsString("FAILURE_LABEL = 'When this step fails'", $values);
+        $this->assertStringContainsString('title: FAILURE_LABEL,', $said);
+        $this->assertStringContainsString("title: 'Name and connections',", $said);
+        foreach (['When this step fails', 'Name and connections'] as $title) {
+            $this->assertStringContainsString("\"{$title}\"", $part);
+        }
+
+        $panel = file_get_contents($source.'components/NodePanel.vue');
+        $this->assertStringContainsString('This version is only read here.', $panel);
+        $this->assertStringContainsString('"This version is only read here."', $part);
+    }
+
+    // Fails without: the canvas page saying what a card shows and that a shown place is not stored.
+    public function test_the_canvas_page_says_what_a_card_shows_and_which_places_are_stored(): void
+    {
+        $page = 'docs/guides/building-a-flow.md';
+        $place = file_get_contents(__DIR__.'/../../resources/dashboard/src/graph/place.ts');
+        $said = file_get_contents(__DIR__.'/../../resources/dashboard/src/graph/said.ts');
+
+        $this->assertStringContainsString('.slice(0, 3)', $said);
+        $card = $this->between('**What a card says.**', '**Cards that would stand on each other.**', $page);
+        $this->assertStringContainsString('in up to three lines what its step does', $card);
+
+        $places = $this->between('**Cards that would stand on each other.**', "\n", $page);
+        $this->assertStringContainsString('const CLEAR = 16', $place);
+        $this->assertStringContainsString('closer than 16 px', $places);
+        $this->assertStringContainsString('const NODE_GAP = 32', $place);
+        $this->assertStringContainsString('until 32 px are between them', $places);
+        $this->assertStringContainsString('a place the page moved a card to is not stored', $places);
+        $this->assertStringContainsString('A drop stores the places of the cards that were dragged', $places);
     }
 
     public function test_the_canvas_page_says_what_add_a_note_does_and_when_the_note_goes()
@@ -2394,7 +2448,7 @@ class DocumentationTest extends TestCase
 
         // The library and the framework ask for the same range, as the package's own requirement says.
         $this->assertStringContainsString('`dragonmantank/cron-expression` (`^3.4`)', $this->page('docs/reference/installation.md'));
-        $this->assertStringContainsString('(`triggered_by`, `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail` or `mcp`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
+        $this->assertStringContainsString('(`triggered_by`, `manual`, `draft`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail` or `mcp`:', $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md'));
     }
 
     // Fails without: the page saying what the key of a mail's run is made of, and the key of its refusal
@@ -3059,8 +3113,8 @@ class DocumentationTest extends TestCase
 
     public function test_the_runs_filter_names_every_value_of_triggered_by_the_dashboard_takes()
     {
-        $this->assertStringContainsString('who triggered them (`manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail`, `mcp` or `unattended`)', $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString('offers `manual`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail`, `mcp` and `unattended`', $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md'));
+        $this->assertStringContainsString('who triggered them (`manual`, `draft`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail`, `mcp` or `unattended`)', $this->between('## The dashboard', '### Who may open it', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('offers `manual`, `draft`, `chat`, `evaluation`, `schedule`, `webhook`, `record`, `event`, `flow`, `subflow`, `mail`, `mcp` and `unattended`', $this->between('## Running a flow in the background', "\n### A queue worker for Plexus", 'docs/guides/background-runs.md'));
     }
 
     /**
@@ -3070,6 +3124,106 @@ class DocumentationTest extends TestCase
     private function started(): string
     {
         return $this->between('**How a flow is started.**', '**Making a flow.**', 'docs/guides/dashboard.md');
+    }
+
+    // Fails without: the dashboard page saying the first minute's reading as the code holds it.
+    public function test_the_dashboard_part_says_the_first_minutes_reading(): void
+    {
+        $runs = file_get_contents(__DIR__.'/../../resources/dashboard/src/runs.ts');
+        $part = $this->started();
+
+        $this->assertStringContainsString('export const FAST_POLL_MS = 1_000', $runs);
+        $this->assertStringContainsString('export const FAST_FOR_MS = 60_000', $runs);
+        $this->assertStringContainsString('every second for a minute', $part);
+        $this->assertStringContainsString('`This page reads itself again every second while it runs.`', $part);
+        $this->assertStringContainsString('`This page reads itself again every second.`', $part);
+    }
+
+    /** The line of the editor's head while edits are not saved, for one who may press all three of its buttons. */
+    private function editsReason(): string
+    {
+        $evaluate = file_get_contents(__DIR__.'/../../resources/dashboard/src/evaluations/evaluate.ts');
+        $this->assertStringContainsString("(['run', 'evaluate', 'activate'] as const)", $evaluate);
+        $this->assertSame(1, preg_match('/`(Save or discard your edits to )\$\{.+ or \$\{last\}`\}\.`/', $evaluate, $said));
+
+        return "{$said[1]}run, evaluate or activate.";
+    }
+
+    // Fails without: the dashboard page saying who runs a version from the editor, in what words, and what a draft's run is
+    public function test_the_dashboard_page_says_how_a_version_is_run_from_the_editor(): void
+    {
+        $button = $this->between('**Running a version from the editor.**', "**A draft's run.**", 'docs/guides/dashboard.md');
+        $actions = file_get_contents(__DIR__.'/../../resources/dashboard/src/components/VersionActions.vue');
+        $this->assertStringContainsString('Run version {{ version?.number }}', $actions);
+        foreach (['`runPlexus`', '"Run version 7"', $this->editsReason(), '`'.RunNow::UNREADABLE.'`'] as $said) {
+            $this->assertStringContainsString($said, $button);
+        }
+
+        $window = file_get_contents(__DIR__.'/../../resources/dashboard/src/runNow.ts');
+        foreach (['a draft, is run once on the queue. It has passed no evaluation.', 'which is not the active one, is run once on the queue.'] as $said) {
+            $this->assertStringContainsString("Version \${read.version}, {$said}", $window);
+            $this->assertStringContainsString("`Version 7, {$said}`", $button);
+        }
+
+        $draft = $this->between("**A draft's run.**", "**The run on the editor's drawing.**", 'docs/guides/dashboard.md');
+        $mail = file_get_contents(__DIR__.'/../../src/Mail/FailedRun.php');
+        $this->assertStringContainsString("'A draft run from the editor'", $mail);
+        foreach (['`'.StartedBy::DRAFT.'`', '`'.RunNow::caller('ada@example.com', true).'`', '`RunEnded`', 'A draft run from the editor'] as $said) {
+            $this->assertStringContainsString($said, $draft);
+        }
+
+        $activating = $this->between('**Activating a version.**', "\n", 'docs/guides/dashboard.md');
+        $this->assertStringContainsString($this->editsReason(), $activating);
+        $gates = $this->between('### Who may open it', '### Where it lives', 'docs/guides/dashboard.md');
+        $this->assertStringContainsString('a draft that has passed no evaluation and a retired version among them', $gates);
+    }
+
+    // Fails without: the evaluating page naming the editor's three buttons, and the reason they share
+    public function test_the_evaluating_page_says_where_evaluate_stands_in_the_editor(): void
+    {
+        $page = $this->page('docs/guides/evaluating.md');
+
+        $this->assertStringContainsString('before "Activate" and after "Run version N"', $page);
+        $this->assertStringContainsString($this->editsReason(), $page);
+    }
+
+    // Fails without: the background page saying that a draft's run raises no RunEnded, and when and how it is mailed
+    public function test_the_background_page_says_who_hears_of_a_drafts_run(): void
+    {
+        $event = $this->between("**A draft's run raises none.**", "\n", 'docs/guides/background-runs.md');
+        foreach (['`'.StartedBy::DRAFT.'`', '`RunEnded`', 'neither does a run it called'] as $said) {
+            $this->assertStringContainsString($said, $event);
+        }
+
+        $mail = $this->between('### A mail when a run fails', "\n### ", 'docs/guides/background-runs.md');
+        $this->assertStringContainsString('"A draft run from the editor, by Ada"', $mail);
+        $this->assertStringContainsString("a draft's run from the editor and a run of `Plexus::run()` are not mailed when they fail without having waited", $mail);
+    }
+
+    // Fails without: the fences page saying which fences hold a draft's run, and that the breaker counts none
+    public function test_the_fences_page_says_what_counts_a_drafts_run(): void
+    {
+        $part = $this->between("### A draft's run", "\n### ", 'docs/guides/fences.md');
+        foreach (["Its cost counts in the day's and the month's spend", 'The breaker does not count it'] as $said) {
+            $this->assertStringContainsString($said, $part);
+        }
+
+        $limits = $this->between('### Rate limits', "\n### ", 'docs/guides/fences.md');
+        foreach ([false, true] as $draft) {
+            $this->assertStringContainsString('`'.RunNow::caller('<name>', $draft).'`', $limits);
+        }
+
+        $breaker = $this->between('### Breaker', "\n### ", 'docs/guides/fences.md');
+        $this->assertStringContainsString("neither is an evaluation's, a draft's from the editor", $breaker);
+    }
+
+    // Fails without: the caller of a draft's run beside its kind, where a run's row is described
+    public function test_the_run_records_page_names_the_kind_and_the_caller_of_a_drafts_run(): void
+    {
+        $kinds = $this->between('## What a run records', "\n## ", 'docs/reference/run-records.md');
+
+        $this->assertStringContainsString('`'.StartedBy::DRAFT.'` is a run of a version that is not the active one', $kinds);
+        $this->assertStringContainsString('`'.RunNow::caller('<name>', true).'`', $kinds);
     }
 
     public function test_the_dashboard_part_quotes_the_sentences_of_how_a_flow_is_started_as_the_code_writes_them()
@@ -4256,7 +4410,7 @@ class DocumentationTest extends TestCase
         $this->assertStringNotContainsString('offers `running`, `done` and `failed` only', $this->documentation());
         $this->getJson('/plexus/api/runs?status=expired')->assertOk();
         $trigger = $this->getJson('/plexus/api/runs?triggered_by=nothing')->assertStatus(422)->json('message');
-        $this->assertSame('triggered_by must be manual, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail, mcp or unattended.', $trigger);
+        $this->assertSame('triggered_by must be manual, draft, chat, evaluation, schedule, webhook, record, event, flow, subflow, mail, mcp or unattended.', $trigger);
         $this->assertStringContainsString('`'.$trigger.'`', $this->between('**Statuses of runs.**', "\n\n", 'docs/guides/dashboard.md'));
         $this->getJson('/plexus/api/runs?status=unwell&triggered_by=unattended')->assertOk();
     }
@@ -7563,8 +7717,8 @@ class DocumentationTest extends TestCase
         $read = $this->between('## 5. Read the run', "\n## ", 'docs/getting-started.md');
 
         $this->assertStringContainsString("](images/run.png)\n\nThe picture shows a run from the repository's demo data, of a flow whose step `reply` is an agent. Your run of `hello` has two steps, `start` and `end`, and no tokens or cost; a trigger and an output record nothing as given, so each says \"Nothing recorded.\" there and shows only what it returned. What a run stores", $read);
-        // The sentence is the page's own, and the front page promises of this run only what it shows.
-        $this->assertStringContainsString("'Nothing recorded.'", file_get_contents(__DIR__.'/../../resources/dashboard/src/pages/Run.vue'));
+        // The sentence is the one of a run's page, and the front page promises of this run only what it shows.
+        $this->assertStringContainsString("'Nothing recorded.'", file_get_contents(__DIR__.'/../../resources/dashboard/src/runs/items.ts'));
         $this->assertStringContainsString('a trigger and an output store null', $this->page('docs/reference/run-records.md'));
         $this->assertStringContainsString('and its run is under Runs, with its two steps and what each returned.', $this->between('## Quick start', "\n## "));
         $this->assertStringNotContainsString("the demo's flow", $read);
@@ -8699,7 +8853,7 @@ class DocumentationTest extends TestCase
     public function test_the_pages_say_how_the_list_is_edited_and_what_the_news_example_takes(): void
     {
         $this->assertSame('fields', InputFields::form()[0]['kind']);
-        $this->assertStringContainsString("'fields'", file_get_contents(__DIR__.'/../../resources/dashboard/src/types.ts'));
+        $this->assertStringContainsString("'fields'", file_get_contents(__DIR__.'/../../resources/dashboard/src/formTypes.ts'));
         $extending = $this->page('docs/reference/extending.md');
         $this->assertStringContainsString('`toggle`, `json`, `schema`, `fields`, ', $extending);
 
@@ -9496,7 +9650,7 @@ class DocumentationTest extends TestCase
     // Fails without: extending.md's list of a field's kinds as the dashboard's types name them, and the two keys of a template
     public function test_the_extending_page_names_every_kind_of_field_and_the_keys_of_a_template(): void
     {
-        $this->assertSame(1, preg_match("/^  kind: ('[a-z_]+'(?: \| '[a-z_]+')*)$/m", file_get_contents(__DIR__.'/../../resources/dashboard/src/types.ts'), $union));
+        $this->assertSame(1, preg_match("/^  kind: ('[a-z_]+'(?: \| '[a-z_]+')*)$/m", file_get_contents(__DIR__.'/../../resources/dashboard/src/formTypes.ts'), $union));
         $kinds = array_map(fn (string $kind) => '`'.trim($kind, "' ").'`', explode('|', $union[1]));
         $extending = $this->page('docs/reference/extending.md');
         $this->assertStringContainsString(implode(', ', array_slice($kinds, 0, -1)).' and '.end($kinds).' (', $extending);
@@ -9874,6 +10028,96 @@ class DocumentationTest extends TestCase
     public function test_the_server_says_a_failure_in_the_dashboards_words(): void
     {
         $this->assertEquals($this->dashboardFailureWords(), RunFailure::WORDS);
+    }
+
+    // Fails without: the guide's "How a value is read", in the viewer's own words
+    public function test_the_dashboard_page_says_how_a_value_is_read_in_the_viewers_words(): void
+    {
+        $part = $this->between('**How a value is read.**', '**A flow\'s conversations.**', 'docs/guides/dashboard.md');
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/output.ts');
+        foreach ([
+            "fields: 'Fields'" => '"Fields"',
+            "json: 'JSON'" => '"JSON"',
+            "copy: 'Copy'" => '"Copy"',
+            "textIsJson: 'The text is JSON. Shown by its fields.'" => '"The text is JSON. Shown by its fields."',
+            "asStored: 'Shown as it is stored, laid out.'" => '"Shown as it is stored, laid out."',
+            "someHoldJson: 'Some of its texts hold JSON. Shown by their fields.'" => '"Some of its texts hold JSON. Shown by their fields."',
+            '`${name} is a text that holds JSON.`' => '"draft is a text that holds JSON."',
+        ] as $written => $quoted) {
+            $this->assertStringContainsString($written, $source, "The dashboard no longer says: {$written}");
+            $this->assertStringContainsString($quoted, $part);
+        }
+    }
+
+    // Fails without: the guide naming the key under which the browser keeps the chosen view of a value
+    public function test_the_dashboard_page_says_where_the_view_of_a_value_is_kept(): void
+    {
+        $part = $this->between('**The view of a value.**', "\n### ", 'docs/guides/dashboard.md');
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/valueSide.ts');
+        $this->assertStringContainsString("VALUE_SIDE_KEY = 'plexus:value-view'", $source);
+        $this->assertStringContainsString('window.localStorage', $source);
+        $this->assertStringContainsString('`plexus:value-view`', $part);
+        $this->assertStringContainsString('`localStorage`', $part);
+    }
+
+    // Fails without: the Flows bullet saying how the list is searched and cut, in the page's words
+    public function test_the_dashboard_page_says_how_the_flows_are_searched(): void
+    {
+        $part = $this->between('- **Flows** ', "\n- **Runs** ", 'docs/guides/dashboard.md');
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/flows/listed.ts');
+        foreach ([
+            "search: 'Search by name or slug'" => '"Search by name or slug"',
+            "all: 'All'," => '"All 53"',
+            "active: 'Active'," => '"Active 31"',
+            "inactive: 'No active version'," => '"No active version 22"',
+            "failed: 'With failed runs'," => '"With failed runs 4"',
+            "`\${figure(found)} of \${count(all, 'flow')}`" => '"6 of 53 flows"',
+            '`Show the next ${figure(flows)}`' => '"Show the next 20"',
+        ] as $written => $quoted) {
+            $this->assertStringContainsString($written, $source, "The dashboard no longer says: {$written}");
+            $this->assertStringContainsString($quoted, $part);
+        }
+    }
+
+    // Fails without: the Settings page's guide saying what is held back, under the words of the two buttons
+    public function test_the_settings_page_says_which_rows_are_held_back(): void
+    {
+        $part = $this->between('## Settings', '**The stamp.**', 'docs/guides/settings.md');
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/settings/held.ts');
+        foreach ([
+            '`Show the ${count(n, \'provider\')} with no key and no model`' => '"Show the 2 providers with no key and no model"',
+            '`Show the ${count(n, \'model\')} Plexus brings that no node uses`' => '"Show the 12 models Plexus brings that no node uses"',
+        ] as $written => $quoted) {
+            $this->assertStringContainsString($written, $source, "The dashboard no longer says: {$written}");
+            $this->assertStringContainsString($quoted, $part);
+        }
+    }
+
+    // Fails without: the guide naming the box of a new skill's column in the dashboard's words.
+    public function test_the_dashboard_page_names_the_box_beside_a_new_skill(): void
+    {
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/skills/words.ts');
+        $this->assertStringContainsString("SKILLS_FILES = 'Skills from files'", $source);
+        $this->assertStringContainsString('"Skills from files"', $this->page('docs/guides/dashboard.md'));
+    }
+
+    // Fails without: the guide saying from which width the cards of a list stand two a row, as their grid has it.
+    public function test_the_dashboard_page_says_when_cards_stand_two_a_row(): void
+    {
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/style.ts');
+        $this->assertStringContainsString("cardGridClass = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,720px),1fr))] gap-5'", $source);
+        $this->assertStringContainsString('two cards a row from 1460 px and one a row below that', $this->page('docs/guides/dashboard.md'));
+    }
+
+    // Fails without: the guides saying from which widths a side stands at the right, as the layout has them.
+    public function test_the_guides_say_from_which_widths_a_page_has_a_side(): void
+    {
+        $source = file_get_contents(__DIR__.'/../../resources/dashboard/src/components/SideLayout.vue');
+        $this->assertStringContainsString('@min-[1280px]/side:grid-cols-', $source);
+        $this->assertStringContainsString('@min-[1460px]/side:grid-cols-', $source);
+        $this->assertStringContainsString('has a main part and a side from 1280 px', $this->page('docs/guides/dashboard.md'));
+        $this->assertStringContainsString('From 1460 px', $this->between('- **Settings** ', "\n\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('From 1460 px', $this->between('## Settings', '**The stamp.**', 'docs/guides/settings.md'));
     }
 
     /** The words the dashboard says of a failure, as resources/dashboard/src/runs/failures.ts has them. */

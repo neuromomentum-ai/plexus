@@ -1,33 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { fieldsOf, type Field } from '../output'
-import SettingValue from './SettingValue.vue'
+import type { Field } from '../output'
 import { subheadClass } from '../style'
+import ValueView from './ValueView.vue'
 
 /**
  * A reply's fields beside its text, what a flow's output node carries (`kind`, `lang`, a draft's `subject`), each as
- * stored; nothing when there are none. A turn's other input is listed the same way: `fields` in place of `output`, with
- * no heading of its own, `of` naming whose they are.
+ * stored; nothing when there are none. A turn's other input is shown the same way, with no heading of its own, `of`
+ * naming whose they are.
  */
-const props = withDefaults(defineProps<{ output?: unknown; fields?: Field[]; heading?: string | null; of?: string }>(), {
-  fields: undefined,
-  heading: 'The rest of the output',
-  of: 'the output',
-})
+const props = withDefaults(defineProps<{ fields: Field[]; heading?: string | null; of?: string }>(), { heading: 'The rest of the output', of: undefined })
 
-const shown = computed(() => props.fields ?? fieldsOf(props.output))
+const value = computed(() => Object.fromEntries(props.fields.map((field) => [field.key, field.value])))
 </script>
 
 <template>
-  <div v-if="shown.length > 0" class="flex min-w-0 flex-col gap-1">
-    <h3 v-if="heading" :class="subheadClass">{{ heading }}</h3>
-    <dl class="m-0 flex min-w-0 flex-col gap-1.5">
-      <div v-for="field in shown" :key="field.key" class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-        <dt class="break-all font-mono text-[13px] font-medium">{{ field.key }}</dt>
-        <dd class="m-0 min-w-0 max-w-full flex-[1_1_auto] sm:flex-[1_1_240px]">
-          <SettingValue :value="field.value" :set="true" :label="`${field.key}, ${of}`" tone="plain" />
-        </dd>
-      </div>
-    </dl>
-  </div>
+  <ValueView v-if="fields.length > 0" :value="value" :label="(heading ?? of)!">
+    <template v-if="heading" #name="{ label }"><h3 :class="subheadClass">{{ label }}</h3></template>
+  </ValueView>
 </template>

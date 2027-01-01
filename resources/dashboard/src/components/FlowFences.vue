@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { REASONS } from '../fences/form'
-import { barLabel, chainLine, FENCES, restingWords, spentOf, whenWho } from '../fences/page'
-import { fenceSentences, limitTag, recentLine, tagShown } from '../fences/words'
+import { barLabel, chainLine, FENCES, restingWords, spentOf } from '../fences/page'
+import { fenceSentences, limitTag, tagShown } from '../fences/words'
 import type { FlowFences } from '../types'
 import { isObject, jsonOf, list } from '../plain'
-import { smallHeadingClass, wrapClass, wayInClass, plainListOf } from '../style'
+import { smallHeadingClass, wrapClass, wayInClass } from '../style'
 import FlowBoxHead from './FlowBoxHead.vue'
+import LastFenceChanges from './LastFenceChanges.vue'
 import SpentSum from './SpentSum.vue'
 import StrongLine from './StrongLine.vue'
 
@@ -163,16 +164,7 @@ const bars = computed(() => {
     </div>
 
     <div class="flex min-w-0 flex-col gap-2 border-t border-line pt-3.5">
-      <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h3 :id="lastId" :class="[smallHeadingClass, 'flex-[1_1_240px]']">{{ FENCES.last }}</h3>
-        <RouterLink :to="{ name: 'settings-changes', params: { slug } }" class="text-ink underline">{{ FENCES.all }}</RouterLink>
-      </div>
-      <p v-if="fences.changes.length === 0" class="m-0 text-muted">{{ FENCES.noChange }}</p>
-      <ul v-else :aria-labelledby="lastId" role="list" :class="plainListOf('gap-1.5')">
-        <li v-for="change in fences.changes" :key="change.id" :class="wrapClass">
-          <span class="text-muted">{{ whenWho(change) }}</span> {{ recentLine(change, currency) }}
-        </li>
-      </ul>
+      <LastFenceChanges :id="lastId" :level="3" :slug="slug" :changes="fences.changes" :currency="currency" />
     </div>
   </section>
 </template>

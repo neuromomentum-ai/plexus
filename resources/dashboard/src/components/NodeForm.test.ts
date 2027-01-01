@@ -1,27 +1,29 @@
 import { EditorView } from '@codemirror/view'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { h, nextTick, reactive } from 'vue'
+import { h, nextTick, reactive, ref, type VNode } from 'vue'
 import { ApiError } from '../api'
 import { BUILT_IN_TYPES } from '../graph/builtIn'
 import type { Graph } from '../graph/edit'
-import { failureFieldsOf, fieldsOf } from '../registry'
+import { failureFieldsOf, fieldsOf, sectionsOf } from '../registry'
 import type { Field, GraphNode, GuardDetail, Registry, ReturnedField, TypedName } from '../types'
 import { stubLayout } from '../values/fixture'
 import NodeForm from './NodeForm.vue'
-import { NO_FALLBACK, button, choicesOf, choose, control, describing, linesOf, mountsApps, press, settle, settleTimers, type, typeNoNumber, NoLinkStub, AnchorStub, words } from '../testing'
+import { NO_FALLBACK, button, choicesOf, choose, control, describedLines, describing, linesOf, mountsApps, press, settle, settleTimers, type, typeNoNumber, NoLinkStub, AnchorStub, words } from '../testing'
+import { provideOpenGroups } from '../graph/openGroups'
 import { stepNode, triggerNode } from '../graph/testing'
-import { GUARD_LIMIT, REGISTRY, WITHHOLD, classBox } from './testing'
+import { GUARD_LIMIT, REGISTRY, WITHHOLD, agentForm, classBox, head, headOf, heads, lineOf, nodeForm } from './testing'
 import { DURATION_LIMIT, MAIL_FIELDS, WHEN } from './fields/testing'
+import { BAD_INPUT } from './fields/unsent'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), get, post }))
 
 const RECORD_FORM: Field[] = [
-  { key: 'record', label: 'Record', kind: 'choice', help: 'One of the records your application registered in its code.', options: 'records' },
+  { key: 'record', label: 'Record', kind: 'choice', help: 'A help of the field.', options: 'records' },
   { key: 'on', label: 'Events', kind: 'names', help: 'At least one.', options: { created: 'Created', updated: 'Updated', deleted: 'Deleted' } },
 ]
-const EVENT_FORM: Field[] = [{ key: 'event', label: 'Event', kind: 'choice', help: 'One of the events your application registered in its code.', options: 'events' }]
+const EVENT_FORM: Field[] = [{ key: 'event', label: 'Event', kind: 'choice', help: 'A help of the field.', options: 'events' }]
 
 const untyped = (name: string): TypedName => ({ name, type: 'any', list: false })
 
@@ -133,6 +135,386 @@ const tick = async (root: HTMLElement, label: string): Promise<void> => {
 
 const GIVEN = 'What a run is given'
 
+describe('the groups of a form', () => {
+  const drawn = (form: () => VNode) =>
+    mount({ render: form }, { before: (app) => app.component('RouterLink', NoLinkStub) }).root
+  const pressHead = async (root: HTMLElement, title: string): Promise<void> => {
+    head(root, title).click()
+    await settle()
+  }
+  const judge = (): VNode =>
+    nodeForm(stepNode('judge', {}), undefined, { form: fieldsOf(REGISTRY, 'judge'), registry: REGISTRY })
+  /** An agent compared with the stored one, whose settings were these. */
+  const against = (was: Record<string, unknown>) => ({
+    was: 'step',
+    stored: { nodes: [stepNode('agent', was)], edges: [] },
+  })
+
+  // Fails without: an agent's settings in its five groups and the one of failing, the first open and the others closed.
+  it('lays an agent in its groups', () => {
+    const instructions = 'Write a summary of the article in three sentences.'
+    const root = drawn(() => agentForm({ instructions, model: 'demo-model' }))
+
+    expect(heads(root).map((one) => [one.title, one.open])).toEqual([
+      ['What it is asked', true],
+      ['Model', false],
+      ['Knowledge, tools and skills', false],
+      ['Conversation and turns', false],
+      ['What it answers', false],
+      ['When this step fails', false],
+    ])
+    expect(words(root)).toContain('The two texts the model reads on every call.')
+    expect(lineOf(root, 'Model')).toBe('demo-model')
+    expect(lineOf(root, 'Conversation and turns')).toBe('The thread, 1 turn')
+  })
+
+  // Fails without: each field in the body of its own group, the settings of the model after the model's own fields.
+  it('puts the settings of the model in the group of the model', () => {
+    const root = drawn(() => agentForm({ model: 'demo-model' }))
+    const body = document.getElementById(head(root, 'Model').getAttribute('aria-controls')!)!
+
+    expect([...body.querySelectorAll('label')].map(words)).toEqual([
+      'Model',
+      'Provider',
+      'Max tokens',
+      'Timeout, seconds',
+    ])
+    expect(words(body.querySelector('[role=group] > span'))).toBe('Settings of demo-model')
+  })
+
+  // Fails without: a closed group that keeps its fields, their faults and what was typed.
+  it('keeps a typed text and its fault in a closed group', async () => {
+    const said: [string, boolean][] = []
+    const root = drawn(() => agentForm({}, { onInvalid: (key: string, invalid: boolean) => said.push([key, invalid]) }))
+
+    await pressHead(root, 'Model')
+    await typeNoNumber(control(root, 'Timeout, seconds'))
+    await pressHead(root, 'Model')
+
+    expect(said).toEqual([['timeout', true]])
+    expect(head(root, 'Model').getAttribute('aria-expanded')).toBe('false')
+    await pressHead(root, 'Model')
+    expect(control(root, 'Timeout, seconds').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  // Fails without: a text that cannot be sent kept under its field's key while other groups open and close.
+  it('keeps a text that cannot be sent through the presses of other groups', async () => {
+    const unsent = new Map([['step timeout', BAD_INPUT]])
+    const root = drawn(() => agentForm({}, { unsent }))
+
+    await pressHead(root, 'Conversation and turns')
+    await pressHead(root, 'Conversation and turns')
+    expect([...unsent]).toEqual([['step timeout', BAD_INPUT]])
+
+    await pressHead(root, 'Model')
+    expect(control(root, 'Timeout, seconds').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  // Fails without: a host's type written before this version drawn as today.
+  it('draws a form with no group as it did', () => {
+    const form = [{ key: 'words', label: 'Words', kind: 'text', help: 'What is said.' }]
+    const root = drawn(() => nodeForm(stepNode('host.plain', {}), undefined, { form, sections: [] }))
+
+    expect(heads(root)).toEqual([])
+    expect(control(root, 'Words').id).toMatch(/-field-0$/)
+  })
+
+  // Fails without: the groups read from the page's set, by the type of the step.
+  it('opens the same groups on the next step of the type, and no other type', async () => {
+    const shownForm = ref('one')
+    const forms: Record<string, () => VNode> = {
+      one: () => agentForm({}, { key: 'one' }),
+      two: () => agentForm({}, { key: 'two' }),
+      judge,
+    }
+    const page = { setup: () => (provideOpenGroups(), () => forms[shownForm.value]!()) }
+    const { root } = mount(page, { before: (app) => app.component('RouterLink', NoLinkStub) })
+    const isOpen = (): boolean => heads(root).find((one) => one.title === 'Model')!.open
+
+    await pressHead(root, 'Model')
+    shownForm.value = 'two'
+    await settle()
+    expect(isOpen()).toBe(true)
+
+    shownForm.value = 'judge'
+    await settle()
+    expect(isOpen()).toBe(false)
+  })
+
+  // Fails without: a closed group saying that a field of it, or a setting of its model, is not as the version stored it.
+  it.each([
+    ['a field', { timeout: 30 }, {}],
+    ['a setting of the model', { temperature: 0.2 }, { temperature: 0.4 }],
+  ])('says on a closed group that %s in it changed', async (_, was, now) => {
+    const model = 'claude-haiku-4-5'
+    const detail = { model, provider: 'anthropic', temperature: 1, by_sdk: true, off: false }
+    const registered = { ...REGISTRY, model_details: [detail] }
+    const root = drawn(() => agentForm({ model, ...now }, { registry: registered, ...against({ model, ...was }) }))
+    await settle()
+
+    expect(lineOf(root, 'Model')).toBe(`${model}, changed`)
+    expect(headOf(root, 'What it answers')).toBe('What it answers A text')
+  })
+
+  // Fails without: the first group a form draws being open where the type's first holds no field.
+  it('opens the first group that holds a field, after the fields of none', () => {
+    const says = 'What is stamped.'
+    const root = drawn(() =>
+      nodeForm(stepNode('host.mark', {}), undefined, {
+        form: [
+          { key: 'mark', label: 'Mark', kind: 'text', section: 'mark' },
+          { key: 'words', label: 'Words', kind: 'text' },
+        ],
+        sections: [{ name: 'bare', title: 'Bare', says }, { name: 'mark', title: 'The mark', says }],
+      }),
+    )
+
+    expect(heads(root)).toEqual([{ title: 'The mark', open: true }])
+    expect([...root.querySelectorAll('label')].map(words).slice(0, 2)).toEqual(['Words', 'Mark'])
+    expect(control(root, 'Mark').id).toMatch(/-field-0$/)
+  })
+})
+
+describe('a problem at its field', () => {
+  const TIMEOUT = 'timeout must be a whole number of seconds from 1 to 600'
+  const GONE = 'reads nodes.draft.text, and the graph has no node draft'
+  const drawn = (form: () => VNode) =>
+    mount({ render: form }, { before: (app) => app.component('RouterLink', NoLinkStub) }).root
+  /** How often the form says a sentence outside the box at its top. */
+  const atFields = (root: HTMLElement, sentence: string): number => words(root).split(sentence).length - 2
+  const isOpen = (root: HTMLElement, title: string): boolean => heads(root).find((one) => one.title === title)!.open
+
+  // Fails without: the check's sentence at a plain field, once, with the field's border and its group open.
+  it('says a problem at its field and opens its group', async () => {
+    const root = drawn(() => agentForm({ timeout: 900 }, { problems: [TIMEOUT] }))
+    await settle()
+    const box = control(root, 'Timeout, seconds')
+
+    expect(isOpen(root, 'Model')).toBe(true)
+    expect(headOf(root, 'Model')).toBe('Model 1 problem')
+    expect(words(root)).toContain(`Timeout, seconds${TIMEOUT}How many seconds one call may take`)
+    expect(atFields(root, TIMEOUT)).toBe(1)
+    expect(describing(root, box)).toContain(TIMEOUT)
+    expect(box.getAttribute('aria-invalid')).toBe('true')
+    expect(control(root, 'Max tokens').getAttribute('aria-invalid')).toBeNull()
+  })
+
+  // Fails without: the sentence of a gone value, which has no key, counted on the group of the text that says it.
+  it('counts a gone value on the group of the text that reads it', async () => {
+    const root = drawn(() => agentForm({ prompt: 'Shorten {{ nodes.draft.text }}' }, { problems: [GONE] }))
+    await settle()
+
+    expect(headOf(root, 'What it is asked')).toBe('What it is asked 1 problem')
+    expect(words(root)).toContain('Prompt reads draft › text, and the graph has no node draft')
+  })
+
+  // Fails without: a problem of no field left in the box alone, with every group as it was.
+  it('leaves a problem of no field in the box', () => {
+    const sentence = 'no tool is registered as "send"'
+    const root = drawn(() => agentForm({}, { problems: [sentence] }))
+
+    expect(atFields(root, sentence)).toBe(0)
+    expect(heads(root).filter((one) => one.open).map((one) => one.title)).toEqual(['What it is asked'])
+    expect(headOf(root, 'Knowledge, tools and skills')).not.toContain('problem')
+  })
+
+  // Fails without: the pieces with a border of a fault given it.
+  it.each<[Field['kind'], Partial<Field>]>([
+    ['text', {}],
+    ['long_text', {}],
+    ['number', {}],
+    ['toggle', {}],
+    ['choice', { options: ['a'] }],
+    ['duration', {}],
+    ['pattern', {}],
+    ['node', {}],
+    ['port', { of: 'node' }],
+  ])('draws a %s at fault', (kind, more) => {
+    const form = [{ key: 'mark', label: 'Mark', kind, ...more }]
+    const root = drawn(() => nodeForm(stepNode('host.mark', {}), undefined, { form, problems: ['mark must be set'] }))
+
+    expect(control(root, 'Mark').getAttribute('aria-invalid')).toBe('true')
+    expect(describing(root, control(root, 'Mark'))).toContain('mark must be set')
+  })
+
+  const version = { number: 5, hash: 'a' }
+  const fields = [{ name: 'order', type: 'integer' }]
+  const called = {
+    node: 'step',
+    flow: { slug: 'note', name: 'Note' },
+    version,
+    active: version,
+    behind: false,
+    takes: { version: 5, trigger: 'trigger.manual', source: null, on: [], named: [], fields },
+  }
+
+  /** Whether the help stands between the problem and the last control before it. */
+  function helpBetween(root: HTMLElement, help: string, problem: string): boolean {
+    const follows = (one: Element, other: Element): boolean => (other.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    const said = [...root.querySelectorAll('p, span')].filter((one) => one.textContent!.includes(problem)).at(-1)!
+    const control = [...root.querySelectorAll('input, select, textarea, button, [role=textbox]')].filter((one) => follows(said, one)).at(-1)!
+
+    return [...root.querySelectorAll('p')].some((one) => one.textContent!.includes(help) && follows(one, control) && follows(said, one))
+  }
+
+  // Fails without: each problem a head counts said once at its field, a place in it included, drawn or as stored,
+  // with no help between it and the control.
+  it.each<[Field['kind'], Partial<Field>, unknown]>([
+    ['text', {}, 'a'],
+    ['long_text', {}, 'a'],
+    ['long_text', { template: true }, 'a'],
+    ['number', {}, 1],
+    ['toggle', {}, true],
+    ['choice', { options: ['a'] }, 'a'],
+    ['duration', {}, '2 hours'],
+    ['pattern', {}, '/a/'],
+    ['node', {}, 'step'],
+    ['port', { of: 'node' }, 'out'],
+    ['names', { options: ['a'] }, ['a']],
+    ['list', {}, ['a']],
+    ['group', { fields: [{ key: 'auth', label: 'Auth', kind: 'text' }] }, { auth: 'x' }],
+    ['rows', { fields: [{ key: 'auth', label: 'Auth', kind: 'text' }] }, [{ auth: 'x' }]],
+    ['schema', {}, { type: 'object', properties: { auth: { type: 'string' } } }],
+    ['classes', {}, { auth: { a: 'A.', b: 'B.' } }],
+    ['json', {}, { auth: 'x' }],
+    ['fields', {}, [{ name: 'auth', type: 'string' }]],
+    ['cases', {}, [{ port: 'auth', path: 'input.text', exists: true }]],
+    ['conditions', {}, [{ field: 'auth', equals: 'x' }]],
+    ['arguments', {}, { auth: 'x' }],
+    ['values', {}, { auth: 'x' }],
+    ['shaped', {}, [{ name: 'auth', from: { value: 'x' } }]],
+    ['value', {}, 'input.text'],
+    ['returns', { of: 'flow' }, ['auth']],
+    ['given', {}, { auth: 5 }],
+  ])('says at a field of the kind %s %j what its head counts', (kind, more, held) => {
+    const problems = ['mark must be set', 'mark.auth must be a token', 'mark.other must be a token']
+    const group = { name: 'marks', title: 'Marks', says: 'What is marked.' }
+    const help = 'What the mark is for.'
+    const form = [{ key: 'mark', label: 'Mark', kind, section: group.name, help, ...more }]
+
+    for (const config of [{}, { mark: held }, { mark: held, flow: 'note' }, { mark: 7 }]) {
+      const more = { form, sections: [group], problems, call: called }
+      const root = drawn(() => nodeForm(stepNode('host.mark', config), undefined, more))
+
+      expect([config, headOf(root, group.title)]).toEqual([config, `${group.title} 3 problems`])
+      expect([config, problems.map((sentence) => atFields(root, sentence))]).toEqual([config, [1, 1, 1]])
+      expect([config, helpBetween(root, help, problems[0]!)]).toEqual([config, false])
+      unmount()
+      document.body.innerHTML = ''
+    }
+  })
+
+  // Fails without: the sentence of a row, which begins with its number, counted on the group whose row says it.
+  it.each<[Field['kind'], unknown, string]>([
+    ['cases', [{ port: 'a', path: '', exists: true }], 'case 1 needs a path'],
+    ['cases', 7, 'case 1 needs a path'],
+    ['conditions', [{ field: '', equals: 'x' }], 'condition 1 needs a field'],
+  ])('counts the problem of a row of the kind %s, stored as %j', async (kind, held, sentence) => {
+    const form = [{ key: 'mark', label: 'Mark', kind, section: 'marks' }]
+    const sections = [{ name: 'marks', title: 'Marks', says: 'What is marked.' }]
+    const node = stepNode('host.mark', { mark: held })
+    const root = drawn(() => nodeForm(node, undefined, { form, sections, problems: [sentence] }))
+    await settle()
+
+    expect(headOf(root, 'Marks')).toBe('Marks 1 problem')
+  })
+
+  // Fails without: the sentence of a row counted once, on the group of the field a press of it leads to.
+  it('counts the problem of a row on the first of two groups with such rows', async () => {
+    const names = ['one', 'two']
+    const form = names.map((key): Field => ({ key, label: key, kind: 'conditions', section: key }))
+    const sections = names.map((name) => ({ name, title: name, says: 'What is marked.' }))
+    const problems = ['condition 1 needs a field']
+    const root = drawn(() => nodeForm(stepNode('host.mark', {}), undefined, { form, sections, problems }))
+    await settle()
+
+    expect(names.map((name) => / 1 problem$/.test(headOf(root, name)))).toEqual([true, false])
+  })
+
+  // Fails without: the check's sentence at the field beside the words its rows have for a fault of their own.
+  it('says the problem at the field while its rows say a fault too', async () => {
+    const order = { name: 'order', type: 'string' }
+    const manual = triggerNode('trigger.manual', { input: [order] })
+    const problems = ['input names order twice']
+    const form = fieldsOf(REGISTRY, 'trigger.manual')
+    const { root } = await shown(manual, form, REGISTRY, undefined, undefined, problems)
+
+    await press(root, 'Add a field')
+    await type([...root.querySelectorAll<HTMLInputElement>('input[type=text]')].at(-1)!, 'order')
+
+    expect(atFields(root, 'input names order twice')).toBe(1)
+  })
+
+  // Fails without: the group opened for a problem forgotten at the next step, since no one pressed it.
+  it('closes on the next step the group it opened', async () => {
+    const step = ref('one')
+    const forms: Record<string, () => VNode> = {
+      one: () => agentForm({}, { key: 'one', problems: [TIMEOUT] }),
+      two: () => agentForm({}, { key: 'two' }),
+    }
+    let page: ReturnType<typeof provideOpenGroups>
+    const Page = { setup: () => ((page = provideOpenGroups()), () => forms[step.value]!()) }
+    const { root } = mount(Page, { before: (app) => app.component('RouterLink', NoLinkStub) })
+    await settle()
+    expect(isOpen(root, 'Model')).toBe(true)
+
+    page!.chose()
+    step.value = 'two'
+    await settle()
+    expect(isOpen(root, 'Model')).toBe(false)
+  })
+
+  // Fails without: a text that cannot be sent counted on the head of the group that hides it.
+  it('counts a text that cannot be sent on a closed group', async () => {
+    const root = drawn(() => agentForm({}))
+
+    await typeNoNumber(control(root, 'Timeout, seconds'))
+    await settle()
+    expect(isOpen(root, 'Model')).toBe(true)
+
+    head(root, 'Model').click()
+    await settle()
+    expect(isOpen(root, 'Model')).toBe(false)
+    expect(headOf(root, 'Model')).toMatch(/1 problem$/)
+  })
+
+  // Fails without: each setting of the model that cannot be sent counted by itself, and taken back with an Undo.
+  it('counts every setting of the model that cannot be sent', async () => {
+    const model = 'mistral-large'
+    const registered = {
+      ...REGISTRY,
+      model_details: [{ model, provider: 'mistral', temperature: 1.5, by_sdk: false, off: false }],
+      model_settings: [{ key: 'seed', label: 'Seed', kind: 'number' as const, path: ['seed'], models: [model] }],
+    }
+    const form = await shown(stepNode('agent', { model }), fieldsOf(REGISTRY, 'agent'), registered, undefined, undefined, [], {
+      sections: sectionsOf(REGISTRY, 'agent'),
+    })
+
+    await typeNoNumber(control(form.root, 'Temperature'))
+    expect(headOf(form.root, 'Model')).toMatch(/ 1 problem$/)
+    await typeNoNumber(control(form.root, 'Seed'))
+    expect(headOf(form.root, 'Model')).toMatch(/ 2 problems$/)
+    expect(form.invalid).toEqual([[expect.any(String), true]])
+
+    await form.give({ model, timeout: 30 })
+    expect(headOf(form.root, 'Model')).not.toContain('problem')
+    expect(form.invalid.at(-1)).toEqual([expect.any(String), false])
+  })
+
+  // Fails without: the two settings of failing counted, opened and marked as any other field.
+  it('says a problem of a failed step at its choice', async () => {
+    const sentence = 'try_again must be 1, 2 or 3'
+    const root = drawn(() => agentForm({ try_again: 5 }, { problems: [sentence] }))
+    await settle()
+
+    expect(isOpen(root, 'When this step fails')).toBe(true)
+    expect(headOf(root, 'When this step fails')).toBe('When this step fails 1 problem')
+    expect(words(root)).toMatch(new RegExp(`${sentence}How many`))
+    expect(describedLines(root, control(root, 'Try again'))[0]!.trim()).toBe(sentence)
+    expect(atFields(root, sentence)).toBe(1)
+  })
+})
+
 describe('a record trigger', () => {
   // Fails without: what a run of the chosen record is given, with the types the registration names, shown beside the record.
   it("draws the seven lines of what a run is given, read only, under the note of where they are named", async () => {
@@ -194,7 +576,7 @@ describe('a record trigger', () => {
     expect(sentence.querySelector('code, .font-mono')!.textContent).toBe('Plexus::record()')
     expect(select(root).selectedOptions[0]!.textContent).toBe('orders (not registered here)')
     expect(describing(root, select(root))).toContain('No record is registered.')
-    expect(root.textContent).not.toContain('One of the records your application registered in its code.')
+    expect(root.textContent).not.toContain('A help of the field.')
     expect(group(root, GIVEN)).toBeNull()
   })
 
@@ -203,7 +585,7 @@ describe('a record trigger', () => {
     const { root } = await shown(triggerNode('trigger.record', {}), RECORD_FORM, null)
 
     expect(root.textContent).not.toContain('No record is registered.')
-    expect(root.textContent).toContain('One of the records your application registered in its code.')
+    expect(root.textContent).toContain('A help of the field.')
   })
 
   // Fails without: the events are written in the order they were ticked, so two people who set alike make two versions.
@@ -247,7 +629,7 @@ describe('a record trigger', () => {
 })
 
 describe('the conditions and the window of a trigger', () => {
-  const WINDOW: Field = { key: 'coalesce_seconds', label: 'One run for the events of', kind: 'number', help: 'Seconds, from 1 to 3600.' }
+  const WINDOW: Field = { key: 'coalesce_seconds', label: 'One run for the events of', kind: 'number', help: 'A help of the field.' }
   const FORM = [...RECORD_FORM, WHEN, WINDOW]
   const conditions = (root: HTMLElement): HTMLElement => root.querySelector<HTMLElement>('[role="group"][aria-labelledby$="-label"]')!
 
@@ -296,7 +678,7 @@ describe('the conditions and the window of a trigger', () => {
 
 describe('a mail trigger', () => {
   const form: Field[] = [
-    { key: 'mailbox', label: 'Mailbox', kind: 'choice', help: 'One of the mailboxes your application registered in its code.', options: 'mailboxes' },
+    { key: 'mailbox', label: 'Mailbox', kind: 'choice', help: 'A help of the field.', options: 'mailboxes' },
     { ...WHEN, help: 'At most ten, all of which must hold. With none, every mail counts.' },
   ]
   const mailed = registry({ mailboxes: [{ name: 'support', fields: MAIL_FIELDS }] })
@@ -310,7 +692,7 @@ describe('a mail trigger', () => {
     expect(linesOf(root.querySelector('section')!)).toEqual(['no mailbox is registered as ""'])
     expect(root.querySelector('section h3 svg')).not.toBeNull()
     expect(select(root).selectedOptions[0]!.textContent).toBe('Not set')
-    expect(describing(root, select(root))).toContain('One of the mailboxes your application registered in its code.')
+    expect(describing(root, select(root))).toContain('A help of the field.')
     expect(group(root, GIVEN)).toBeNull()
   })
 
@@ -613,7 +995,7 @@ describe("the fields of the graph's trigger, for the values a field offers", () 
 
 describe('a text with values', () => {
   const AGENT_FORM: Field[] = [
-    { key: 'instructions', label: 'Instructions', kind: 'long_text', help: 'The system instructions the model is given.' },
+    { key: 'instructions', label: 'Instructions', kind: 'long_text', help: 'A help of the field.' },
     { key: 'prompt', label: 'Prompt', kind: 'long_text', help: 'The message the model is asked.', template: true, default: '{{ input.text }}' },
   ]
   const agent = (config: Record<string, unknown>): GraphNode => ({ id: 'answer', type: 'agent', known: true, trigger: false, calls_model: true, ports: ['out'], config })
@@ -663,7 +1045,7 @@ describe('a text with values', () => {
 })
 
 describe("a condition's cases", () => {
-  const CASES_FORM: Field[] = [{ key: 'cases', label: 'Cases', kind: 'cases', help: 'Tried in order. The first that holds names the port the run leaves by. Required.' }]
+  const CASES_FORM: Field[] = [{ key: 'cases', label: 'Cases', kind: 'cases', help: 'A help of the field.' }]
   const condition = (config: Record<string, unknown>): GraphNode => ({ id: 'route', type: 'condition', known: true, trigger: false, calls_model: false, ports: ['else'], config })
 
   // Fails without: the cases kind drawn by the JSON box of a kind the form does not know, with its help said twice.
@@ -675,7 +1057,7 @@ describe("a condition's cases", () => {
     expect(cases.getAttribute('role')).toBe('group')
     expect(cases.querySelector('textarea')).toBeNull()
     expect(cases.querySelector('legend')!.textContent!.trim()).toBe('urgent')
-    expect(root.textContent!.split('Tried in order.')).toHaveLength(2)
+    expect(root.textContent!.split('A help of the field.')).toHaveLength(2)
   })
 
   // Fails without: an emptied field given back the stored null, so "Start with rows" leaves what rows cannot draw.
@@ -722,22 +1104,22 @@ describe("a condition's cases", () => {
 })
 
 describe("an agent's structured answer", () => {
-  const OUTPUT_FORM: Field[] = [{ key: 'output', label: 'Structured answer', kind: 'schema', help: 'What the model must answer, as named fields.' }]
+  const OUTPUT_FORM: Field[] = [{ key: 'output', label: 'Structured answer', kind: 'schema', help: 'A help of the field.' }]
   const agent = (config: Record<string, unknown>): GraphNode => ({ id: 'answer', type: 'agent', known: true, trigger: false, calls_model: true, ports: ['out'], config })
 
   // Fails without: the answer's help drawn by the field above its rows, and not again under it by the form.
   it('says its help once, above its rows', async () => {
     const { root } = await shown(agent({ output: { type: 'object', properties: { kind: { type: 'string' } }, required: ['kind'] } }), OUTPUT_FORM)
-    const help = [...root.querySelectorAll('p')].find((one) => one.textContent?.trim() === 'What the model must answer, as named fields.')!
+    const help = [...root.querySelectorAll('p')].find((one) => one.textContent?.trim() === 'A help of the field.')!
 
-    expect(root.textContent!.split('What the model must answer, as named fields.')).toHaveLength(2)
+    expect(root.textContent!.split('A help of the field.')).toHaveLength(2)
     expect(help.compareDocumentPosition(root.querySelector('fieldset')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 
 describe("a tool's arguments and an output's data", () => {
   const TOOL_FORM: Field[] = [
-    { key: 'tool', label: 'Tool', kind: 'choice', help: 'The name of a registered tool. Required.', options: 'tools' },
+    { key: 'tool', label: 'Tool', kind: 'choice', help: 'A help of the field.', options: 'tools' },
     { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each is written as a text and reaches the tool as the type the tool declares.' },
   ]
   const DATA_FORM: Field[] = [{ key: 'data', label: 'Data', kind: 'values', help: "Extra named values of the answer. The names text, fixed, ended_at and route are the output's own and may not be used." }]
@@ -926,7 +1308,7 @@ describe("an approval's limit", () => {
 describe('a classify node', () => {
   const CLASSIFY_FORM: Field[] = [
     { key: 'classes', label: 'Classes', kind: 'classes', help: 'What the message is sorted by.' },
-    { key: 'route', label: 'Leaves by the labels of', kind: 'choice', help: 'The run leaves by a port for each label of this class.', options: 'classes' },
+    { key: 'route', label: 'Leaves by the labels of', kind: 'choice', help: 'A help of the field.', options: 'classes' },
     { key: 'stops', label: 'Leave by a port of its own when', kind: 'names', options: { refused: 'the model refuses', cut: 'the reply is cut short' } },
   ]
   const LANGUAGE = { labels: { en: 'English.', lt: 'Lithuanian.' } }
@@ -1359,7 +1741,7 @@ describe('Also stored in this node', () => {
 
 describe("a guard's options", () => {
   const GUARD_FORM: Field[] = [
-    { key: 'use', label: 'Guard', kind: 'choice', help: 'The name of a registered guard. Required.', options: 'guards' },
+    { key: 'use', label: 'Guard', kind: 'choice', help: 'A help of the field.', options: 'guards' },
     { key: 'text', label: 'Text', kind: 'long_text', template: true, default: '{{ last.text }}' },
   ]
   const ECHO: GuardDetail = { name: 'echo', requires: [], fields: [{ key: 'text', label: 'Guarded text', kind: 'text' }, { key: 'tone', label: 'Tone', kind: 'text' }], validates: false }
@@ -1446,7 +1828,7 @@ describe("a guard's options", () => {
 describe('a sub-flow node', () => {
   const FORM: Field[] = [
     { key: 'flow', label: 'Flow', kind: 'choice', options: 'flows' },
-    { key: 'input', label: 'Input', kind: 'given' },
+    { key: 'input', label: 'Input', kind: 'given', help: 'What the called flow is given, by the fields it takes. Each is a text of your own or a value of this run.' },
   ]
   const call = { node: 'step', flow: { slug: 'customer-note', name: 'Customer note' }, version: { number: 5, hash: '41d0b6e2ffffffff' }, active: { number: 5, hash: '41d0b6e2ffffffff' }, behind: false }
   const TAKES = { version: 5, trigger: 'trigger.manual', source: null, on: [], named: [], fields: [{ name: 'order', type: 'integer' }] }
@@ -1483,7 +1865,7 @@ describe('a sub-flow node', () => {
     await type(control(root, 'order Whole number'), '7')
 
     expect(changes).toEqual([{ flow: 'customer-note', input: { order: { value: 7 } } }])
-    expect(words(root).split('What the called run is given').length).toBe(2)
+    expect(words(root).split('What the called flow is given').length).toBe(2)
     expect(root.querySelector('textarea')).toBeNull()
   })
 
@@ -1513,6 +1895,15 @@ describe('a sub-flow node', () => {
     expect(words(root)).not.toContain('Input')
     expect(root.querySelector('textarea')).toBeNull()
   })
+
+  // Fails without: the problem of an input said while the input itself, stored as no map, is not drawn.
+  it('says the problem of the input while the version is not known', async () => {
+    const sentence = 'input must be a map of names to values'
+    const stored = { ...node, config: { flow: 'customer-note', input: 7 } }
+    const { root } = await shown(stored, FORM, registry(), undefined, undefined, [sentence])
+
+    expect(words(root).split(sentence)).toHaveLength(3)
+  })
 })
 
 describe('what a failed step does', () => {
@@ -1525,12 +1916,34 @@ describe('what a failed step does', () => {
   // Fails without: the group drawn after every other setting of a type that shows it, and only of such a type.
   it('draws the group last', async () => {
     const { root } = await shown(stepNode('agent', { instructions: 'Answer.' }), fieldsOf(REGISTRY, 'agent'), REGISTRY)
-    const fields = group(root, GROUP)!
+    const body = document.getElementById(head(root, GROUP).getAttribute('aria-controls')!)!
     const controls = [...root.querySelectorAll('input, select, textarea')]
 
-    expect(controls.slice(-2)).toEqual([...fields.querySelectorAll('select')])
+    expect(controls.slice(-2)).toEqual([...body.querySelectorAll('select')])
     unmount()
-    expect(group((await shown(stepNode('output', {}), fieldsOf(REGISTRY, 'output'), REGISTRY)).root, GROUP)).toBeNull()
+    const trigger = await shown(triggerNode('trigger.manual', {}), fieldsOf(REGISTRY, 'trigger.manual'), REGISTRY)
+    expect(heads(trigger.root)).toEqual([])
+  })
+
+  // Fails without: the texts no box shows standing over the group, so that it stays the last.
+  it('stands after the texts that no box shows', async () => {
+    const unsent = new Map([['step gone', 'abc']])
+    const form = fieldsOf(REGISTRY, 'agent')
+    const { root } = await shown(stepNode('agent', {}), form, REGISTRY, undefined, undefined, [], { unsent })
+    const kept = root.querySelector('[data-kept-texts]')!
+
+    expect(words(kept)).toContain('abc')
+    expect(kept.compareDocumentPosition(head(root, GROUP)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  // Fails without: the closed group saying what the run does when the step fails, and that the stored version differs.
+  it('says closed what a failed step does', async () => {
+    const { root } = await shown(stepNode('agent', { try_again: 2 }), fieldsOf(REGISTRY, 'agent'), REGISTRY)
+
+    expect(lineOf(root, GROUP)).toBe('Tried twice more, ends the run as failed')
+    await choose(control(root, 'Then'), 'error')
+
+    expect(lineOf(root, GROUP)).toBe('Tried twice more, then leaves by error, changed')
   })
 
   // Fails without: the two keys counted as drawn, so the box of the other settings shows, takes and drops them.
@@ -1538,7 +1951,7 @@ describe('what a failed step does', () => {
     const { root, changes, invalid } = await shown(stored(), [], host)
 
     expect(JSON.parse(box(root).value)).toEqual({ a: 1 })
-    expect(group(root, GROUP)).not.toBeNull()
+    expect(heads(root).map((one) => one.title)).toEqual([GROUP])
 
     await type(box(root), '{ "a": 2 }')
     expect(changes.at(-1)).toEqual({ a: 2, on_failure: 'error' })

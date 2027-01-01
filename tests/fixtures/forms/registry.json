@@ -9,101 +9,147 @@
                     "key": "instructions",
                     "label": "Instructions",
                     "kind": "long_text",
-                    "help": "The system instructions the model is given, to which the documents of the knowledge are appended. Required."
+                    "help": "Who the model is and how it should answer. It reads this before every message. Required.",
+                    "section": "asked"
                 },
                 {
                     "key": "prompt",
                     "label": "Prompt",
                     "kind": "long_text",
-                    "help": "The message the model is asked, a template that is {{ input.text }} when left empty.",
+                    "help": "The message the model is asked. Leave it empty to ask the text the run was given. Write a text of your own, with values of earlier steps in it, to ask something else.",
                     "template": true,
-                    "default": "{{ input.text }}"
+                    "default": "{{ input.text }}",
+                    "section": "asked"
                 },
                 {
                     "key": "model",
                     "label": "Model",
                     "kind": "choice",
-                    "help": "One of the models of Settings; the provider's default when left at \"The provider's default\".",
-                    "options": "models"
+                    "help": "The model that answers. Left at \"The provider's default\", the provider's own default model answers.",
+                    "options": "models",
+                    "section": "model"
                 },
                 {
                     "key": "provider",
                     "label": "Provider",
                     "kind": "choice",
-                    "help": "A provider of config/ai.php. It follows the model where the catalog names the model's provider; the SDK's default when left at \"The SDK's default\".",
-                    "options": "providers"
+                    "help": "Where the model is called. It follows the model you chose. Change it only when more than one provider offers that model.",
+                    "options": "providers",
+                    "section": "model"
                 },
                 {
                     "key": "max_tokens",
                     "label": "Max tokens",
                     "kind": "number",
-                    "help": "An upper bound on the answer's length, a positive whole number; the SDK's default when left empty."
+                    "help": "The longest answer the model may write, counted in tokens. Lower it to keep answers short and cheap: an answer that reaches the limit is cut there. Left empty, the provider's usual limit holds.",
+                    "section": "model"
                 },
                 {
                     "key": "timeout",
                     "label": "Timeout, seconds",
                     "kind": "number",
-                    "help": "Seconds the call may take, from 1 to 600; the SDK's default when left empty."
+                    "help": "How many seconds one call may take before the step fails, from 1 to 600. Raise it when the model writes long answers. Left empty, the default holds.",
+                    "section": "model"
                 },
                 {
                     "key": "knowledge",
                     "label": "Knowledge",
                     "kind": "names",
-                    "help": "Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it.",
-                    "options": "knowledge"
+                    "help": "Documents the model reads whole on every call, after its instructions. Tick a base when the answer must rest on your own texts. Each ticked base makes every call longer and dearer. A base of the library is copied into this version when you save.",
+                    "options": "knowledge",
+                    "section": "sources"
                 },
                 {
                     "key": "tools",
                     "label": "Tools",
                     "kind": "names",
-                    "help": "Names of registered tools the model may call.",
-                    "options": "tools"
+                    "help": "What the model may do while it answers. Each ticked tool is an action of your application the model can call. Tick only what this step needs.",
+                    "options": "tools",
+                    "section": "sources"
                 },
                 {
                     "key": "skills",
                     "label": "Skills",
                     "kind": "names",
-                    "help": "Skills of the library this agent may load when a task calls for one. Each brings its own tools. Loading takes a turn: count one to load, one for each tool call and one to answer in Max steps, unless the skill is given at once (below).",
-                    "options": "skills"
+                    "help": "Instructions for one kind of task, which the model loads when it needs them. The tools a skill brings can be called from the start. Loading takes one turn, so count one more in Max steps for each skill it may load.",
+                    "options": "skills",
+                    "section": "sources"
                 },
                 {
                     "key": "preload",
                     "label": "Given at once",
                     "kind": "names",
-                    "help": "Of the skills ticked above, those whose instructions the agent is given with its own on every call. Nothing is loaded and no turn is spent on them.",
-                    "options": "skills"
+                    "help": "Of the ticked skills, those the model is given with its instructions on every call. No turn is spent on loading them.",
+                    "options": "skills",
+                    "section": "sources"
                 },
                 {
                     "key": "history",
                     "label": "History",
                     "kind": "choice",
-                    "help": "Thread for every message of the run's thread, a registered history builder, or none; thread when left empty.",
+                    "help": "What the model sees of the conversation. With thread it reads every earlier message of this conversation and can follow up on them. With none it reads the prompt alone. Thread when left empty.",
                     "options": "histories",
                     "also": {
                         "none": "None"
-                    }
+                    },
+                    "section": "turns",
+                    "when_empty": "thread"
                 },
                 {
                     "key": "max_steps",
                     "label": "Max steps",
                     "kind": "number",
-                    "help": "How many model turns the SDK may take, from 1 to 20; 1 when left empty."
+                    "help": "How many times the model may act before it must answer, from 1 to 20. Each time it calls tools is one turn and the answer is one more: a step that calls two tools one after the other needs 3. Left empty it is 1, which leaves no turn for a tool.",
+                    "section": "turns",
+                    "when_empty": 1
                 },
                 {
                     "key": "stops",
                     "label": "Leave by a port of its own when",
                     "kind": "names",
-                    "help": "The ports a refusal and a reply cut short at the token limit leave by, each listed.",
+                    "help": "Tick a case to give it a port of its own on the card: the model refused to answer, or its reply was cut at the token limit before it gave an answer. Connect that port to the step that should handle the case.",
                     "options": {
                         "refused": "the model refuses",
                         "cut": "the reply is cut short"
-                    }
+                    },
+                    "section": "answer"
                 },
                 {
                     "key": "output",
                     "label": "Structured answer",
                     "kind": "schema",
-                    "help": "What the model must answer, as named fields. A condition and a text after this node can read each of them."
+                    "help": "Name fields here when later steps need parts of the answer, as a number of stars or a list of titles. The model must then answer in these fields, and a condition or a text after this step can read each one. Leave it empty for an answer in plain text.",
+                    "section": "answer"
+                }
+            ],
+            "says": "Asks a model one question and gives its answer to the next step. The model can read the knowledge and call the tools you tick here.",
+            "sections": [
+                {
+                    "name": "asked",
+                    "title": "What it is asked",
+                    "says": "The two texts the model reads on every call."
+                },
+                {
+                    "name": "model",
+                    "title": "Model",
+                    "says": "Which model answers, how long its answer may be and how long it may take."
+                },
+                {
+                    "name": "sources",
+                    "title": "Knowledge, tools and skills",
+                    "when_empty": "None ticked",
+                    "says": "What the model can read and do beyond its instructions."
+                },
+                {
+                    "name": "turns",
+                    "title": "Conversation and turns",
+                    "says": "What the model remembers of the conversation, and how many times it may act before it answers."
+                },
+                {
+                    "name": "answer",
+                    "title": "What it answers",
+                    "when_empty": "A text",
+                    "says": "The form of the answer, and where the run goes when the model gives none."
                 }
             ],
             "failure": [
@@ -111,7 +157,7 @@
                     "key": "try_again",
                     "label": "Try again",
                     "kind": "choice",
-                    "help": "Only a failure that can pass is tried again: a provider's error or an answer that does not fit. Each try counts in the run's budget. A tool the agent already called may be called again.",
+                    "help": "How many more times the step is tried when it fails. Only a failure that can pass is tried again: a provider's error, or an answer that does not fit. Each try counts in the run's budget. A tool the agent already called may be called again.",
                     "options": {
                         "never": "Never",
                         "once": "Once",
@@ -124,7 +170,7 @@
                     "key": "on_failure",
                     "label": "Then",
                     "kind": "choice",
-                    "help": "The next step is given what failed: failure and error.",
+                    "help": "What happens when the step has failed for good: the run ends as failed, or it leaves by the port error. The step on that port is given what failed, as failure and error.",
                     "options": {
                         "end": "End the run as failed",
                         "error": "Leave by the port error"
@@ -142,48 +188,52 @@
                     "key": "question",
                     "label": "Question",
                     "kind": "text",
-                    "help": "What the person is asked, as \"Publish this?\". Required."
+                    "help": "What the person is asked, as \"Publish this?\". It stands in the mail and on the run's page. Required."
                 },
                 {
                     "key": "show",
                     "label": "Show",
                     "kind": "long_text",
-                    "help": "What the person reads before answering, a template, as \"{{ nodes.draft.text }}\". Required.",
+                    "help": "What the person reads before answering, usually the text of an earlier step. Choose it with Insert a value. Required.",
                     "template": true
                 },
                 {
                     "key": "limit",
                     "label": "Limit",
                     "kind": "duration",
+                    "help": "How long the run waits for an answer, from 1 hour to 30 days. After that it leaves by the port none. Left empty it is 3 days.",
                     "units": [
                         "hour",
                         "day"
                     ],
-                    "help": "How long it waits for an answer, from 1 hour to 30 days. 3 days when left empty."
+                    "when_empty": "3 days"
                 },
                 {
                     "key": "rounds",
                     "label": "Rounds",
                     "kind": "number",
-                    "help": "How many times a no leads back, from 1 to 10. 3 when left empty."
+                    "help": "How many times a no may send the run back to be written again, from 1 to 10, before it leaves by exhausted. Left empty it is 3.",
+                    "when_empty": 3
                 },
                 {
                     "key": "feedback_for",
                     "label": "Feedback for",
                     "kind": "node",
+                    "help": "The agent that is told why the answer was no. On its next call it reads the text that was turned down and the note the person wrote.",
                     "types": [
                         "agent"
                     ],
-                    "none": "Nobody",
-                    "help": "The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason."
+                    "none": "Nobody"
                 }
             ],
+            "says": "Stops the run and asks a person yes or no. The run leaves by yes or by no, by none when nobody answered in time, and by exhausted when no was said too many times.",
+            "sections": [],
             "failure": [
                 {
                     "key": "on_failure",
                     "label": "Then",
                     "kind": "choice",
-                    "help": "The next step is given what failed: failure and error.",
+                    "help": "What happens when the step has failed for good: the run ends as failed, or it leaves by the port error. The step on that port is given what failed, as failure and error.",
                     "options": {
                         "end": "End the run as failed",
                         "error": "Leave by the port error"
@@ -201,81 +251,117 @@
                     "key": "classes",
                     "label": "Classes",
                     "kind": "classes",
-                    "help": "What the message is sorted by. A class has 2 to 20 labels, and each label says what it means in one sentence. Required."
+                    "help": "What the message is sorted by. A class has 2 to 20 labels, and each label says in one sentence what it means: the model reads those sentences to choose. Required.",
+                    "section": "sorts"
                 },
                 {
                     "key": "route",
                     "label": "Leaves by the labels of",
                     "kind": "choice",
-                    "help": "The run leaves by a port for each label of this class. Every class is still answered, and a condition after this node can read any of them.",
-                    "options": "classes"
-                },
-                {
-                    "key": "input",
-                    "label": "Input",
-                    "kind": "long_text",
-                    "help": "The message to classify, a template that is {{ input.text }} when left empty.",
-                    "template": true,
-                    "default": "{{ input.text }}"
-                },
-                {
-                    "key": "instructions",
-                    "label": "Instructions",
-                    "kind": "long_text",
-                    "help": "Your own instructions, placed before the ones Plexus writes from the classes."
-                },
-                {
-                    "key": "model",
-                    "label": "Model",
-                    "kind": "choice",
-                    "help": "One of the models of Settings; the provider's default when left at \"The provider's default\".",
-                    "options": "models"
-                },
-                {
-                    "key": "provider",
-                    "label": "Provider",
-                    "kind": "choice",
-                    "help": "A provider of config/ai.php. It follows the model where the catalog names the model's provider; the SDK's default when left at \"The SDK's default\".",
-                    "options": "providers"
-                },
-                {
-                    "key": "max_tokens",
-                    "label": "Max tokens",
-                    "kind": "number",
-                    "help": "An upper bound on the answer's length, a positive whole number; the SDK's default when left empty."
-                },
-                {
-                    "key": "timeout",
-                    "label": "Timeout, seconds",
-                    "kind": "number",
-                    "help": "Seconds the call may take, from 1 to 600; the SDK's default when left empty."
-                },
-                {
-                    "key": "knowledge",
-                    "label": "Knowledge",
-                    "kind": "names",
-                    "help": "Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it.",
-                    "options": "knowledge"
-                },
-                {
-                    "key": "history",
-                    "label": "History",
-                    "kind": "choice",
-                    "help": "None for no history, thread for every message of the run's thread, or a registered history builder; none when left empty.",
-                    "options": "histories",
-                    "also": {
-                        "none": "None"
-                    }
+                    "help": "The class whose labels are this step's ports: the run leaves by the port of the label the model chose. The other classes are answered too, and a condition after this step can read any of them.",
+                    "options": "classes",
+                    "section": "sorts"
                 },
                 {
                     "key": "stops",
                     "label": "Leave by a port of its own when",
                     "kind": "names",
-                    "help": "The ports a refusal and a reply cut short at the token limit leave by, each listed.",
+                    "help": "Tick a case to give it a port of its own on the card: the model refused to answer, or its reply was cut at the token limit before it gave an answer. Connect that port to the step that should handle the case.",
                     "options": {
                         "refused": "the model refuses",
                         "cut": "the reply is cut short"
-                    }
+                    },
+                    "section": "sorts"
+                },
+                {
+                    "key": "input",
+                    "label": "Input",
+                    "kind": "long_text",
+                    "help": "The message that is sorted. Leave it empty to sort the text the run was given. Write a text of your own, with values of earlier steps in it, to sort something else.",
+                    "template": true,
+                    "default": "{{ input.text }}",
+                    "section": "sorts"
+                },
+                {
+                    "key": "instructions",
+                    "label": "Instructions",
+                    "kind": "long_text",
+                    "help": "Your own words to the model, placed before the instructions Plexus writes from the classes. Leave it empty when the labels say enough.",
+                    "section": "instructions"
+                },
+                {
+                    "key": "history",
+                    "label": "History",
+                    "kind": "choice",
+                    "help": "What the model sees of the conversation. With none it reads the message alone. With thread it reads every earlier message of this conversation. None when left empty.",
+                    "options": "histories",
+                    "also": {
+                        "none": "None"
+                    },
+                    "section": "instructions",
+                    "when_empty": "none"
+                },
+                {
+                    "key": "model",
+                    "label": "Model",
+                    "kind": "choice",
+                    "help": "The model that answers. Left at \"The provider's default\", the provider's own default model answers.",
+                    "options": "models",
+                    "section": "model"
+                },
+                {
+                    "key": "provider",
+                    "label": "Provider",
+                    "kind": "choice",
+                    "help": "Where the model is called. It follows the model you chose. Change it only when more than one provider offers that model.",
+                    "options": "providers",
+                    "section": "model"
+                },
+                {
+                    "key": "max_tokens",
+                    "label": "Max tokens",
+                    "kind": "number",
+                    "help": "The longest answer the model may write, counted in tokens. Lower it to keep answers short and cheap: an answer that reaches the limit is cut there. Left empty, the provider's usual limit holds.",
+                    "section": "model"
+                },
+                {
+                    "key": "timeout",
+                    "label": "Timeout, seconds",
+                    "kind": "number",
+                    "help": "How many seconds one call may take before the step fails, from 1 to 600. Raise it when the model writes long answers. Left empty, the default holds.",
+                    "section": "model"
+                },
+                {
+                    "key": "knowledge",
+                    "label": "Knowledge",
+                    "kind": "names",
+                    "help": "Documents the model reads whole on every call, after its instructions. Tick a base when the answer must rest on your own texts. Each ticked base makes every call longer and dearer. A base of the library is copied into this version when you save.",
+                    "options": "knowledge",
+                    "section": "knowledge"
+                }
+            ],
+            "says": "Asks a model to sort a message by the classes you name. The run leaves by the port of the label the model chose.",
+            "sections": [
+                {
+                    "name": "sorts",
+                    "title": "What it sorts",
+                    "says": "What the message is sorted by, and which message it is."
+                },
+                {
+                    "name": "instructions",
+                    "title": "Instructions and conversation",
+                    "says": "Your own words to the model, and what it sees of the conversation."
+                },
+                {
+                    "name": "model",
+                    "title": "Model",
+                    "says": "Which model answers, how long its answer may be and how long it may take."
+                },
+                {
+                    "name": "knowledge",
+                    "title": "Knowledge",
+                    "when_empty": "None ticked",
+                    "says": "Documents the model reads with its instructions."
                 }
             ],
             "failure": [
@@ -283,7 +369,7 @@
                     "key": "try_again",
                     "label": "Try again",
                     "kind": "choice",
-                    "help": "Only a failure that can pass is tried again: a provider's error or an answer that does not fit. Each try counts in the run's budget.",
+                    "help": "How many more times the step is tried when it fails. Only a failure that can pass is tried again: a provider's error, or an answer that does not fit. Each try counts in the run's budget.",
                     "options": {
                         "never": "Never",
                         "once": "Once",
@@ -296,7 +382,7 @@
                     "key": "on_failure",
                     "label": "Then",
                     "kind": "choice",
-                    "help": "The next step is given what failed: failure and error.",
+                    "help": "What happens when the step has failed for good: the run ends as failed, or it leaves by the port error. The step on that port is given what failed, as failure and error.",
                     "options": {
                         "end": "End the run as failed",
                         "error": "Leave by the port error"
@@ -314,9 +400,11 @@
                     "key": "cases",
                     "label": "Cases",
                     "kind": "cases",
-                    "help": "Tried in order. The first that holds names the port the run leaves by. Required."
+                    "help": "Each case compares a value of the run with what you write and names a port. They are tried from the top, and the first that holds decides. When none holds, the run leaves by the port else. Required."
                 }
             ],
+            "says": "Chooses where the run goes next, with no model. The cases are tried from the top, and the run leaves by the port of the first that holds, or by else when none holds.",
+            "sections": [],
             "failure": []
         },
         {
@@ -334,9 +422,11 @@
                         "day"
                     ],
                     "required": true,
-                    "help": "How long the run waits, from 1 minute to 30 days. Required."
+                    "help": "How long the run waits before it goes on, from 1 minute to 30 days. Required."
                 }
             ],
+            "says": "Stops the run for the time you set, then goes on.",
+            "sections": [],
             "failure": []
         },
         {
@@ -348,10 +438,12 @@
                     "key": "message",
                     "label": "Message",
                     "kind": "long_text",
-                    "help": "The run ends as failed with this text.",
+                    "help": "What the failed run says went wrong. It stands on the run's page and in the mail of a failed run.",
                     "template": true
                 }
             ],
+            "says": "Ends the run as failed, with the text you write.",
+            "sections": [],
             "failure": []
         },
         {
@@ -363,27 +455,28 @@
                     "key": "list",
                     "label": "The list",
                     "kind": "value",
-                    "help": "Only a list can be chosen.",
+                    "help": "The list whose items are played one after another. Only a value that is a list can be chosen. Required.",
                     "only": "list"
                 },
                 {
                     "key": "at_most",
                     "label": "At most",
                     "kind": "number",
-                    "help": "From 1 to 100; 20 when left empty. The steps of the loop do not count in the run's limit of steps."
+                    "help": "How many items the loop may play, from 1 to 100. A longer list fails this step. Left empty it is 20. The steps of the loop do not count in the run's limit of steps.",
+                    "when_empty": 20
                 },
                 {
                     "key": "gives",
                     "label": "Each item gives",
                     "kind": "value",
-                    "help": "A value of the loop's steps. After the loop, results is the list of what each item gave. Left empty, the loop collects nothing.",
+                    "help": "What the loop keeps of each item: a value of one of its steps. After the loop, results is the list of them, which a later step can read. Left empty, the loop keeps nothing.",
                     "from": "loop"
                 },
                 {
                     "key": "item_fails",
                     "label": "When an item fails",
                     "kind": "choice",
-                    "help": "For a step in the loop that has no error port of its own.",
+                    "help": "What happens when a step of the loop fails and has no error port of its own: the run ends as failed, or the item is skipped and the loop goes on.",
                     "options": {
                         "end": "End the run as failed",
                         "skip": "Skip the item and go on"
@@ -391,12 +484,14 @@
                     "default": "end"
                 }
             ],
+            "says": "Plays the steps on its port each once for every item of a list, then goes on by done.",
+            "sections": [],
             "failure": [
                 {
                     "key": "on_failure",
                     "label": "Then",
                     "kind": "choice",
-                    "help": "The next step is given what failed: failure and error.",
+                    "help": "What happens when the step has failed for good: the run ends as failed, or it leaves by the port error. The step on that port is given what failed, as failure and error.",
                     "options": {
                         "end": "End the run as failed",
                         "error": "Leave by the port error"
@@ -414,24 +509,26 @@
                     "key": "use",
                     "label": "Guard",
                     "kind": "choice",
-                    "help": "The name of a registered guard. Required.",
+                    "help": "The guard this step calls. The list holds the guards Plexus brings and those your application registered. Required.",
                     "options": "guards"
                 },
                 {
                     "key": "text",
                     "label": "Text",
                     "kind": "long_text",
-                    "help": "The text to guard, a template that is {{ last.text }} when left empty.",
+                    "help": "The text the guard reads. Leave it empty to guard the text of the step before. Write a text of your own to guard something else.",
                     "template": true,
                     "default": "{{ last.text }}"
                 }
             ],
+            "says": "Passes a text through a guard and gives the guarded text to the next step.",
+            "sections": [],
             "failure": [
                 {
                     "key": "on_failure",
                     "label": "Then",
                     "kind": "choice",
-                    "help": "The next step is given what failed: failure and error.",
+                    "help": "What happens when the step has failed for good: the run ends as failed, or it leaves by the port error. The step on that port is given what failed, as failure and error.",
                     "options": {
                         "end": "End the run as failed",
                         "error": "Leave by the port error"
@@ -449,64 +546,98 @@
                     "key": "rubric",
                     "label": "Rubric",
                     "kind": "long_text",
-                    "help": "The judge's instructions, to which the documents of the knowledge are appended. Required."
+                    "help": "What a good reply looks like. The judge reads the reply against this and answers pass or fail, with its reason. Required.",
+                    "section": "checks"
                 },
                 {
                     "key": "subject",
                     "label": "Subject",
                     "kind": "long_text",
-                    "help": "The reply to check, a template that is {{ last.text }} when left empty.",
+                    "help": "The reply the judge reads. Leave it empty to check the text of the step before. Write a text of your own to check something else.",
                     "template": true,
-                    "default": "{{ last.text }}"
+                    "default": "{{ last.text }}",
+                    "section": "checks"
                 },
                 {
                     "key": "retries",
                     "label": "Retries",
                     "kind": "number",
-                    "help": "How many failures go to the fail port before exhausted, from 0 to 5; 1 when left empty."
+                    "help": "How many times a failed reply leaves by the port fail, to be written again, before the run leaves by exhausted. From 0 to 5. Left empty it is 1.",
+                    "section": "reply",
+                    "when_empty": 1
                 },
                 {
                     "key": "feedback_for",
                     "label": "Feedback for the agent",
                     "kind": "node",
+                    "help": "The agent that is told why its reply failed. It reads the judge's reason on its next call and can mend the reply.",
                     "types": [
                         "agent"
                     ],
                     "none": "Nobody",
-                    "help": "The agent that gets the reason of a failure as feedback on its next call."
+                    "section": "reply"
                 },
                 {
                     "key": "model",
                     "label": "Model",
                     "kind": "choice",
-                    "help": "One of the models of Settings; the provider's default when left at \"The provider's default\".",
-                    "options": "models"
+                    "help": "The model that answers. Left at \"The provider's default\", the provider's own default model answers.",
+                    "options": "models",
+                    "section": "model"
                 },
                 {
                     "key": "provider",
                     "label": "Provider",
                     "kind": "choice",
-                    "help": "A provider of config/ai.php. It follows the model where the catalog names the model's provider; the SDK's default when left at \"The SDK's default\".",
-                    "options": "providers"
+                    "help": "Where the model is called. It follows the model you chose. Change it only when more than one provider offers that model.",
+                    "options": "providers",
+                    "section": "model"
                 },
                 {
                     "key": "max_tokens",
                     "label": "Max tokens",
                     "kind": "number",
-                    "help": "An upper bound on the answer's length, a positive whole number; the SDK's default when left empty."
+                    "help": "The longest answer the model may write, counted in tokens. Lower it to keep answers short and cheap: an answer that reaches the limit is cut there. Left empty, the provider's usual limit holds.",
+                    "section": "model"
                 },
                 {
                     "key": "timeout",
                     "label": "Timeout, seconds",
                     "kind": "number",
-                    "help": "Seconds the call may take, from 1 to 600; the SDK's default when left empty."
+                    "help": "How many seconds one call may take before the step fails, from 1 to 600. Raise it when the model writes long answers. Left empty, the default holds.",
+                    "section": "model"
                 },
                 {
                     "key": "knowledge",
                     "label": "Knowledge",
                     "kind": "names",
-                    "help": "Knowledge bases whose documents go after the rubric, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it.",
-                    "options": "knowledge"
+                    "help": "Documents the model reads whole on every call, after its instructions. Tick a base when the answer must rest on your own texts. Each ticked base makes every call longer and dearer. A base of the library is copied into this version when you save.",
+                    "options": "knowledge",
+                    "section": "knowledge"
+                }
+            ],
+            "says": "Asks a model whether a reply meets your rubric. The run leaves by pass or by fail, and by exhausted when the reply failed too many times.",
+            "sections": [
+                {
+                    "name": "checks",
+                    "title": "What it checks",
+                    "says": "The rubric a reply is checked by, and the reply itself."
+                },
+                {
+                    "name": "reply",
+                    "title": "When the reply fails",
+                    "says": "How many times a failed reply goes back, and who is told why."
+                },
+                {
+                    "name": "model",
+                    "title": "Model",
+                    "says": "Which model judges, how long its answer may be and how long it may take."
+                },
+                {
+                    "name": "knowledge",
+                    "title": "Knowledge",
+                    "when_empty": "None ticked",
+                    "says": "Documents the judge reads with its rubric."
                 }
             ],
             "failure": [
@@ -514,7 +645,7 @@
                     "key": "try_again",
                     "label": "Try again",
                     "kind": "choice",
-                    "help": "Only a failure that can pass is tried again: a provider's error or an answer that does not fit. Each try counts in the run's budget.",
+                    "help": "How many more times the step is tried when it fails. Only a failure that can pass is tried again: a provider's error, or an answer that does not fit. Each try counts in the run's budget.",
                     "options": {
                         "never": "Never",
                         "once": "Once",
@@ -527,7 +658,7 @@
                     "key": "on_failure",
                     "label": "Then",
                     "kind": "choice",
-                    "help": "The next step is given what failed: failure and error.",
+                    "help": "What happens when the step has failed for good: the run ends as failed, or it leaves by the port error. The step on that port is given what failed, as failure and error.",
                     "options": {
                         "end": "End the run as failed",
                         "error": "Leave by the port error"
@@ -545,7 +676,7 @@
                     "key": "text",
                     "label": "Text",
                     "kind": "long_text",
-                    "help": "The text of the answer, a template that is {{ last.text }} when left empty.",
+                    "help": "The text the run answers. Leave it empty to answer the text of the step before. Write a text of your own, with values of earlier steps in it, to answer something else.",
                     "template": true,
                     "default": "{{ last.text }}"
                 },
@@ -553,9 +684,11 @@
                     "key": "data",
                     "label": "Data",
                     "kind": "values",
-                    "help": "Extra named values of the answer. The names text, fixed, ended_at and route are the output's own and may not be used."
+                    "help": "Named values the run answers beside its text, for the application that started it. The names text, fixed, ended_at and route are the output's own and may not be used."
                 }
             ],
+            "says": "Ends the run as done and says what it answers: a text, and named values beside it.",
+            "sections": [],
             "failure": []
         },
         {
@@ -567,15 +700,18 @@
                     "key": "flow",
                     "label": "Flow",
                     "kind": "choice",
-                    "help": "One of the flows here. Its run is played inside this run, and this node goes on when that run has ended.",
+                    "help": "The flow this step runs. Its run is played inside this run, and this step goes on when that run has ended. Required.",
                     "options": "flows"
                 },
                 {
                     "key": "input",
                     "label": "Input",
-                    "kind": "given"
+                    "kind": "given",
+                    "help": "What the called flow is given, by the fields it takes. Each is a text of your own or a value of this run."
                 }
             ],
+            "says": "Runs another flow inside this run and goes on when that run has ended: by out when it is done, by failed when it failed, by refused when it could not start.",
+            "sections": [],
             "failure": []
         },
         {
@@ -587,7 +723,7 @@
                     "key": "tool",
                     "label": "Tool",
                     "kind": "choice",
-                    "help": "The name of a registered tool. Required.",
+                    "help": "The tool this step calls. The list holds the tools your application registered. Required.",
                     "options": "tools"
                 },
                 {
@@ -597,12 +733,14 @@
                     "help": "The arguments the tool takes, as the tool names them. Each is written as a text and reaches the tool as the type the tool declares."
                 }
             ],
+            "says": "Calls one tool of your application with the arguments you fill here, and gives what the tool returned to the next step. No model is asked.",
+            "sections": [],
             "failure": [
                 {
                     "key": "try_again",
                     "label": "Try again",
                     "kind": "choice",
-                    "help": "Each try counts in the run's budget. A tool that already did part of its work does it again.",
+                    "help": "How many more times the step is tried when it fails. Each try counts in the run's budget. A tool that already did part of its work does it again.",
                     "options": {
                         "never": "Never",
                         "once": "Once",
@@ -615,7 +753,7 @@
                     "key": "on_failure",
                     "label": "Then",
                     "kind": "choice",
-                    "help": "The next step is given what failed: failure and error.",
+                    "help": "What happens when the step has failed for good: the run ends as failed, or it leaves by the port error. The step on that port is given what failed, as failure and error.",
                     "options": {
                         "end": "End the run as failed",
                         "error": "Leave by the port error"
@@ -632,15 +770,18 @@
                 {
                     "key": "values",
                     "label": "Values",
-                    "kind": "shaped"
+                    "kind": "shaped",
+                    "help": "Each row names a value and says what it is made of. The names are what later steps read."
                 }
             ],
+            "says": "Makes named values out of values the run already has, with no model. A later step reads them by name.",
+            "sections": [],
             "failure": [
                 {
                     "key": "on_failure",
                     "label": "Then",
                     "kind": "choice",
-                    "help": "The next step is given what failed: failure and error.",
+                    "help": "What happens when the step has failed for good: the run ends as failed, or it leaves by the port error. The step on that port is given what failed, as failure and error.",
                     "options": {
                         "end": "End the run as failed",
                         "error": "Leave by the port error"
@@ -661,6 +802,8 @@
                     "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
                 }
             ],
+            "says": "Starts the flow for each message of a conversation your application sends.",
+            "sections": [],
             "failure": []
         },
         {
@@ -672,7 +815,7 @@
                     "key": "event",
                     "label": "Event",
                     "kind": "choice",
-                    "help": "One of the events your application registered in its code.",
+                    "help": "The event that starts the flow. The list holds the events your application registered in its code. Required.",
                     "options": "events"
                 },
                 {
@@ -685,9 +828,11 @@
                     "key": "coalesce_seconds",
                     "label": "One run for the events of",
                     "kind": "number",
-                    "help": "Seconds, from 1 to 3600. Events with one subject within them make one run, with the fields of the latest. It gathers only when your application's code gives the event a subject. Left empty, each event makes a run."
+                    "help": "How many seconds events are gathered for, from 1 to 3600: events of one subject within that time make one run, with the fields of the latest. It gathers only when your application's code gives the event a subject. Left empty, each event makes a run."
                 }
             ],
+            "says": "Starts the flow when your application raises the event you choose here.",
+            "sections": [],
             "failure": []
         },
         {
@@ -699,7 +844,7 @@
                     "key": "flow",
                     "label": "Flow",
                     "kind": "choice",
-                    "help": "One of the flows here. A run of it that an evaluation plays starts nothing.",
+                    "help": "The flow whose ended run starts this one. A run of it that an evaluation plays starts nothing, and neither does a run of a draft tried from the editor. Required.",
                     "options": "flows"
                 },
                 {
@@ -727,6 +872,8 @@
                     "help": "At most ten, all of which must hold. With none, every ending counts."
                 }
             ],
+            "says": "Starts the flow when a run of another flow ends.",
+            "sections": [],
             "failure": []
         },
         {
@@ -738,7 +885,7 @@
                     "key": "mailbox",
                     "label": "Mailbox",
                     "kind": "choice",
-                    "help": "One of the mailboxes your application registered in its code.",
+                    "help": "The mailbox whose mail starts the flow. The list holds the mailboxes your application registered in its code. Required.",
                     "options": "mailboxes"
                 },
                 {
@@ -748,6 +895,8 @@
                     "help": "At most ten, all of which must hold. With none, every mail counts."
                 }
             ],
+            "says": "Starts the flow for each mail your application receives for the mailbox you choose here.",
+            "sections": [],
             "failure": []
         },
         {
@@ -762,6 +911,8 @@
                     "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
                 }
             ],
+            "says": "Starts the flow when a person presses Run now, or when your application's code runs it.",
+            "sections": [],
             "failure": []
         },
         {
@@ -773,7 +924,7 @@
                     "key": "record",
                     "label": "Record",
                     "kind": "choice",
-                    "help": "One of the records your application registered in its code.",
+                    "help": "The record whose changes start the flow. The list holds the records your application registered in its code. Required.",
                     "options": "records"
                 },
                 {
@@ -797,9 +948,11 @@
                     "key": "coalesce_seconds",
                     "label": "One run for the events of",
                     "kind": "number",
-                    "help": "Seconds, from 1 to 3600. Events of one record within them make one run, with the fields of the latest. Left empty, each event makes a run."
+                    "help": "How many seconds events are gathered for, from 1 to 3600: events of one subject within that time make one run, with the fields of the latest. Left empty, each event makes a run."
                 }
             ],
+            "says": "Starts the flow when a record of your application is created, updated or deleted, as you tick here.",
+            "sections": [],
             "failure": []
         },
         {
@@ -814,6 +967,8 @@
                     "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
                 }
             ],
+            "says": "Starts the flow at set times. The times stand on the page Schedules.",
+            "sections": [],
             "failure": []
         },
         {
@@ -828,6 +983,8 @@
                     "help": "What a run of this flow is given, as named fields. Every start is checked by them: a field of another type, or a required one left out, stops the run before it begins. With no field named, nothing is checked."
                 }
             ],
+            "says": "Starts the flow when something outside posts to the flow's address. The address and its tokens stand on the flow's page Versions, under How this flow is started.",
+            "sections": [],
             "failure": []
         }
     ],

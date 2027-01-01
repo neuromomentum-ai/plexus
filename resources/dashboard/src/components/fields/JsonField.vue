@@ -89,7 +89,7 @@ function typed(event: Event): void {
 }
 
 const errorId = `${props.id}-error`
-const described = computed(() => ariaDescribedBy(props.describedBy, error.value === null ? '' : errorId))
+const described = computed(() => ariaDescribedBy(error.value === null ? '' : errorId, props.describedBy))
 </script>
 
 <template>

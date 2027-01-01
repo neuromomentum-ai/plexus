@@ -15,6 +15,12 @@ class AgentNode extends Node
 {
     use CallsTheModel;
 
+    /** The history read when the node names none. */
+    public const string USUAL_HISTORY = 'thread';
+
+    /** The turns the model may take when the node says no number. */
+    public const int USUAL_STEPS = 1;
+
     private const DEFAULT_PROMPT = '{{ input.text }}';
 
     public function __construct(private readonly Registry $registry, private readonly Caller|\Closure $caller) {}
@@ -44,7 +50,7 @@ class AgentNode extends Node
             }
         }
 
-        return [...$uses, ...$this->historyUses($config, 'thread')];
+        return [...$uses, ...$this->historyUses($config, self::USUAL_HISTORY)];
     }
 
     public function problems(array $config): array
@@ -55,7 +61,7 @@ class AgentNode extends Node
             $problems[] = 'instructions must be a non-empty string';
         }
 
-        array_push($problems, ...$this->historyProblems($config, 'thread'));
+        array_push($problems, ...$this->historyProblems($config, self::USUAL_HISTORY));
 
         $tools = $config['tools'] ?? [];
         if (! is_array($tools)) {
@@ -132,7 +138,7 @@ class AgentNode extends Node
 
         // With one step the SDK never runs a called tool, the loader included. A max_steps of the wrong kind is
         // already named on its own. A skill given at once is never loaded, so it takes no turn.
-        $steps = $config['max_steps'] ?? 1;
+        $steps = $config['max_steps'] ?? self::USUAL_STEPS;
         if ($listed && $shaped && array_diff($skills, $preload) !== [] && is_int($steps) && $steps === 1) {
             $problems[] = 'an agent with skills needs max_steps of at least 2: loading a skill takes a turn of its own';
         }
@@ -249,21 +255,100 @@ class AgentNode extends Node
         return $messages;
     }
 
-    /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string|array<int|string, string>}> */
-    public function form(): array
+    public function says(): ?string
+    {
+        return 'Asks a model one question and gives its answer to the next step. '
+            .'The model can read the knowledge and call the tools you tick here.';
+    }
+
+    public function sections(): array
     {
         return [
-            ['key' => 'instructions', 'label' => 'Instructions', 'kind' => 'long_text', 'help' => 'The system instructions the model is given, to which the documents of the knowledge are appended. Required.'],
-            ['key' => 'prompt', 'label' => 'Prompt', 'kind' => 'long_text', 'help' => 'The message the model is asked, a template that is {{ input.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_PROMPT],
-            ...ModelFields::form(),
-            ModelFields::knowledgeField(),
-            ['key' => 'tools', 'label' => 'Tools', 'kind' => 'names', 'help' => 'Names of registered tools the model may call.', 'options' => 'tools'],
-            ['key' => 'skills', 'label' => 'Skills', 'kind' => 'names', 'help' => 'Skills of the library this agent may load when a task calls for one. Each brings its own tools. Loading takes a turn: count one to load, one for each tool call and one to answer in Max steps, unless the skill is given at once (below).', 'options' => 'skills'],
-            ['key' => 'preload', 'label' => 'Given at once', 'kind' => 'names', 'help' => 'Of the skills ticked above, those whose instructions the agent is given with its own on every call. Nothing is loaded and no turn is spent on them.', 'options' => 'skills'],
-            ['key' => 'history', 'label' => 'History', 'kind' => 'choice', 'help' => 'Thread for every message of the run\'s thread, a registered history builder, or none; thread when left empty.', 'options' => 'histories', 'also' => ['none' => 'None']],
-            ['key' => 'max_steps', 'label' => 'Max steps', 'kind' => 'number', 'help' => 'How many model turns the SDK may take, from 1 to 20; 1 when left empty.'],
-            ModelFields::stopsField(),
-            ['key' => 'output', 'label' => 'Structured answer', 'kind' => 'schema', 'help' => 'What the model must answer, as named fields. A condition and a text after this node can read each of them.'],
+            ['name' => 'asked', 'title' => 'What it is asked',
+                'says' => 'The two texts the model reads on every call.'],
+            ModelFields::section(ModelFields::ANSWERS),
+            ['name' => 'sources', 'title' => 'Knowledge, tools and skills', 'when_empty' => ModelFields::NONE_TICKED,
+                'says' => 'What the model can read and do beyond its instructions.'],
+            ['name' => 'turns', 'title' => 'Conversation and turns',
+                'says' => 'What the model remembers of the conversation, '
+                    .'and how many times it may act before it answers.'],
+            ['name' => 'answer', 'title' => 'What it answers', 'when_empty' => 'A text',
+                'says' => 'The form of the answer, and where the run goes when the model gives none.'],
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function form(): array
+    {
+        return [...self::asked(), ...ModelFields::form(), ...self::sources(), ...self::turns(), ...self::answer()];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function asked(): array
+    {
+        return [
+            ['key' => 'instructions', 'label' => 'Instructions', 'kind' => 'long_text',
+                'help' => 'Who the model is and how it should answer. It reads this before every message. Required.',
+                'section' => 'asked'],
+            ['key' => 'prompt', 'label' => 'Prompt', 'kind' => 'long_text',
+                'help' => 'The message the model is asked. Leave it empty to ask the text the run was given. '
+                    .'Write a text of your own, with values of earlier steps in it, to ask something else.',
+                'template' => true, 'default' => self::DEFAULT_PROMPT, 'section' => 'asked'],
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function sources(): array
+    {
+        return [
+            ModelFields::knowledgeField('sources'),
+            ['key' => 'tools', 'label' => 'Tools', 'kind' => 'names',
+                'help' => 'What the model may do while it answers. '
+                    .'Each ticked tool is an action of your application the model can call. '
+                    .'Tick only what this step needs.',
+                'options' => 'tools', 'section' => 'sources'],
+            ['key' => 'skills', 'label' => 'Skills', 'kind' => 'names',
+                'help' => 'Instructions for one kind of task, which the model loads when it needs them. '
+                    .'The tools a skill brings can be called from the start. '
+                    .'Loading takes one turn, so count one more in Max steps for each skill it may load.',
+                'options' => 'skills', 'section' => 'sources'],
+            ['key' => 'preload', 'label' => 'Given at once', 'kind' => 'names',
+                'help' => 'Of the ticked skills, those the model is given with its instructions on every call. '
+                    .'No turn is spent on loading them.',
+                'options' => 'skills', 'section' => 'sources'],
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function turns(): array
+    {
+        return [
+            ['key' => 'history', 'label' => 'History', 'kind' => 'choice',
+                'help' => ModelFields::SEES.' '
+                    .'With thread it reads every earlier message of this conversation and can follow up on them. '
+                    .'With none it reads the prompt alone. Thread when left empty.',
+                'options' => 'histories', 'also' => ['none' => 'None'], 'section' => 'turns',
+                'when_empty' => self::USUAL_HISTORY],
+            ['key' => 'max_steps', 'label' => 'Max steps', 'kind' => 'number',
+                'help' => 'How many times the model may act before it must answer, from 1 to 20. '
+                    .'Each time it calls tools is one turn and the answer is one more: '
+                    .'a step that calls two tools one after the other needs 3. '
+                    .'Left empty it is '.self::USUAL_STEPS.', which leaves no turn for a tool.',
+                'section' => 'turns', 'when_empty' => self::USUAL_STEPS],
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function answer(): array
+    {
+        return [
+            ModelFields::stopsField('answer'),
+            ['key' => 'output', 'label' => 'Structured answer', 'kind' => 'schema',
+                'help' => 'Name fields here when later steps need parts of the answer, '
+                    .'as a number of stars or a list of titles. The model must then answer in these fields, '
+                    .'and a condition or a text after this step can read each one. '
+                    .'Leave it empty for an answer in plain text.',
+                'section' => 'answer'],
         ];
     }
 
@@ -346,7 +431,7 @@ class AgentNode extends Node
 
     public function run(array $config, RunContext $context): Outcome
     {
-        $messages = $this->history($config, $context, 'thread');
+        $messages = $this->history($config, $context, self::USUAL_HISTORY);
         $path = 'feedback.'.$context->nodeId;
         $feedback = $context->nodeId === null ? null : $context->get($path);
         $asked = 'asked.'.$context->nodeId;
@@ -403,7 +488,7 @@ class AgentNode extends Node
             tools: $tools,
             schema: $config['output'] ?? null,
             maxTokens: isset($config['max_tokens']) ? (int) $config['max_tokens'] : null,
-            maxSteps: (int) ($config['max_steps'] ?? 1),
+            maxSteps: (int) ($config['max_steps'] ?? self::USUAL_STEPS),
             options: $config['options'] ?? [],
             timeout: $this->timeout($config, $context),
             skills: array_map(fn (array $skill) => array_diff_key($skill, ['tools' => true]), $loadable),

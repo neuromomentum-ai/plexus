@@ -125,7 +125,7 @@ const width = computed(() => (props.short === true ? shortClass : 'w-full'))
 
 const note = computed(() => (bad.value !== null ? null : numberNote(props.value)))
 const errorId = `${props.id}-error`
-const described = computed(() => ariaDescribedBy(props.describedBy, bad.value !== null || note.value !== null ? errorId : ''))
+const described = computed(() => ariaDescribedBy(bad.value !== null || note.value !== null ? errorId : '', props.describedBy))
 </script>
 
 <template>

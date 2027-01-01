@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BASE_PAGE, basePageOf, documentsWords, EMPTY_LIBRARY, heldByWords, holderWords, LIBRARY_LEAD, NO_DESCRIPTION, NO_DOCUMENT, SOURCES_NOTE, sentWords, UNKNOWN_BASE } from './library'
+import { BASE_HOLDERS, BASE_PAGE, basePageOf, documentsWords, EMPTY_LIBRARY, heldByWords, holderWords, LIBRARY_LEAD, NO_DESCRIPTION, NO_DOCUMENT, SOURCES_NOTE, sentWords, UNKNOWN_BASE } from './library'
 
 describe('the sentences said as they are', () => {
   it('says what the library is, and what it says when it is empty or a base has nothing', () => {
@@ -22,10 +22,10 @@ describe('the sentences said as they are', () => {
     expect(BASE_PAGE).toEqual({
       documents: 'Documents',
       text: 'Its text',
-      holders: 'Versions that hold it',
-      holdersLead:
+    })
+    expect(BASE_HOLDERS).toMatchObject({
+      lead:
         'Each keeps the documents it was made with. Changing them here changes none of them: "Draft with the current documents", on a version, makes a draft with these.',
-      noHolder: 'No version holds it yet.',
     })
   })
 })

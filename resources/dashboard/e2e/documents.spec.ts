@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { BUTTON, buttonOf } from './knowledge'
-import { articleNamed, sideways, versionCardOf } from './page'
+import { articleNamed, flowsWith, sideways, versionCardOf } from './page'
 import { typeInto } from './values'
 
 // A version's documents behind their source, against the demo's seeded flow `documented`
@@ -52,7 +52,7 @@ test.afterEach(async ({ page }) => {
 
 test.describe('while the source gives what the versions hold', () => {
   test('nothing is said, and no button offered', async ({ page }) => {
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Documented'))
     await expect(flowCardOf(page).getByText('Version 1', { exact: true })).toBeVisible()
     await expect(flowCardOf(page).getByText(/documents it was made with/)).toHaveCount(0)
 
@@ -72,7 +72,7 @@ test.describe('when the source gives another text', () => {
   test.use({ extraHTTPHeaders: { [HEADER]: 'changed' } })
 
   test('the flows page says the active version answers with its own documents, and leads to it', async ({ page }) => {
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Documented'))
     const card = flowCardOf(page)
     await expect(card.getByText(ACTIVE_BEHIND, { exact: true })).toBeVisible()
     await card.getByRole('link', { name: 'Open version 1', exact: true }).click()
@@ -121,7 +121,7 @@ test.describe('when the source gives another text', () => {
 
   test('nothing scrolls sideways at 375 px', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Documented'))
     await expect(flowCardOf(page).getByText(ACTIVE_BEHIND, { exact: true })).toBeVisible()
     await noSidewaysScroll(page)
     await page.goto(VERSIONS)
@@ -156,7 +156,7 @@ test.describe('when the source cannot be read', () => {
     await expect(page.getByText(`Version 1 is active. ${UNREADABLE}`, { exact: true })).toBeVisible()
     await expect(buttonOf(page)).toHaveCount(0)
 
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Documented'))
     await expect(flowCardOf(page).getByText('Version 1', { exact: true })).toBeVisible()
     await expect(flowCardOf(page).getByText(/documents it was made with/)).toHaveCount(0)
   })
@@ -166,7 +166,7 @@ test.describe('a viewer', () => {
   test.use({ extraHTTPHeaders: { [HEADER]: 'changed', 'X-Plexus-Demo-Viewer': '1' } })
 
   test('sees the sentences and no button', async ({ page }) => {
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Documented'))
     await expect(flowCardOf(page).getByText(ACTIVE_BEHIND, { exact: true })).toBeVisible()
 
     await page.goto(VERSIONS)

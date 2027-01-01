@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { focusDrawn } from '../navigation'
-import { formLabelClass, helpClass, tallNameInputClass, wrapClass } from '../style'
+import { formLabelClass, tallNameInputClass, wrapClass } from '../style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { outcomeOfSend, put } from '../api'
-import { borderOf } from './fields/style'
+import { fieldHelpClass, borderOf } from './fields/style'
 import { RENAME, RENAME_UNREAD, renameBody, renameOutcome, WRITE } from '../knowledge/write'
 import { brokenNamed, nameRefusal } from '../writing'
 import { useModal } from './modal'
@@ -120,7 +120,7 @@ defineExpose({ open })
           :class="[tallNameInputClass, borderOf(problems.length > 0)]"
           @input="problems = []"
         />
-        <p :id="`${ids}-help`" :class="helpClass">{{ RENAME.nameHelp }}</p>
+        <p :id="`${ids}-help`" :class="fieldHelpClass">{{ RENAME.nameHelp }}</p>
         <FieldFaults :id="`${ids}-error`" :lines="problems" />
       </div>
 

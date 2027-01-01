@@ -341,6 +341,7 @@ class Flow extends Model
         return $this->hasMany(Version::class);
     }
 
+    /** @return BelongsTo<Version, $this> */
     public function activeVersion(): BelongsTo
     {
         return $this->belongsTo(Version::class, 'active_version_id');

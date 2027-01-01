@@ -21,6 +21,11 @@ class EventTrigger extends TriggerNode
         return self::TYPE;
     }
 
+    public function says(): ?string
+    {
+        return 'Starts the flow when your application raises the event you choose here.';
+    }
+
     public function uses(array $config): array
     {
         return is_string($config['event'] ?? null) ? [Trigger::prefix(StartedBy::EVENT).":{$config['event']}"] : [];
@@ -46,9 +51,12 @@ class EventTrigger extends TriggerNode
     public function form(): array
     {
         return [
-            ['key' => 'event', 'label' => 'Event', 'kind' => 'choice', 'help' => 'One of the events your application registered in its code.', 'options' => 'events'],
+            ['key' => 'event', 'label' => 'Event', 'kind' => 'choice',
+                'help' => 'The event that starts the flow. '
+                    .'The list holds the events your application registered in its code. Required.',
+                'options' => 'events'],
             self::conditionsField('event'),
-            ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events with one subject within them make one run, with the fields of the latest. It gathers only when your application\'s code gives the event a subject. Left empty, each event makes a run.'],
+            self::gathersField('It gathers only when your application\'s code gives the event a subject. '),
         ];
     }
 

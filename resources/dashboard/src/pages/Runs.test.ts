@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick } from 'vue'
 import { createMemoryHistory, createRouter, type Router, RouterView } from 'vue-router'
 import { ApiError } from '../api'
+import { STARTED_BY } from '../runs/names'
 import { button, mountsApps, press } from '../testing'
 import type { RunSummary } from '../types'
 import Runs from './Runs.vue'
@@ -323,5 +324,15 @@ describe('the runs page and runs that can go on', () => {
 
     expect(said(0)).toEqual([expect.stringMatching(/Done\s*went on/), expect.stringMatching(/Done\s*went on/)])
     expect(said(1)).toEqual([expect.stringMatching(/1 step failed\s*went on/), expect.stringMatching(/1 step failed\s*went on/)])
+  })
+})
+
+describe('the filter Triggered by', () => {
+  // Fails without: an option of the filter for every kind the dashboard names.
+  it('offers every kind of start and the unattended ones', async () => {
+    await opened()
+    const select = [...root.querySelectorAll('select')].find((one) => one.closest('label')!.textContent!.includes('Triggered by'))!
+
+    expect([...select.options].map((option) => option.value)).toEqual(['', ...Object.values(STARTED_BY), 'unattended'])
   })
 })

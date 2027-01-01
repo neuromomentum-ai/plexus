@@ -3,7 +3,7 @@ import { endedWords, failureOf, gotNoAnswer, messageOf, writeRefusal } from '../
 import { NOTE_TOO_LONG, noteTooLong } from '../notes'
 import { itemTitle } from './items'
 import { RUN_STATUS } from './names'
-import type { CalledRun, RunListWait, RunWait, WaitListed } from '../types'
+import type { CalledRun, RunDetail, RunListWait, RunStep, RunWait, WaitListed } from '../types'
 import { isObject, phpTrim } from '../plain'
 
 /** What the server says to a no without a note (`Wait::NO_NOTE`). */
@@ -223,6 +223,14 @@ export function waitedMs(wait: RunWait): number | null {
   return Number.isNaN(ms) ? null : ms
 }
 
+/** A step's time: how long it waited when it did, since its own time is then only the time played. */
+export function timeOfStep(step: Pick<RunStep, 'sequence' | 'duration_ms'>, waits: readonly RunWait[]): { ms: number; waited: true } | { ms: number | null; waited: false } {
+  const wait = waitOfStep(waits, step.sequence)
+  const ms = wait === null ? null : waitedMs(wait)
+
+  return ms === null ? { ms: step.duration_ms, waited: false } : { ms, waited: true }
+}
+
 /** "Now waiting: step 6, review, for a person.", "Now waiting: step 3, wait, until 13 Dec, 14:20." or "Now waiting: step 2, check, for run 5411." */
 export function nowWaitingWords(wait: RunWait, step: { sequence: number; node_id: string }): string {
   const for_ = wait.kind === 'time' ? `until ${shortDate(wait.due_at)}` : wait.kind === 'run' ? forRun(wait.run) : 'for a person'
@@ -237,6 +245,13 @@ export function nothingYetWords(wait: RunWait): string {
   }
 
   return wait.kind === 'time' ? WAIT.nothingYetUntil(shortDate(wait.due_at)) : WAIT.nothingYet
+}
+
+/** The run's wait while nobody has answered it; an answered one still holds its run until a worker takes the run on. */
+export function openWaitOf(run: RunDetail | null): RunWait | null {
+  const wait = run === null ? null : latestWait(run)
+
+  return wait?.answer === null ? wait : null
 }
 
 /** The map's chip: chipPerson, chipTime or chipRun. */

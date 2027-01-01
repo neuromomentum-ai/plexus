@@ -17,6 +17,11 @@ class GuardNode extends Node
         return 'guard';
     }
 
+    public function says(): ?string
+    {
+        return 'Passes a text through a guard and gives the guarded text to the next step.';
+    }
+
     public function ports(array $config): array
     {
         return ['out'];
@@ -53,8 +58,14 @@ class GuardNode extends Node
     public function form(): array
     {
         return [
-            ['key' => 'use', 'label' => 'Guard', 'kind' => 'choice', 'help' => 'The name of a registered guard. Required.', 'options' => 'guards'],
-            ['key' => 'text', 'label' => 'Text', 'kind' => 'long_text', 'help' => 'The text to guard, a template that is {{ last.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_TEXT],
+            ['key' => 'use', 'label' => 'Guard', 'kind' => 'choice',
+                'help' => 'The guard this step calls. '
+                    .'The list holds the guards Plexus brings and those your application registered. Required.',
+                'options' => 'guards'],
+            ['key' => 'text', 'label' => 'Text', 'kind' => 'long_text',
+                'help' => 'The text the guard reads. Leave it empty to guard the text of the step before. '
+                    .'Write a text of your own to guard something else.',
+                'template' => true, 'default' => self::DEFAULT_TEXT],
         ];
     }
 

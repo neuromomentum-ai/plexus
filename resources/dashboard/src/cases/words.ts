@@ -111,6 +111,12 @@ export function hashLine(version: number | null, current: boolean | null): strin
   return `Version ${version}'s passing evaluation was made ${current ? 'on this set' : 'on an earlier set'}.`
 }
 
+/** Whether a stored turn gives nothing: an object with no key. */
+export const givesNothing = (turn: unknown): boolean => isObject(turn) && Object.keys(turn).length === 0
+
+/** The name of what a turn gave beside its text, `label` naming the turn. */
+export const inputOf = (label: string): string => `${label}, the input`
+
 /** What a turn that gives nothing says in the place of its text. */
 export const NO_TEXT = 'No text.'
 
@@ -120,7 +126,7 @@ export function turnText(turn: unknown): string {
     return shown(turn)
   }
 
-  return Object.keys(turn).length === 0 ? NO_TEXT : shown(turn.text ?? '')
+  return givesNothing(turn) ? NO_TEXT : shown(turn.text ?? '')
 }
 
 const turnsOf = (one: CaseData): unknown[] => list(one.turns)

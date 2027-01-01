@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { conversationAt, KEYLESS, threadIdOf } from './conversations'
 import { changed, regionOf, type Row, scan, sideways } from './page'
 
 // A flow's conversations: the box "Its conversations" on the flow's page, the list of
@@ -12,8 +13,6 @@ import { changed, regionOf, type Row, scan, sideways } from './page'
 const SLUG = 'assistant'
 const PAGE = `/plexus/flows/${SLUG}/versions`
 const LIST = `/plexus/flows/${SLUG}/conversations`
-const KEYLESS = '8f3c2d10-5b7e-4a91-9c3e-1d2f3a4b5a91'
-const conversationAt = (id: string) => `/plexus/conversations/${id}`
 
 const FLOW = new RegExp(`/plexus/api/flows/${SLUG}$`)
 const THREADS = new RegExp(`/plexus/api/flows/${SLUG}/threads(\\?.*)?$`)
@@ -37,16 +36,9 @@ interface Conversation {
   retention_days: number | null
 }
 
-/** The id of the demo's conversation of a key. */
-async function idOf(page: Page, key: string): Promise<string> {
-  const read = (await (await page.request.get(`/plexus/api/flows/${SLUG}/threads?key=${key}`)).json()) as { threads: { id: string }[] }
-
-  return read.threads[0]!.id
-}
-
 /** The demo's conversation of `user-42`, as the API gives it. */
 async function user42(page: Page): Promise<{ id: string; answer: Conversation }> {
-  const id = await idOf(page, 'user-42')
+  const id = await threadIdOf(page, 'user-42')
 
   return { id, answer: (await (await page.request.get(`/plexus/api/threads/${id}`)).json()) as Conversation }
 }
@@ -89,7 +81,7 @@ test.describe("the box on the flow's page", () => {
       await expect(own.getByText('3 threads; 2 had a turn refused. The newest:', { exact: true })).toBeVisible()
       const rows = own.getByRole('listitem')
       await expect(rows).toHaveCount(3)
-      await expect(rows.nth(0).getByRole('link', { name: 'user-42', exact: true })).toHaveAttribute('href', conversationAt(await idOf(page, 'user-42')))
+      await expect(rows.nth(0).getByRole('link', { name: 'user-42', exact: true })).toHaveAttribute('href', conversationAt(await threadIdOf(page, 'user-42')))
       await expect(rows.nth(0).getByText('1 Dec, 14:09 · 7 turns, 1 refused', { exact: true })).toBeVisible()
       await expect(rows.nth(0).getByText('“And another draft, for a florist?”', { exact: true })).toBeVisible()
       await expect(rows.nth(1).getByText('30 Nov, 11:52 · 2 turns', { exact: true })).toBeVisible()
@@ -434,7 +426,7 @@ test.describe("a run's page", () => {
   })
 
   test('a run alone on its thread names its conversation too, with no run before or after', async ({ page }) => {
-    const id = await idOf(page, 'user-17')
+    const id = await threadIdOf(page, 'user-17')
     const read = (await (await page.request.get(`/plexus/api/threads/${id}`)).json()) as Conversation
     const run = read.turns.find((turn) => turn.kind === 'run')!.run_id!
     await page.route(`**/plexus/api/runs/${run}`, (route) =>

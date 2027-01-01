@@ -88,7 +88,7 @@ test.describe('a new skill', () => {
     const target = await tools(page).locator('label').first().boundingBox()
     expect(target!.height).toBeGreaterThanOrEqual(44)
 
-    await expect(page.getByText('No version holds a skill until an agent is given it and a version is saved.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('note').getByText('No version holds a skill until an agent is given it and a version is saved.', { exact: true })).toBeVisible()
     await expect(page.getByText('It is saved under your name, ada@example.com.', { exact: true })).toBeVisible()
     // The button's name begins with its visible words; the three fields a skill needs say they are required.
     await expect(page.getByRole('button', { name: 'Open wide, Instructions', exact: true })).toBeVisible()
@@ -269,7 +269,7 @@ test.describe('an edit', () => {
     await expect(field(page, 'What it is for, and when to load it')).toHaveValue('The skill e2e-edited.')
     await expect(field(page, 'Instructions')).toHaveValue('Line one.\n\n  Indented.')
     await expect(tools(page).getByRole('checkbox', { name: 'send_message', exact: true })).toBeChecked()
-    await expect(page.getByText('Saving changes no version: no version holds this skill yet.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('note')).toHaveText(/^Saving changes no version: no version holds this skill yet\./)
 
     await field(page, 'What it is for, and when to load it').fill('Edited by the browser test.')
     await tools(page).getByRole('checkbox', { name: 'send_message', exact: true }).uncheck()

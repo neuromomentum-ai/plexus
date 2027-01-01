@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { chooseShownAndRead, stateOf } from './canvas'
 import { BUTTON, buttonOf, INFORMED_VERSIONS, LONG } from './knowledge'
-import { articleNamed, panelOf, scan, sideways } from './page'
+import { articleNamed, openGroup, panelOf, scan, sideways } from './page'
 import { isSaveOf } from './editable'
 
 // A node's Knowledge field and the press that drafts a version again with the library's documents, against the demo's
@@ -18,8 +18,7 @@ import { isSaveOf } from './editable'
 test.describe.configure({ mode: 'serial' })
 
 // The demo's base with the longest name there may be: it is offered to this flow's agent beside the others.
-const HELP =
-  "Knowledge bases whose documents go after the instructions, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it."
+const HELP = 'Documents the model reads whole on every call, after its instructions. Tick a base when the answer must rest on your own texts. Each ticked base makes every call longer and dearer. A base of the library is copied into this version when you save.'
 const BEHIND_WARNING =
   'Its documents have changed in the library since this copy was taken. "Draft with the current documents" makes a draft with them.'
 const LEFT_OUT = 'A save that leaves it unticked leaves it out of the version.'
@@ -37,6 +36,7 @@ const isSaveOfInformed = isSaveOf('informed')
 async function opened(page: Page, number = 1): Promise<void> {
   await page.goto(`${INFORMED_VERSIONS}/${number}`)
   await chooseShownAndRead(page)
+  await openGroup(page, 'Knowledge, tools and skills')
   await expect(knowledgeOf(page)).toBeVisible()
 }
 

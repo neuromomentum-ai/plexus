@@ -32,6 +32,38 @@ it('says that a turn gives no text where it gives nothing', () => {
   expect(drawn({ turns: [{}] })).toContain('No text.')
 })
 
+// Fails without: a case's turn read by the viewer, its other input by its fields.
+it("shows a turn's other input by its fields, and no line of raw JSON", () => {
+  localStorage.clear()
+  const { root } = mount({ render: () => h(CaseRead, { read: { id: 'a', group: 'g', turns: [{ text: 'Where is it?', order: 'A1' }], checks: [], good: [], bad: [] } as unknown as CaseData, checks: [] }) })
+
+  expect([...root.querySelectorAll('dt')].map(words)).toContain('order')
+  expect(root.textContent).toContain('Where is it?')
+  expect(root.textContent).not.toContain('{"order"')
+})
+
+// Fails without: a case's examples and earlier answers drawn by the viewer, each named by its example.
+it('shows examples by their fields, and names each earlier answer with its example', () => {
+  localStorage.clear()
+  const earlier = [{ text: 'First' }]
+  const { root } = mount({ render: () => h(CaseRead, { read: { id: 'a', group: 'g', turns: [], checks: [], good: [{ text: '{"topic": "tea"}', earlier }], bad: [{ text: 'No', earlier }] } as unknown as CaseData, checks: [] }) })
+  const copies = [...root.querySelectorAll('button[aria-label^="Copy"]')].map((button) => button.getAttribute('aria-label'))
+
+  expect([...root.querySelectorAll('dt')].map(words)).toContain('topic')
+  expect(copies).toEqual(['Copy, Good example 1', 'Copy, Earlier answer 1, Good example 1', 'Copy, Bad example 1', 'Copy, Earlier answer 1, Bad example 1'])
+  expect(root.textContent).toContain('Earlier answer 1')
+  expect(root.textContent).not.toContain('Earlier answer 1, Good')
+})
+
+// Fails without: a stored text that is an object shown as the object it is, not as a text that is JSON.
+it('hands the viewer the stored value of a turn and of an example', () => {
+  localStorage.clear()
+  const { root } = mount({ render: () => h(CaseRead, { read: { id: 'a', group: 'g', turns: [{ text: { a: 1 } }], checks: [], good: [{ text: { b: 2 } }], bad: [] } as unknown as CaseData, checks: [] }) })
+
+  expect([...root.querySelectorAll('dt')].map(words)).toEqual(expect.arrayContaining(['a', 'b']))
+  expect(root.textContent).not.toContain('The text is JSON.')
+})
+
 describe('CaseRead: a check', () => {
   // Fails without: a check's options read by their fields' labels, a list as its lines, with no JSON.
   it('reads the options by the labels of their fields, a list as its lines', () => {

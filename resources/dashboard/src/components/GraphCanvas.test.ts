@@ -2,6 +2,8 @@ import { Position, useVueFlow } from '@vue-flow/core'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, reactive } from 'vue'
 import { leadsAlready } from '../graph/connectTarget'
+import { edgeKey } from '../graph/shape'
+import { STARTED_GAP } from '../graph/started'
 import type { GraphEdge, GraphNode } from '../types'
 import GraphCanvas from './GraphCanvas.vue'
 
@@ -85,6 +87,70 @@ describe('GraphCanvas', () => {
     expect(of('a').textContent).toContain('item 7 of 12')
     expect(of('b').textContent).toContain('3×')
     expect(drawn.filter((it) => it.type === 'room').map((room) => room.position.y < Math.min(...drawn.filter((it) => it.type !== 'room').map((card) => card.position.y))).sort()).toEqual([false, true])
+    app.unmount()
+  })
+
+  // Fails without: the pale accent on the dots and connections of the route before a going on.
+  it('draws the route before a going on paler', async () => {
+    stubResizeObserver()
+    slotted.on = true
+    const root = document.createElement('div')
+    const edges = [{ from: 'a', port: 'out', to: 'b' }, { from: 'b', port: 'out', to: 'c' }]
+    const graph = { nodes: [node('a'), node('b'), node('c')], edges }
+    const positions = { a: { x: 0, y: 0 }, b: { x: 320, y: 0 }, c: { x: 640, y: 0 } }
+    const lit = { nodes: new Set(['a', 'b', 'c']), edges: new Set(edges.map((edge) => edgeKey(edge))) }
+    const app = createApp({
+      render: () => h(GraphCanvas, { graph, positions, mode: 'map', movable: false, connectable: false, chosen: [], lit, earlier: new Set(['a']), openKey: null }),
+    })
+
+    app.mount(root)
+    await nextTick()
+    slotted.on = false
+    const dot = (id: string) => root.querySelector(`[data-id="${id}"] > div`)!.className
+
+    expect([dot('a').includes('border-accent-pale'), dot('b').includes('border-accent-pale'), dot('b').includes('border-accent ')]).toEqual([true, false, true])
+    expect((listeners.at(-1) as { edges: { class: string }[] }).edges.map((edge) => edge.class)).toEqual(['is-lit is-earlier', 'is-lit'])
+      app.unmount()
+    })
+
+  // Fails without: the marks of a run on the editor's drawing: a card given its mark, and the connection into the step at work flowing.
+  it('marks the cards of the canvas and lets the connection into the step at work flow', async () => {
+    stubResizeObserver()
+    slotted.on = true
+    const root = document.createElement('div')
+    const edges = [{ from: 'a', port: 'out', to: 'b' }]
+    const graph = { nodes: [node('a'), node('b')], edges }
+    const positions = { a: { x: 0, y: 0 }, b: { x: 320, y: 0 } }
+    const lit = { nodes: new Set(['a', 'b']), edges: new Set(edges.map((edge) => edgeKey(edge))) }
+    const app = createApp({
+      render: () =>
+        h(GraphCanvas, { graph, positions, mode: 'canvas', movable: false, connectable: false, chosen: [], lit, running: { node: 'b', words: 'running 4 s' }, flowing: edgeKey(edges[0]!), openKey: null }),
+    })
+
+    app.mount(root)
+    await nextTick()
+    slotted.on = false
+
+    expect(root.querySelector('[data-id="b"]')!.textContent).toContain('running 4 s')
+    expect(root.querySelector('[data-id="a"] > div')!.getAttribute('style')).toContain('var(--color-accent)')
+    expect((listeners.at(-1) as { edges: { class: string }[] }).edges.map((edge) => edge.class)).toEqual(['is-lit is-flowing'])
+    app.unmount()
+  })
+
+  // Fails without: the drawing reading places through shown() in both its modes.
+  it.each(['canvas', 'map'] as const)('draws a card that would stand on another moved down, as a %s', async (mode) => {
+    stubResizeObserver()
+    const tall = { ...node('publish'), type: 'approval', config: { question: 'Publish this?' }, ports: ['approved', 'rejected', 'expired'] }
+    const low = { ...node('notify'), type: 'tool', config: { tool: 'send_message' } }
+    const app = createApp({
+      render: () => h(GraphCanvas, { graph: { nodes: [tall, low], edges: [] }, positions: { publish: { x: 0, y: 0 }, notify: { x: 0, y: 120 } }, mode, movable: false, connectable: false, chosen: [], lit: null, openKey: null }),
+    })
+
+    app.mount(document.createElement('div'))
+    await nextTick()
+    const y = (id: string) => (handed.at(-1) as { id: string; position: { y: number } }[]).find((one) => one.id === id)!.position.y
+
+    expect(y('notify') - y('publish')).toBe(mode === 'canvas' ? 208 : 208 + (104 - 56) / 2 - (176 - 56) / 2)
     app.unmount()
   })
 
@@ -526,6 +592,31 @@ describe('GraphCanvas', () => {
     app.unmount()
   })
 
+  // Fails without: the places of every card as drawn said at a drop, a card shown pushed among them.
+  it('says the places of the dragged cards alone', async () => {
+    stubResizeObserver()
+    const tall = { ...node('publish'), type: 'approval', config: { question: 'Publish this?' }, ports: ['approved', 'rejected', 'expired'] }
+    const low = { ...node('notify'), type: 'tool', config: { tool: 'send_message' } }
+    const said: unknown[] = []
+    const app = createApp({
+      render: () => h(GraphCanvas, { graph: { nodes: [tall, low], edges: [] }, positions: { publish: { x: 0, y: 0 }, notify: { x: 0, y: 120 } }, mode: 'canvas', movable: true, connectable: false, chosen: [], lit: null, openKey: 1, onMoved: (places: unknown) => said.push(places) }),
+    })
+
+    app.mount(document.createElement('div'))
+    await nextTick()
+    const store = useVueFlow(flowIds.at(-1)!)
+
+    store.setNodes(handed.at(-1) as Parameters<typeof store.setNodes>[0] & object)
+    store.getNodes.value.find((card) => card.id === 'publish')!.position = { x: 40, y: 8 }
+    const { onNodesChange } = listeners.at(-1) as Record<'onNodesChange', (changes: unknown) => void>
+
+    onNodesChange([{ id: 'publish', position: { x: 40, y: 8 }, type: 'position', dragging: true }])
+    onNodesChange([{ id: 'publish', type: 'position', dragging: false }])
+
+    expect(said).toEqual([{ publish: { x: 40, y: 8 } }])
+    app.unmount()
+  })
+
   it('ends a drag at the release of a still press made during it, and says its move', async () => {
     // Fails without: the end in dragStopped() of GraphCanvas.vue (watched failing before it was written: after a release the
     // page never heard, the press that sets the card down gives no change, so no move is said and the card is held for good).
@@ -558,5 +649,48 @@ describe('GraphCanvas', () => {
     expect(escape(listbox)).toBe(false)
     expect(said).toEqual(['start', 'none'])
     app.unmount()
+  })
+})
+
+describe('GraphCanvas: what it hands on', () => {
+  async function drawnWith(props: Record<string, unknown>): Promise<HTMLElement> {
+    stubResizeObserver()
+    slotted.on = true
+    const root = document.createElement('div')
+    const app = createApp({ render: () => h(GraphCanvas, { mode: 'canvas', movable: false, connectable: false, chosen: [], lit: null, openKey: null, ...props } as never) })
+
+    app.mount(root)
+    await nextTick()
+    slotted.on = false
+
+    return root
+  }
+
+  // Fails without: the registry handed on to the cards, for a line that needs what holds when a setting is left empty.
+  it('gives each card the registry', async () => {
+    const waiting = { ...node('a'), type: 'approval', config: { question: 'Publish?' } }
+    const registry = { nodes: [{ type: 'approval', form: [{ key: 'limit', label: 'Limit', kind: 'text', when_empty: '3 days' }] }] }
+    const root = await drawnWith({ graph: { nodes: [waiting], edges: [] }, positions: { a: { x: 0, y: 0 } }, registry })
+
+    expect(root.querySelector('[data-id="a"]')!.textContent).toContain('Waits up to 3 days for an answer')
+  })
+
+  // Fails without: the line beside a trigger placed by where the cards are shown.
+  it("puts the line beside a trigger by the card's shown place", async () => {
+    const graph = { nodes: [node('a'), node('start')], edges: [] }
+    const started = new Map([['start', { strong: 'Daily', code: null, rest: '', notes: [] }]])
+    await drawnWith({ graph, positions: { a: { x: 0, y: 0 }, start: { x: 0, y: 100 } }, started })
+    const line = (handed.at(-1) as { id: string; position: { x: number; y: number } }[]).find((it) => it.id === 'started:start')!
+
+    // The card is shown 32 px under the 128 px of the one above, at 160, and its line under it.
+    expect(line.position).toEqual({ x: 0, y: 160 + 128 + STARTED_GAP })
+  })
+
+  // Fails without: a dot that a run waits at drawn in the colour of a wait.
+  it('draws the dot a run waits at in the colour of a wait', async () => {
+    const root = await drawnWith({ graph: { nodes: [node('a'), node('b')], edges: [] }, positions: {}, mode: 'map', running: { node: 'a', words: 'waiting', waiting: true } })
+    const dot = (id: string) => root.querySelector(`[data-id="${id}"] > div`)!.className
+
+    expect([dot('a').includes('border-warn-ink'), dot('b').includes('border-warn-ink')]).toEqual([true, false])
   })
 })

@@ -160,13 +160,15 @@ class AuthorizeTest extends TestCase
     }
 
     /**
-     * The writes of a flow's runs, times, tokens, fences, trigger's mode, offer and cases, and of agents' tokens,
+     * The writes of a flow's runs, times, tokens, fences, trigger's mode, offer and cases, of agents' tokens, and the
+     * read of a version's run,
      * by name: methods, URI, ability.
      *
      * @var array<string, array{0: list<string>, 1: string, 2: string}>
      */
     private const ROUTES_OF_THE_SLICE = [
         'plexus.api.flows.runs.store' => [['POST'], 'plexus/api/flows/{slug}/runs', 'runPlexus'],
+        'plexus.api.versions.run.show' => [['GET', 'HEAD'], 'plexus/api/versions/{id}/run', 'runPlexus'],
         'plexus.api.flows.schedules.update' => [['PUT'], 'plexus/api/flows/{slug}/schedules', 'triggerPlexus'],
         'plexus.api.flows.fences.update' => [['PUT'], 'plexus/api/flows/{slug}/fences', 'fencePlexus'],
         'plexus.api.flows.trigger.update' => [['PUT'], 'plexus/api/flows/{slug}/trigger', 'triggerPlexus'],

@@ -8,6 +8,7 @@ use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Mail\MailFailures;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
+use NeuroMomentum\Plexus\Runs\Draft;
 use NeuroMomentum\Plexus\Support\Reporting;
 use NeuroMomentum\Plexus\Triggers\Firings;
 
@@ -55,14 +56,16 @@ final class Ending
     }
 
     /**
-     * Raises RunEnded with the run as the origin of what a listener starts, and then tells the mails about failures: a
-     * mail server that hangs loses no event, and a listener that throws loses no mail. With $reporting, what a listener
-     * throws is reported and not let out.
+     * Raises RunEnded, but for a draft's run, with the run as the origin of what a listener starts, then tells the mails
+     * about failures: a mail server that hangs loses no event, and a listener that throws loses no mail. With
+     * $reporting, what a listener throws is reported and not let out.
      */
     public function raise(Run $run, bool $reporting = false): void
     {
         try {
-            app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
+            if (! Draft::is($run)) {
+                app(Playing::class)->during($run, fn () => event(new RunEnded($run)));
+            }
         } catch (\Throwable $error) {
             $reporting ? Reporting::quietly($error) : throw $error;
         } finally {

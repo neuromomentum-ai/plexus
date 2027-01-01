@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { computed, h, nextTick, ref, type Component } from 'vue'
 import WritingForm from './WritingForm.vue'
-import { AnchorStub, button, LinkStub, mountsApps, press } from '../testing'
+import { AnchorStub, button, duplicateIds, LinkStub, mountsApps, press } from '../testing'
 
 const { mount } = mountsApps()
 
@@ -23,7 +23,7 @@ const words = {
   staleWords: { readNow: 'Read now', newTab: '(new tab)', saving: 'Saving…', saveOver: 'Save over' },
 }
 
-function drawn(over: Record<string, unknown> = {}, link: Component = AnchorStub) {
+function drawn(over: Record<string, unknown> = {}, link: Component = AnchorStub, side: Record<string, () => unknown> = {}) {
   const said: string[] = []
   const form = ref<InstanceType<typeof WritingForm> | null>(null)
   const { root } = mount(
@@ -50,7 +50,7 @@ function drawn(over: Record<string, unknown> = {}, link: Component = AnchorStub)
             onCancel: () => said.push('cancel'),
             ...over,
           },
-          { crumbs: () => h('span', 'Crumb'), default: () => h('input', { id: 'field' }), 'after-foot': () => h('p', { id: 'after' }) },
+          { crumbs: () => h('span', 'Crumb'), default: () => h('input', { id: 'field' }), ...side },
         ),
     },
     { before: (app) => app.component('RouterLink', link) },
@@ -69,8 +69,6 @@ it('draws the fields, then the note, the alert and the stale row, and the foot o
   expect(root.querySelector('h1')!.textContent).toBe('Edit')
   expect(root.querySelector('nav')!.textContent).toBe('Crumb')
   expect(fieldset.contains(button(root, 'Save'))).toBe(false)
-  expect(fieldset.contains(root.querySelector('#after'))).toBe(false)
-  expect(root.querySelector('#after')).not.toBeNull()
 })
 
 // Fails without: a page that cannot put the focus on the alert of a refused save.
@@ -103,4 +101,52 @@ it('draws the way back as a link with its words and its address', () => {
   const link = drawn({ back: { to: '/skills', text: 'Back to skills' } }, LinkStub).root.querySelector('a[href="/skills"]')
 
   expect(link?.textContent).toBe('Back to skills')
+})
+
+/** The parts of the layout that holds the form: the main one and, where there is one, the side. */
+const parts = (root: HTMLElement): Element[] => [...root.querySelector('[class~="@container/side"] > div')!.children]
+const boxes = { side: () => h('section', { id: 'box' }) }
+
+// Fails without: the note beside the form on a wide page, or a second one shown or named twice.
+it('draws the note in the side and in the form, each hidden where the other is shown', () => {
+  const { root } = drawn({}, AnchorStub, boxes)
+  const [main, side] = parts(root)
+  const beside = side!.querySelector('[role="note"]')!
+
+  expect(beside.classList).toContain('@max-[1280px]/side:hidden')
+  expect(main!.querySelector('fieldset [role="note"]')!.classList).toContain('@min-[1280px]/side:hidden')
+  expect([...side!.children].map((child) => child.getAttribute('role') ?? child.id)).toEqual(['note', 'box'])
+  expect(root.querySelectorAll('[role="note"]')).toHaveLength(2)
+  expect(duplicateIds(root)).toEqual([])
+})
+
+// Fails without: a side for a page's boxes where the page gives no note.
+it('draws a side for the boxes of a page with no note, and for a note with no boxes', () => {
+  expect(parts(drawn({ note: undefined }, AnchorStub, boxes).root)).toHaveLength(2)
+  expect(parts(drawn().root)).toHaveLength(2)
+})
+
+// Fails without: no side where there is nothing to hold.
+it('has no side with no note and no boxes', () => {
+  expect(parts(drawn({ note: undefined }).root)).toHaveLength(1)
+})
+
+// Fails without: a column beside kept edits shown alone, or beside a page that is not read or may not be written.
+it.each([
+  ['only its kept edits', { kept: { ...kept, alone: computed(() => true) } }],
+  ['being read', { place: { state: 'loading', sentence: null } }],
+  ['refused', { place: { state: 'forbidden', sentence: 'No.' } }],
+  ['missing', { place: { state: 'missing', sentence: 'Gone.' } }],
+])('draws no side of a page that is %s', (_, over) => {
+  const { root } = drawn(over, AnchorStub, boxes)
+
+  expect(parts(root)).toHaveLength(1)
+  expect(root.querySelector('#box')).toBeNull()
+})
+
+// Fails without: the way back under the form and the boxes, in that order in one column.
+it('puts the way back under the layout', () => {
+  const { root } = drawn({ back: { to: '/skills', text: 'Back to skills' } }, LinkStub, boxes)
+
+  expect(root.querySelector('[class~="@container/side"]')!.compareDocumentPosition(root.querySelector('a[href="/skills"]')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 })

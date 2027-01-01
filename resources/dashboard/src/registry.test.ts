@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { failureFieldsOf, fieldsOf, knowledgeNamedByAnother, namedByAnother, optionsOf, startingConfig } from './registry'
+import {
+  failureFieldsOf,
+  fieldsOf,
+  knowledgeNamedByAnother,
+  namedByAnother,
+  optionsOf,
+  saysOf,
+  sectionsOf,
+  startingConfig,
+} from './registry'
 import type { Field, GraphNode, Registry } from './types'
 import { startSource } from './components/fields/registered'
 import { MAIL_FIELDS } from './components/fields/testing'
+import { REGISTRY } from './components/testing'
 import { triggerNode } from './graph/testing'
 
 const form: Field[] = [{ key: 'instructions', label: 'Instructions', kind: 'long_text' }]
@@ -354,5 +364,20 @@ describe('optionsOf, of a skill the version holds', () => {
       { value: 'gone', label: 'gone (not in the library)' },
       { value: 'plain-words', label: 'plain-words' },
     ])
+  })
+})
+
+describe('what a type says of itself', () => {
+  // Fails without: saysOf and sectionsOf, with an answer for a type the registry lacks and for an older server.
+  it('gives the sentence and the groups of a type, and none where the registry does not say', () => {
+    expect(saysOf(REGISTRY, 'agent')).toMatch(/^Asks a model one question/)
+    const names = sectionsOf(REGISTRY, 'agent').map((one) => one.name)
+
+    expect(names).toEqual(['asked', 'model', 'sources', 'turns', 'answer'])
+    expect(sectionsOf(REGISTRY, 'delay')).toEqual([])
+    expect(saysOf(null, 'agent')).toBeNull()
+    expect(sectionsOf(null, 'agent')).toEqual([])
+    expect(saysOf(registry, 'agent')).toBeNull()
+    expect(sectionsOf(registry, 'agent')).toEqual([])
   })
 })

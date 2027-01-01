@@ -105,13 +105,13 @@ The first answer wins. A yes after a yes, or a no after a no, returns the run as
 
 ![A run's page with the box of a run that waits for a person: the question, the text to read, a note, Yes and No, and Stop this run.](../images/waiting.png)
 
-The page of a run that waits for a person has a box with the question, the text to read and a field for a note. Someone whom `approvePlexus` allows presses "Yes" or "No" there. A no needs the note; a yes may have one. A reader whom it does not allow sees the question and the text with no field and no buttons, and the line "You can read this, but only someone allowed to approve can answer or stop it."
+The page of a run that waits for a person has a box with the question, the text to read and a field for a note. The text is read as any value on the page (see "How a value is read" in [The dashboard](dashboard.md)), but nothing in it is folded, and its box scrolls. Someone whom `approvePlexus` allows presses "Yes" or "No" there. A no needs the note; a yes may have one. A reader whom it does not allow sees the question and the text, no field and no button to answer or stop, and the line "You can read this, but only someone allowed to approve can answer or stop it."
 
 "Round 2 of 4" says how often the run has stopped at this node. With `rounds` at 3, three noes lead back, so the fourth round is the last. "Earlier rounds", under the box, lists the answers already given and their notes.
 
 "Stop this run" asks once, with room for a note you may leave empty. "Stop the run" then ends the run as failed, and "Keep waiting" goes back. After an answer the box says who gave it and "The run goes on within a minute." Until a job has taken the run on, you can still stop it from there.
 
-The buttons do nothing for a second after the box is drawn, so a click meant for one draft cannot answer the next. The page reads itself again every 10 seconds while the run waits and its tab is visible, and at once when a hidden tab is shown again. If someone else gave a different answer before you, the page says so and keeps theirs.
+The buttons do nothing for a second after the box is drawn, so a click meant for one draft cannot answer the next. For a minute after an answer the page reads the run every second, until it waits again or ends. It reads itself again every 10 seconds while nobody has answered the wait and its tab is visible, and at once when a hidden tab is shown again. If someone else gave a different answer before you, the page says so and keeps theirs.
 
 A run that waits for a time has a smaller box, with the time and "Stop this run". The box of a run that waits for a called run is headed "Waiting for a run" and leads to that run. In any of these boxes, when the run should have gone on five minutes ago or more, a line says so and names `php artisan plexus:schedule` and the queue worker to check.
 
@@ -171,7 +171,7 @@ A queued listener puts the whole event in the queue's payload, the run's stored 
 
 ### Stopping a run that waits
 
-`Plexus::stop($run, by: 'editor@example.com', note: 'No longer news.')` ends a waiting run, as "Stop this run" on the run's page (`POST api/runs/{id}/stop`) does for a person whom `approvePlexus` allows. The note is optional. The run becomes `failed` with the failure `stopped` and the error `The run was stopped by <name>.`, and `RunEnded` is raised. A run that waits for a time or for a run it called can be stopped too.
+`Plexus::stop($run, by: 'editor@example.com', note: 'No longer news.')` ends a waiting run, as "Stop this run" on the run's page (`POST api/runs/{id}/stop`) does for a person whom `approvePlexus` allows. The note is optional. The run becomes `failed` with the failure `stopped` and the error `The run was stopped by <name>.`, and `RunEnded` is raised, save for a draft's run from the editor and a run it called (see [Background runs](background-runs.md)). A run that waits for a time or for a run it called can be stopped too.
 
 A run can also be stopped after its wait was answered, while no job has taken it on yet. The wait then keeps that answer, and the note of the stop is dropped, so the run's page asks for none. When the answer came after the page was read, the page still takes a note, and says once the run is stopped that the note was not kept.
 

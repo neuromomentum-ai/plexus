@@ -6,7 +6,7 @@ import { reportInvalid } from './fields/faults'
 import { stateOfText, textOfState } from './fields/givenText'
 import type { InputField } from './fields/inputFields'
 import { useUnsent } from './fields/unsent'
-import { borderOf, controlClass, groupBoxClass, lineAreaClass, noteClass, rowButtonClass, rowButtonOffClass, rowLegendClass } from './fields/style'
+import { fieldHelpClass, borderOf, controlClass, groupBoxClass, lineAreaClass, noteClass, rowButtonClass, rowButtonOffClass, rowLegendClass } from './fields/style'
 import ValueRows from './fields/ValueRows.vue'
 import { focusAfter } from '../navigation'
 import { ariaDescribedBy, ariaInvalid } from './fields/ids'
@@ -278,7 +278,7 @@ const vGrow: Directive<HTMLTextAreaElement> = {
       </label>
     </div>
 
-    <p v-if="help !== null" :id="`${id}--help`" :class="[noteClass, 'text-muted']">{{ help }}</p>
+    <p v-if="help !== null" :id="`${id}--help`" :class="fieldHelpClass">{{ help }}</p>
     <ErrorLine v-if="ownProblems.length > 0" :id="`${id}--problem`" role="alert">{{ ownProblems.join(' ') }}</ErrorLine>
   </template>
 </template>

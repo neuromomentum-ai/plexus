@@ -7,7 +7,8 @@ import EvaluateVersion from '../components/EvaluateVersion.vue'
 import EvaluationMark from '../components/EvaluationMark.vue'
 import GateTable from '../components/GateTable.vue'
 import ReplyBody from '../components/ReplyBody.vue'
-import ReplyText from '../components/ReplyText.vue'
+import ReplyHead from '../components/ReplyHead.vue'
+import { CASES } from '../cases/page'
 import OverrulePlay from '../components/OverrulePlay.vue'
 import PageState from '../components/PageState.vue'
 import PlayMark from '../components/PlayMark.vue'
@@ -28,7 +29,8 @@ import { usePoll } from '../poll'
 import { sentence } from '../plain'
 import { useResource } from '../resource'
 import type { CaseSummary, EvaluationDetail, PlayDetail } from '../types'
-import { subheadClass, headingClass, wrapClass, plainListOf, evaluationBoxClass } from '../style'
+import { subheadClass, headingClass, wrapClass, plainListOf, evaluationBoxClass, secondaryButtonClass } from '../style'
+import ShowMore from '../components/ShowMore.vue'
 
 const props = defineProps<{ id: string; result?: string }>()
 
@@ -511,7 +513,7 @@ const noPlay = computed(() =>
 )
 
 // On a wide screen the panel stays in view beside a long table, and scrolls on its own when it is the taller.
-const panel = 'flex min-w-0 flex-[1_1_400px] flex-col gap-3.5 rounded-xl border-2 border-accent bg-surface px-[18px] pb-[18px] pt-3.5 @min-[1040px]/cases:max-w-[560px] lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto'
+const panel = 'flex min-w-0 flex-[1_1_400px] flex-col gap-3.5 rounded-xl border-2 border-accent bg-surface px-[18px] pb-[18px] pt-3.5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto'
 const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 font-medium text-ink no-underline'
 </script>
 
@@ -639,8 +641,8 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
         </div>
       </div>
 
-      <!-- Side by side once the row holds both (620 + 20 + 400 px), where the panel stops at 560 px and the table takes the rest. -->
-      <div class="@container/cases flex flex-wrap items-start gap-5">
+      <!-- Side by side once the row holds both (620 + 20 + 400 px): the two boxes share the row. -->
+      <div class="flex flex-wrap items-start gap-5">
         <section aria-label="Cases with a miss" tabindex="0" class="relative min-w-0 flex-[2_1_620px] overflow-x-auto rounded-xl border border-line bg-surface">
           <table class="w-full border-collapse">
             <caption class="px-[18px] pb-1 pt-3.5 text-left">
@@ -691,9 +693,8 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
               <span v-if="caseWords.passed">{{ caseWords.passed }}</span>
               <span v-if="caseWords.partial">{{ caseWords.partial }}</span>
             </span>
-            <button type="button" :aria-expanded="all" :class="button" class="cursor-pointer" @click="all = !all">
-              {{ all ? 'Show only the missed cases' : `Show all ${evaluation.cases.length} cases` }}
-            </button>
+            <ShowMore :open="all" :more="`Show all ${evaluation.cases.length} cases`" less="Show only the missed cases"
+              :look="secondaryButtonClass" @press="all = !all" />
           </div>
         </section>
 
@@ -732,7 +733,7 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
                 <p v-else-if="play.turns.length === 0" class="m-0 text-muted">The case has no turns.</p>
                 <ol v-else class="m-0 flex flex-col gap-2.5 pl-5">
                   <li v-for="(pair, index) in turns" :key="index" class="flex flex-col gap-1">
-                    <TurnInput :turn="pair.turn" />
+                    <TurnInput :turn="pair.turn" :label="CASES.turn(index + 1)" />
                     <RouterLink v-if="pair.run" :to="`/runs/${pair.run.id}`" class="self-start text-ink underline">{{ runWords(pair.run) }}</RouterLink>
                     <p v-else class="m-0 text-muted">{{ none }}</p>
                   </li>
@@ -745,12 +746,10 @@ const button = 'flex h-8 items-center rounded-lg border border-line-strong bg-su
               </div>
 
               <div class="flex flex-col gap-1.5">
-                <div class="flex flex-col gap-0.5">
-                  <h3 :class="subheadClass">The reply</h3>
-                  <p v-if="holds(reply) && replyHeading(play.fixed, play.called_model)" class="m-0 text-[13px] text-muted">{{ replyHeading(play.fixed, play.called_model) }}</p>
-                </div>
-                <ReplyBody v-slot="{ text }" :reply="reply">
-                  <ReplyText :text="text" paragraph-class="m-0 whitespace-pre-wrap break-words" />
+                <ReplyBody :reply="reply" label="The reply">
+                  <template #name="{ label }">
+                    <ReplyHead tag="h3" :label="label" :by="holds(reply) ? replyHeading(play.fixed, play.called_model) : null" />
+                  </template>
                 </ReplyBody>
               </div>
 

@@ -38,6 +38,11 @@ class ForEachNode extends Node
         return self::TYPE;
     }
 
+    public function says(): ?string
+    {
+        return 'Plays the steps on its port each once for every item of a list, then goes on by done.';
+    }
+
     public function ports(array $config): array
     {
         return [self::EACH, self::DONE];
@@ -75,7 +80,8 @@ class ForEachNode extends Node
     /**
      * @return list<array{
      *     key: string, label: string, kind: string, help: string,
-     *     only?: string, from?: string, options?: array<string, string>, default?: string
+     *     only?: string, from?: string, options?: array<string, string>, default?: string,
+     *     when_empty?: int
      * }>
      */
     public function form(): array
@@ -83,23 +89,28 @@ class ForEachNode extends Node
         return [
             [
                 'key' => 'list', 'label' => 'The list', 'kind' => 'value',
-                'help' => 'Only a list can be chosen.',
+                'help' => 'The list whose items are played one after another. '
+                    .'Only a value that is a list can be chosen. Required.',
                 'only' => 'list',
             ],
             [
                 'key' => 'at_most', 'label' => 'At most', 'kind' => 'number',
-                'help' => 'From 1 to '.self::MOST.'; '.self::USUAL.' when left empty. '
+                'help' => 'How many items the loop may play, from 1 to '.self::MOST.'. '
+                    .'A longer list fails this step. Left empty it is '.self::USUAL.'. '
                     .'The steps of the loop do not count in the run\'s limit of steps.',
+                'when_empty' => self::USUAL,
             ],
             [
                 'key' => 'gives', 'label' => 'Each item gives', 'kind' => 'value',
-                'help' => 'A value of the loop\'s steps. After the loop, results is the list of what each item gave. '
-                    .'Left empty, the loop collects nothing.',
+                'help' => 'What the loop keeps of each item: a value of one of its steps. '
+                    .'After the loop, results is the list of them, which a later step can read. '
+                    .'Left empty, the loop keeps nothing.',
                 'from' => 'loop',
             ],
             [
                 'key' => 'item_fails', 'label' => 'When an item fails', 'kind' => 'choice',
-                'help' => 'For a step in the loop that has no error port of its own.',
+                'help' => 'What happens when a step of the loop fails and has no error port of its own: '
+                    .'the run ends as failed, or the item is skipped and the loop goes on.',
                 'options' => ['end' => FailureSettings::ENDS_THE_RUN, self::SKIP => 'Skip the item and go on'],
                 'default' => 'end',
             ],

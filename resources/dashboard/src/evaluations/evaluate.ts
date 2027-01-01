@@ -128,15 +128,19 @@ export function limitProblem(text: string, spent: string, month: Pick<Evaluation
 }
 
 /**
- * Why the canvas's Evaluate and Activate cannot act while edits are unsaved: they would use the stored version, not the
- * edited copy. Null with nothing unsaved or with neither button drawn; every other reason is the server's, said in the dialog.
+ * Why the canvas's Run, Evaluate and Activate cannot act while edits are unsaved: they would use the stored version, not
+ * the edited copy. Null with nothing unsaved or with no button drawn; every other reason is the server's, said in a dialog.
  */
-export function editsReason(edited: boolean, evaluate: boolean, activate: boolean): string | null {
-  if (!edited || (!evaluate && !activate)) {
+export function editsReason(edited: boolean, buttons: { run: boolean; evaluate: boolean; activate: boolean }): string | null {
+  const verbs = (['run', 'evaluate', 'activate'] as const).filter((verb) => buttons[verb])
+
+  if (!edited || verbs.length === 0) {
     return null
   }
 
-  return `Save or discard your edits to ${evaluate && activate ? 'evaluate or activate' : evaluate ? 'evaluate' : 'activate'}.`
+  const last = verbs.pop()
+
+  return `Save or discard your edits to ${verbs.length === 0 ? last : `${verbs.join(', ')} or ${last}`}.`
 }
 
 /**

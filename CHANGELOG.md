@@ -6,6 +6,57 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+After the update run `php artisan plexus:install` to copy the dashboard's new files, and `php artisan queue:restart`, since a worker of the old code would tell your application of a draft's run. If you cache your routes, run `php artisan route:cache` again too: with the old cache "Run version N" cannot open its window. There is no migration. See [Going back to 0.7.0](docs/reference/installation.md#going-back-to-070) for the way back.
+
+### Before you update
+
+- `runPlexus` now allows running any version of a flow from the editor, a draft that has passed no evaluation and a retired version among them. Such a run is real: its tools act, and a model it calls is paid for. If people who should run only the active version have this gate, narrow it before you update.
+- If a node type of yours extends `Node` and has a method named `says()` or `sections()`, rename that method before you update. Where its signature does not fit the new one of `Node`, PHP stops with a fatal error as it loads the class, and where it fits, the dashboard reads what it returns as the type's words or groups.
+- A run of a version that is not the active one, started from the editor, and the runs it calls raise no `RunEnded`, start no flow that listens for a flow's end and do not count toward resting a flow. One that waits still raises `RunWaiting`, so code that opens something at a wait and closes it at `RunEnded` never hears of its end. Code that must know of these runs reads `plexus_runs`.
+- A run's `triggered_by` may be `draft`, for such a run from the editor. Code that chooses by this value needs a branch for it.
+
+### Added
+
+- The form of an agent, a classifier or a judge stands in groups. The first is open, and a closed one says in a line what it holds. The panel of every built-in type begins with a sentence that says what a step of the type does. See [Building a flow](docs/guides/building-a-flow.md).
+- A node type of your own that extends `Node` can say what it does with `says()` and name groups with `sections()`. A field of its `form()` can name its group with `section`, and say with `when_empty` what holds while it is left empty. All four are optional. See [Extending](docs/reference/extending.md#extending).
+- In the answer of `GET api/registry` each node type has `says` and `sections`, and a field has `section` and `when_empty` where its type gives them.
+- A problem the check finds in a setting is said at its field. The group that holds the field opens, and its head counts its problems.
+- Pressing a problem under the drawing opens the group of its field and puts the focus on the field. Until now it only chose the node.
+- A stored value on a run's page, in a play of an evaluation and in a case can be read by its fields or as JSON, and copied with "Copy". See [The dashboard](docs/guides/dashboard.md).
+- A card on the canvas says in up to three lines what its step does, such as an agent's instructions, its model and the tools it can use. See [Building a flow](docs/guides/building-a-flow.md).
+- The steps of a run that is played are shown one after another on its page, also where one reading brings several. Where the browser asks for reduced motion, each reading is shown whole at once.
+- While a run is played, the panel of its page stays at a step whose values you use. "Follow the run" goes back to the newest step.
+- "Run version N" in the editor runs the version that is open, for one whom `runPlexus` allows. A version that is not the active one is run as a draft's run: its tools act and its cost counts, and it is kept apart from what your application hears of. See [The dashboard](docs/guides/dashboard.md).
+- A run started in the editor is shown there on the cards of its drawing, step by step, and a step's panel shows what it was given and what it returned.
+- The runs' filter by who triggered a run has `draft`. Such a run's `caller` is `editor:` and the name of who pressed the button.
+- The dashboard has a new route, `GET api/versions/{id}/run`, which says what a run of that version would meet and what the version takes. The body of `POST api/flows/{slug}/runs` may name a `version` by its number, and a version's answer has `can.run`.
+- The Flows page has a search by name or slug and four buttons with counts, and lists twenty flows at a time.
+- The Settings page has a row of links to its sections. Providers with no key and no model, and models Plexus brings that no node uses, are held back behind a button.
+
+### Changed
+
+- The lists of Skills and Knowledge stand two cards a row on a wide screen.
+- On a wide screen, a flow's cases and a knowledge base are read as a main part and a side, and the two columns of a skill's page take the whole width.
+- The forms of a case, of the set, of a flow's fences, of a skill, of a knowledge base and of a document, and a conversation, have a column at their right on a wide screen.
+- On a wide screen, Settings shows its tables beside its fields. None of these layout changes asks anything of your application.
+- Most of the help in a step's form is rewritten. It says what the setting does, when to change it and what holds while it is empty.
+- The help under a field is darker in every form of the dashboard. In a step's form it is 14 px, where it was 13 px.
+- A step's id, its ports and what it reads from the run stand in the last group of its panel, "Name and connections". The line above the form that named the provider and the model is gone, since the group "Model" says the model.
+- A version that is only read shows a step's settings in the same groups, and an open group names in one line the fields that were left empty.
+- Where the help of a field stands under it, a problem of the field stands between the two. At an option of a guard or a check, in the model of a judge of a case set and at a text with values it stood under the help.
+- The head of a loop's item on a run's page has the mark of a form's group, a chevron, in place of the filled triangle.
+- Cards that would stand closer than 16 px are shown apart, the lower one moved down. The stored places stay as they are.
+- Dragging cards stores the places of those cards alone. Until now it stored the place of every card.
+- A run's page reads a run that is queued or played every second in its first minute, and for a minute after you send the run on or answer its wait. It read every 10 seconds on the queue and every 2 seconds while played, and does so again after the minute.
+- On the graph of a run that was sent on, the steps played only before that are paler.
+- A value takes the width of its box.
+- A text that is JSON is shown by its fields, and "Show the text as stored" is gone.
+- The other folds that the browser drew with a triangle have the chevron too.
+
+### Fixed
+
+- A setting shown as it is stored because rows cannot draw it did not always say its problem beside it. The problem of a trigger's "Input" and that of a sub-flow's "Input" stood only at the top of the form and under the drawing. They now stand beside the setting too.
+
 ## [0.7.0] - 2026-12-31
 
 A flow can be offered as a tool to an agent outside your application, which calls it over MCP.

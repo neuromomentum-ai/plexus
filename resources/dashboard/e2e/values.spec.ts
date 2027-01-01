@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
-import { barOf, cardOf, CLIP_KEY } from './canvas'
+import { barOf, cardOf, CLIP_KEY, openConnections } from './canvas'
 import { isCheck, isSave, PATH } from './editable'
 import { ARRANGER, VIEWER } from './demo'
 import { panelOf, scan, sidewaysOfPanel } from './page'
@@ -126,8 +126,10 @@ test('a piece of a node not every run passes says so once; the node removed, its
   await expect(page.locator('.vue-flow__node')).toHaveCount(6)
 
   await chosen(page, 'route')
+  await openConnections(page)
   await panelOf(page).getByLabel('declined leads to', { exact: true }).selectOption('sort')
   await chosen(page, 'sort')
+  await openConnections(page)
   await panelOf(page).getByLabel('out leads to', { exact: true }).selectOption('answered')
 
   await chosen(page, 'answered')

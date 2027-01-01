@@ -21,7 +21,7 @@ import KeptOffer from './KeptOffer.vue'
 import LineParts from './LineParts.vue'
 import RunInput from './RunInput.vue'
 import ReadingMark from './ReadingMark.vue'
-import { borderOf, roomyControlClass, roomyLabelClass, roomyNoteClass, offClass } from './fields/style'
+import { fieldHelpClass, borderOf, roomyControlClass, roomyLabelClass, roomyNoteClass, offClass } from './fields/style'
 import { DIALOG_WIDTH_WIDE, useModal } from './modal'
 import DialogAlert from './DialogAlert.vue'
 import ModalDialog from './ModalDialog.vue'
@@ -649,7 +649,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
           >
             <option v-for="flow in flowOptions" :key="flow.slug" :value="flow.slug">{{ flow.name }}</option>
           </select>
-          <p :id="idOf('flow-help')" :class="roomyHelpClass">{{ note }}</p>
+          <p :id="idOf('flow-help')" :class="fieldHelpClass">{{ note }}</p>
           <FieldFaults :id="idOf('flow-error')" :lines="flowLines" />
         </div>
 
@@ -668,7 +668,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
             :class="[fieldClass, borderOf(problems.name.length > 0), codeClass]"
             @input="typedIn('name')"
           />
-          <p :id="idOf('name-help')" :class="roomyHelpClass">{{ TIME.nameHelp }}</p>
+          <p :id="idOf('name-help')" :class="fieldHelpClass">{{ TIME.nameHelp }}</p>
           <FieldFaults :id="idOf('name-error')" :lines="problems.name" />
         </div>
 
@@ -731,7 +731,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
             :aria-invalid="ariaInvalid(rowLines)"
             :class="[fieldClass, borderOf(rowLines.length > 0), 'max-w-28']"
           />
-          <p :id="idOf('day-help')" :class="roomyHelpClass">{{ TIME.dayOfMonthHelp }}</p>
+          <p :id="idOf('day-help')" :class="fieldHelpClass">{{ TIME.dayOfMonthHelp }}</p>
         </div>
 
         <FieldFaults :id="idOf('row-error')" :lines="rowLines" />
@@ -751,7 +751,7 @@ const buttonClass = 'min-h-[38px] cursor-pointer rounded-lg border border-solid 
             :class="[fieldClass, borderOf(cronLines.length > 0), codeClass]"
             @input="typedIn('cron')"
           />
-          <p :id="idOf('cron-help')" :class="roomyHelpClass">{{ TIME.cronHelp }}</p>
+          <p :id="idOf('cron-help')" :class="fieldHelpClass">{{ TIME.cronHelp }}</p>
           <FieldFaults :id="idOf('cron-error')" :lines="cronLines" />
         </div>
 

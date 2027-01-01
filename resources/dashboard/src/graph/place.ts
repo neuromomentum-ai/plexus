@@ -36,6 +36,52 @@ export function missing(nodes: readonly GraphNode[], positions: Readonly<Record<
     .sort(compare)
 }
 
+/**
+ * Where the cards are shown: the stored places, with a card that would stand closer than 16 px under another moved down
+ * until 32 px are between them, and so on down. Stores nothing.
+ */
+export function shown(nodes: readonly GraphNode[], places: Positions): Positions {
+  const placed = nodes
+    .flatMap((node) => {
+      const at = placedAt(places, node.id)
+
+      return at === null ? [] : [{ node, at }]
+    })
+    .sort((a, b) => a.at.y - b.at.y || a.at.x - b.at.x || compare(a.node.id, b.node.id))
+  const rects = new Map<string, Rect>()
+
+  for (const { node, at } of placed) {
+    rects.set(node.id, slot(at.x, at.y, cardSize(node), rects))
+  }
+
+  return record(placed.map(({ node }) => node), rects)
+}
+
+/** The box of each card that has a place, by its id. */
+export function boxesOf(nodes: readonly GraphNode[], places: Positions): Map<string, Rect> {
+  return new Map(
+    nodes.flatMap((node) => {
+      const at = placedAt(places, node.id)
+
+      return at === null ? [] : [[node.id, { ...at, ...cardSize(node) }] as const]
+    }),
+  )
+}
+
+/** The middle of some boxes; 0, 0 of none. */
+export function middleOf(boxes: readonly Rect[]): { x: number; y: number } {
+  if (boxes.length === 0) {
+    return { x: 0, y: 0 }
+  }
+
+  const left = Math.min(...boxes.map((box) => box.x))
+  const top = Math.min(...boxes.map((box) => box.y))
+  const right = Math.max(...boxes.map((box) => box.x + box.width))
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height))
+
+  return { x: (left + right) / 2, y: (top + bottom) / 2 }
+}
+
 export function tidy(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): Positions {
   return place(nodes, edges, {})
 }

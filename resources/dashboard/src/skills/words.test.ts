@@ -24,6 +24,7 @@ import {
   READ_THE_SKILL,
   savedLine,
   savedWords,
+  SKILL_HOLDERS,
   SKILL_PAGE,
   skillOptionLines,
   storedSkillLines,
@@ -53,10 +54,8 @@ describe('the sentences said as they are', () => {
       noTool: 'It brings no tool.',
       turns:
         'A skill that brings a tool needs three model turns on its agent, one to load it, one to call the tool and one to answer, unless the agent is given it at once.',
-      holders: 'Versions that hold it',
-      holdersLead: 'Each keeps the text it was saved with. Changing the skill changes none of them.',
-      noHolder: 'No version holds it yet.',
     })
+    expect(SKILL_HOLDERS).toMatchObject({ lead: 'Each keeps the text it was saved with. Changing the skill changes none of them.' })
   })
 })
 

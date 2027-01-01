@@ -122,7 +122,7 @@ function chosen(event: Event): void {
 }
 
 const errorId = `${props.id}-error`
-const described = computed(() => ariaDescribedBy(props.describedBy, fault.value ? errorId : ''))
+const described = computed(() => ariaDescribedBy(fault.value ? errorId : '', props.describedBy))
 </script>
 
 <template>

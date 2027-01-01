@@ -83,6 +83,18 @@ describe('ValueText', () => {
     expect(box.getAttribute('aria-describedby')!.split(' ').map((id) => root.querySelector(`[id="${id}"]`)!.textContent).join(' ')).toContain('Prompt reads sorted › text')
   })
 
+  // Fails without: a problem said between the box and the help, and named before the help to assistive technology.
+  it('says a problem above its help', async () => {
+    const { root } = await drawn('Sort {{ nodes.sorted.text }}', { problems: ['reads nodes.sorted.text, and the graph has no node sorted'] })
+    const alert = root.querySelector('[role=alert]')!
+    const help = root.querySelector('#prompt-help')!
+    const said = root.querySelector('[role=textbox]')!.getAttribute('aria-describedby')!.split(' ')
+
+    expect(alert.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(said.indexOf(alert.parentElement!.id)).toBeGreaterThanOrEqual(0)
+    expect(said.indexOf(alert.parentElement!.id)).toBeLessThan(said.indexOf('prompt-help'))
+  })
+
   // Fails without: the default drawn where nothing is stored, and nothing sent for it.
   it('shows the default where nothing is stored, and sends nothing', async () => {
     const { root, sent } = await drawn(undefined)

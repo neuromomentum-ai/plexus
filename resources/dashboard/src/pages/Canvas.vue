@@ -7,18 +7,21 @@ import CanvasMenu from '../components/CanvasMenu.vue'
 import ChosenNodes from '../components/ChosenNodes.vue'
 import ContextMenu from '../components/ContextMenu.vue'
 import EditBar from '../components/EditBar.vue'
+import EditorRunLine from '../components/EditorRunLine.vue'
 import GraphCanvas from '../components/GraphCanvas.vue'
+import GraphProblems from '../components/GraphProblems.vue'
 import KeptLine from '../components/KeptLine.vue'
 import KeptState from '../components/KeptState.vue'
 import NodeForm from '../components/NodeForm.vue'
 import NodeList from '../components/NodeList.vue'
-import NodePalette from '../components/NodePalette.vue'
 import NodePanel from '../components/NodePanel.vue'
 import NothingChosen from '../components/NothingChosen.vue'
 import PageState from '../components/PageState.vue'
-import StateBadge from '../components/StateBadge.vue'
+import StepInRun from '../components/StepInRun.vue'
+import TypesColumn from '../components/TypesColumn.vue'
 import VersionActions from '../components/VersionActions.vue'
 import VersionHash from '../components/VersionHash.vue'
+import VersionPicker from '../components/VersionPicker.vue'
 import Unreadable from '../components/Unreadable.vue'
 import {
   afterSave,
@@ -39,7 +42,6 @@ import {
   saveReason,
   shownVersion,
   standing,
-  versionOption,
   waitsHint,
   WIDE,
   withProblems,
@@ -49,13 +51,16 @@ import { useListed } from '../drafts/listing'
 import { offered, standsForPage, type Offer } from '../drafts/offer'
 import type { Entry as KeptEntry } from '../drafts/store'
 import { useLeaving } from '../leaving'
-import { canvasPlace, focusDrawn, focusHeading, leaveQuestion, useMedia } from '../navigation'
+import { browserMedia, canvasPlace, focusDrawn, focusHeading, leaveQuestion, prefersStill, useMedia } from '../navigation'
 import { callOf, withCalls } from '../graph/calls'
 import { useGraphCheck, withChecked } from '../graph/check'
 import { useCanvasEdits } from '../graph/canvasEdits'
 import { toggled } from '../graph/choice'
 import { clipOf, useClipboard, type Clip } from '../graph/clipboard'
 import { afterLosses } from '../graph/drawingFocus'
+import { useEditorRun } from '../graph/editorRun'
+import { useStoredGraph } from '../graph/storedGraph'
+import { provideOpenGroups } from '../graph/openGroups'
 import {
   barName,
   CHOOSE_FIRST,
@@ -77,13 +82,13 @@ import { keyCommand, keyTargetOf } from '../graph/keys'
 import type { Entry } from '../graph/history'
 import { menuName, nodeMenu, type CanvasAction, type CloseHow, type MenuRequest, type NodeAction, type Reader } from '../graph/menus'
 import { pastedInto } from '../graph/paste'
-import { missing, place, placeAdded, tidy } from '../graph/place'
+import { boxesOf, middleOf, missing, place, placeAdded, shown, tidy } from '../graph/place'
 import { layoutTroubled, layoutWords, useLayoutSave } from '../graph/save'
 import { renamedWords } from '../graph/panelWords'
 import { readersOf } from '../graph/reads'
 import { announce, savedWords, saveWords, takeAnnouncement, useVersionSave } from '../graph/saveVersion'
-import { CARD_BASE, CARD_PORT_ROW, CARD_WIDTH, cardSize, drawable, type Positions } from '../graph/shape'
-import { labelClass, controlClass, borderOf, noteClass, borderedOffClass, primaryOnClass } from '../components/fields/style'
+import { addedCardSize, cardSize, drawable, type Positions } from '../graph/shape'
+import { fieldHelpClass, labelClass, controlClass, borderOf, borderedOffClass, primaryOnClass } from '../components/fields/style'
 import { fieldsOfNode } from '../components/fields/values'
 import { boxHeld, heldAsIn, moveNode, ofNode, renamedKey, renamedTexts, type Sides, type Unsent } from '../components/fields/unsent'
 import { NOTE } from '../limits'
@@ -92,7 +97,7 @@ import { noReturnsHeld } from '../returns'
 import { canvasLine, type CanvasLine } from '../trigger'
 import { triggerOffLine, triggerOnLine } from '../versions/activate'
 import { takeDrafted } from '../versions/documents'
-import { fieldsOf, startingConfig } from '../registry'
+import { fieldsOf, saysOf, sectionsOf, startingConfig } from '../registry'
 import type { Callers, Field, FlowShown, Registry, VersionDetail, VersionSummary } from '../types'
 import { compare, has, same } from '../plain'
 import EvaluationMark from '../components/EvaluationMark.vue'
@@ -122,30 +127,6 @@ const versionsPath = computed(() => `/flows/${encodeURIComponent(props.slug)}/ve
 const flowShown = useResource<FlowShown>(() => `flows/${encodeURIComponent(props.slug)}`)
 /** Whether the reader may set the flow's times: the line's link says "Set on" and not "See" the flow's page. */
 const mayTrigger = computed(() => flowShown.data.value?.can.trigger === true)
-const pickerId = useId()
-
-// The picker opens a version only when the reader presses "Open": a change of the select alone, which an arrow key
-// makes in some browsers, must not take the page and focus away from it.
-const picked = ref('')
-watch(
-  () => summary.value?.number ?? null,
-  (number) => {
-    picked.value = number === null ? '' : String(number)
-  },
-  { immediate: true },
-)
-
-async function open(): Promise<void> {
-  if (picked.value !== '' && picked.value !== props.number) {
-    const failure = await router.push(canvasPlace(props.slug, picked.value))
-
-    // The reader stayed (the question on leaving was answered "no"): the picker shows the version it is on again.
-    if (failure) {
-      picked.value = summary.value === null ? '' : String(summary.value.number)
-    }
-  }
-}
-
 const layout = useLayoutSave(() => version.value?.id ?? null)
 /** Whether the reader is one who may edit this version, and this application can run it. */
 const allowed = computed(() => version.value?.can.edit === true && version.value.readable)
@@ -162,8 +143,9 @@ const keys = keyWords(mac)
 // The stored graph is what was read and is never changed; the copy beside it is a whole graph (nodes, settings and
 // connections) that a person edits, and what the drawing, the list and the panel show. Nothing is sent by an edit.
 // Every edit of it, of the cards' places and of the choice is a command of `edits`, recorded for Undo and Redo.
+const storedGraph = useStoredGraph(() => version.value, () => isEdited.value)
 const edits = useCanvasEdits({
-  stored: () => version.value?.graph ?? null,
+  stored: () => storedGraph.value,
   mayEdit: () => editing.value,
   mayArrange: () => canChange.value,
   layout,
@@ -181,9 +163,7 @@ const selected = computed(() => (edits.chosen.value.length === 1 ? edits.chosen.
 const isEdited = computed(() => mayEdit.value && edits.isEdited.value)
 /** Whether the version shown has been edited since it was opened: what is said of the edits then keeps its place after an Undo back to it. */
 const wasEdited = ref(false)
-watch(isEdited, (edited) => {
-  wasEdited.value ||= edited
-})
+watch(isEdited, (edited) => (wasEdited.value ||= edited))
 const undone = computed(() => wasEdited.value && !isEdited.value)
 const check = useGraphCheck({ graph: () => edits.graph.value, from: () => version.value?.id ?? null, edited: () => isEdited.value })
 /** The state of the check: what the line under the graph says, and whether the save may go on. */
@@ -229,6 +209,10 @@ const shownGraph = computed(() => {
 
   return refused.value === null ? checked : withProblems(checked, refused.value.nodes)
 })
+
+const still = prefersStill(browserMedia())
+const editorRun = useEditorRun({ graph: () => (version.value === null ? null : shownGraph.value), version: () => version.value?.id ?? null, edited: () => isEdited.value, still: () => still, cleared: () => drawing.value?.focusDrawing() === true || rows.value?.focusRow(selected.value) })
+const inRun = computed(() => editorRun.boxOf(selected.value))
 const registry = useResource<Registry>(() => (readsRegistry(version.value ?? null) ? 'registry' : null))
 const typesRead = computed(() => registry.state.value === 'ready' && registry.data.value !== null)
 const editing = computed(() => mayEdit.value && typesRead.value)
@@ -243,7 +227,6 @@ function formOf(type: string, config: Record<string, unknown>): Field[] {
 const typesColumn = computed(() => mayEdit.value && (registry.state.value === 'loading' || editing.value))
 /** Narrower than 1024 px the list of types is folded under a button, closed at first. */
 const typesOpen = ref(false)
-const typesId = useId()
 /** Said beside the read-only panel of one who may edit when the form could not be drawn: the registry failed or was refused. */
 const unread = computed(() => formUnread(allowed.value, registry.state.value))
 
@@ -315,6 +298,7 @@ watch(
   () => version.value?.id ?? null,
   () => {
     resetTexts()
+    openGroups.chose()
     continuing.value = false
   },
 )
@@ -648,10 +632,13 @@ watch(version, (opened) => {
     return
   }
 
-  const placed = place(opened.graph.nodes, opened.graph.edges, opened.positions)
-  edits.arrive(placed, firstSelected(opened.graph.nodes))
-  wasEdited.value = false
-  renamed.value = null
+  // The same version read again leaves the choice, the history and the places as they are.
+  if (storedGraph.value === opened.graph) {
+    edits.arrive(place(opened.graph.nodes, opened.graph.edges, opened.positions), firstSelected(opened.graph.nodes))
+    wasEdited.value = false
+    renamed.value = null
+  }
+
   kept.again()
 
   // The same version read again: a text left in a box is in the draft now offered, and would be written over it.
@@ -683,7 +670,10 @@ watch(
   },
 )
 
-/** After a drag the cards stay where the reader put them; the save's answer does not move them. */
+/**
+ * A drag stores the dragged cards where the reader let them go, and the save's answer does not move them. A card may be
+ * shown elsewhere: one stored close under another is moved down (graph/place.ts).
+ */
 function moved(next: Positions): void {
   edits.moved(next)
 }
@@ -710,13 +700,16 @@ const selectedCallChecked = computed(() => isEdited.value && selectedCall.value 
 const followingOf = panelHolder(() => ({ followed: false }))
 /** What the open flow trigger's flow returns, held here for the same. */
 const returnsOf = panelHolder(noReturnsHeld)
+/** Which groups of the panel are open: what a person pressed by type, and what the page opened for the node chosen. */
+const openGroups = provideOpenGroups(() => checkUnanswered.value)
 
-// A panel closed or another node opened forgets both.
+// A panel closed or another node opened forgets both, and the groups the page opened.
 watch(
   selected,
   (open) => {
     followingOf(open)
     returnsOf(open)
+    openGroups.chose()
   },
   { immediate: true },
 )
@@ -752,9 +745,9 @@ const panel = ref<InstanceType<typeof NodePanel> | null>(null)
 const nothing = ref<InstanceType<typeof NothingChosen> | null>(null)
 const rows = ref<InstanceType<typeof NodeList> | null>(null)
 
-function choose(id: string): void {
+function choose(id: string, sentence: string | null = null): void {
   edits.choose([id])
-  void nextTick(() => panel.value?.focus())
+  void nextTick(() => (sentence === null ? panel.value?.focus() : panel.value?.reveal(sentence)))
 }
 
 /**
@@ -793,8 +786,8 @@ function chooseRow(id: string, add: boolean): void {
 // What changes the graph's shape. Each is one function: the list of types calls `addNode`, the canvas's menu `addAt`, the
 // panel the port's, the id's and the node's (below).
 
-/** A card of one port: the size a node about to be added is placed by. */
-const ADDED_SIZE = { width: CARD_WIDTH, height: CARD_BASE + CARD_PORT_ROW }
+/** The size a card of this type is added with, its starting settings set (addedCardSize()). */
+const sizeOfAdded = (type: string) => addedCardSize(type, startingConfig(registry.data.value, type))
 
 /**
  * Adds a node of the type with the next free id, right of the chosen node (or in the middle of what the drawing shows),
@@ -806,7 +799,7 @@ function addNode(type: string): void {
     return
   }
 
-  added(edits.add(type, placeOf(selected.value), startingConfig(registry.data.value, type)))
+  added(edits.add(type, placeOf(selected.value, sizeOfAdded(type)), startingConfig(registry.data.value, type)))
 }
 
 /**
@@ -818,7 +811,7 @@ function addAt(type: string, point: { x: number; y: number }): void {
     return
   }
 
-  const at = placeAdded(ADDED_SIZE, [...drawnBoxes().values()], null, point)
+  const at = placeAdded(sizeOfAdded(type), [...drawnBoxes().values()], null, point)
 
   added(edits.add(type, at, startingConfig(registry.data.value, type)))
 }
@@ -837,44 +830,24 @@ function added(id: string): void {
 }
 
 /** The box of each card as it is drawn, by node id; a card with no place is not drawn. */
-function drawnBoxes(): Map<string, { x: number; y: number; width: number; height: number }> {
-  return new Map(
-    drawable(shownGraph.value).nodes.flatMap((node) => {
-      const at = has(positions.value, node.id) ? positions.value[node.id] : undefined
+function drawnBoxes(): ReturnType<typeof boxesOf> {
+  const { nodes } = drawable(shownGraph.value)
 
-      return at === undefined ? [] : [[node.id, { x: at.x, y: at.y, ...cardSize(node) }] as const]
-    }),
-  )
+  return boxesOf(nodes, shown(nodes, positions.value))
 }
 
 /**
  * Where a node about to be added goes: by the cards as they are drawn (graph/place.ts), of the size given (a copy's is
- * its original's), else of a card of one port.
+ * its original's).
  */
-function placeOf(beside: string | null, size: { width: number; height: number } = ADDED_SIZE): { x: number; y: number } {
+function placeOf(beside: string | null, size: { width: number; height: number }): { x: number; y: number } {
   const boxes = drawnBoxes()
 
   return placeAdded(size, [...boxes.values()], beside === null ? null : (boxes.get(beside) ?? null), drawing.value?.centre() ?? middleOf([...boxes.values()]))
 }
 
-/** The middle of the cards, for a node added while the graph is shown as a list and nothing is chosen; 0, 0 with none. */
-function middleOf(boxes: { x: number; y: number; width: number; height: number }[]): { x: number; y: number } {
-  if (boxes.length === 0) {
-    return { x: 0, y: 0 }
-  }
-
-  const left = Math.min(...boxes.map((box) => box.x))
-  const top = Math.min(...boxes.map((box) => box.y))
-  const right = Math.max(...boxes.map((box) => box.x + box.width))
-  const bottom = Math.max(...boxes.map((box) => box.y + box.height))
-
-  return { x: (left + right) / 2, y: (top + bottom) / 2 }
-}
-
 /** Makes the port lead to the node (replacing where it led), or nowhere. */
-function connectPort(from: string, port: string, to: string): void {
-  edits.connect(from, port, to)
-}
+const connectPort = (from: string, port: string, to: string): void => edits.connect(from, port, to)
 
 /**
  * The id a node has just been renamed to, the one it had before and how many settings the rename rewrote; said by the
@@ -1003,9 +976,9 @@ function boxOf(ids: readonly string[]): { x: number; y: number; width: number; h
  * group's box, clear of the other cards (`placeAdded`), and its top-left is where `edits.duplicate` puts the copied group's.
  */
 function groupPlace(ids: readonly string[]): { x: number; y: number } {
-  const copied = ids.filter((id) => shownGraph.value.nodes.some((node) => node.id === id && node.trigger !== true))
+  const copied = shownGraph.value.nodes.filter((node) => ids.includes(node.id) && node.trigger !== true)
   const chosen = boxOf(ids)
-  const size = boxOf(copied) ?? chosen ?? ADDED_SIZE
+  const size = boxOf(copied.map((node) => node.id)) ?? chosen ?? addedCardSize(copied[0]?.type ?? '', copied[0]?.config ?? {})
   const boxes = [...drawnBoxes().values()]
 
   return placeAdded({ width: size.width, height: size.height }, boxes, chosen, drawing.value?.centre() ?? middleOf(boxes))
@@ -1022,7 +995,7 @@ function duplicateNodes(ids: readonly string[], from: 'bar' | 'menu' | 'key'): v
   }
 
   const node = ids.length === 1 ? drawable(shownGraph.value).nodes.find((one) => one.id === ids[0]) : undefined
-  const at = ids.length === 1 ? placeOf(ids[0]!, node === undefined ? undefined : cardSize(node)) : groupPlace(ids)
+  const at = node === undefined ? groupPlace(ids) : placeOf(ids[0]!, cardSize(node))
   const copies = edits.duplicate(ids, at)
 
   if (copies === null || copies.length === 0) {
@@ -1067,8 +1040,8 @@ function duplicateChosen(): void {
 /** Rename (F2 and the menu): the node chosen, the focus in the panel's id field with its text selected, where the rename is typed. */
 function renameNode(id: string): void {
   edits.choose([id])
-  void nextTick(() => {
-    panel.value?.focusId()
+  void nextTick(async () => {
+    await panel.value?.focusId()
 
     if (document.activeElement instanceof HTMLInputElement) {
       document.activeElement.select()
@@ -1488,7 +1461,7 @@ const redo = () => step(edits.redo)
 /** Whether the width is the one at which the panel scrolls on its own (Tailwind's `lg`), followed as it changes. */
 const wide = useMedia(WIDE)
 
-const asList = ref(opensAsList(typeof window.matchMedia === 'function' ? (query) => window.matchMedia(query) : undefined))
+const asList = ref(opensAsList(browserMedia()))
 const toList = ref<HTMLButtonElement | null>(null)
 const toDrawing = ref<HTMLButtonElement | null>(null)
 
@@ -1546,19 +1519,7 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
       <h1 class="m-0 min-w-0 break-words text-base font-semibold leading-6 text-ink">{{ flowName }}, version {{ number }}</h1>
       <VersionHash :hash="version?.hash ?? null" />
     </nav>
-    <form v-if="list.data.value && list.data.value.versions.length > 0" class="flex max-w-full items-center gap-2.5" @submit.prevent="open">
-      <label :for="pickerId" class="sr-only">Version</label>
-      <select
-        :id="pickerId"
-        v-model="picked"
-        class="h-8 min-w-0 cursor-pointer rounded-lg border border-line-strong bg-surface px-2 text-ink"
-      >
-        <option v-if="summary === null" value="" disabled>Choose a version</option>
-        <option v-for="option in list.data.value.versions" :key="option.id" :value="String(option.number)">{{ versionOption(option) }}</option>
-      </select>
-      <button type="submit" class="primary-action h-8 px-3">Open</button>
-      <StateBadge v-if="summary" :state="summary.state" />
-    </form>
+    <VersionPicker v-if="list.data.value && list.data.value.versions.length > 0" :slug :number :versions="list.data.value.versions" :shown="summary" />
 
     <!-- Where the flow stands; the dot beside it, when it is edited, only repeats the words. -->
     <div v-if="version" class="flex min-w-0 flex-[1_1_280px] flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -1589,8 +1550,9 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
       :said="saidOfSave"
       :said-failing="saidFailing"
       :other-answer="otherAnswer"
-      :read-again="readAgain"
-      :read-list="readList"
+      :read-again="readAgain" :flow-kind="flowShown.data.value?.trigger?.kind ?? null"
+      :read-list="readList" :actor="flowShown.data.value?.actor ?? null"
+      @asked="editorRun.start"
     >
       <button
         v-if="isEdited"
@@ -1623,7 +1585,7 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
     <div v-if="mayEdit && isEdited && noteOpen" class="flex min-w-0 basis-full flex-col gap-1">
       <label :for="noteId" :class="labelClass">Note for version {{ nextN }}</label>
       <input :id="noteId" ref="noteInput" v-model="note" type="text" :maxlength="NOTE" autocomplete="off" :aria-describedby="`${noteId}-help`" :class="[controlClass, borderOf(false)]" />
-      <p :id="`${noteId}-help`" :class="[noteClass, 'text-muted']">Shown with the version on the versions' page (optional). At most 2,000 characters.</p>
+      <p :id="`${noteId}-help`" :class="fieldHelpClass">Shown with the version on the versions' page (optional). At most 2,000 characters.</p>
     </div>
   </div>
 
@@ -1648,27 +1610,7 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
       <div v-if="version" class="flex min-w-0 flex-col lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden">
         <!-- The list of node types: there from the start for one who may edit, while the registry is read, so the drawing
              beside it does not change its width once it has opened; gone if the registry cannot be read. -->
-        <div v-if="typesColumn" class="flex min-w-0 flex-none flex-col border-b border-line bg-surface lg:border-b-0">
-          <button
-            type="button"
-            :aria-expanded="typesOpen ? 'true' : 'false'"
-            :aria-controls="typesId"
-            class="flex min-h-11 cursor-pointer items-center gap-2 border-0 bg-surface px-gutter text-left font-medium text-ink lg:hidden"
-            @click="typesOpen = !typesOpen"
-          >
-            <svg aria-hidden="true" width="10" height="6" viewBox="0 0 10 6" class="flex-none fill-none stroke-ink stroke-[1.6]" :class="typesOpen ? 'rotate-180' : ''">
-              <path d="M1 1l4 4 4-4" />
-            </svg>
-            Add a node
-          </button>
-          <NodePalette
-            :id="typesId"
-            :registry="editing ? registry.data.value : null"
-            class="relative min-h-0 flex-col gap-3.5 border-line px-3 py-3.5 lg:flex lg:w-[232px] lg:flex-1 lg:overflow-y-auto lg:border-r"
-            :class="typesOpen ? 'flex border-t border-line lg:border-t-0' : 'hidden'"
-            @add="addNode"
-          />
-        </div>
+        <TypesColumn v-if="typesColumn" v-model:open="typesOpen" :registry="editing ? registry.data.value : null" @add="addNode" />
 
         <!-- Each column that scrolls on its own is positioned, so what is placed absolutely inside it (a line kept for a
              screen reader) is clipped and scrolled with it, and never makes the document taller. -->
@@ -1680,6 +1622,8 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
               This drawing is also a list of nodes: <button type="button" :class="textButtonClass" @click="show(true)">Show the nodes as a list</button>.
             </p>
           </div>
+
+          <EditorRunLine v-if="editorRun.line.value" v-bind="editorRun.line.value" :working="editorRun.working.value" :working-ms="editorRun.workingMs.value" :waiting-step="editorRun.waitingStep.value" @clear="editorRun.dismiss" />
 
           <EditBar
             :history="historyShown"
@@ -1722,12 +1666,13 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
               :graph="shownGraph"
               :positions="positions"
               mode="canvas"
+              :registry="registry.data.value"
               :movable="canChange"
               :connectable="editing"
               :droppable="editing"
               :chosen="edits.chosen.value"
               :renaming="edits.renaming.value"
-              :lit="null"
+              v-bind="editorRun.marks.value"
               :open-key="version.id"
               :started="startedLines"
               :started-to="versionsPath"
@@ -1770,6 +1715,7 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
               :started-may="mayTrigger"
               menus
               :expanded="menu !== null && menu.kind === 'node' && menu.from === 'list' ? menu.id : null"
+              :marks="editorRun.marks.value"
               @select="chooseRow"
               @menu="openListMenu"
             />
@@ -1812,27 +1758,7 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
               <!-- One element for the life of the drawing, so a screen reader hears each change of the layout's state. -->
               <p role="status" aria-label="Layout" class="m-0" :class="[waitsNote === null ? 'ml-auto' : 'ml-4', troubled ? 'text-fail-ink' : 'text-muted']">{{ layoutWords[layout.state.value] }}</p>
             </div>
-            <!-- Five whole lines (5 x 20 px and 4 gaps of 2 px = 6.75rem), then the problems scroll on their own, so the
-                 drawing keeps its place; a long one wraps. -->
-            <ul
-              v-if="problemList.length > 0"
-              role="list"
-              aria-label="Problems of the graph"
-              tabindex="0"
-              class="m-0 mt-2 flex max-h-[6.75rem] list-none flex-col gap-0.5 overflow-y-auto p-0 text-fail-ink"
-            >
-              <li v-for="(problem, i) in problemList" :key="i" class="min-w-0 break-words leading-5">
-                <button
-                  v-if="problem.node !== null"
-                  type="button"
-                  class="m-0 block min-w-0 max-w-full cursor-pointer break-words border-0 bg-transparent p-0 text-left text-[13px] leading-5 text-fail-ink underline underline-offset-2"
-                  @click="choose(problem.node)"
-                >
-                  {{ problem.text }}
-                </button>
-                <template v-else>{{ problem.text }}</template>
-              </li>
-            </ul>
+            <GraphProblems :problems="problemList" @choose="choose($event.node!, $event.sentence)" />
           </div>
         </section>
 
@@ -1846,6 +1772,7 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
           :scrolls="wide"
           :editing="editing"
           :notice="unread"
+          :editable="allowed"
           :was="edits.origin(selectedNode.id)"
           :stored-has="version.graph.nodes.some((node) => node.id === selectedNode?.id)"
           :version-number="version.number"
@@ -1856,6 +1783,7 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
           :unchecked="isEdited && checkUnanswered"
           :epoch="formEpoch"
           :rename="renameSelected"
+          :says="saysOf(registry.data.value, selectedNode.type)"
           :form="registry.data.value === null ? undefined : fieldsOf(registry.data.value, selectedNode.type)"
           :slug="slug"
           :call="selectedCall"
@@ -1874,6 +1802,7 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
               :node="selectedNode"
               :slug="slug"
               :form="fieldsOf(registry.data.value, selectedNode.type)"
+              :sections="sectionsOf(registry.data.value, selectedNode.type)"
               :stored="version.graph"
               :was="edits.origin(selectedNode.id)"
               :version-number="version.number"
@@ -1896,14 +1825,17 @@ const troubled = computed(() => layoutTroubled(layout.state.value))
               @model-added="registry.reload(true)"
             />
           </template>
-          <button
-            type="button"
-            class="h-8 cursor-pointer self-start rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-fail-ink"
-            @click="deleteChosen('panel')"
-          >
-            Delete this node
-          </button>
-          <p class="m-0 text-[13px] leading-[18px] text-muted">{{ panelFoot({ next: nextN, number: version.number, knowledge: version.knowledge }) }}</p>
+          <template v-if="inRun" #run><StepInRun v-bind="inRun" /></template>
+          <template #foot>
+            <button
+              type="button"
+              class="h-8 cursor-pointer self-start rounded-lg border border-solid border-line-strong bg-surface px-3 font-medium text-fail-ink"
+              @click="deleteChosen('panel')"
+            >
+              Delete this node
+            </button>
+            <p class="m-0 text-[13px] leading-[18px] text-muted">{{ panelFoot({ next: nextN, number: version.number, knowledge: version.knowledge }) }}</p>
+          </template>
         </NodePanel>
         <ChosenNodes
           v-else-if="chosenNodes.length > 1"

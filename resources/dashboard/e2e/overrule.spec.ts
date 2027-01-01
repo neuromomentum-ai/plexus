@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { tokenOfPage } from './api'
 import { VIEWER } from './demo'
-import { articleNamed, dayOf, playPanelOf, sideways, srStatusOf, versionCardOf, violationsOf } from './page'
+import { articleNamed, dayOf, flowsWith, playPanelOf, sideways, srStatusOf, versionCardOf, violationsOf } from './page'
 
 // Overruling the judge on a play, and withdrawing the overrule, against the demo's seeded flow `overrulable`
 // (workbench/database/seeders/DemoSeeder.php), which no other file names. Its case set asks three plays of four cases:
@@ -174,7 +174,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     await expect(await canvasLineOf(page, 2)).toHaveText(`This is the active version. ${PASSED_WITH_ONE}`)
 
     // The active version's evaluation passes: the flow's card says nothing under it.
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Overrulable'))
     await expect(activePlaceOf(page).getByText('Version 2', { exact: true })).toBeVisible()
     await expect(flowCardOf(page).getByText(/answers now, though/)).toHaveCount(0)
   })
@@ -417,7 +417,7 @@ test.describe('overrulable: a play overruled, its version activated on that pass
     // The flows page's band is of the flow's latest version, version 2 (retired, its pass standing on ada's overrule),
     // so it says that pass; the active version 1 is said under "Active version", with its evaluation, once on the card.
     const second = await evaluationOf(page, 2)
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Overrulable'))
     await expect(page.getByText(`Evaluation ${second.id} of version 2 passed, with 1 play overruled`, { exact: true })).toBeVisible()
     const place = activePlaceOf(page)
     await expect(place.getByText('Version 1', { exact: true })).toBeVisible()

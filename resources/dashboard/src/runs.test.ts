@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { abandonedWords, askedBy, atWorkWords, expiredWords, playingWords, POLL_MS, pollMs, readsAgain, refusedAskedWords, RUNNING_POLL_MS, waitingWords } from './runs'
+import { abandonedWords, askedBy, atWorkWords, expiredWords, nowWords, playingWords, POLL_MS, pollMs, readsAgain, refusedAskedWords, runOfWords, RUNNING_POLL_MS, waitingWords } from './runs'
+import type { RunDetail, RunStep, RunWait } from './types'
 
 describe('a run that waits', () => {
   // Fails without: a waiting run is not unended, so its page never reads itself again.
@@ -26,6 +27,13 @@ describe('readsAgain', () => {
 })
 
 describe('askedBy', () => {
+  // Fails without: a draft's run said to be asked for from the editor.
+  it('says who asked for a draft from the editor', () => {
+    expect(askedBy('draft', 'editor:Ona')).toBe('from the editor by Ona')
+    expect(askedBy('draft', 'editor')).toBe('from the editor')
+    expect(askedBy('manual', 'dashboard:Ona')).toBe('from the dashboard by Ona')
+    expect(askedBy('draft', null)).toBe('')
+  })
   it('names the schedule of a run a schedule asked for', () => {
     expect(askedBy('schedule', 'schedule:monday-morning')).toBe('by the schedule monday-morning')
     expect(askedBy('schedule', null)).toBe('')
@@ -161,6 +169,34 @@ describe('pollMs', () => {
   })
 })
 
+describe('the first minute', () => {
+  const WAITED = { id: 1, node_id: 'review', kind: 'person', answer: null } as unknown as RunWait
+  const queued = { queued_at: '2026-12-07T08:00:00+00:00', expires_at: null, triggered_by: 'manual', caller: null }
+
+  // Fails without: the first minute's interval of one second for a run that is queued or played.
+  it('reads every second in the first minute, then as built', () => {
+    expect(pollMs({ status: 'running' }, true)).toBe(1_000)
+    expect(pollMs({ status: 'queued' }, true)).toBe(1_000)
+    expect(pollMs({ status: 'running' }, false)).toBe(2_000)
+    expect(pollMs({ status: 'queued' }, false)).toBe(10_000)
+    expect(pollMs({ status: 'queued', expired: true }, true)).toBe(10_000)
+    expect(pollMs({ status: 'waiting' }, true)).toBe(10_000)
+    expect([null, 'yes'].map((answer) => pollMs({ status: 'waiting', waits: [{ ...WAITED, answer }] }, true))).toEqual([10_000, 1_000])
+    expect(pollMs({ status: 'waiting', waits: [{ ...WAITED, answer: 'yes' }] })).toBe(10_000)
+    expect(pollMs({ status: 'running', abandoned: true }, true)).toBe(10_000)
+    expect(pollMs({ status: 'done' }, true, 'running')).toBe(1_000)
+    expect(pollMs({ status: 'done' }, false, 'running')).toBe(10_000)
+  })
+
+  // Fails without: the two sentences saying "every second" where the interval is one.
+  it('says the interval it reads at', () => {
+    expect(playingWords(true)).toBe('This page reads itself again every second while it runs.')
+    expect(playingWords()).toBe('This page reads itself again every 2 seconds while it runs.')
+    expect(waitingWords(queued, true).endsWith('This page reads itself again every second.')).toBe(true)
+    expect(waitingWords(queued).endsWith('This page reads itself again every 10 seconds.')).toBe(true)
+  })
+})
+
 describe('playingWords', () => {
   it('says how often the page of a run being played reads it again', () => {
     expect(playingWords()).toBe('This page reads itself again every 2 seconds while it runs.')
@@ -180,5 +216,32 @@ describe('atWorkWords', () => {
 describe('abandonedWords', () => {
   it('says why the page no longer counts the time of a run that still reads as running', () => {
     expect(abandonedWords()).toBe('It started longer ago than a run is let run, so it was most likely abandoned: no worker plays it any more.')
+  })
+})
+
+describe('the words of the editor\'s line', () => {
+  const NOTHING = { working: null, workingMs: null, waitingStep: null }
+  const run = (status: string, over: Partial<RunDetail> = {}) => ({ id: 412, status, expired: false, ...over }) as RunDetail
+  const step = (sequence: number, node_id: string) => ({ sequence, node_id }) as RunStep
+
+  // Fails without: the words of the editor's line, which are those of a run's page.
+  it('says what the run does now', () => {
+    expect(runOfWords({ id: 412, version: { number: 1 } })).toBe('Run 412 of version 1.')
+    expect(nowWords(run('running'), { working: step(3, 'write_report'), workingMs: 4_000, waitingStep: null })).toBe('Now running: step 3, write_report, for 4 s.')
+    expect(nowWords(run('queued'), NOTHING)).toBe('This run waits on the queue.')
+    expect(nowWords(run('running'), NOTHING)).toBe('This run has not finished.')
+    expect(nowWords(run('running', { abandoned: true }), NOTHING)).toBe(abandonedWords())
+    expect(nowWords(run('queued', { expired: true }), NOTHING)).toBe('')
+    expect(nowWords(run('done'), NOTHING)).toBe('')
+    expect(nowWords(run('failed', { failure: 'node' }), NOTHING)).toBe('')
+    const waits = [{ id: 7, step: 6, node_id: 'review', kind: 'person', answer: null }] as unknown as RunDetail['waits']
+    expect(nowWords(run('waiting', { waits }), { ...NOTHING, waitingStep: step(6, 'review') })).toBe('Now waiting: step 6, review, for a person.')
+  })
+})
+
+describe('a run that waits for a run of its chain', () => {
+  // Fails without: the page of a run that waits read every second in its first minute while the run it called plays.
+  it('is read every second in the first minute while a run of the chain plays', () => {
+    expect([pollMs({ status: 'waiting' }, true, 'running'), pollMs({ status: 'waiting' }, true, 'waiting'), pollMs({ status: 'waiting' }, false, 'running')]).toEqual([1_000, 10_000, 10_000])
   })
 })

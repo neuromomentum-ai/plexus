@@ -6,9 +6,9 @@ describe('the names of a run', () => {
     expect(RUN_STATUS).toEqual({ queued: 'queued', running: 'running', waiting: 'waiting', done: 'done', failed: 'failed', refused: 'refused' })
   })
 
-  // Fails without: the word of each kind of start in STARTED_BY, the outside agent's last.
+  // Fails without: the word of each kind of start in STARTED_BY, in the order the filter offers them.
   it('names every value of Triggered by', () => {
-    expect(STARTED_BY).toEqual({ manual: 'manual', chat: 'chat', schedule: 'schedule', webhook: 'webhook', evaluation: 'evaluation', record: 'record', event: 'event', flow: 'flow', subflow: 'subflow', mail: 'mail', mcp: 'mcp' })
+    expect(Object.values(STARTED_BY)).toEqual(['manual', 'draft', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'mcp'])
   })
 
   it('offers the statuses in the order the filter shows them', () => {

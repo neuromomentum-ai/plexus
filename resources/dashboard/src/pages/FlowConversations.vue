@@ -11,7 +11,7 @@ import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
 import type { FlowShown, ThreadsAnswer } from '../types'
 import { figure } from '../format'
-import { looseCellClass, formLabelClass, headingClass, sectionClass, wrapClass, narrowRowsOf, pageColumnClass } from '../style'
+import { looseCellClass, formLabelClass, headingClass, sectionClass, wrapClass, narrowRowsOf, frameColumnClass } from '../style'
 
 /**
  * A flow's conversations, at `/flows/:slug/conversations`: each thread of the flow, newest first by its last turn,
@@ -77,7 +77,7 @@ const keyClass = 'font-mono text-[13px] font-medium text-ink'
 </script>
 
 <template>
-  <div :class="pageColumnClass">
+  <div :class="frameColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :current="CONVERSATIONS.breadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CONVERSATIONS.pageHeading(name) }}</h1>

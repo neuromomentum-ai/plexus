@@ -8,7 +8,7 @@ use NeuroMomentum\Plexus\Runs\WaitAnswer;
 
 class ApprovalNode extends Node implements Waits
 {
-    private const LIMIT = '3 days';
+    public const LIMIT = '3 days';
 
     public const ROUNDS = 3;
 
@@ -19,6 +19,13 @@ class ApprovalNode extends Node implements Waits
     public function type(): string
     {
         return 'approval';
+    }
+
+    public function says(): ?string
+    {
+        return 'Stops the run and asks a person yes or no. '
+            .'The run leaves by yes or by no, by none when nobody answered in time, '
+            .'and by exhausted when no was said too many times.';
     }
 
     public function ports(array $config): array
@@ -58,15 +65,34 @@ class ApprovalNode extends Node implements Waits
         return $problems;
     }
 
-    /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string|array<int|string, string>, units?: list<string>, types?: list<string>, none?: string}> */
+    /**
+     * @return list<array{
+     *     key: string, label: string, kind: string, help: string, template?: true, units?: list<string>,
+     *     types?: list<string>, none?: string, when_empty?: string|int
+     * }>
+     */
     public function form(): array
     {
         return [
-            ['key' => 'question', 'label' => 'Question', 'kind' => 'text', 'help' => 'What the person is asked, as "Publish this?". Required.'],
-            ['key' => 'show', 'label' => 'Show', 'kind' => 'long_text', 'help' => 'What the person reads before answering, a template, as "{{ nodes.draft.text }}". Required.', 'template' => true],
-            ['key' => 'limit', 'label' => 'Limit', 'kind' => 'duration', 'units' => ['hour', 'day'], 'help' => 'How long it waits for an answer, from 1 hour to 30 days. 3 days when left empty.'],
-            ['key' => 'rounds', 'label' => 'Rounds', 'kind' => 'number', 'help' => 'How many times a no leads back, from 1 to 10. 3 when left empty.'],
-            ['key' => 'feedback_for', 'label' => 'Feedback for', 'kind' => 'node', 'types' => ['agent'], 'none' => 'Nobody', 'help' => 'The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason.'],
+            ['key' => 'question', 'label' => 'Question', 'kind' => 'text',
+                'help' => 'What the person is asked, as "Publish this?". '
+                    .'It stands in the mail and on the run\'s page. Required.'],
+            ['key' => 'show', 'label' => 'Show', 'kind' => 'long_text',
+                'help' => 'What the person reads before answering, usually the text of an earlier step. '
+                    .'Choose it with Insert a value. Required.',
+                'template' => true],
+            ['key' => 'limit', 'label' => 'Limit', 'kind' => 'duration',
+                'help' => 'How long the run waits for an answer, from 1 hour to 30 days. '
+                    .'After that it leaves by the port none. Left empty it is '.self::LIMIT.'.',
+                'units' => ['hour', 'day'], 'when_empty' => self::LIMIT],
+            ['key' => 'rounds', 'label' => 'Rounds', 'kind' => 'number',
+                'help' => 'How many times a no may send the run back to be written again, from 1 to 10, '
+                    .'before it leaves by exhausted. Left empty it is '.self::ROUNDS.'.',
+                'when_empty' => self::ROUNDS],
+            ['key' => 'feedback_for', 'label' => 'Feedback for', 'kind' => 'node',
+                'help' => 'The agent that is told why the answer was no. '
+                    .'On its next call it reads the text that was turned down and the note the person wrote.',
+                'types' => ['agent'], 'none' => 'Nobody'],
         ];
     }
 

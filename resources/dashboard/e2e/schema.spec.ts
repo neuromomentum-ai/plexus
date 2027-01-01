@@ -2,7 +2,7 @@ import { expect, test, type Page, type Request, type Route } from '@playwright/t
 import { saveOf } from './canvas'
 import { isCheck, isSave, PATH, writesOf } from './editable'
 import { VIEWER } from './demo'
-import { atEveryWidth, panelOf, type Row } from './page'
+import { atEveryWidth, openGroup, panelOf, type Row } from './page'
 import { storedTextOf } from './values'
 
 // The agent's structured answer as rows, against the demo's seeded flow `editable` (workbench/database/seeders/DemoSeeder.php):
@@ -38,6 +38,7 @@ async function opened(page: Page): Promise<void> {
   await page.goto(PATH)
   await expect(page.locator('.vue-flow__node')).toHaveCount(5)
   await chooseByCard(page, 'answer')
+  await openGroup(page, 'What it answers')
 }
 
 async function chooseByCard(page: Page, id: string): Promise<void> {
@@ -91,7 +92,7 @@ test('the rows show kind and then text, each as stored; opening the node edits n
   await opened(page)
 
   await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['kind', 'text'])
-  await expect(panelOf(page).getByText('What the model must answer, as named fields. A condition and a text after this node can read each of them.', { exact: true })).toBeVisible()
+  await expect(panelOf(page).getByText('Name fields here when later steps need parts of the answer, as a number of stars or a list of titles. The model must then answer in these fields, and a condition or a text after this step can read each one. Leave it empty for an answer in plain text.', { exact: true })).toBeVisible()
 
   const kind = fieldGroupOf(page, 'kind')
   await expect(kind.getByLabel('Name', { exact: true })).toHaveValue('kind')
@@ -404,11 +405,13 @@ test('an answer pasted into an agent of a flow of its own is stored, and the sto
   await page.getByRole('region', { name: 'Node types' }).getByRole('button', { name: 'Agent', exact: true }).click()
   await expect(panelOf(page).getByRole('heading', { name: 'agent', level: 2 })).toBeVisible()
   await panelOf(page).getByLabel('Instructions', { exact: true }).fill('Answer in the fields asked.')
+  await openGroup(page, 'What it answers')
   await panelOf(page).getByRole('button', { name: 'Paste a schema', exact: true }).click()
   await page.getByRole('dialog').getByRole('textbox').fill(JSON.stringify(answer))
   await page.getByRole('dialog').getByRole('button', { name: 'Read it into the list', exact: true }).click()
   await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['fit', 'notes', 'text', 'tags'])
   await chooseByCard(page, 'start')
+  await openGroup(page, 'Name and connections')
   await panelOf(page).getByLabel('out leads to', { exact: true }).selectOption('agent')
 
   const saved = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith(`/plexus/api/flows/${slug}/versions`))
@@ -428,6 +431,7 @@ test('an answer pasted into an agent of a flow of its own is stored, and the sto
   await expect(page.locator('.vue-flow__node')).toHaveCount(2)
   const sent = writesOf(page)
   await chooseByCard(page, 'agent')
+  await openGroup(page, 'What it answers')
   await expect(structuredAnswerOf(page).locator('legend')).toHaveText(['fit', 'notes', 'text', 'tags'])
   await expect(fieldGroupOf(page, 'fit').getByLabel('One of, value 1', { exact: true })).toHaveValue('0.5')
   await expect(fieldGroupOf(page, 'fit').getByLabel('One of, value 2', { exact: true })).toHaveValue('2')
@@ -453,6 +457,7 @@ test.describe("a stored version's panel", () => {
     })
     await page.goto(PATH)
     await chooseByCard(page, 'answer')
+    await openGroup(page, 'What it answers')
 
     await expect(panelOf(page).getByRole('button', { name: /^Edit as/ })).toHaveCount(0)
     await expect(panelOf(page).getByRole('button', { name: 'Add a field', exact: true })).toHaveCount(0)

@@ -1,13 +1,12 @@
 /** What a form's fields decide, apart from the components that draw them, so each decision is tested alone. */
 import { empty, sameConfig, withoutAt, withSetting } from '../../graph/edit'
-import { FAILURE_PORT, NOT_SET } from '../../graph/shape'
 import { listed } from './classes'
 import { parsed } from './duration'
 import { fieldsOf, FIXED_WORDS_CONTEXT, optionsOf, type Option } from '../../registry'
-import { isBuiltInType } from '../../graph/builtIn'
+import { FAILURE_PORT, isBuiltInType } from '../../graph/builtIn'
 import type { Field, GraphNode, GuardDetail, ModelEffort, ModelSetting, Registry } from '../../types'
 import { MODEL_WORDS, notSentWords, settingsOf, TEMPERATURE, temperatureBox, unnamed } from './model'
-import { emptyQuoted, has, isObject, isStrings, replacedAt, sentence, strings } from '../../plain'
+import { emptyQuoted, has, isObject, isStrings, NOT_SET, replacedAt, sentence, strings } from '../../plain'
 import { pathWords } from '../../format'
 import { nextTicked } from './ticked'
 
@@ -24,7 +23,7 @@ export const othersLabel = (form: readonly Field[]): string => (form.length > 0 
 
 /** Whether the object holds the key itself. */
 /** Nothing, or an empty list or object: what a config leaves out. */
-function blank(value: unknown): boolean {
+export function blank(value: unknown): boolean {
   return value === undefined || value === null || value === '' || (typeof value === 'object' && Object.keys(value).length === 0)
 }
 
@@ -735,10 +734,30 @@ export function guardFields(guard: GuardDetail, own: readonly string[]): Field[]
   return optionFields(guard).filter((field) => !own.includes(field.key))
 }
 
+/** The guard a guard node uses, as the registry describes it; null for another type, or a guard it does not hold. */
+export const guardOf = (registry: AlsoRegistry, type: string, config: Config): GuardDetail | null =>
+  type === 'guard' ? (registry?.guard_details?.find((detail) => detail.name === config.use) ?? null) : null
+
+/**
+ * The keys that hold the options of the guard a guard node uses: what the guard says and requires, or every key of the
+ * config where it says no fields. None for another node.
+ */
+export function optionKeys(config: Config, form: readonly Field[], registry: AlsoRegistry, type: string): string[] {
+  const guard = guardOf(registry, type, config)
+
+  if (guard === null) {
+    return []
+  }
+
+  const said = guardFields(guard, [...formKeys(form)]).map((field) => field.key)
+
+  return said.length === 0 ? Object.keys(config) : [...said, ...guard.requires]
+}
+
 /** The fields a node's settings are read by: its type's form, and on a guard node the fields of the guard it uses. */
 export function fieldsOfNode(registry: Registry | null, type: string, config: Config): Field[] {
   const form = fieldsOf(registry, type)
-  const guard = type === 'guard' ? (registry?.guard_details?.find((detail) => detail.name === config.use) ?? null) : null
+  const guard = guardOf(registry, type, config)
 
   return guard === null ? form : [...form, ...guardFields(guard, form.map((field) => field.key))]
 }
@@ -811,26 +830,12 @@ export function alsoStored(config: Config, form: readonly Field[], registry: Als
     return null
   }
 
-  const covered = formKeys(form)
-  const guard = type === 'guard' ? (registry?.guard_details?.find((detail) => detail.name === config.use) ?? null) : null
-
-  if (guard !== null) {
-    const said = guardFields(guard, [...covered])
-
-    // A guard that says no fields draws every other key as one of its options.
-    if (said.length === 0) {
-      return { temperature: [], node: [], options: [] }
-    }
-
-    for (const key of [...said.map((field) => field.key), ...guard.requires]) {
-      covered.add(key)
-    }
-  }
-
+  const covered = new Set([...formKeys(form), ...optionKeys(config, form, registry, type)])
   const model = sentence(config.model)
   const options = config.options
   const temperature: StoredEntry[] = []
-  let named: string[][] = []
+  // The paths of the options the block draws; null where it draws none of them.
+  let named: string[][] | null = null
 
   // An empty list is how an empty object arrives: the block writes into it.
   if (drawsModelBlock(form) && (isObject(options) || (Array.isArray(options) && options.length === 0))) {
@@ -853,6 +858,6 @@ export function alsoStored(config: Config, form: readonly Field[], registry: Als
     node: Object.entries(config)
       .filter(([key]) => !covered.has(key))
       .map(([key, value]) => ({ path: [key], value })),
-    options: covered.has('options') ? unnamed(options, named).map((entry) => ({ path: ['options', ...entry.path], value: entry.value })) : [],
+    options: named === null ? [] : unnamed(options, named).map((entry) => ({ path: ['options', ...entry.path], value: entry.value })),
   }
 }

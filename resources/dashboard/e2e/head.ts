@@ -7,7 +7,7 @@ export const HEAD_FROM = 1000
 export const menuOf = (page: Page) => page.getByRole('banner').getByRole('button', { name: 'Menu', exact: true })
 
 /** The links of the head's sections that a reader has now: none while the menu of a narrow window is closed. */
-export const sectionsOf = (page: Page) => page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
+export const sectionsOf = (page: Page) => page.getByRole('navigation', { name: 'Sections', exact: true }).getByRole('link')
 
 async function isOpen(page: Page): Promise<boolean | null> {
   await expect(page.getByRole('banner')).toBeVisible()

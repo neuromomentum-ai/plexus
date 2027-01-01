@@ -20,6 +20,7 @@ import {
   typeOf,
   typesUnread,
   undoOf,
+  openConnections,
 } from './canvas'
 import { layoutsOf, ORIGINAL, PATH, SEEDED, sentOf } from './editable'
 import { ARRANGER, VIEWER } from './demo'
@@ -85,6 +86,7 @@ async function chooseByRowOrCard(page: Page, id: string): Promise<void> {
 
 async function rename(page: Page, from: string, to: string): Promise<void> {
   await chooseByRowOrCard(page, from)
+  await openConnections(page)
   await idField(page).fill(to)
   await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
   await expect(panelOf(page).getByRole('heading', { name: to, level: 2 })).toBeVisible()
@@ -146,6 +148,7 @@ test('each edit is undone and redone in order: a port, a rename, a setting, a no
   await opened(page)
 
   await chooseByRowOrCard(page, 'route')
+  await openConnections(page)
   await leadsTo(page, 'else').selectOption({ label: 'declined' })
   await rename(page, 'answer', 'writer')
   await instructions(page).fill(`${ORIGINAL} More.`)
@@ -350,6 +353,7 @@ for (const width of [320, 375, 1024, 1920]) {
     await page.clock.install()
     // The trigger's card: at 1024 px the panel lies over those of the nodes after it.
     await opened(page, 'start')
+    await openConnections(page)
     const check = page.waitForResponse((response) => /\/api\/graphs\/check$/.test(response.url()))
     await staysAsKept(
       page,
@@ -713,6 +717,7 @@ test('a node others read is deleted with their names said; a node nothing touche
   await expect(nodesOf(page)).toHaveCount(5)
 
   await chooseByRowOrCard(page, 'route')
+  await openConnections(page)
   await leadsTo(page, 'declined').selectOption({ label: 'nowhere' })
   await chooseByRowOrCard(page, 'declined')
   await deleteOf(page).click()
@@ -823,7 +828,7 @@ test('the drawing is one tab stop, the list of options The drawing, whose active
   await page.keyboard.press('Tab')
   await expect(listboxOf(page)).toBeFocused()
   await activeIs(page, 'start')
-  await expect(optionOf(page, 'start Chat trigger out')).toHaveAttribute('aria-selected', 'true')
+  await expect(optionOf(page, 'start Chat trigger Takes a text out')).toHaveAttribute('aria-selected', 'true')
   await expect(listboxOf(page).locator('[aria-selected="true"]')).toHaveCount(1)
   await scan(page)
 
@@ -857,10 +862,10 @@ test('each option is named by the words its card draws, in order, with the model
     await expect(option).toHaveAccessibleName(drawn)
   }
 
-  await expect(optionOf(page, 'answer Agent calls a model out')).toBeVisible()
-  await expect(optionOf(page, 'route Condition declined else')).toBeVisible()
-  await expect(optionOf(page, 'start Chat trigger out')).toBeVisible()
-  await expect(optionOf(page, 'answered Output')).toBeVisible()
+  await expect(optionOf(page, "answer Agent calls a model Answer from the documents in one short paragraph. The provider's default model out")).toBeVisible()
+  await expect(optionOf(page, 'route Condition declined: answer › structured › kind is decline declined else')).toBeVisible()
+  await expect(optionOf(page, 'start Chat trigger Takes a text out')).toBeVisible()
+  await expect(optionOf(page, 'answered Output answer › structured › text')).toBeVisible()
 })
 
 test('a press on bare ground focuses the drawing and draws the keyboard\'s ring on no card; the keys then draw it', async ({ page }) => {
@@ -947,7 +952,7 @@ test('the arrows walk the cards along the route and only Space chooses; Enter op
   await expect(panelOf(page).getByRole('heading', { name: 'answered', level: 2 })).toBeVisible()
   await expect(saidOf(page)).toHaveText('answered chosen')
   await expect(listboxOf(page)).toBeFocused()
-  await expect(optionOf(page, 'answered Output')).toHaveAttribute('aria-selected', 'true')
+  await expect(optionOf(page, 'answered Output answer › structured › text')).toHaveAttribute('aria-selected', 'true')
 
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('ArrowLeft')
@@ -992,6 +997,7 @@ test('a click that moves no focus of its own still puts the focus on the drawing
 // Fails without: the order watch's afterLoss() of GraphCanvas.vue after the delete (reasoned, not tried by hand).
 test('a node chosen from the panel is the active card, so that its delete leaves the active card after it', async ({ page }) => {
   await opened(page, 'route')
+  await openConnections(page)
   await panelOf(page).getByRole('button', { name: /declined/ }).filter({ hasText: /^Go to/ }).click()
   await expect(panelOf(page).getByRole('heading', { name: 'declined', level: 2 })).toBeVisible()
 
@@ -1028,6 +1034,7 @@ test('a click on a card keeps the focus on the drawing; Delete then takes the ca
 test('Control+Z, Control+Shift+Z and Control+Y undo and redo from the drawing, the bar and the list of nodes; Backspace deletes and keeps the address', async ({ page }) => {
   const sent = sentOf(page)
   await opened(page, 'route')
+  await openConnections(page)
   await leadsTo(page, 'else').selectOption({ label: 'declined' })
 
   await listboxOf(page).focus()
@@ -1114,6 +1121,7 @@ test("Delete, Backspace and Control+Z in a field are the field's: five cards, th
   await unchanged()
 
   await chooseByRowOrCard(page, 'route')
+  await openConnections(page)
 
   for (const key of ['Delete', 'Backspace', 'Control+Z']) {
     await leadsTo(page, 'else').focus()

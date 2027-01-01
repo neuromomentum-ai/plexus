@@ -1,32 +1,31 @@
 <script setup lang="ts">
-import { ConnectionMode, Handle, Position, useVueFlow, VueFlow, type Connection, type Edge, type Node, type NodeChange, type NodeDragEvent } from '@vue-flow/core'
+import { ConnectionMode, useVueFlow, VueFlow, type Connection, type Edge, type Node, type NodeChange, type NodeDragEvent } from '@vue-flow/core'
 import { MiniMap } from '@vue-flow/minimap'
 import type { RouteLocationRaw } from 'vue-router'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, useId, watch } from 'vue'
 import { follow, inside } from '../graph/choice'
 import { afterLosses, landing, stepFocus } from '../graph/drawingFocus'
 import type { MenuRequest } from '../graph/menus'
+import { markOf, type RunMarks, type StepMark } from '../graph/marks'
 import { FIT_PADDING, opening } from '../graph/opening'
 import { backBelow, backGap, backRoom, goesBack, lanes, liveBoxes, type Box } from '../graph/back'
 import { TYPE_DRAG } from '../graph/palette'
 import { alongRoute, idsAlongRoute } from '../graph/order'
 import { dropOn, leadsAlready } from '../graph/connectTarget'
 import { CARD_WIDTH, cardSize, drawable, edgeKey, handleOf, portOf, type Positions } from '../graph/shape'
+import { shown } from '../graph/place'
 import { cardPlaces, edgeBoxes, startedPlace, STARTED_HEIGHT } from '../graph/started'
-import { chipTop, chipUnder, lineUnder } from '../graph/under'
+import { chipUnder, lineUnder, MAP_HEIGHT } from '../graph/under'
 import type { CanvasLine } from '../trigger'
-import type { GraphEdge, GraphNode } from '../types'
+import type { GraphEdge, GraphNode, Registry } from '../types'
 import BackEdge from './BackEdge.vue'
 import ChoiceBox from './ChoiceBox.vue'
 import ConnectNote from './ConnectNote.vue'
-import MapCount from './MapCount.vue'
+import MapDot from './MapDot.vue'
 import NodeCard from './NodeCard.vue'
 import StartedLine from './StartedLine.vue'
-import TriangleMark from './TriangleMark.vue'
 import ViewBar from './ViewBar.vue'
-import WaitMark from './WaitMark.vue'
 import { has } from '../plain'
-import { underCardClass } from '../style'
 
 const props = defineProps<{
   graph: { nodes: GraphNode[]; edges: GraphEdge[] }
@@ -40,18 +39,6 @@ const props = defineProps<{
    * Each change of the choice is a new array: the drawing follows it by identity, and one changed in place goes unseen.
    */
   chosen: readonly string[]
-  lit: { nodes: Set<string>; edges: Set<string> } | null
-  /**
-   * On the map, the node at work in a run being played, or the one a run waits at (`waiting`), and the words of its
-   * chip ("running 12 s").
-   */
-  running?: { node: string; words: string; waiting?: true } | null
-  /** On the map, the connection the run took into the node at work: it flows. */
-  flowing?: string | null
-  /** On the map, what a run says of a node: how many times it visited it when more than once, or how far a loop came. */
-  visits?: Map<string, number | string>
-  /** On the map, the nodes that failed, each with the triangle above it. */
-  failed?: Set<string>
   /**
    * What the canvas opens its view for (a version's id): the view opens again when it changes, and not for an edit of
    * the graph.
@@ -74,7 +61,9 @@ const props = defineProps<{
    * A type dragged from the list of types may be let go on the drawing (the page's own "may edit"; never on the map).
    */
   droppable?: boolean
-}>()
+  /** What a card's line says where a setting is left empty. */
+  registry?: Registry | null
+} & RunMarks>()
 const emit = defineEmits<{
   /**
    * A card chosen: alone, or with `add` (a Shift-, Ctrl- or Meta-click, Shift+Space or Ctrl+Space) added to the choice
@@ -101,8 +90,6 @@ const emit = defineEmits<{
   dropType: [type: string, point: { x: number; y: number }]
 }>()
 
-/** A node on the map: a card's width, so the map keeps the canvas's arrangement, and a fixed height. */
-const MAP_HEIGHT = 56
 /** The room round the map's drawing, at both sides together, as a part of its size. */
 const MAP_PADDING = 0.08
 /** How far above its node on the map the top of a failed step's triangle stands. */
@@ -144,12 +131,11 @@ const byId = computed(() => new Map(drawn.value.nodes.map((node) => [node.id, no
  */
 const nodeOf = (id: string): GraphNode | undefined => byId.value.get(id)
 
-/** A stored position is used only when both numbers are finite; a node without one is drawn at 0, 0. */
-function at(id: string): { x: number; y: number } {
-  const position = has(props.positions, id) ? props.positions[id] : undefined
+/** Where each card is shown: its stored place, moved down where it would stand on another (graph/place.ts). */
+const shownAt = computed(() => shown(drawn.value.nodes, props.positions))
 
-  return position !== undefined && Number.isFinite(position.x) && Number.isFinite(position.y) ? { x: position.x, y: position.y } : { x: 0, y: 0 }
-}
+/** A node without a stored place is drawn at 0, 0. The copy is Vue Flow's to change. */
+const at = (id: string): { x: number; y: number } => (has(shownAt.value, id) ? { ...shownAt.value[id]! } : { x: 0, y: 0 })
 
 /** The order the drawing is walked in: along the route, as the list of nodes has it. */
 const order = computed(() => idsAlongRoute(drawn.value))
@@ -241,7 +227,7 @@ const STARTED = 'started:'
 const ROOM = 'room:'
 
 /**
- * The lines beside the cards that `started` names, in the drawing's own coordinates, reckoned from the stored positions
+ * The lines beside the cards that `started` names, in the drawing's own coordinates, reckoned from the shown places
  * (so one follows its card when the card is dropped): above the card, else below it, else not drawn. A line counts the
  * lines placed before it among what it may not cover.
  */
@@ -345,7 +331,6 @@ const boxes = computed(
 const atWorkNode = computed(() => (canvas.value ? null : (props.running?.node ?? null)))
 /** A boolean of its own for the same reason. */
 const waiting = computed(() => props.running?.waiting === true)
-const waitsAt = (id: string) => waiting.value && props.running?.node === id
 
 /**
  * On the map, the ids of the nodes that pass, as one string, so that a read which changes none leaves the drawing as
@@ -366,7 +351,7 @@ const hanging = computed<Box[]>(() => [
 /**
  * The connections back (graph/back.ts), by key, one from a card to itself among them, with what their line needs: its
  * lane among those over the same span, the gap that lane asks, what hangs under the cards to keep clear of, and, as
- * the cards stand stored, the height it runs back along; and `room`, the points a fitted view must hold for it.
+ * the cards are shown, the height it runs back along; and `room`, the points a fitted view must hold for it.
  */
 const backs = computed(() => {
   const found = drawn.value.edges.flatMap((edge) => {
@@ -426,11 +411,30 @@ const shape = computed(() => {
   return (wide * (1 + MAP_PADDING)) / (tall + wide * MAP_PADDING)
 })
 
+/** What the run shown says of a node; null where no run is shown. */
+function markFor(id: string): StepMark | null {
+  const { lit, running = null, flowing = null, visits, failed, earlier } = props
+
+  return lit === null && running === null && !visits?.size && !failed?.size ? null : markOf(id, { lit, running, flowing, visits, failed, earlier })
+}
+
+/** The class of a connection by what the run shown took: none without a run. */
+function litClass(key: string, from: string): string {
+  if (props.lit === null) {
+    return ''
+  }
+
+  if (!props.lit.edges.has(key)) {
+    return 'is-muted'
+  }
+
+  return props.earlier?.has(from) ? 'is-lit is-earlier' : 'is-lit'
+}
+
 /** On the map a node has one handle each way; on the canvas an edge leaves by its port's row, or is not drawn. */
 const edges = computed<Edge[]>(() =>
   drawn.value.edges.flatMap((edge, i) => {
     const key = edgeKey(edge)
-    const lit = props.lit?.edges.has(key)
     const from = byId.value.get(edge.from)
     const handle = canvas.value && from !== undefined ? handleOf(from, edge.port) : null
 
@@ -444,7 +448,7 @@ const edges = computed<Edge[]>(() =>
       target: edge.to,
       sourceHandle: canvas.value ? handle : undefined,
       ...(backs.value.has(key) ? { type: 'back', data: backs.value.get(key)!.data } : { type: 'default' }),
-      class: [props.lit === null ? '' : lit ? 'is-lit' : 'is-muted', !canvas.value && props.flowing === key ? 'is-flowing' : ''].filter((name) => name !== '').join(' ') || undefined,
+      class: [litClass(key, edge.from), props.flowing === key ? 'is-flowing' : ''].filter((name) => name !== '').join(' ') || undefined,
       selectable: false,
       focusable: false,
       deletable: false,
@@ -985,13 +989,13 @@ function setDown(ids: string[]): void {
   carried.value = new Map()
 
   if (!cancelled && ids.some((id) => byId.value.has(id))) {
-    dropped()
+    dropped(ids)
   }
 }
 
-/** After a drag, every position as a whole number: one move, of one card or of every chosen card. */
-function dropped(): void {
-  emit('moved', cardPlaces(getNodes.value))
+/** After a drag, the places of the dragged cards as whole numbers: one move, of one card or of every chosen card. */
+function dropped(ids: string[]): void {
+  emit('moved', cardPlaces(getNodes.value.filter((node) => ids.includes(node.id))))
 }
 
 function fit(): void {
@@ -1337,7 +1341,7 @@ onBeforeUnmount(() => {
         @connect="connected"
       >
         <template #node-card="{ id }">
-          <NodeCard v-if="byId.get(id)" :node="byId.get(id)!" :chosen="chosenNow.has(id)" :focused="focused && active === id" :lit="lit?.nodes.has(id) ?? false" :connectable="connecting" :node-of="nodeOf" :refused="refused === id" :dragged="draggedOn(id)" />
+          <NodeCard v-if="byId.get(id)" :node="byId.get(id)!" :chosen="chosenNow.has(id)" :focused="focused && active === id" :mark="markFor(id)" :connectable="connecting" :node-of="nodeOf" :refused="refused === id" :dragged="draggedOn(id)" :registry="registry" />
         </template>
 
         <template #edge-back="edge">
@@ -1363,36 +1367,7 @@ onBeforeUnmount(() => {
         </template>
 
         <template #node-dot="{ id }">
-          <div
-            class="relative box-border flex cursor-pointer items-center gap-2 rounded-[14px] border-solid px-4 font-mono"
-            :class="[
-              waitsAt(id) ? 'border-warn-ink text-ink' : lit === null ? 'border-card-line text-ink' : lit.nodes.has(id) ? 'border-accent text-ink' : 'border-line-strong text-muted',
-              running?.node === id && !waitsAt(id) ? 'bg-fail-tint' : 'bg-surface',
-              chosenNow.has(id) && !waitsAt(id) ? 'shadow-[0_0_0_6px_var(--color-accent),0_0_0_18px_var(--color-ring-tint)]' : '',
-            ]"
-            :style="{
-              width: `${CARD_WIDTH}px`,
-              height: `${MAP_HEIGHT}px`,
-              borderWidth: waitsAt(id) || (lit !== null && lit.nodes.has(id)) ? '6px' : '3px',
-              fontSize: '24px',
-            }"
-          >
-            <!-- The node at work: a halo that pulses (still, with reduced motion) and a chip under it that counts its
-                 time. The node a run waits at: a halo that stands still, which a ring of the chosen would cover, and a
-                 chip that says for what. -->
-            <TriangleMark v-if="failed?.has(id)" :size="34" :drawing="14" class="pointer-events-none absolute -left-px bottom-full mb-[25px] fill-none stroke-fail-ink stroke-[1.3] [stroke-linecap:round] [stroke-linejoin:round]" />
-            <span v-if="running?.node === id" class="pointer-events-none absolute -z-10 rounded-[30px]" :class="waitsAt(id) ? '-inset-6 bg-wait-tint' : 'plexus-at-work -inset-[22px] bg-ring-tint'"></span>
-            <Handle type="target" :position="Position.Left" :connectable="false" />
-            <span class="min-w-0 truncate whitespace-nowrap leading-[32px]">{{ id }}</span>
-            <WaitMark v-if="waitsAt(id)" :size="26" class="ml-auto" />
-            <MapCount v-if="visits?.has(id)" :said="visits.get(id)!" :waits="waitsAt(id)" />
-            <Handle type="source" :position="Position.Right" :connectable="false" />
-            <span
-              v-if="running?.node === id"
-              :class="[underCardClass, 'leading-[34px] text-surface', waitsAt(id) ? 'bg-warn-ink' : 'bg-accent']"
-              :style="{ marginTop: `${chipTop(waitsAt(id))}px` }"
-            >{{ running.words }}</span>
-          </div>
+          <MapDot :id="id" :mark="markFor(id)" :routed="lit !== null" :chosen="chosenNow.has(id)" />
         </template>
 
         <MiniMap

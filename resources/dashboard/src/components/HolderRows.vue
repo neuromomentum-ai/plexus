@@ -1,7 +1,8 @@
-<script setup lang="ts" generic="T extends { id: number; number: number; hash: string; state: string; flow: { slug: string; name: string } }">
+<script setup lang="ts" generic="T extends Holder">
 import { canvasPlace } from '../navigation'
 import { holderName } from '../skills/words'
 import { wrapClass } from '../style'
+import type { Holder } from '../types'
 import StateBadge from './StateBadge.vue'
 import VersionHash from './VersionHash.vue'
 

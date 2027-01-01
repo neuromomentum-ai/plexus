@@ -147,3 +147,16 @@ describe('pastedInto', () => {
     expect(pasted.nodes[0]!.config).not.toBe(clip.nodes[0]!.config)
   })
 })
+
+describe('the box of a paste', () => {
+  // Fails without: the box of the pasted cards measured as they are shown, a pushed card moved down.
+  it('holds a card that is shown pushed down', () => {
+    const approval = modelNode('publish', { type: 'approval', config: { question: 'Publish?' }, ports: ['approved', 'rejected', 'expired', 'failed'], calls_model: false })
+    const tool = modelNode('notify', { type: 'tool', config: { tool: 'send_message' }, ports: ['out'], calls_model: false })
+    const clip = clipping([approval, tool], [], { publish: { x: 0, y: 0 }, notify: { x: 0, y: 120 } })
+    const pasted = pastedInto({ nodes: [], edges: [] }, clip, noForm)
+
+    expect(pasted.places.notify).toEqual({ x: 0, y: 120 })
+    expect(pasted.size).toEqual({ width: CARD_WIDTH, height: cardSize(approval).height + 32 + cardSize(tool).height })
+  })
+})

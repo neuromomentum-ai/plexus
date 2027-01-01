@@ -6,9 +6,9 @@ import type { Change } from './fields/changes'
 import { useFaults } from './fields/faults'
 import FieldOf from './fields/FieldOf.vue'
 import OptionRows from './fields/OptionRows.vue'
-import { refusalsOf, rowsOf, written, type OptionRow } from './fields/options'
+import { optionRowId, refusalsOf, rowsOf, written, type OptionRow } from './fields/options'
 import { labelClass } from './fields/style'
-import { changedLine, drawsStored, guardFields, nestedId, withField } from './fields/values'
+import { changedLine, drawsStored, guardFields, guardOf, nestedId, withField } from './fields/values'
 import { has } from '../plain'
 
 /**
@@ -30,7 +30,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ update: [change: Change<Record<string, unknown>>]; invalid: [invalid: boolean] }>()
 
-const guard = computed(() => props.registry?.guard_details?.find((detail) => detail.name === props.config.use) ?? null)
+const guard = computed(() => guardOf(props.registry, 'guard', props.config))
 const fields = computed(() => (guard.value === null ? [] : guardFields(guard.value, props.own)))
 const refusals = computed(() => (guard.value === null ? {} : refusalsOf(props.problems, guard.value)))
 /**
@@ -111,6 +111,7 @@ const headingId = `${props.id}-heading`
         :stored="stored"
         :version-number="versionNumber"
         :refusals="refusals"
+        :link-id="(name) => optionRowId(id, name)"
         @update="setRows"
         @invalid="faults.mark(ROWS, $event)"
       />

@@ -56,6 +56,10 @@ export function listed(stored: unknown): ClassRow[] | null {
   return rows.sort(byName)
 }
 
+/** The cases ticked to have a port of their own, in the order the form draws them; none for anything but a list. */
+export const stopsOf = (value: unknown): string[] =>
+  (Array.isArray(value) ? ['refused', 'cut'].filter((stop) => value.includes(stop)) : [])
+
 /** Whether a stored class map holds a class with a key beside its labels. */
 export function holdsKeyBesideLabels(stored: unknown): boolean {
   return isObject(stored) && Object.values(stored).some((definition) => isObject(definition) && has(definition, 'labels') && Object.keys(definition).length > 1)

@@ -15,6 +15,7 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\Wait;
+use NeuroMomentum\Plexus\Nodes\AgentNode;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
 use NeuroMomentum\Plexus\Nodes\SubflowNode;
 use NeuroMomentum\Plexus\Queued\Config;
@@ -403,7 +404,7 @@ final class RunResource
                 continue;
             }
 
-            $steps = $node['config']['max_steps'] ?? 1;
+            $steps = $node['config']['max_steps'] ?? AgentNode::USUAL_STEPS;
             if (is_int($steps) && $steps >= 1) {
                 $allowed[$node['id']] = $steps;
             }

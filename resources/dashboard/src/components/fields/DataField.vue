@@ -73,7 +73,7 @@ function add(): void {
 </script>
 
 <template>
-  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems, field.key)" @restart="restart" />
+  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems, field.key, true)" @restart="restart" />
 
   <NamedTextsRead v-else-if="readOnly" :label="field.label" :rows="read" :node="node" />
 

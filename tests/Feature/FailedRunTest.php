@@ -239,13 +239,19 @@ class FailedRunTest extends TestCase
         $version = $this->flow(['send' => self::fails()]);
         $version->activate();
         Queue::fake();
-        $said = fn (string $by): string => FailedRun::of(
-            $this->app->make(QueuedRuns::class)->ask($version->flow->fresh(), [], $by),
+        $said = fn (string $by, ?string $caller = null): string => FailedRun::of(
+            $this->app->make(QueuedRuns::class)->ask($version->flow->fresh(), [], $by, $caller),
         )->startedBy;
 
         $this->assertSame('a webhook', $said(StartedBy::WEBHOOK));
         $this->assertSame('an outside agent', $said(StartedBy::MCP));
         $this->assertSame("the application's code or the console", $said(StartedBy::MANUAL));
+
+        // Fails without: the mail's own words for a draft's run from the editor.
+        $this->assertSame('A draft run from the editor, by Ona', $said(StartedBy::DRAFT, 'editor:Ona'));
+        $this->assertSame('A draft run from the editor', $said(StartedBy::DRAFT, 'editor'));
+        $this->assertSame('Run now on the dashboard, by Ona', $said(StartedBy::MANUAL, 'dashboard:Ona'));
+        $this->assertSame("the application's code or the console", $said(StartedBy::MANUAL, 'editor:12'));
     }
 
     // Fails without: the name of the flow whose run called this one

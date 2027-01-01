@@ -3,9 +3,11 @@ import { AGENT_BOXES, openedBox } from './agents'
 import { MARKUP, VIEWER } from './demo'
 import { openSections } from './head'
 import { MAIL_FLOW } from './mail'
-import { articleNamed, atEveryWidth, hold, RUNS_READ, scan } from './page'
+import { ALL_WIDTHS, articleNamed, atEveryWidth, flowsWith, hold, RUNS_READ, scan, settingsWithEveryRow } from './page'
+import { openConnections } from './canvas'
+import { done, fakedDraftRun, runLine, windowOfTheDraft } from './draft-run'
 import { flowReadWithScheduler } from './scheduler'
-import { PATH } from './editable'
+import { PATH, troubledAgent } from './editable'
 import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE } from './knowledge'
 import { DRAFT_MESSAGE, NEW_SKILL, OFFICE_HOURS, OFFICE_HOURS_EDIT, SKILLS_PAGE } from './skills'
 
@@ -24,6 +26,19 @@ test('Flows', async ({ page }) => {
   await page.goto('/plexus/flows')
   await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
   await scan(page)
+})
+
+// Fails without: a row and cards, narrowed by a text, that a screen reader and every width can take.
+test('Flows, with a text typed, at every width', async ({ page }) => {
+  await page.goto(flowsWith('news'))
+  await expect(page.getByRole('heading', { name: 'Morning news', level: 2 })).toBeVisible()
+  await atEveryWidth(page, 'Flows, with a text typed', { widths: ALL_WIDTHS })
+})
+
+// Fails without: the row of links and every row of the two tables, taken by a screen reader and every width.
+test('Settings, with its held rows shown, at every width', async ({ page }) => {
+  await settingsWithEveryRow(page)
+  await atEveryWidth(page, 'Settings, with its held rows shown', { widths: ALL_WIDTHS })
 })
 
 test('the flow\'s Versions', async ({ page }) => {
@@ -486,7 +501,7 @@ test('the canvas, with the form of a node open and with a field opened wide: the
   await test.step('a problem, listed under the graph and in the panel', async () => {
     await page.getByLabel('Instructions', { exact: true }).fill('')
     await expect(page.getByRole('list', { name: 'Problems of the graph' }).getByRole('button', { name: 'answer: instructions must be a non-empty string' })).toBeVisible()
-    await expect(page.getByRole('complementary', { name: 'answer' }).getByRole('heading', { name: '1 problem', level: 3 })).toBeVisible()
+    await expect(page.getByRole('complementary', { name: 'answer' }).getByRole('heading', { name: '1 problem', level: 3, exact: true })).toBeVisible()
     await expect(page.getByText("Mend the graph's problems to save.", { exact: true })).toBeVisible()
     await scan(page)
   })
@@ -662,6 +677,7 @@ for (const width of [375, 1280, 1920]) {
       }
 
       const panel = page.getByRole('complementary', { name: 'route' })
+      await openConnections(page)
       await expect(panel.getByLabel('declined leads to', { exact: true })).toBeVisible()
       await expect(panel.getByLabel('else leads to', { exact: true })).toBeVisible()
       await scan(page)
@@ -699,3 +715,22 @@ for (const width of [375, 1280, 1920]) {
     })
   })
 }
+
+// Fails without: the heads of the groups, what they say and a field's problem passing the scan.
+test('the panel of an agent with two more groups open and a problem', async ({ page }) => {
+  await troubledAgent(page)
+  await scan(page)
+})
+
+// Fails without: the window of a version's run and the line, the marks and the rows of a run in the editor, taken by a
+// screen reader and every width.
+test("the window of a draft's run, and the editor with the run shown, at every width", async ({ page }) => {
+  await fakedDraftRun(page, done)
+  await page.goto('/plexus/flows/held-skills/versions/2')
+  const dialog = await windowOfTheDraft(page)
+  await atEveryWidth(page, "the window of a draft's run", { widths: ALL_WIDTHS })
+
+  await dialog.getByRole('button', { name: 'Run now', exact: true }).click()
+  await expect(runLine(page)).toBeVisible()
+  await atEveryWidth(page, 'the editor with a run shown', { widths: ALL_WIDTHS })
+})

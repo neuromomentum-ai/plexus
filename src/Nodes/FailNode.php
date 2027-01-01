@@ -15,6 +15,11 @@ class FailNode extends Node
         return self::TYPE;
     }
 
+    public function says(): ?string
+    {
+        return 'Ends the run as failed, with the text you write.';
+    }
+
     public function canFail(): bool
     {
         return false;
@@ -33,7 +38,10 @@ class FailNode extends Node
     /** @return list<array{key: string, label: string, kind: string, help: string, template: true}> */
     public function form(): array
     {
-        return [['key' => 'message', 'label' => 'Message', 'kind' => 'long_text', 'help' => 'The run ends as failed with this text.', 'template' => true]];
+        return [['key' => 'message', 'label' => 'Message', 'kind' => 'long_text',
+            'help' => 'What the failed run says went wrong. '
+                .'It stands on the run\'s page and in the mail of a failed run.',
+            'template' => true]];
     }
 
     public function reads(array $config): array

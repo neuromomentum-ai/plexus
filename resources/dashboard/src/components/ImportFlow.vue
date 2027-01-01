@@ -6,7 +6,7 @@ import { computed, nextTick, ref, useId } from 'vue'
 import { postRaw, UnreadAnswer } from '../api'
 import { importedWords, importRefusal, isImportedFlow, mayBeImported } from '../flows/importFlow'
 import type { ImportedFlow } from '../types'
-import { controlClass, labelClass, noteClass } from './fields/style'
+import { fieldHelpClass, controlClass, labelClass } from './fields/style'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
@@ -135,7 +135,7 @@ defineExpose({ open })
             :class="[controlClass, 'h-auto py-1', missing ? 'border-fail' : 'border-line-strong']"
             @change="chosen"
           />
-          <p :id="`${ids}-help`" :class="[noteClass, 'text-muted']">
+          <p :id="`${ids}-help`" :class="fieldHelpClass">
             A file exported from a version, or written by hand. It comes in as a draft: a version the flow already holds is not made again, and a file's evaluation is not taken here.
           </p>
           <ErrorLine v-if="missing" :id="`${ids}-missing`">Choose a flow file.</ErrorLine>

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { VIEWER } from './demo'
-import { articleNamed, scan, sideways } from './page'
+import { articleNamed, flowsWith, scan, sideways } from './page'
 import { HARBOUR_OFFICE } from './knowledge'
 import { DRAFT_MESSAGE } from './skills'
 
@@ -31,7 +31,7 @@ async function hashSaid(where: Locator | Page, hash: string): Promise<void> {
 
 test('Flows: the card of decide shows the active version\'s hash beside "Version 1", which is still found by its text', async ({ page }) => {
   const hash = (await hashes(page, 'decide'))[1]!
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Decide, then act'))
   const card = articleNamed(page, 'Decide, then act')
   await expect(card).toBeVisible()
 

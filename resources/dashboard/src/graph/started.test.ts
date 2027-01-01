@@ -88,9 +88,9 @@ describe('the boxes of the connections', () => {
     ]
     const at = { a: { x: 0, y: 0 }, b: { x: 400, y: 100 }, c: { x: 800, y: 0 } }
 
-    // A card's port rows start at 1 + 38 + 8 = 47 (a model's card has a line of 24 more); a row is 24 high.
-    const aNo = 47 + 24 + 12
-    const bOut = 100 + 47 + 12
+    // A card's port rows start at 1 + 38 + 8 = 47, under its lines of 24 each (an agent has two); a row is 24 high.
+    const aNo = 47 + 48 + 24 + 12
+    const bOut = 100 + 47 + 48 + 12
     const bHeader = 100 + 1 + (38 - 1) / 2
     const cHeader = 0 + 1 + (38 - 1) / 2
     const first = { x: 240 - EDGE_ROOM, y: Math.min(aNo, bHeader) - EDGE_ROOM, width: 400 - 240 + 2 * EDGE_ROOM, height: Math.abs(bHeader - aNo) + 2 * EDGE_ROOM }
@@ -104,7 +104,7 @@ describe('the boxes of the connections', () => {
     const at = { a: { x: 400, y: 0 }, b: { x: 0, y: 0 } }
     const height = cardSize(nodes[0]!).height
     const below = backBelow({ x: 400, y: 0, width: 240, height }, { x: 0, y: 0, width: 240, height }, [], BACK_GAP, 0)
-    const pieces = backSegments(640, 47 + 12, 0, 1 + (38 - 1) / 2, below, 0)
+    const pieces = backSegments(640, 47 + 48 + 12, 0, 1 + (38 - 1) / 2, below, 0)
 
     expect(edgeBoxes(nodes, [{ from: 'a', port: 'out', to: 'b' }], at)).toEqual(
       pieces.filter((_, i) => i !== 2).map((piece) => ({ x: piece.x - EDGE_ROOM, y: piece.y - EDGE_ROOM, width: piece.width + 2 * EDGE_ROOM, height: piece.height + 2 * EDGE_ROOM })),

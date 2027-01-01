@@ -3,7 +3,7 @@ import { h, nextTick, reactive, ref } from 'vue'
 import WaitBox from './WaitBox.vue'
 import { NO_NOTE, NOTE_TOO_LONG, WAIT, type Refusal } from '../runs/waits'
 import type { CalledRun, RunWait } from '../types'
-import { configuredAt, describing, LinkStub, mountsApps, type, words } from '../testing'
+import { configuredAt, describing, LinkStub, mountsApps, stubResizes, type, words } from '../testing'
 
 const SHOWN =
   'Runs can now wait for a person. Plexus 0.4.0 adds an approval node: a flow stops, shows what it drafted, and goes on when someone answers yes or no. A no sends the draft back with a note that says what should change.'
@@ -72,7 +72,9 @@ function draw(given: Partial<Drawn> = {}) {
   return { root, state, heard }
 }
 
-const buttons = (root: HTMLElement): string[] => [...root.querySelectorAll('button')].map(words)
+/** The buttons of the wait itself; those of the viewer stand in the region of the text. */
+const own = (root: HTMLElement): HTMLButtonElement[] => [...root.querySelectorAll('button')].filter((one) => one.closest('[role="region"]') === null)
+const buttons = (root: HTMLElement): string[] => own(root).map(words)
 const button = (root: HTMLElement, word: string): HTMLButtonElement => [...root.querySelectorAll('button')].find((one) => words(one) === word)!
 const field = (root: HTMLElement): HTMLTextAreaElement => root.querySelector('textarea')!
 const typeInBox = (root: HTMLElement, text: string): Promise<void> => type(field(root), text)
@@ -110,7 +112,7 @@ async function passed(ms: number): Promise<void> {
   await nextTick()
 }
 
-const off = (root: HTMLElement): [string, string | null][] => [...root.querySelectorAll('button')].map((one) => [words(one), one.getAttribute('aria-disabled')])
+const off = (root: HTMLElement): [string, string | null][] => own(root).map((one) => [words(one), one.getAttribute('aria-disabled')])
 
 function answers(status: number, body: unknown) {
   const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(body), { status }))
@@ -130,6 +132,68 @@ function held() {
 
 const TAKEN = { run: {}, can: { approve: true } }
 const STALE = { message: 'The wait was already answered yes by gediminas at 11 Dec 09:12.', answer: 'yes', by: 'gediminas', at: '2026-12-11T09:12:00Z' }
+
+describe('WaitBox: the text a person reads', () => {
+  // Fails without: the buttons of a wait resting again when the box of its text changes its height under them.
+  it('rests its buttons anew when the text a person reads changes its height', async () => {
+    localStorage.clear()
+    const resized = stubResizes()
+    const { root } = draw({ wait: wait({ shown: '{"draft": "Dear guest"}' }) })
+    // The box is watched once it is drawn, and is heard of then.
+    await flushed()
+
+    await passed(1000)
+    expect(button(root, 'Yes').getAttribute('aria-disabled')).toBeNull()
+
+    await click(root, 'JSON')
+    resized()
+    await nextTick()
+
+    expect(button(root, 'Yes').getAttribute('aria-disabled')).toBe('true')
+
+    await passed(1000)
+    expect(button(root, 'Yes').getAttribute('aria-disabled')).toBeNull()
+  })
+
+  // Fails without: the text a person is asked about read by its fields.
+  it('reads a text that is JSON by its fields inside its region', () => {
+    localStorage.clear()
+    const { root } = draw({ wait: wait({ shown: '{"draft": "Dear guest"}' }) })
+    const region = root.querySelector('[role="region"]')!
+
+    expect(region.getAttribute('aria-label')).toBe('What the person reads')
+    expect(words(region)).toContain('The text is JSON. Shown by its fields.')
+    expect(words(region.querySelector('dd')!)).toBe('Dear guest')
+  })
+
+  // Fails without: a text a person approves held behind a button.
+  it('shows a long text whole', () => {
+    const lines = Array.from({ length: 26 }, (_, at) => `line ${at + 1}`).join('\n')
+    const { root } = draw({ wait: wait({ shown: lines }) })
+
+    expect(words(root)).toContain('line 26')
+    expect(words(root)).not.toContain('Show all')
+  })
+})
+
+describe('WaitBox: a JSON text a person is asked about', () => {
+  // Fails without: a long text and a long list among the fields of a wait's JSON shown whole, with no "Show all".
+  it('holds nothing back by its fields or as JSON', async () => {
+    localStorage.clear()
+    const shown = JSON.stringify({ outer: { body: 'b'.repeat(942), list: Array.from({ length: 51 }, (_, at) => `item ${at + 1}`) } })
+    const { root } = draw({ wait: wait({ shown }) })
+    const region = root.querySelector('[role="region"]')!
+
+    expect(region.querySelectorAll('li')).toHaveLength(51)
+    expect(words(region)).not.toContain('Show all')
+    expect(region.querySelector('[class*="line-clamp"]')).toBeNull()
+
+    await click(root, 'JSON')
+
+    expect(words(region)).toContain('item 51')
+    expect(words(region)).not.toContain('Show all')
+  })
+})
 
 describe('WaitBox: what it draws', () => {
   // Fails without: the question, the text, the note, the two answers and the stop, in the order a person reads them.
@@ -151,7 +215,8 @@ describe('WaitBox: what it draws', () => {
   it('draws the text, the line and no control without the ability', () => {
     const { root } = draw({ approve: false, late: LATE })
 
-    expect(root.querySelectorAll('textarea, button')).toHaveLength(0)
+    expect(root.querySelector('textarea')).toBeNull()
+    expect(buttons(root)).toEqual([])
     inOrder(root, [LATE, 'Publish this?', SHOWN, WAIT.cannot, 'Round 2 of 4'])
   })
 

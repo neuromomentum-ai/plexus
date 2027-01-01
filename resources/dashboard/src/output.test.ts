@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { entriesOf, fieldsOf, foldLines, holds, laidOut, placeInThread, playTurns, progress, replyHeading, replyOf, runsBeyond, turnsWithRuns } from './output'
+import { drawsTooMany, entriesOf, fieldsOf, foldLines, holds, jsonPieces, jsonTextOf, laidOut, openedLine, placeInThread, playTurns, progress, readValue, replyHeading, replyOf, runsBeyond, turnsWithRuns, VALUE, type ValueRead } from './output'
 
 describe('fieldsOf', () => {
   it('gives the keys other than the text and the engine\'s own, in stored order', () => {
@@ -371,5 +371,236 @@ describe('foldLines', () => {
   it('folds nothing that fits', () => {
     expect(foldLines('a\nb', 20)).toEqual({ shown: 'a\nb', total: 2, folded: false })
     expect(foldLines('a\nb\nc', 3)).toEqual({ shown: 'a\nb\nc', total: 3, folded: false })
+  })
+})
+
+describe('jsonTextOf', () => {
+  // Fails without: one answer to which texts are JSON, for the layout and for the fields.
+  it('gives the trimmed text of an object or a list with something in it, else null', () => {
+    expect(jsonTextOf('  [1]\n')).toBe('[1]')
+    for (const text of ['{}', '[]', '1', '"a"', 'null', '{"a":', 'word', `["${'x'.repeat(100_000)}"]`]) {
+      expect(jsonTextOf(text), text).toBeNull()
+    }
+  })
+})
+
+describe('jsonPieces', () => {
+  // Fails without: a walk that takes each text as one piece, the commas in it too.
+  it('gives the pieces in order, the white space left out', () => {
+    expect(jsonPieces('{"a": [1, "b,c"]}')).toEqual([
+      { kind: 'open', mark: '{' },
+      { kind: 'text', raw: '"a"' },
+      { kind: 'colon', mark: ':' },
+      { kind: 'open', mark: '[' },
+      { kind: 'bare', raw: '1' },
+      { kind: 'comma', mark: ',' },
+      { kind: 'text', raw: '"b,c"' },
+      { kind: 'close', mark: ']' },
+      { kind: 'close', mark: '}' },
+    ])
+  })
+
+  // Fails without: a walk that steps over an escape to find where a text ends.
+  it('keeps a text whole over its escapes', () => {
+    expect(jsonPieces('["a\\"b", "c\\\\", "\\u00e9"]').filter((piece) => piece.kind === 'text')).toEqual([
+      { kind: 'text', raw: '"a\\"b"' },
+      { kind: 'text', raw: '"c\\\\"' },
+      { kind: 'text', raw: '"\\u00e9"' },
+    ])
+  })
+})
+
+describe('readValue', () => {
+  const word = (said: string) => ({ kind: 'word', word: said })
+  const text = (said: string) => ({ kind: 'text', text: said })
+
+  // Fails without: a reader that keeps what the browser's own reader loses.
+  it('reads a number by its characters and a key named twice as two rows', () => {
+    expect(readValue('{"id": 12345678901234567890, "rate": 1.0, "a": 1, "a": 2}')).toEqual({
+      kind: 'fields',
+      opened: true,
+      rows: [
+        { name: 'id', value: word('12345678901234567890') },
+        { name: 'rate', value: word('1.0') },
+        { name: 'a', value: word('1') },
+        { name: 'a', value: word('2') },
+      ],
+    })
+  })
+
+  // Fails without: the rule that a text is opened at the top and one level down, and no deeper.
+  it('opens a text at the top and one level down, and leaves a deeper one a text', () => {
+    const deep = JSON.stringify({ c: 1 })
+    const body = JSON.stringify({ b: deep })
+    const read = readValue(JSON.stringify({ body }))
+
+    // The value itself and its field are opened; the text inside the field stays a text.
+    expect(read).toEqual({
+      kind: 'fields',
+      opened: true,
+      rows: [{ name: 'body', value: { kind: 'fields', opened: true, rows: [{ name: 'b', value: text(deep) }] } }],
+    })
+  })
+
+  // Fails without: the items of a list counted as a level, as fields are.
+  it('counts an item of a list as a level down', () => {
+    const deep = '[1]'
+
+    expect(readValue([JSON.stringify([deep]), [deep]])).toEqual({
+      kind: 'items',
+      opened: false,
+      items: [
+        { kind: 'items', opened: true, items: [text(deep)] },
+        { kind: 'items', opened: false, items: [text(deep)] },
+      ],
+    })
+  })
+
+  // Fails without: a text among stored fields opened, with the stored object said to be no text.
+  it('opens a field of a stored object, which was itself no text', () => {
+    expect(readValue({ body: '{"a": "b"}' })).toEqual({
+      kind: 'fields',
+      opened: false,
+      rows: [{ name: 'body', value: { kind: 'fields', opened: true, rows: [{ name: 'a', value: text('b') }] } }],
+    })
+  })
+
+  // Fails without: the limit of 100,000 characters on a text that is opened, at the top and below.
+  it('leaves a text over 100,000 characters a text, at the top and as a field', () => {
+    const big = `["${'x'.repeat(100_000)}"]`
+
+    expect(readValue(big)).toEqual(text(big))
+    expect(readValue({ big })).toEqual({ kind: 'fields', opened: false, rows: [{ name: 'big', value: text(big) }] })
+  })
+
+  // Fails without: yes, no and nothing said as words, whether stored or read out of a text.
+  it('says true, false, null and a number as words', () => {
+    const words = [word('yes'), word('no'), word('nothing'), word('2.5')]
+
+    expect(readValue([true, false, null, 2.5])).toEqual({ kind: 'items', opened: false, items: words })
+    expect(readValue('[true, false, null, 2.5]')).toEqual({ kind: 'items', opened: true, items: words })
+    expect(readValue(undefined)).toEqual(word('nothing'))
+  })
+
+  // Fails without: each text and each name read from its escapes into its characters.
+  it('reads the escapes of a text and of a name as their characters', () => {
+    expect(readValue('{"say \\"hi\\"\\u00e9": "one\\ntwo \\"three\\" \\\\", "": "\\/"}')).toEqual({
+      kind: 'fields',
+      opened: true,
+      rows: [
+        { name: 'say "hi"é', value: text('one\ntwo "three" \\') },
+        { name: '', value: text('/') },
+      ],
+    })
+  })
+
+  // Fails without: an empty object and list read as fields and items with none, stored or inside a text.
+  it('gives an empty object and an empty list with no rows', () => {
+    expect(readValue('{"a": {}, "b": [ ]}')).toEqual({
+      kind: 'fields',
+      opened: true,
+      rows: [
+        { name: 'a', value: { kind: 'fields', opened: true, rows: [] } },
+        { name: 'b', value: { kind: 'items', opened: true, items: [] } },
+      ],
+    })
+    expect(readValue({})).toEqual({ kind: 'fields', opened: false, rows: [] })
+  })
+
+  // Fails without: a text that holds nothing to open kept a text, an empty list among them.
+  it('leaves a plain text, a blank one and an empty list a text', () => {
+    for (const plain of ['Hello.', '  ', '[]']) {
+      expect(readValue(plain)).toEqual(text(plain))
+    }
+  })
+})
+
+describe('openedLine', () => {
+  // Fails without: an empty name said as two quotes, so the line has a subject.
+  it('names a field with an empty name', () => {
+    expect(openedLine(readValue({ '': '[1]' }))).toBe('"" is a text that holds JSON.')
+  })
+
+  // Fails without: the line over the fields, which says what of the value was a text.
+  it.each([
+    ['the value itself', '{"a": 1}', VALUE.textIsJson],
+    ['one field', { prompt: '{"a": 1}', other: 'x' }, VALUE.holdsJson('prompt')],
+    ['two fields', { a: '[1]', b: '[2]' }, VALUE.someHoldJson],
+    ['an item of a list', ['[1]', 'x'], VALUE.someHoldJson],
+    ['nothing', { a: 'x', b: ['[1]'] }, null],
+    ['a plain text', 'x', null],
+  ])('says it of %s', (_, value, line) => {
+    expect(openedLine(readValue(value))).toBe(line)
+  })
+})
+
+describe('VALUE', () => {
+  // Fails without: the viewer's words for one and for many.
+  it('counts its items and lines in words', () => {
+    expect([VALUE.items(1), VALUE.items(2), VALUE.showAllItems(5000), VALUE.showAllLines(26)]).toEqual([
+      '1 item',
+      '2 items',
+      'Show all 5,000 items',
+      'Show all 26 lines',
+    ])
+    expect([VALUE.holdsJson('prompt'), VALUE.shownAs('Asked')]).toEqual(['prompt is a text that holds JSON.', 'Asked, shown as'])
+  })
+})
+
+describe('a value nested very deep', () => {
+  const nested = (levels: number) => '['.repeat(levels) + ']'.repeat(levels)
+
+  // Fails without: the cap standing in the reader alone, so a deep text is still laid out.
+  it('lays out a text of 3,000 levels as any other', () => {
+    expect(laidOut(nested(3_000))?.split('\n')).toHaveLength(5_999)
+    expect(jsonTextOf(nested(3_000))).toBe(nested(3_000))
+  })
+  const depthOf = (read: ValueRead): number => (read.kind === 'items' && read.items.length > 0 ? 1 + depthOf(read.items[0]!) : 0)
+
+  // Fails without: the cap of 100 levels of brackets on a text that is read into fields.
+  it('opens a text of 100 levels of brackets, and leaves one of 101 a text', () => {
+    expect(readValue(nested(100)).kind).toBe('items')
+    expect(readValue(nested(101))).toEqual({ kind: 'text', text: nested(101) })
+    expect(readValue({ deep: nested(101) })).toEqual({ kind: 'fields', opened: false, rows: [{ name: 'deep', value: { kind: 'text', text: nested(101) } }] })
+  })
+
+  // Fails without: a text of any depth answered with no error.
+  it('throws for no text of 50,000 brackets', () => {
+    const text = nested(50_000)
+
+    expect(readValue(text)).toEqual({ kind: 'text', text })
+    expect(laidOut(text)).toBeNull()
+  })
+
+  // Fails without: the cap of 100 levels on how deep a stored value is read.
+  it('gives what a stored value holds past 100 levels as a text, laid out', () => {
+    let value: unknown = ['last']
+
+    for (let level = 1; level < 101; level++) {
+      value = [value]
+    }
+
+    let read = readValue(value)
+
+    expect(depthOf(read)).toBe(100)
+
+    while (read.kind === 'items') {
+      read = read.items[0]!
+    }
+
+    expect(read).toEqual({ kind: 'text', text: '[\n  "last"\n]' })
+  })
+})
+
+describe('drawsTooMany', () => {
+  const items = (n: number) => readValue(Array.from({ length: n }, () => 1))
+
+  // Fails without: the rows and items of a first draw counted against 2,000.
+  it('counts what the fields view would draw at first, a list by its first 50', () => {
+    expect(drawsTooMany(items(2_000), true)).toBe(false)
+    expect(drawsTooMany(items(2_001), true)).toBe(true)
+    expect(drawsTooMany(items(50_000), false)).toBe(false)
+    expect(drawsTooMany(readValue(Array.from({ length: 50 }, () => Array.from({ length: 50 }, () => 1))), false)).toBe(true)
+    expect(drawsTooMany(readValue(Object.fromEntries(Array.from({ length: 2_001 }, (_, at) => [`f${at}`, at]))), false)).toBe(true)
   })
 })

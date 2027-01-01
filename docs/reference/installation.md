@@ -152,6 +152,14 @@ An active version is not the only one that can run. An older version is still us
 
 After the update, do not activate one of the older versions again.
 
+## Going back to 0.7.0
+
+0.7.0 does not set apart the runs whose `triggered_by` is `draft`, those of a version that was not the active one, asked for from the editor. Such a run that is queued, played or waiting when you go back raises `RunEnded` when it ends, as the runs it calls do, and starts the flows that listen for that flow's end. If its provider failed, that counts toward resting the flow. Let these runs end before you go back.
+
+After you go back, do not send on a draft's run that failed: 0.7.0 treats it as any other run then. 0.7.0 also mails nobody when a draft's run fails, even one that had waited.
+
+After you go back, run `php artisan plexus:install` and `php artisan queue:restart`, and `php artisan route:cache` if your application caches its routes.
+
 ## Going back to 0.6.5
 
 Before you go back to 0.6.5, stop offering every flow that is offered to outside agents. The box "Outside agents" on the page Triggers lists them, and each is ended on its flow's page. 0.6.5 answers `settings.tool is not a known key` to every later save of such a flow's settings, and saves nothing.

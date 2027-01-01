@@ -28,10 +28,11 @@ import {
   severalOf,
   toListButton,
   undoOf,
+  openConnections,
 } from './canvas'
 import { layoutsOf, PATH } from './editable'
 import { ARRANGER, VIEWER } from './demo'
-import { panelOf, scan, settled, sideways, still } from './page'
+import { openGroup, panelOf, scan, settled, sideways, still } from './page'
 
 // Copy and Paste on the canvas editor: Ctrl+C, the edit bar, a node's menu, the list's ⋯ and the panel for several
 // copy; Ctrl+V, the edit bar, a node's menu, the list's ⋯ and the canvas's menu paste into the version copied from. Against
@@ -219,6 +220,7 @@ test.describe('Ctrl+C', () => {
     await layoutsOf(page)
     await opened(page)
     await clickCard(page, 'answer')
+    await openConnections(page)
     await idField(page).focus()
     await idField(page).selectText()
     const prevented = await watchCopyKey(page)
@@ -633,6 +635,7 @@ test.describe('Ctrl+V', () => {
     await expect(saidOf(page)).toHaveText('Pasted 2 nodes as answer-2 and route-2.')
     await clickCard(page, 'route-2')
     await checkAnswered(page)
+    await openGroup(page, 'Name and connections')
     await expect(panelOf(page).getByRole('group', { name: 'Reads from the run' }).getByRole('listitem')).toHaveText(['nodes.answer-2.structured.kind Go to answer-2'])
   })
 
@@ -785,6 +788,7 @@ test.describe('Ctrl+V', () => {
     await clickCard(page, 'route')
     await page.keyboard.press('Control+c')
     await expect(saidOf(page)).toHaveText('route copied.')
+    await openConnections(page)
 
     for (const field of [idField(page), page.locator('section[aria-label="Node types"] input')]) {
       await field.focus()
@@ -1277,6 +1281,7 @@ test.describe('what is copied', () => {
     await layoutsOf(page)
     await opened(page)
     await clickCard(page, 'answered')
+    await openConnections(page)
     await idField(page).fill('done')
     await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
     await expect(panelOf(page).getByRole('heading', { name: 'done', level: 2 })).toBeVisible()

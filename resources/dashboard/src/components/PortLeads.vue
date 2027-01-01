@@ -1,5 +1,7 @@
 <script setup lang="ts">
 /** Where one port of a node leads: the node it is let go to, as a button, or that it leads nowhere. */
+import { LEADS_NOWHERE } from '../graph/panelWords'
+
 defineProps<{ port: string; to: string | null }>()
 const emit = defineEmits<{ select: [to: string] }>()
 </script>
@@ -17,6 +19,6 @@ const emit = defineEmits<{ select: [to: string] }>()
         {{ to }}
       </button>
     </template>
-    <template v-else> leads nowhere</template>
+    <template v-else>{{ ` ${LEADS_NOWHERE}` }}</template>
   </li>
 </template>

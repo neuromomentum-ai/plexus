@@ -55,6 +55,13 @@ describe('FillFromStart', () => {
     )
   })
 
+  // Fails without: `draft` in HOW.
+  it("names a draft's run as one from the editor", async () => {
+    const { root } = await drawn([{ ...START, by: 'draft', version: 7 }])
+
+    expect(choiceOf(root)!.options[1]!.textContent).toBe('16 Dec 09:12, from the editor, version 7')
+  })
+
   // Fails without: `mcp` in HOW.
   it('names a run that an outside agent started', async () => {
     const { root } = await drawn([{ ...START, by: 'mcp' }])

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { casesFrom, casesToStore, COMPARES, comparesFor, kindFor, kindOf, plainWords, VALUE_KINDS, type CaseRow, type Compare, type Compared } from '../../values/cases'
+import { casesFrom, casesToStore, COMPARE_WORDS, comparedValues, COMPARES, comparesFor, kindFor, kindOf, plainWords, VALUE_KINDS, type CaseRow, type Compare, type Compared } from '../../values/cases'
 import { said } from '../../values/editor'
 import { offeredByPath, pieceState, sourcesFor, type Offered } from '../../values/offered'
 import { goneLines, pathWords } from '../../values/path'
 import ComparedRows from './ComparedRows.vue'
 import ComparedValue from './ComparedValue.vue'
-import { neverEqualLines, rowLines } from './compared'
+import { neverEqualLines, rowLines, storedLines } from './compared'
 import type { GraphFieldProps } from './fieldProps'
 import FieldGroup from './FieldGroup.vue'
 import { typeName } from './inputFields'
@@ -26,7 +26,6 @@ import ErrorLine from '../ErrorLine.vue'
 const props = defineProps<GraphFieldProps>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
 
-const COMPARE_WORDS: Record<Compare, string> = { equals: 'is', in: 'is one of', matches: 'matches the pattern', exists: 'is there', missing: 'is not there' }
 type Row = KeyedRow<CaseRow>
 
 const first = props.value === undefined ? [] : casesFrom(props.value)
@@ -96,7 +95,7 @@ const comparesOf = (one: Row): Compare[] => {
   return COMPARES.filter((compare) => offer.includes(compare) || compare === one.row.compare)
 }
 
-const caseLines = (index: number): string[] => rowLines(props.problems, 'case', index)
+const caseLines = (index: number): string[] => rowLines(props.problems, 'cases', index)
 /** The sentences of a gone path the case reads, said of its "When" with the path in words. */
 const whenLines = (one: Row): string[] => goneLines('When', [one.row.path], props.problems)
 
@@ -120,13 +119,13 @@ function comparedWords(one: Row): { value: string; kind: string | null }[] {
   const words = (value: Compared): { value: string; kind: string } => ({ value: emptyQuoted(plainWords(value)), kind: typeName(kindOf(value)!) })
   const { row } = one
 
-  return row.compare === 'equals' ? (row.none === true ? [] : [words(row.value)]) : row.compare === 'in' ? row.values.map(words) : row.compare === 'matches' ? [{ value: row.pattern, kind: null }] : []
+  return row.compare === 'matches' ? [{ value: row.pattern, kind: null }] : comparedValues(row).map(words)
 }
 
 </script>
 
 <template>
-  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problems.filter((problem) => /^cases? /.test(problem))" @restart="restart" />
+  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="storedLines(problems, field.key, 'cases')" @restart="restart" />
 
   <ol v-else-if="readOnly" role="list" :aria-label="field.label" :class="readRowsClass">
     <li v-for="one in read" :key="one.key" class="flex min-w-0 flex-col gap-0.5 rounded-lg border border-solid border-line px-3 py-2">

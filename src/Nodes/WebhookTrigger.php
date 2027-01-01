@@ -10,4 +10,10 @@ class WebhookTrigger extends InputTrigger
     {
         return self::TYPE;
     }
+
+    public function says(): ?string
+    {
+        return 'Starts the flow when something outside posts to the flow\'s address. '
+            .'The address and its tokens stand on the flow\'s page Versions, under How this flow is started.';
+    }
 }

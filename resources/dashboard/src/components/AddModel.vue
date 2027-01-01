@@ -19,7 +19,7 @@ import {
   type Outcome,
 } from '../settings/page'
 import type { CatalogEntry, ProviderStatus } from '../types'
-import { borderOf, checkClass, shortClass } from './fields/style'
+import { fieldHelpClass, borderOf, checkClass, shortClass } from './fields/style'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import { ariaInvalid } from './fields/ids'
@@ -213,7 +213,7 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
             />
           </div>
         </div>
-        <p :id="`${ids}-prices-help`" class="m-0 text-muted">{{ SETTINGS.pricesHelp }}</p>
+        <p :id="`${ids}-prices-help`" :class="fieldHelpClass">{{ SETTINGS.pricesHelp }}</p>
       </fieldset>
 
       <div v-if="temperatureDrawn" class="flex min-w-0 flex-col gap-1">
@@ -229,7 +229,7 @@ const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
           :class="[inputOf(shortClass), borderOf(temperatureFaults.length > 0)]"
           @input="typed('temperature')"
         />
-        <p v-if="temperatureFaults.length === 0" :id="`${ids}-temperature-help`" class="m-0 text-muted">{{ SETTINGS.temperatureHelp }}</p>
+        <p v-if="temperatureFaults.length === 0" :id="`${ids}-temperature-help`" :class="fieldHelpClass">{{ SETTINGS.temperatureHelp }}</p>
         <!-- The help said as the fault of a text that is no number from 0 to 2, or the server's refusal in its place. -->
         <div v-else :id="`${ids}-temperature-help`" class="flex min-w-0 flex-col gap-1">
           <ErrorLine v-for="(line, at) in temperatureFaults" :key="at">{{ line }}</ErrorLine>

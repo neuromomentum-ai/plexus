@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
-import { panelOf } from './page'
+import { openGroup, panelOf } from './page'
 
 // The canvas editor: the locators of its graph, cards, menus, bars and panels, and the steps that choose, add, undo and check.
 
@@ -204,6 +204,7 @@ export async function inPlaceOfStart(page: Page, words: string, id: string): Pro
   await panelOf(page).getByRole('button', { name: 'Delete this node', exact: true }).click()
   await expect(cardOf(page, 'start')).toHaveCount(0)
   await added(page, words, id)
+  await openConnections(page)
   await leadsTo(page, 'out').selectOption({ label: 'done' })
 }
 
@@ -253,3 +254,6 @@ export async function chooseByRowOrFitted(page: Page, id: string): Promise<void>
 
   await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
 }
+
+/** Opens the group of the chosen node's panel that holds its id, its ports and what it reads. */
+export const openConnections = (page: Page) => openGroup(page, 'Name and connections')

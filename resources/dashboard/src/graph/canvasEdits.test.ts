@@ -4,6 +4,7 @@ import type { GraphNode } from '../types'
 import { useCanvasEdits } from './canvasEdits'
 import type { Graph } from './edit'
 import type { Pasted } from './paste'
+import { shown } from './place'
 import type { Positions } from './shape'
 
 function node(id: string, type: string, ports: string[], config: Record<string, unknown> = {}): GraphNode {
@@ -1452,5 +1453,36 @@ describe('useCanvasEdits, what a connection says', () => {
     // A pin: the guard `mayEdit` of connect().
     expect(edits.said.value).toBe(said)
     expect(edits.canUndo.value).toBe(false)
+  })
+})
+
+describe('useCanvasEdits, the places a drop stores', () => {
+  /** `route` stored on `answer`, so that it is shown pushed down. */
+  function pushed() {
+    const set = setUp()
+
+    set.edits.arrive({ ...places(), route: { x: 300, y: 20 } }, 'start')
+
+    return set
+  }
+
+  // Fails without: a move that holds some cards laid over the stored places of the others.
+  it('keeps the stored place of a card that was not dragged', () => {
+    const { edits, layout } = pushed()
+
+    edits.moved({ answer: { x: 40, y: 8 } })
+
+    expect(edits.toStore()).toEqual({ ...places(), route: { x: 300, y: 20 }, answer: { x: 40, y: 8 } })
+    expect(layout.save).toHaveBeenLastCalledWith(edits.toStore())
+  })
+
+  // Fails without: a save and a first layout that send the page's state and never a shown place.
+  it('stores what was stored while a card is shown pushed', () => {
+    const { edits } = pushed()
+
+    expect(shown(edits.graph.value!.nodes, edits.toStore()).route!.y).toBeGreaterThan(20)
+    expect(edits.toStore().route).toEqual({ x: 300, y: 20 })
+    // What a save of the version sends.
+    expect(edits.positions.value.route).toEqual({ x: 300, y: 20 })
   })
 })

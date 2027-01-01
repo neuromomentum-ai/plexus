@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { chooseShownAndRead, problemsOf, stateOf } from './canvas'
-import { panelOf, scan, sideways } from './page'
+import { openGroup, panelOf, scan, sideways } from './page'
 import { isSaveOfSkilled, SKILLED_VERSIONS, skillsOf, VALID } from './skills'
 
 // Ticking a skill on an agent and saving it, against the demo's seeded flow `skilled`
@@ -21,8 +21,8 @@ const ONE_TURN = 'an agent with skills needs max_steps of at least 2: loading a 
 const TWO_TURNS =
   'skill "draft-message" brings tools, so the agent needs max_steps of at least 3: a turn to load it, a turn to call a tool and a turn to answer.'
 const GIVEN_HELP =
-  'Of the skills ticked above, those whose instructions the agent is given with its own on every call. Nothing is loaded and no turn is spent on them.'
-const HELP = 'Skills of the library this agent may load when a task calls for one. Each brings its own tools. Loading takes a turn: count one to load, one for each tool call and one to answer in Max steps, unless the skill is given at once (below).'
+  'Of the ticked skills, those the model is given with its instructions on every call. No turn is spent on loading them.'
+const HELP = 'Instructions for one kind of task, which the model loads when it needs them. The tools a skill brings can be called from the start. Loading takes one turn, so count one more in Max steps for each skill it may load.'
 
 const givenOf = (page: Page) => panelOf(page).getByRole('group', { name: 'Given at once', exact: true })
 const draftMessage = (page: Page) => skillsOf(page).getByRole('checkbox', { name: 'draft-message', exact: true })
@@ -30,6 +30,8 @@ const draftMessage = (page: Page) => skillsOf(page).getByRole('checkbox', { name
 async function opened(page: Page, number = 1): Promise<void> {
   await page.goto(`${SKILLED_VERSIONS}/${number}`)
   await chooseShownAndRead(page)
+  await openGroup(page, 'Knowledge, tools and skills')
+  await openGroup(page, 'Conversation and turns')
   await expect(skillsOf(page)).toBeVisible()
 }
 

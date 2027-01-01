@@ -29,6 +29,18 @@ export interface CaseRow {
   none?: boolean
 }
 
+/** How each way of comparing is said. */
+export const COMPARE_WORDS: Record<Compare, string> = { equals: 'is', in: 'is one of', matches: 'matches the pattern', exists: 'is there', missing: 'is not there' }
+
+/** What a case compares the value it reads with: none for "is there", "is not there" and an "is" of no value. */
+export function comparedValues(row: CaseRow): Compared[] {
+  if (row.compare === 'equals') {
+    return row.none === true ? [] : [row.value]
+  }
+
+  return row.compare === 'in' ? row.values : row.compare === 'matches' ? [row.pattern] : []
+}
+
 /** The ways of comparing, in the order the choice offers them. */
 export const COMPARES: readonly Compare[] = ['equals', 'in', 'matches', 'exists', 'missing']
 
@@ -37,7 +49,8 @@ const OPERATORS = ['equals', 'in', 'matches', 'exists']
 /** Whether a value is a text, a yes or no or a finite number: one that a case or a fixed value may hold. */
 export const isCompared = (value: unknown): value is Compared => typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
 
-function caseFrom(stored: unknown): CaseRow | null {
+/** One stored case as a row; null where no row can write it back unchanged. */
+export function caseFrom(stored: unknown): CaseRow | null {
   if (!isObject(stored) || typeof stored.port !== 'string' || typeof stored.path !== 'string') {
     return null
   }

@@ -21,6 +21,7 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Nodes\FlowTrigger;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\Draft;
 use NeuroMomentum\Plexus\Runs\Origin;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Support\ExactMatch;
@@ -107,7 +108,11 @@ class Firings
             }
 
             // The cache and the database it asks may raise events that are registered sources.
-            $fired = $this->whileHandling(fn () => Listener::migrated() ? self::capturedRun($run, $flow) : null);
+            $fired = $this->whileHandling(function () use ($run, $flow) {
+                $caught = Listener::migrated() ? self::capturedRun($run, $flow) : null;
+
+                return $caught === null || Draft::is($run) ? null : $caught;
+            });
             if ($fired !== null) {
                 $this->settle($fired, $run->getConnection()->getName());
             }

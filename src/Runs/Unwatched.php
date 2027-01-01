@@ -9,23 +9,31 @@ use NeuroMomentum\Plexus\Models\Wait;
 /** Whether no one was watching a run, so that its failure is news to everyone. */
 final class Unwatched
 {
+    /** The kinds a person asks for: watched until the run has waited, unless the application queued it. */
+    private const array BY_A_PERSON = [StartedBy::MANUAL, StartedBy::DRAFT];
+
     /**
      * A called run is judged by the run that called it, up to one that no flow called; where a caller's row is gone,
-     * it was watched. Asks one query for each call on the way up, and one for the waits of a run asked for by hand.
+     * it was watched. Asks one query for each call on the way up, and one for the waits of a run a person asked for.
      */
     public static function is(Run $run): bool
     {
-        while ($run->triggered_by === StartedBy::SUBFLOW) {
+        $run = self::top($run);
+
+        return $run !== null && ! self::ruledOut($run)
+            && (! in_array($run->triggered_by, self::BY_A_PERSON, true) || self::queuedByTheApplication($run) || self::waited($run));
+    }
+
+    /** The run that started the chain of calls a run stands in, itself where nothing called it; null where one is gone. */
+    public static function top(Run $run): ?Run
+    {
+        while ($run !== null && $run->triggered_by === StartedBy::SUBFLOW) {
             // From the writer: a caller a replica does not hold yet is not one that is gone.
             $run = Run::query()->useWritePdo()->whereKey($run->calledBy())
                 ->first(['id', 'triggered_by', 'queued_at', 'caller', 'origin_run_id']);
-            if ($run === null) {
-                return false;
-            }
         }
 
-        return ! self::ruledOut($run)
-            && ($run->triggered_by !== StartedBy::MANUAL || self::queuedByTheApplication($run) || self::waited($run));
+        return $run;
     }
 
     /**
@@ -34,16 +42,16 @@ final class Unwatched
      */
     public static function ruledOut(Run $run): bool
     {
-        return ! in_array($run->triggered_by, [StartedBy::MANUAL, ...StartedBy::UNATTENDED], true);
+        return ! in_array($run->triggered_by, [...self::BY_A_PERSON, ...StartedBy::UNATTENDED], true);
     }
 
-    /** Whether the application's code or the console queued this manual run; "Run now" does it for a person. */
+    /** Whether the application's code or the console queued this run, where the dashboard does it for a person. */
     private static function queuedByTheApplication(Run $run): bool
     {
         // As stored: a host that has not run the migration has no queued_at, which a strict model would throw at.
         $stored = $run->getAttributes();
 
-        return ($stored['queued_at'] ?? null) !== null && ! RunNow::askedBy($stored['caller'] ?? null);
+        return ($stored['queued_at'] ?? null) !== null && ! RunNow::askedBy($run->triggered_by, $stored['caller'] ?? null);
     }
 
     /** Whether the run has stopped at a wait: who asked for it was given a run that waits, and may be gone since. */

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { lineIconClass, wrapClass } from '../style'
+import { lineIconLowClass, wrapClass } from '../style'
 import { errorClass } from './fields/style'
 import TriangleMark from './TriangleMark.vue'
 
@@ -9,7 +9,7 @@ defineProps<{ id?: string; role?: string; bare?: boolean }>()
 
 <template>
   <p :id="id" :role="role" :class="errorClass">
-    <TriangleMark v-if="!bare" :size="14" :drawing="14" :class="lineIconClass" />
+    <TriangleMark v-if="!bare" :size="14" :drawing="14" :class="lineIconLowClass" />
     <span :class="wrapClass"><slot /></span>
   </p>
 </template>

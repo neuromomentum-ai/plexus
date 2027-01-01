@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page, type Req
 import { token } from './api'
 import { VIEWER } from './demo'
 import { openSections } from './head'
-import { dialogOf, field, groupOf, regionOf, scan, sideways } from './page'
+import { box, dialogOf, field, groupOf, HELD_MODELS, HELD_PROVIDERS, openGroup, regionOf, scan, settingsWithEveryRow, sideways } from './page'
 import { PATH } from './editable'
 
 // The application's settings: the page, the dialog of a model, the changes
@@ -24,6 +24,7 @@ const PAGE = '/plexus/settings'
 const HISTORY = '/plexus/settings/changes'
 const E2E_MODEL = 'e2e-model'
 const DELETE_MODEL = /\/plexus\/api\/settings\/models\/e2e-model$/
+const SECTIONS = ['Providers', 'Models', 'Limits', 'Keeping and mail', "The application's wiring"]
 const PUT = /\/plexus\/api\/settings$/
 
 const READ_ONLY = 'You may read these settings; changing them is for one the configurePlexus gate allows.'
@@ -86,6 +87,10 @@ test.afterEach(async ({ page, request }) => {
   await restore(request)
 })
 
+/** The rows the page holds back, by what its answer says of them; it lists the rest first. */
+const idle = (provider: Settings['providers'][number]) => !provider.set && !provider.default && provider.models === 0
+const asShown = (providers: Settings['providers']) => [...providers.filter((one) => !idle(one)), ...providers.filter(idle)]
+
 /** The row of a field: the field, where its value comes from, and its way back to config. */
 const besideField = (page: Page, name: string) => page.locator('div').filter({ has: field(page, name) }).last()
 const addressOf = (page: Page, name: string, number: number) => page.getByRole('textbox', { name: `${name}, address ${number}`, exact: true })
@@ -112,7 +117,7 @@ async function opened(page: Page): Promise<void> {
 test.describe('the page', () => {
   test('is reached by Settings, the last section of the head, and by Set in Settings on Components', async ({ page }) => {
     await page.goto('/plexus/flows')
-    const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
+    const sections = page.getByRole('navigation', { name: 'Sections', exact: true }).getByRole('link')
     await expect(sections.last()).toHaveText('Settings')
     await sections.last().click()
     await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
@@ -130,12 +135,12 @@ test.describe('the page', () => {
     await opened(page)
 
     await expect(page.getByText(READ_ONLY, { exact: true })).toBeVisible()
-    for (const name of ['Providers', 'Models', 'Limits', 'Keeping and mail', "The application's wiring"]) {
+    for (const name of SECTIONS) {
       await expect(regionOf(page, name), name).toBeVisible()
     }
     await expect(page.getByRole('button', { name: 'Add a model' })).toHaveCount(0)
     await expect(saveSettingsOf(page)).toHaveCount(0)
-    await expect(regionOf(page, 'Models').getByRole('button')).toHaveCount(0)
+    await expect(regionOf(page, 'Models').getByRole('button')).toHaveText([HELD_MODELS])
     await expect(field(page, KEPT)).toHaveAttribute('readonly', '')
     await expect(field(page, KEPT)).toHaveValue('90')
     // The demo's providers hold no key, so no last four characters stand here for anyone; that only one who may
@@ -147,13 +152,13 @@ test.describe('the page', () => {
 
   test('for one who may configure: the providers, the models with where each comes from, the values with theirs, and the wiring, as J1 draws them', async ({ page }) => {
     const settings = await read(page.request)
-    await opened(page)
+    await settingsWithEveryRow(page)
     await expect(page.getByText(READ_ONLY)).toHaveCount(0)
 
-    // Each provider of config/ai.php, in its order, with its key's state and the default named.
+    // Each provider of config/ai.php, those in use first, with its key's state and the default named.
     const providers = regionOf(page, 'Providers').getByRole('table').getByRole('row')
     await expect(providers).toHaveCount(settings.providers.length + 1)
-    for (const [at, provider] of settings.providers.entries()) {
+    for (const [at, provider] of asShown(settings.providers).entries()) {
       const cells = providers.nth(at + 1).getByRole('cell')
       await expect(cells.nth(0)).toHaveText(provider.name)
       await expect(cells.nth(1)).toHaveText(provider.set ? /^Set/ : 'Not set')
@@ -371,6 +376,7 @@ test.describe('the models', () => {
     await page.goto(PATH)
     await expect(page.locator('.vue-flow__node')).toHaveCount(5)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
+    await openGroup(page, 'Model')
     const model = page.getByRole('complementary').getByLabel('Model', { exact: true })
     await expect(model).toBeVisible()
     await expect(model.locator(`optgroup[label="anthropic"] option[value="${E2E_MODEL}"]`)).toHaveCount(1)
@@ -430,17 +436,173 @@ test.describe('the models', () => {
   })
 })
 
+const linksRow = (page: Page) => page.getByRole('navigation', { name: 'Sections of the settings' })
+const linkTo = (page: Page, name: string) => linksRow(page).getByRole('link', { name, exact: true })
+/** Where the row of links ends, in the window. */
+async function underRow(page: Page): Promise<number> {
+  const row = await box(linksRow(page))
+
+  return row.y + row.height
+}
+/** The link of `name` is marked, and it alone. */
+async function markedAlone(page: Page, name: string): Promise<void> {
+  await expect(linksRow(page).locator('[aria-current="location"]')).toHaveText([name])
+}
+
+test.describe('the rows nobody uses, and the row of links', () => {
+  // Fails without: the held rows and their two buttons, their counted words, or "Show less".
+  test('the providers and the models nobody uses are held back, each under a button that says how many', async ({ page }) => {
+    const settings = await read(page.request)
+    await opened(page)
+
+    for (const { part, total, words, held } of [
+      { part: 'Providers', total: settings.providers.length, words: (n: number) => `Show the ${n} providers with no key and no model`, held: HELD_PROVIDERS },
+      { part: 'Models', total: settings.models.length, words: (n: number) => `Show the ${n} models Plexus brings that no node uses`, held: HELD_MODELS },
+    ]) {
+      const rows = regionOf(page, part).getByRole('table').getByRole('row')
+      const button = regionOf(page, part).getByRole('button', { name: held })
+      await expect(button, part).toHaveAttribute('aria-expanded', 'false')
+      const listed = (await rows.count()) - 1
+      await expect(button, part).toHaveText(words(total - listed))
+
+      await button.click()
+      await expect(rows, part).toHaveCount(total + 1)
+      const less = regionOf(page, part).getByRole('button', { name: 'Show less', exact: true })
+      await expect(less, part).toHaveAttribute('aria-expanded', 'true')
+      await less.click()
+      await expect(rows, part).toHaveCount(listed + 1)
+    }
+  })
+
+  for (const height of [900, 1600]) {
+    // Fails without: a link leading under the row, or a section near the page's end never marked.
+    test(`each link leads to its section under the row and is the one marked, at 1440 x ${height}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height })
+      await opened(page)
+      await markedAlone(page, 'Providers')
+
+      for (const name of [...SECTIONS.slice(1), 'Providers']) {
+        await linkTo(page, name).click()
+        await markedAlone(page, name)
+        const heading = regionOf(page, name).getByRole('heading', { name, level: 2 })
+        await expect(heading, name).toBeFocused()
+        expect((await box(heading)).y, name).toBeGreaterThanOrEqual(await underRow(page))
+      }
+
+      // A section the page can bring to the top stands right under the row, its own edge seen. A window of 1600 px
+      // cannot bring Models that far.
+      if (height === 900) {
+        await linkTo(page, 'Models').click()
+        expect(Math.abs((await box(regionOf(page, 'Models'))).y - (await underRow(page)))).toBeLessThanOrEqual(1)
+      }
+      await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
+    })
+  }
+
+  // Fails without: the end of the page read, so that the last section is never marked.
+  test('scrolled by hand to the end, the last section is marked', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await opened(page)
+
+    await page.mouse.move(720, 450)
+    await page.mouse.wheel(0, 20000)
+
+    await markedAlone(page, "The application's wiring")
+  })
+
+  for (const width of [1440, 375]) {
+    // Fails without: the root's scroll padding, so that a field brought into view stands under the row.
+    test(`a field reached backwards or by a refused save stands wholly under the row, at ${width} px`, async ({ page }) => {
+      // A short window: the page can then bring what stands near its end to the top, under the row.
+      await page.setViewportSize({ width, height: 300 })
+      await opened(page)
+      /** Scrolls so that this stands 5 px from the window's top, which the row covers. */
+      const behindRow = async (locator: Locator) => {
+        await locator.evaluate((element) => window.scrollBy(0, element.getBoundingClientRect().top - 5))
+        expect((await box(locator)).y).toBeLessThan(await underRow(page))
+      }
+      const clearOfRow = async (locator: Locator) => {
+        await expect(locator).toBeFocused()
+        await expect.poll(async () => (await box(locator)).y - (await underRow(page))).toBeGreaterThanOrEqual(0)
+      }
+
+      const steps = field(page, STEPS)
+      await field(page, 'Evaluations may spend a month, USD').evaluate((element: HTMLElement) => element.focus({ preventScroll: true }))
+      await behindRow(steps)
+      await page.keyboard.press('Shift+Tab')
+      await clearOfRow(steps)
+
+      await addAddress(page, WAITS, 'nope', 1)
+      const address = addressOf(page, WAITS, 1)
+      await address.blur()
+      await behindRow(address)
+      await saveSettingsOf(page).evaluate((button: HTMLButtonElement) => button.form!.requestSubmit())
+      await clearOfRow(address)
+    })
+  }
+
+  for (const width of [1440, 640, 375, 320]) {
+    // Fails without: room kept at the top of the root for as many lines as the row takes.
+    test(`the row is no higher than the room kept for it, at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await opened(page)
+
+      const room = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop))
+
+      expect((await box(linksRow(page))).height).toBeLessThanOrEqual(room)
+    })
+  }
+
+  // Fails without: the row wrapping on a phone, or not staying at the top while the page is scrolled.
+  test('at 375 px the row takes two lines and stays at the top while the page is scrolled', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await opened(page)
+
+    const lines = await linksRow(page).getByRole('link').evaluateAll((links) => new Set(links.map((link) => Math.round(link.getBoundingClientRect().top))).size)
+    expect(lines).toBe(2)
+
+    await page.mouse.move(180, 400)
+    await page.mouse.wheel(0, 900)
+    await expect.poll(async () => (await box(linksRow(page))).y).toBe(0)
+  })
+})
+
 test.describe('the changes', () => {
   test('a page past the last says it holds no change, and keeps Newer changes', async ({ page }) => {
     await page.goto(`${HISTORY}?page=999`)
     await expect(page.getByText('This page holds no change: the changes end on an earlier page.', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Newer changes' })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'true')
+    await expect(page.getByRole('navigation', { name: 'Sections', exact: true }).getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'true')
   })
 })
 
-// 1280 and 1920 px are not run: the page is held to 1120 px (`max-w-[1120px]` in Settings.vue) and its rules are at 640, 768 and 1024 px, so from about 1180 px it is one box and 1280 and 1920 px are 2560 px.
-for (const width of [375, 768, 2560]) {
+test.describe('at 1920 px, where the limits stand beside the tables', () => {
+  test.use({ viewport: { width: 1920, height: 1080 } })
+
+  // Fails without: the side's form sent by Enter while the button stands outside it, and a refused field found there.
+  test('Enter in a field of Limits saves, and with an address to mend it sends nothing and focuses that field', async ({ page }) => {
+    const sent: string[] = []
+    page.on('request', (request) => request.method() === 'PUT' && sent.push(request.url()))
+    await opened(page)
+    const steps = regionOf(page, 'Limits').getByRole('textbox', { name: STEPS, exact: true })
+
+    await steps.fill('40')
+    await steps.press('Enter')
+
+    await expect(savedOf(page)).toBeVisible()
+    expect((await read(page.request)).values['max_steps']).toMatchObject({ value: 40, from: 'here' })
+
+    await addAddress(page, WAITS, 'nope', 1)
+    await steps.fill('41')
+    await steps.press('Enter')
+
+    await expect(addressOf(page, WAITS, 1)).toBeFocused()
+    expect(sent).toHaveLength(1)
+  })
+})
+
+// 1280 px is one column and 1920 px two (the side stands beside the main part from 1460 px of content).
+for (const width of [375, 768, 1280, 1920, 2560]) {
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height: 900 } })
 
@@ -482,12 +644,12 @@ test.describe('at 375 px, as J4 draws it', () => {
 
   test('the providers are lines, the models a list, and Changes stands under the heading', async ({ page }) => {
     const settings = await read(page.request)
-    await opened(page)
+    await settingsWithEveryRow(page)
 
     await expect(regionOf(page, 'Providers').getByRole('table')).toBeHidden()
     const lines = regionOf(page, 'Providers').getByRole('listitem')
     await expect(lines).toHaveCount(settings.providers.length)
-    const first = settings.providers[0]!
+    const first = asShown(settings.providers)[0]!
     await expect(lines.first()).toContainText(`${first.name} · key ${first.set ? 'set' : 'not set'}`)
 
     await expect(regionOf(page, 'Models').getByRole('table')).toBeHidden()
@@ -501,7 +663,7 @@ test.describe('at 375 px, as J4 draws it', () => {
     expect(changes.y).toBeGreaterThanOrEqual(heading.y + heading.height - 1)
     expect(Math.abs(changes.x - heading.x)).toBeLessThanOrEqual(1)
     await openSections(page)
-    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('navigation', { name: 'Sections', exact: true }).getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page')
     await scan(page)
   })
 })

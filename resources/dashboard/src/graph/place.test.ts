@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphEdge, GraphNode } from '../types'
-import { missing, place, placeAdded, tidy } from './place'
+import { boxesOf, middleOf, missing, place, placeAdded, shown, tidy } from './place'
 import { cardSize, drawable, type Positions } from './shape'
 import { link, node } from './testing'
 
@@ -244,7 +244,7 @@ describe('place, by the cards as they are drawn', () => {
   const drawn = drawable({ nodes, edges }).nodes
 
   it('measures a node by the ports its edges leave by', () => {
-    expect(cardSize(drawn.find((n) => n.id === 'p')!).height).toBe(56 + 3 * 24)
+    expect(cardSize(drawn.find((n) => n.id === 'p')!).height).toBe(56 + 2 * 24 + 3 * 24)
   })
 
   it('stacks two such nodes beside a placed one without overlap by their drawn size', () => {
@@ -321,5 +321,59 @@ describe('placeAdded', () => {
 
   it('is not stopped by a card that is not finite', () => {
     expect(placeAdded(size, [{ x: Number.NaN, y: 0, width: 240, height: 80 }], null, centre)).toEqual({ x: 880, y: 960 })
+  })
+})
+
+const card = (id: string, type: string, config: Record<string, unknown>, ports: string[]): GraphNode => node(id, ports, { type, config })
+const tall = card('publish', 'approval', { question: 'Publish this?' }, ['approved', 'rejected', 'expired'])
+const low = card('notify', 'tool', { tool: 'send_message' }, ['out'])
+const last = card('archive', 'tool', { tool: 'archive' }, ['out'])
+
+describe('shown', () => {
+  // Fails without: shown(), which moves the lower of two cards that stand closer than 16 px down until 32 px are between them.
+  it('shows the lower card moved down, and the next one after it', () => {
+    const stored = { publish: { x: 0, y: 0 }, notify: { x: 0, y: 120 }, archive: { x: 0, y: 240 } }
+
+    expect([cardSize(tall).height, cardSize(low).height]).toEqual([176, 104])
+    expect(shown([tall, low, last], stored)).toEqual({ publish: { x: 0, y: 0 }, notify: { x: 0, y: 208 }, archive: { x: 0, y: 344 } })
+    expect(stored.notify).toEqual({ x: 0, y: 120 })
+  })
+
+  // Fails without: a card 16 px or more under another, or beside it, left where it is stored.
+  it('leaves cards that are clear of each other, and gives no place to a card that has none', () => {
+    const stored = { publish: { x: 0, y: 0 }, notify: { x: 0, y: 192 }, archive: { x: 400, y: 20 } }
+
+    expect(shown([tall, low, last], stored)).toEqual(stored)
+    expect(shown([tall, low], { publish: { x: 0, y: 0 } })).toEqual({ publish: { x: 0, y: 0 } })
+  })
+
+  // Fails without: an arrangement that needs no pushing after it.
+  it('pushes nothing after Tidy up', () => {
+    const tidied = tidy(decide.nodes, decide.edges)
+
+    expect(shown(drawable(decide).nodes, tidied)).toEqual(tidied)
+  })
+
+  // Fails without: the box of each placed card, and the middle of some.
+  it('boxes the placed cards and finds their middle', () => {
+    const boxes = boxesOf([tall, low], { publish: { x: 10, y: 20 } })
+
+    expect([...boxes]).toEqual([['publish', { x: 10, y: 20, width: 240, height: 176 }]])
+    expect(middleOf([...boxes.values()])).toEqual({ x: 130, y: 108 })
+    expect(middleOf([])).toEqual({ x: 0, y: 0 })
+  })
+})
+
+describe('shown, from the top down', () => {
+  // Fails without: the cards sorted by their stored places, whatever order they come in.
+  it('moves the lower card though it comes first', () => {
+    const stored = { publish: { x: 0, y: 0 }, notify: { x: 0, y: 120 } }
+
+    expect(shown([low, tall], stored)).toEqual({ publish: { x: 0, y: 0 }, notify: { x: 0, y: 208 } })
+  })
+
+  // Fails without: 16 px as the least space between two cards shown.
+  it('moves a card that stands 15 px under another', () => {
+    expect(shown([tall, low], { publish: { x: 0, y: 0 }, notify: { x: 0, y: 191 } }).notify).toEqual({ x: 0, y: 208 })
   })
 })

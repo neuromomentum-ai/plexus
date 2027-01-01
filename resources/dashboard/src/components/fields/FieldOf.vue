@@ -15,7 +15,7 @@ import PortField from './PortField.vue'
 import ReadWords from './ReadWords.vue'
 import RowsField from './RowsField.vue'
 import StoredOnly from './StoredOnly.vue'
-import { noteClass } from './style'
+import { fieldHelpClass } from './style'
 import TextField from './TextField.vue'
 import ToggleField from './ToggleField.vue'
 import { provideNamed } from './unsent'
@@ -24,9 +24,9 @@ import ErrorLine from '../ErrorLine.vue'
 import WarnLine from '../WarnLine.vue'
 
 /**
- * One field of the kinds a guard's or a check's field may be, its help, its holder's `refusal` and its changed line under
- * it. `waiting` draws it in its fault state with no sentence. `siblings` are the values beside it, of which a port reads
- * its node; `nodeId` names the node in a long text's wide view. Another kind is shown as stored.
+ * One field of the kinds a guard's or a check's field may be, any other as stored, over its help, its holder's `refusal`
+ * over the help and its changed line. `waiting` draws the fault with no sentence; of `siblings`, the
+ * values beside it, a port reads its node; `nodeId` names the node in a long text's wide view.
  */
 const props = defineProps<{ field: Field; value: unknown; id: string; context: OptionContext; siblings: Record<string, unknown>; readOnly?: boolean; nodeId?: string; changed?: string | null; refusal?: string | null; waiting?: boolean }>()
 const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean] }>()
@@ -41,7 +41,11 @@ const line = computed(() => props.changed ?? null)
 const refusalId = `${props.id}-refusal`
 const refusal = computed(() => props.refusal ?? null)
 const refused = computed(() => refusal.value !== null || props.waiting === true)
-const described = computed(() => ariaDescribedBy(help.value === null ? '' : helpId, refusal.value === null ? '' : refusalId, line.value === null ? '' : changedId) ?? '')
+const described = computed(() => {
+  const said = [[refusal, refusalId], [help, helpId], [line, changedId]] as const
+
+  return ariaDescribedBy(...said.map(([one, id]) => (one.value === null ? '' : id))) ?? ''
+})
 const drawn = computed(() => INNER_KINDS.includes(props.field.kind) || props.field.kind === 'group' || props.field.kind === 'rows')
 const holds = computed(() => props.field.kind === 'group' || props.field.kind === 'rows')
 const words = computed(() => readWords(props.value))
@@ -74,8 +78,8 @@ const words = computed(() => readWords(props.value))
         @invalid="emit('invalid', $event)"
       />
       <RowsField v-else :field="field" :value="value" :id="id" :described-by="described" :context="context" :read-only="readOnly" :node-id="nodeId" @update="emit('update', $event)" @invalid="emit('invalid', $event)" />
-      <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
       <ErrorLine v-if="refusal !== null" :id="refusalId">{{ refusal }}</ErrorLine>
+      <p v-if="help !== null" :id="helpId" :class="fieldHelpClass">{{ help }}</p>
       <WarnLine v-if="line !== null" warn wrap :id="changedId">{{ line }}</WarnLine>
     </template>
     <StoredOnly v-else-if="value !== undefined" :id="id" :label="field.label" :value="value" :problems="[]" @restart="emit('update', undefined)" />

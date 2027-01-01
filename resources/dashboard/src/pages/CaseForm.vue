@@ -9,6 +9,9 @@ import CaseUnreadable from '../components/CaseUnreadable.vue'
 import KeptFields from '../components/KeptFields.vue'
 import KeptFoot from '../components/KeptFoot.vue'
 import KeptPage from '../components/KeptPage.vue'
+import LastCaseChanges from '../components/LastCaseChanges.vue'
+import SideLayout from '../components/SideLayout.vue'
+import TheSet from '../components/TheSet.vue'
 import CaseRefused from '../components/CaseRefused.vue'
 import FilledFromRun from '../components/FilledFromRun.vue'
 import { checkPlaces } from '../cases/checks'
@@ -31,7 +34,7 @@ import { formOfTakes, useKept as useKeptStart } from '../startFields'
 import type { CasesAnswer, FlowShown } from '../types'
 import { pathId } from '../components/fields/ids'
 import { offClass } from '../components/fields/style'
-import { actionClass, saveActionClass, formColumnClass, formActionsClass } from '../style'
+import { actionClass, saveActionClass, frameColumnClass, formActionsClass } from '../style'
 
 /**
  * A case of a flow at `/flows/:slug/cases/:id`, or the form of a new one at `/flows/:slug/cases/new`. `casePlexus` allows
@@ -139,6 +142,11 @@ watch(
   },
   { immediate: true },
 )
+
+/** A form filled from a run is drawn while kept edits wait; any other is drawn once they are answered. */
+const formDrawn = computed(() => editable.value && (!kept.waits.value || run.read.value !== null))
+/** Whether something stands in the form's place for the column to be beside: the form, or the case to be read. */
+const beside = computed(() => place.value === 'ready' && (formDrawn.value || found.value !== null))
 
 const idOf = (path: string) => pathId(ids, path)
 /** The options each check of the form draws, and the label its field says for one, by the check's place. */
@@ -319,8 +327,7 @@ async function readAgain(): Promise<void> {
 </script>
 
 <template>
-  <!-- The form keeps to 960 px from the frame's left edge, as the fences' form keeps to a measure of its own. -->
-  <div :class="formColumnClass">
+  <div :class="frameColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :section="{ route: 'cases', text: CASES.breadcrumb }" :current="id ?? CASES.newBreadcrumb" wrap />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ id === undefined ? CASES.newHeading : CASES.caseHeading(id) }}</h1>
@@ -328,64 +335,71 @@ async function readAgain(): Promise<void> {
       <p v-if="data !== null" class="m-0 max-w-[80ch] text-muted">{{ editable ? CASES.caseLead : CASES.readLead }}</p>
     </div>
 
-    <KeptPage :form="kept" :state="place" :forbidden="forbidden" :missing="id === undefined ? run.missing.value : CASES.noCase(id)">
-      <template v-if="data">
-        <!-- A stored set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
-        <CaseUnreadable v-if="!readable" :problems="data.problems" />
+    <SideLayout shape="form" :side="beside">
+      <KeptPage :form="kept" :state="place" :forbidden="forbidden" :missing="id === undefined ? run.missing.value : CASES.noCase(id)">
+        <template v-if="data">
+          <!-- A stored set that cannot be read here: each fault in a line, and why nothing is saved from here. -->
+          <CaseUnreadable v-if="!readable" :problems="data.problems" />
 
-        <!-- A new case of a flow with no set: the set's runs and groups come first, and the set's own form holds its
-             first case. -->
-        <p v-if="id === undefined && set === null" class="m-0">
-          {{ CASES.noSetYet }}
-          <RouterLink :to="{ name: 'case-set', params: { slug } }" class="text-ink underline">{{ CASES.editSet }}</RouterLink>
-        </p>
+          <!-- A new case of a flow with no set: the set's runs and groups come first, and the set's own form holds its
+               first case. -->
+          <p v-if="id === undefined && set === null" class="m-0">
+            {{ CASES.noSetYet }}
+            <RouterLink :to="{ name: 'case-set', params: { slug } }" class="text-ink underline">{{ CASES.editSet }}</RouterLink>
+          </p>
 
-        <!-- A form filled from a run is drawn under the line of the kept edits, not to be typed in until it is answered. -->
-        <form v-else-if="editable && (!kept.waits.value || run.read.value !== null)" :key="kept.drawn.value" ref="formBox" class="m-0 min-w-0" novalidate @submit.prevent="save">
-          <KeptFields :form="kept">
-            <FilledFromRun v-if="form.from !== undefined" :from="form.from" />
-            <CaseRefused ref="summaryBox" :ids="ids" :summary="summary" :items="said.items" :id-of="idOf" @read-again="kept.readAgain(readAgain)" />
-            <CaseFields
-              :form="form"
-              :registry="registry"
-              :graph="newest.graph.value"
-              :number="newest.number.value"
-              :groups="groups"
-              :faults="said.byField"
-              :tried="tried"
-              :id-of="idOf"
-              :takes="data.takes ?? null"
-              :slug="slug"
-              @typed="typed"
-              @invalid="waiting = $event"
-              @moved="moved"
-            />
-            <template #foot>
-              <div :class="formActionsClass">
-                <button type="button" :disabled="kept.waits.value" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink', offClass]" @click="tryChecks">
-                  {{ busy === 'try' ? CASES.trying : CASES.try }}
-                </button>
-                <button ref="saveButton" type="submit" :disabled="kept.waits.value" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, saveActionClass, offClass]">
-                  {{ busy === 'save' ? CASES.saving : CASES.save }}
-                </button>
-                <button type="button" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="kept.cancel(close)">{{ CASES.cancel }}</button>
-                <button
-                  v-if="originalId !== null"
-                  type="button"
-                  :aria-disabled="busy !== null ? 'true' : undefined"
-                  :class="[actionClass, 'border-fail bg-surface text-fail sm:ml-auto']"
-                  @click="deleteCase"
-                >
-                  {{ CASES.delete }}
-                </button>
-              </div>
-              <KeptFoot :form="kept" />
-            </template>
-          </KeptFields>
-        </form>
+          <!-- A form filled from a run is drawn under the line of the kept edits, not to be typed in until it is answered. -->
+          <form v-else-if="formDrawn" :key="kept.drawn.value" ref="formBox" class="m-0 min-w-0" novalidate @submit.prevent="save">
+            <KeptFields :form="kept">
+              <FilledFromRun v-if="form.from !== undefined" :from="form.from" />
+              <CaseRefused ref="summaryBox" :ids="ids" :summary="summary" :items="said.items" :id-of="idOf" @read-again="kept.readAgain(readAgain)" />
+              <CaseFields
+                :form="form"
+                :registry="registry"
+                :graph="newest.graph.value"
+                :number="newest.number.value"
+                :groups="groups"
+                :faults="said.byField"
+                :tried="tried"
+                :id-of="idOf"
+                :takes="data.takes ?? null"
+                :slug="slug"
+                @typed="typed"
+                @invalid="waiting = $event"
+                @moved="moved"
+              />
+              <template #foot>
+                <div :class="formActionsClass">
+                  <button type="button" :disabled="kept.waits.value" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, 'border-line-strong bg-surface text-ink', offClass]" @click="tryChecks">
+                    {{ busy === 'try' ? CASES.trying : CASES.try }}
+                  </button>
+                  <button ref="saveButton" type="submit" :disabled="kept.waits.value" :aria-disabled="busy !== null || waiting ? 'true' : undefined" :class="[actionClass, saveActionClass, offClass]">
+                    {{ busy === 'save' ? CASES.saving : CASES.save }}
+                  </button>
+                  <button type="button" :class="[actionClass, 'border-line-strong bg-surface text-ink']" @click="kept.cancel(close)">{{ CASES.cancel }}</button>
+                  <button
+                    v-if="originalId !== null"
+                    type="button"
+                    :aria-disabled="busy !== null ? 'true' : undefined"
+                    :class="[actionClass, 'border-fail bg-surface text-fail sm:ml-auto']"
+                    @click="deleteCase"
+                  >
+                    {{ CASES.delete }}
+                  </button>
+                </div>
+                <KeptFoot :form="kept" />
+              </template>
+            </KeptFields>
+          </form>
 
-        <CaseRead v-else-if="found !== null" :read="found" :checks="registry" />
+          <CaseRead v-else-if="found !== null" :read="found" :checks="registry" />
+        </template>
+      </KeptPage>
+
+      <template v-if="data !== null" #side>
+        <TheSet v-if="set !== null" :id="`${ids}-beside-set`" :set="set" :stamp="data.stamp" :active="data.active" />
+        <LastCaseChanges :id="`${ids}-beside-last`" :slug="slug" :changes="data.changes" />
       </template>
-    </KeptPage>
+    </SideLayout>
   </div>
 </template>

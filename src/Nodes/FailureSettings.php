@@ -65,9 +65,11 @@ final class FailureSettings
         $fields = [];
 
         if (self::canTryAgain($type)) {
-            $help = $type->type() === 'tool'
-                ? 'Each try counts in the run\'s budget. A tool that already did part of its work does it again.'
-                : 'Only a failure that can pass is tried again: a provider\'s error or an answer that does not fit. Each try counts in the run\'s budget.';
+            $counts = 'Each try counts in the run\'s budget.';
+            $help = 'How many more times the step is tried when it fails. '.($type->type() === 'tool'
+                ? $counts.' A tool that already did part of its work does it again.'
+                : 'Only a failure that can pass is tried again: a provider\'s error, or an answer that does not fit. '
+                    .$counts);
             if ($type->type() === 'agent') {
                 $help .= ' A tool the agent already called may be called again.';
             }
@@ -76,7 +78,12 @@ final class FailureSettings
         }
 
         if (self::canFail($type)) {
-            $fields[] = ['key' => self::ON_FAILURE, 'label' => 'Then', 'kind' => 'choice', 'help' => 'The next step is given what failed: failure and error.', 'options' => ['end' => self::ENDS_THE_RUN, self::PORT => 'Leave by the port error'], 'default' => 'end'];
+            $fields[] = ['key' => self::ON_FAILURE, 'label' => 'Then', 'kind' => 'choice',
+                'help' => 'What happens when the step has failed for good: '
+                    .'the run ends as failed, or it leaves by the port error. '
+                    .'The step on that port is given what failed, as failure and error.',
+                'options' => ['end' => self::ENDS_THE_RUN, self::PORT => 'Leave by the port error'],
+                'default' => 'end'];
         }
 
         return $fields;

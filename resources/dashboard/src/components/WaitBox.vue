@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { inertBorderedClass } from './fields/style'
+import { fieldHelpClass, inertBorderedClass } from './fields/style'
 import { computed, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, useId, watch } from 'vue'
 import { ApiError, post } from '../api'
 import { stopLimit } from '../evaluation'
 import { shortDate, timeLeft } from '../format'
+import { onResize } from '../resized'
 import { awaitedWords, calledLink, endsWords } from '../runs/called'
 import { atItemParts } from '../runs/items'
 import { RUN_STATUS } from '../runs/names'
@@ -12,6 +13,7 @@ import type { RunAnswer, RunWait } from '../types'
 import { ariaDescribedBy } from './fields/ids'
 import FaultLine from './FaultLine.vue'
 import LineParts from './LineParts.vue'
+import ValueView from './ValueView.vue'
 import WaitMark from './WaitMark.vue'
 import WarningNote from './WarningNote.vue'
 import { wrapClass, boldIconClass } from '../style'
@@ -73,6 +75,12 @@ function restAnew(): void {
 }
 
 document.addEventListener('visibilitychange', restAnew)
+
+/** The box of the text a person reads, which a switch of its view or a fold makes taller or shorter. */
+const shownRegion = ref<HTMLElement | null>(null)
+
+// What stands under the box moved, so the buttons rest again.
+onResize(shownRegion, restAnew)
 
 const box = ref<HTMLElement | null>(null)
 const heading = ref<HTMLElement | null>(null)
@@ -279,11 +287,12 @@ defineExpose({ focus: focusHeading })
         <template v-if="!asking">
           <div
             v-if="wait.shown !== null"
+            ref="shownRegion"
             role="region"
             :aria-label="WAIT.shown"
             tabindex="0"
-            class="max-h-[480px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-line-strong px-4 py-3.5 text-base leading-[26px] max-sm:p-3 max-sm:leading-[25px]" :class="wrapClass"
-          ><p class="m-0 max-w-[68ch]">{{ wait.shown }}</p></div>
+            class="max-h-[480px] overflow-y-auto rounded-lg border border-line-strong px-4 py-3.5 text-base leading-[26px] max-sm:p-3 max-sm:leading-[25px]" :class="wrapClass"
+          ><ValueView :value="wait.shown" :label="WAIT.shown" whole /></div>
 
           <template v-if="approve">
             <div class="flex max-w-[720px] min-w-0 flex-col gap-1">
@@ -299,7 +308,7 @@ defineExpose({ focus: focusHeading })
                 :class="[areaClass, areaBorder('answer')]"
               ></textarea>
               <FaultLine v-if="fault?.at === 'answer'" :id="`${ids}-fault`" :key="fault.press" role="alert">{{ fault.said }}</FaultLine>
-              <p :id="`${ids}-help`" class="m-0 text-muted">{{ WAIT.noteHelp }}</p>
+              <p :id="`${ids}-help`" :class="fieldHelpClass">{{ WAIT.noteHelp }}</p>
             </div>
 
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2.5 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2.5">

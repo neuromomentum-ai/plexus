@@ -112,7 +112,12 @@ const nameRowClass = 'flex min-w-0 cursor-pointer items-start gap-2 py-1'
 </script>
 
 <template>
-  <fieldset :aria-describedby="described" class="m-0 flex min-w-0 flex-col gap-0.5 border-0 p-0">
+  <fieldset
+    :id="id"
+    :tabindex="rows.length === 0 ? -1 : undefined"
+    :aria-describedby="described"
+    class="m-0 flex min-w-0 flex-col gap-0.5 border-0 p-0"
+  >
     <legend :class="[labelClass, 'mb-1 p-0']">{{ field.label }}</legend>
     <Note v-if="note !== null" :id="noteId" :text="note" />
     <p v-if="rows.length === 0" :id="noneId" class="m-0 text-muted">{{ none ?? 'There are no names to choose from.' }}</p>

@@ -1,12 +1,14 @@
 import { kindFor, kindOf, neverEqual, type Compared } from '../../values/cases'
+import { problemsOf, rowSaid, type NumberedKind } from './faults'
 import { typeInSentence } from './inputFields'
 
-/** The server's sentences of row n, those that begin with `word` and its number followed by a space or a colon. */
-export function rowLines(problems: readonly string[], word: string, index: number): string[] {
-  const row = `${word} ${index + 1}`
+/** The server's sentences of the row at `index`. */
+export const rowLines = (problems: readonly string[], kind: NumberedKind, index: number): string[] =>
+  problems.filter((problem) => rowSaid(kind, problem) === index + 1)
 
-  return problems.filter((problem) => problem.startsWith(row) && [' ', ':'].includes(problem.charAt(row.length)))
-}
+/** The server's sentences of a stored value rows cannot draw: those of its setting, and those of its rows. */
+export const storedLines = (problems: readonly string[], key: string, kind: NumberedKind): string[] =>
+  problems.filter((problem) => rowSaid(kind, problem) !== null || problemsOf([problem], key, true).length > 0)
 
 /** A value the type can never equal, in words: its kind, or the value itself, a fraction where the type is whole. */
 const neverWords = (given: { type: string }, value: Compared): string => (kindOf(value) === kindFor(given) ? String(value) : typeInSentence(kindOf(value)!))

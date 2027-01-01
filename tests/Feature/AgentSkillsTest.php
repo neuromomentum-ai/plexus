@@ -165,15 +165,17 @@ class AgentSkillsTest extends TestCase
             'key' => 'skills',
             'label' => 'Skills',
             'kind' => 'names',
-            'help' => 'Skills of the library this agent may load when a task calls for one. Each brings its own tools. Loading takes a turn: count one to load, one for each tool call and one to answer in Max steps, unless the skill is given at once (below).',
+            'help' => 'Instructions for one kind of task, which the model loads when it needs them. The tools a skill brings can be called from the start. Loading takes one turn, so count one more in Max steps for each skill it may load.',
             'options' => 'skills',
+            'section' => 'sources',
         ], $form[array_search('skills', $keys, true)]);
         $this->assertSame([
             'key' => 'preload',
             'label' => 'Given at once',
             'kind' => 'names',
-            'help' => 'Of the skills ticked above, those whose instructions the agent is given with its own on every call. Nothing is loaded and no turn is spent on them.',
+            'help' => 'Of the ticked skills, those the model is given with its instructions on every call. No turn is spent on loading them.',
             'options' => 'skills',
+            'section' => 'sources',
         ], $form[array_search('skills', $keys, true) + 1]);
     }
 

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import FieldFaults from './FieldFaults.vue'
-import { borderOf } from './fields/style'
+import { fieldHelpClass, borderOf } from './fields/style'
 import { ariaDescribedBy, ariaInvalid, pathId } from './fields/ids'
-import { formLabelClass, helpClass, tallInputClass } from '../style'
+import { formLabelClass, tallInputClass } from '../style'
 
 /** The description line of a writing form, its count and faults; the slot holds a note after the help, `after` its id. `ids`: the form's id. */
 const props = defineProps<{
@@ -40,7 +40,7 @@ defineExpose({ focus: (): void => input.value?.focus() })
       :class="[tallInputClass, borderOf(faults.length > 0)]"
       @input="emit('typed')"
     />
-    <p :id="helpId" :class="helpClass">
+    <p :id="helpId" :class="fieldHelpClass">
       {{ words.descriptionHelp }}{{ ' ' }}<span :class="count.over ? 'font-medium text-fail-ink' : ''">{{ count.text }}</span>
     </p>
     <slot />

@@ -327,6 +327,26 @@ class MailFailuresTest extends TestCase
         $this->assertSame([['failed', 'failed'], []], [$called, $this->sent()]);
     }
 
+    // Fails without: a draft's run that only played read as watched.
+    public function test_a_failed_drafts_run_that_only_played_is_not_mailed(): void
+    {
+        $this->worked($this->failing(), StartedBy::DRAFT, 'editor:Ona');
+
+        $this->assertSame([], $this->sent());
+    }
+
+    // Fails without: a draft's run mailed once it has waited, and its own words for who started it.
+    public function test_a_failed_drafts_run_that_had_waited_is_mailed_in_words_of_its_own(): void
+    {
+        $run = $this->worked($this->waits(), StartedBy::DRAFT, 'editor:Ona');
+        $this->refusesItsAnswer();
+
+        $this->takenOn($run);
+
+        $this->assertSame(1, count($this->sent()));
+        $this->assertStringContainsString("Started by: A draft run from the editor, by Ona\n", $this->lastText());
+    }
+
     // Fails without: a called run judged by whether the run that called it has waited
     public function test_a_called_run_is_mailed_where_its_caller_had_waited_whoever_started_that(): void
     {

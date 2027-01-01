@@ -23,6 +23,7 @@ export const valueField = (field: Pick<Field, 'key'>, row: { key: number; name: 
 <script setup lang="ts" generic="T extends { key: number; name: string }">
 import { computed } from 'vue'
 import ErrorLine from '../ErrorLine.vue'
+import { rowOfProblem } from './faults'
 import FieldGroup from './FieldGroup.vue'
 import { ariaInvalid, rowControlId } from './ids'
 import { borderOf, controlClass, fieldSubheadClass, wideButtonClass, rowBoxClass, rowCodeLegendClass } from './style'
@@ -43,18 +44,13 @@ const props = defineProps<{
 const emit = defineEmits<{ name: [key: number, name: string]; remove: [index: number]; add: [] }>()
 defineSlots<{ default(props: { row: T; problems: string[] }): unknown }>()
 
-/** The row name a problem `{key}.{name} …` is about: the longest it starts with, as a name may hold a space. */
-const nameIn = (problem: string): string =>
-  props.rows
-    .map((row) => row.name)
-    .filter((name) => name !== '' && problem.startsWith(`${props.field.key}.${name} `))
-    .reduce((longest, name) => (name.length > longest.length ? name : longest), '')
+const names = computed(() => props.rows.map((row) => row.name))
 
 /** The server's sentences of the row's name; none for a row named as one before it, which is not sent. */
 const lines = (row: T): string[] =>
   row.name === '' || namedTwice(props.rows, props.rows.indexOf(row))
     ? []
-    : props.problems.filter((problem) => nameIn(problem) === row.name)
+    : props.problems.filter((problem) => rowOfProblem(problem, props.field.key, names.value) === row.name)
 
 /** What is wrong with each row, by place. */
 const faults = computed(() =>

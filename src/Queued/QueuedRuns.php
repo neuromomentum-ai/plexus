@@ -10,6 +10,7 @@ use NeuroMomentum\Plexus\Engine\Playing;
 use NeuroMomentum\Plexus\Evaluation\Worker;
 use NeuroMomentum\Plexus\Exceptions\InputDoesNotFit;
 use NeuroMomentum\Plexus\Exceptions\NoActiveVersion;
+use NeuroMomentum\Plexus\Exceptions\NotOfThisFlow;
 use NeuroMomentum\Plexus\Fences\Breaker;
 use NeuroMomentum\Plexus\Fences\Chain;
 use NeuroMomentum\Plexus\Fences\Fences;
@@ -66,6 +67,7 @@ class QueuedRuns
      *
      * @param  bool  $keepRefused  keeps a refusal: stores it under $key
      * @param  Origin|null  $origin  the run that starts this one; given only where Listener::migrated()
+     * @param  Version|null  $version  the version to play, the flow's active one where null
      * @param  (\Closure(Refusal): string)|null  $refusedKey  keeps a refusal under the key it answers, where no run
      *                                                        holds $key by then
      * @param  bool  $atOnce  for a firing, asked inside a host's save after the commits it needs: waits for the flow's
@@ -73,7 +75,7 @@ class QueuedRuns
      *
      * @throws \InvalidArgumentException|NoActiveVersion|InputDoesNotFit
      */
-    public function ask(Flow $flow, #[\SensitiveParameter] array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false, ?Origin $origin = null, ?\Closure $refusedKey = null, bool $atOnce = false): Run
+    public function ask(Flow $flow, #[\SensitiveParameter] array $input, string $by = StartedBy::MANUAL, ?string $caller = null, ?string $tag = null, ?string $key = null, bool $keepRefused = false, ?Origin $origin = null, ?\Closure $refusedKey = null, bool $atOnce = false, ?Version $version = null): Run
     {
         if (! in_array($by, StartedBy::QUEUED, true)) {
             throw new \InvalidArgumentException('A queued run is '.Arr::join(StartedBy::QUEUED, ', ', ' or ').'.');
@@ -84,7 +86,7 @@ class QueuedRuns
             return $held;
         }
 
-        $version = $flow->activeVersion ?? throw NoActiveVersion::of($flow->slug);
+        $version = self::versionOf($flow, $version);
         InputFields::check($version, $input);
 
         $starter = $origin?->columns() ?? [];
@@ -130,6 +132,14 @@ class QueuedRuns
 
         // wasRecentlyCreated survives the refresh: it is the one thing that says this call made the run.
         return $run->refresh();
+    }
+
+    /** @throws NotOfThisFlow|NoActiveVersion */
+    private static function versionOf(Flow $flow, ?Version $version): Version
+    {
+        NotOfThisFlow::unless($flow, ['version' => $version]);
+
+        return $version ?? $flow->activeVersion ?? throw NoActiveVersion::of($flow->slug);
     }
 
     /**

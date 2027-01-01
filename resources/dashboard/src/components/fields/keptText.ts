@@ -5,7 +5,7 @@ import type { Field, GraphNode, Registry } from '../../types'
 import type { InputField } from './inputFields'
 import { modelTakesTemperature, settingsOf, TEMPERATURE } from './model'
 import { fieldAt, heldFrom, insideAt, isList, rowsWith, BAD_INPUT, type Unsent } from './unsent'
-import { alsoStored, fieldsOfNode, JUDGE_BLOCK, MODEL_BLOCK, OTHERS_LABEL, othersLabel, settingId, takesTemperature, temperatureId } from './values'
+import { alsoStored, fieldsOfNode, guardOf, JUDGE_BLOCK, MODEL_BLOCK, OTHERS_LABEL, othersLabel, settingId, takesTemperature, temperatureId } from './values'
 
 /** The words of the texts that no box of a form shows. */
 export const KEPT_TEXT = {
@@ -51,7 +51,7 @@ export function partOfNode({ type, config }: Node, registry: Registry | null, gi
     read: (path) => path,
     form,
     model: [...(takesTemperature(type, form) && modelTakesTemperature(config.model, registry) ? [TEMPERATURE] : []), ...settingsOf(config.model, registry)],
-    options: type === 'guard' && registry?.guard_details?.some((one) => one.name === config.use) === true,
+    options: guardOf(registry, type, config) !== null,
     others: alsoStored(config, form, registry, type) !== null ? null : othersLabel(form),
   }
 }

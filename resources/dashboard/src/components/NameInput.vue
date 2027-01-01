@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import FieldFaults from './FieldFaults.vue'
-import { borderOf } from './fields/style'
+import { fieldHelpClass, borderOf } from './fields/style'
 import { ariaDescribedBy, ariaInvalid, pathId } from './fields/ids'
 import { formLabelClass, helpClass, tallNameInputClass, wrapClass } from '../style'
 
@@ -46,7 +46,7 @@ defineExpose({ focus: (): void => input.value?.focus() })
       :class="[tallNameInputClass, borderOf(faults.length > 0)]"
       @input="emit('typed')"
     />
-    <p :id="helpId" :class="helpClass">{{ words.nameHelp }}</p>
+    <p :id="helpId" :class="fieldHelpClass">{{ words.nameHelp }}</p>
     <FieldFaults :id="errorId" :lines="faults" />
   </div>
 </template>

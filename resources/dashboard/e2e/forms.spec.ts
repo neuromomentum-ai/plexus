@@ -1,8 +1,8 @@
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
 import { tokenOfPage } from './api'
-import { added, alsoOf, choose, fieldOf, inPlaceOfStart, leadsTo, problemsOf, saveOf, typesUnread } from './canvas'
+import { added, alsoOf, choose, fieldOf, inPlaceOfStart, leadsTo, openConnections, problemsOf, saveOf, typesUnread } from './canvas'
 import { VIEWER } from './demo'
-import { ALL_WIDTHS, atEveryWidth, panelGroupOf, panelOf, type Row, scan } from './page'
+import { ALL_WIDTHS, atEveryWidth, panelGroupOf, openEveryGroup, openGroup, panelOf, type Row, scan } from './page'
 import { PATH } from './editable'
 
 // A node's panel walked as a person walks it, on the seeded flows `editable`, `reviewed`, `paused` and `audit-trail`, and the
@@ -85,13 +85,16 @@ test.describe('classes on the canvas', () => {
     await meanings.nth(0).fill('Asks for money back.')
     await labels.nth(1).fill('billing')
     await meanings.nth(1).fill('Asks about a bill.')
+    await openGroup(page, 'Instructions and conversation')
     await fieldOf(page, 'Instructions').fill('Sort the message.')
     await expect(panelOf(page).getByText('topic, its only class.', { exact: true })).toBeVisible()
     await atEveryWidth(page, "a classify node's classes")
 
+    await openConnections(page)
     await leadsTo(page, 'refund').selectOption('answer')
     await leadsTo(page, 'billing').selectOption('answer')
     await choose(page, 'start')
+    await openConnections(page)
     await leadsTo(page, 'out').selectOption('classify')
     await choose(page, 'classify')
 
@@ -132,11 +135,14 @@ test.describe('classes on the canvas', () => {
     await meanings.nth(2).fill('Wants it undone.')
     await labelsOf(page).nth(3).fill('billing')
     await meanings.nth(3).fill('Wants it explained.')
+    await openGroup(page, 'Instructions and conversation')
     await fieldOf(page, 'Instructions').fill('Sort the message.')
     await fieldOf(page, 'Leaves by the labels of').selectOption('topic')
+    await openConnections(page)
     await leadsTo(page, 'refund').selectOption('answer')
     await leadsTo(page, 'billing').selectOption('answer')
     await choose(page, 'start')
+    await openConnections(page)
     await leadsTo(page, 'out').selectOption('classify')
     await choose(page, 'classify')
 
@@ -159,6 +165,7 @@ test.describe("the model's block", () => {
   test('a model chosen sets its provider, a temperature typed for claude-haiku-4-5 is saved and read back', async ({ page }) => {
     await opened(page, 'editable')
     await choose(page, 'answer')
+    await openGroup(page, 'Model')
     await expect(fieldOf(page, 'Temperature')).toHaveCount(0)
 
     await fieldOf(page, 'Model').selectOption('claude-haiku-4-5')
@@ -175,6 +182,7 @@ test.describe("the model's block", () => {
     await storedWith(page, 'answer', { model: 'claude-haiku-4-5', provider: 'anthropic', temperature: 0.7, options: { thinking: { type: 'enabled', budget_tokens: 2000 } } })
     await opened(page, 'editable')
     await choose(page, 'answer')
+    await openGroup(page, 'Model')
 
     const temperature = fieldOf(page, 'Temperature')
     await expect(temperature).toHaveValue('0.7')
@@ -191,6 +199,7 @@ test.describe("the model's block", () => {
   test('after a model change whose provider followed, an Undo and the same model chosen again end with its provider', async ({ page }) => {
     await opened(page, 'editable')
     await choose(page, 'answer')
+    await openGroup(page, 'Model')
     await fieldOf(page, 'Model').selectOption('claude-haiku-4-5')
     await expect(fieldOf(page, 'Provider')).toHaveValue('anthropic')
 
@@ -220,6 +229,7 @@ test.describe("the model's block", () => {
     async function followedThenDefault(page: Page): Promise<void> {
       await opened(page, 'editable')
       await choose(page, 'answer')
+      await openGroup(page, 'Model')
       await fieldOf(page, 'Model').selectOption('claude-haiku-4-5')
       await expect(fieldOf(page, 'Provider')).toHaveValue('anthropic')
       await fieldOf(page, 'Model').selectOption('')
@@ -392,6 +402,7 @@ test.describe("a stored version's panel", () => {
     await storedWith(page, 'answer', { model: 'claude-haiku-4-5', temperature: 0.7, options: { thinking: { type: 'enabled', budget_tokens: 2000 } } })
     await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
+    await openEveryGroup(page)
     await expect(panelOf(page).getByText('With thinking on, claude-haiku-4-5 takes no temperature, so none is sent.', { exact: true })).toBeVisible()
     await atEveryWidth(page, "a stored version's panel of an agent")
   })
@@ -401,6 +412,7 @@ test.describe("a stored version's panel", () => {
     await storedWith(page, 'answer', { temperature: '0.7', note: { lines: Array.from({ length: 40 }, (_, at) => `Line ${at + 1} of a long value.`) } })
     await page.goto(PATH)
     await page.locator('.vue-flow__node[data-id="answer"]').click()
+    await openEveryGroup(page)
     await expect(panelOf(page).getByText('No model is chosen, so it is not sent.', { exact: true })).toBeVisible()
     await atEveryWidth(page, "a stored version's panel with a long value")
   })

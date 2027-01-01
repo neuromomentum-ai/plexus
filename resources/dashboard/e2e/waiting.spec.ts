@@ -107,7 +107,7 @@ test('a person refused a no without a note answers no with one, and the run wait
 
   const box = personBox(page)
   await expect(box.getByRole('heading', { name: 'Publish this?' })).toBeVisible(PLAYED)
-  await expect(box.getByRole('region', { name: 'What the person reads' })).toHaveText(/^Runs can now wait for a person\. .+ a note that says what should change\.$/)
+  await expect(box.getByRole('region', { name: 'What the person reads' }).getByText(/^Runs can now wait for a person\. .+ a note that says what should change\.$/)).toBeVisible()
   await expect(box.getByText('Round 1 of 4', { exact: true })).toBeVisible()
   await expect(countOf(page)).toHaveText(String(before + 1), PLAYED)
 
@@ -141,7 +141,9 @@ test('one without approvePlexus reads the wait and cannot answer or stop it', as
   const box = personBox(viewer)
   await expect(box.getByRole('heading', { name: 'Publish this?' })).toBeVisible()
   await expect(box.getByText('You can read this, but only someone allowed to approve can answer or stop it.', { exact: true })).toBeVisible()
-  await expect(box.getByRole('button')).toHaveCount(0)
+  // "Copy" takes the text and answers nothing.
+  await expect(box.getByRole('button')).toHaveCount(1)
+  await expect(box.getByRole('button')).toHaveAccessibleName('Copy, What the person reads')
   await expect(box.getByRole('textbox')).toHaveCount(0)
   await context.close()
 })

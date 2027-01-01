@@ -1,5 +1,6 @@
 import { computed, type ComputedRef, type Ref, shallowRef, watch } from 'vue'
 import type { CloseHow } from './graph/menus'
+import { onResize } from './resized'
 
 /** The room between a row's "⋯" and the menu under it. */
 const MENU_GAP = 4
@@ -89,18 +90,9 @@ export function useRowMenu<R extends MenuRow>(box: Readonly<Ref<HTMLElement | nu
   watch(rows, checkMenu, { flush: 'post' })
 
   // The size of the list, and of the page around it: a line or a warning that comes or goes above moves the rows.
-  watch(menu, (is, _, onCleanup) => {
-    const list = box.value
-
-    if (is === null || list === null || typeof ResizeObserver === 'undefined') {
-      return
-    }
-
-    const observer = new ResizeObserver(checkMenu)
-    observer.observe(list)
-    observer.observe(list.parentElement!)
-    onCleanup(() => observer.disconnect())
-  })
+  const list = computed(() => (menu.value === null ? null : box.value))
+  onResize(list, checkMenu)
+  onResize(computed(() => list.value?.parentElement ?? null), checkMenu)
 
   return { menu, menuRow, toggleMenu, closeMenu, choose }
 }

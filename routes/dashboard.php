@@ -140,6 +140,10 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
 
     Route::get('api/versions/{id}', [VersionsController::class, 'show'])->name('plexus.api.versions.show');
     Route::get('api/versions/{id}/compare/{other}', [VersionsController::class, 'compare'])->name('plexus.api.versions.compare');
+    // What a run of this version would meet and what the version takes: asked at the press, by one who may run.
+    Route::get('api/versions/{id}/run', [VersionsController::class, 'run'])
+        ->middleware('plexus.can:runPlexus')
+        ->name('plexus.api.versions.run.show');
     // The one answer that carries a flow whole (every node's instructions, the documents, the cases) has an ability of its own.
     Route::get('api/versions/{id}/export', [VersionsController::class, 'export'])
         ->middleware('plexus.can:exportPlexus')

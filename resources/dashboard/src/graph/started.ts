@@ -1,6 +1,6 @@
 import { backBelow, backGap, backSegments, goesBack, lanes } from './back'
 import type { Box } from './opening'
-import { CARD_BASE, CARD_BORDER, CARD_HEADER, CARD_LINE, CARD_PORT_ROW, CARD_PORTS_PADDING, CARD_WIDTH, cardLine, cardSize } from './shape'
+import { CARD_BORDER, CARD_HEADER, CARD_WIDTH, cardSize, portRowY } from './shape'
 import type { GraphEdge, GraphNode, Positions } from './shape'
 
 /** The line beside a trigger's card: as wide as the card, and this high. */
@@ -37,7 +37,7 @@ export function edgeBoxes(nodes: GraphNode[], edges: GraphEdge[], positions: Pos
   return drawn.flatMap((one): Box[] => {
     const { edge, from, row, start, end } = one
     const x1 = start.x + CARD_WIDTH
-    const y1 = start.y + CARD_BASE - CARD_PORTS_PADDING + (cardLine(from) === null ? 0 : CARD_LINE) + row * CARD_PORT_ROW + CARD_PORT_ROW / 2 - CARD_BORDER
+    const y1 = start.y + portRowY(from, row)
     const x2 = end.x
     const y2 = end.y + CARD_BORDER + (CARD_HEADER - 1) / 2
     const lane = given.get(one)

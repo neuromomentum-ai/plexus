@@ -3,15 +3,19 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { get, outcomeOfSend, post, put } from '../api'
 import CrumbSlash from '../components/CrumbSlash.vue'
+import HeadedPanel from '../components/HeadedPanel.vue'
+import HoldersPanel from '../components/HoldersPanel.vue'
+import LineParts from '../components/LineParts.vue'
 import WritingForm from '../components/WritingForm.vue'
 import TickList from '../components/fields/TickList.vue'
 import WideEditor from '../components/fields/WideEditor.vue'
-import { borderOf } from '../components/fields/style'
+import { fieldHelpClass, borderOf } from '../components/fields/style'
 import { nextTicked } from '../components/fields/ticked'
 import { useKeptForm } from '../drafts/form'
 import { useSaveState } from '../saveState'
 import { focusFirstProblem } from '../navigation'
 import { useResource } from '../resource'
+import { filesNote, SKILL_HOLDERS, SKILLS_FILES } from '../skills/words'
 import {
   announceSkill,
   editNote,
@@ -38,7 +42,7 @@ import { sentence, withoutSaid } from '../plain'
 import { brokenNamed, keptName, nameRefusal, OPEN_WIDE, savedSentence, whoseName } from '../writing'
 import type { Registry, SkillAnswer, SkillsAnswer } from '../types'
 import { ariaDescribedBy, ariaInvalid, pathId } from '../components/fields/ids'
-import { formLabelClass, helpClass, wrapClass } from '../style'
+import { formLabelClass, pathsCodeClass, wrapClass } from '../style'
 import FieldFaults from '../components/FieldFaults.vue'
 import WarnDot from '../components/WarnDot.vue'
 import NameInput from '../components/NameInput.vue'
@@ -147,6 +151,8 @@ const breaks = computed(() => (editing.value && skill.value !== null ? lineBreak
 const pageHref = computed(() => (props.name === undefined ? null : router.resolve({ name: 'skill', params: { name: props.name } }).href))
 const note = computed(() => (editing.value ? editNote(skill.value?.versions ?? []) : [WRITE.newNote]))
 const whose = computed(() => whoseName(answer.value?.actor, 'the skill'))
+/** Where else skills come from, said beside a new one; null where there is no such directory. */
+const files = computed(() => (editing.value ? null : filesNote(library.data.value?.paths ?? [])))
 
 const idOf = (field: SkillField, part: 'help' | 'error') => pathId(ids, `${field}-${part}`)
 const described = (field: SkillField, help = true) =>
@@ -317,6 +323,12 @@ function cancel(): void {
         <CrumbSlash />
       </template>
     </template>
+    <template #side>
+      <HoldersPanel v-if="skill" :id="`${ids}-held`" v-bind="SKILL_HOLDERS" :holders="skill.versions" />
+      <HeadedPanel v-else-if="files" :id="`${ids}-files`" :heading="SKILLS_FILES">
+        <p class="m-0 px-6 py-4"><LineParts :parts="files" :code="pathsCodeClass" /></p>
+      </HeadedPanel>
+    </template>
 
     <NameInput ref="nameInput" v-model="draft.name" :ids="ids" :editing="editing" :name="name" :faults="problems.name" :words="WRITE" @typed="typed('name')" />
 
@@ -362,7 +374,7 @@ function cancel(): void {
         :class="['box-border block w-full min-w-0 resize-y rounded-lg border border-solid bg-surface px-3 py-2.5 leading-[22px] text-ink', borderOf(problems.instructions.length > 0)]"
         @input="typed('instructions')"
       ></textarea>
-      <p :id="idOf('instructions', 'help')" :class="helpClass">{{ WRITE.instructionsHelp }}</p>
+      <p :id="idOf('instructions', 'help')" :class="fieldHelpClass">{{ WRITE.instructionsHelp }}</p>
       <FieldFaults :id="idOf('instructions', 'error')" :lines="problems.instructions" />
       <WideEditor
         ref="wide"
@@ -385,7 +397,7 @@ function cancel(): void {
       :error-id="problems.tools.length > 0 ? idOf('tools', 'error') : null"
       @turn="turnTool"
     >
-      <p :id="idOf('tools', 'help')" :class="helpClass">{{ choices.length === 0 ? WRITE.noTool : WRITE.toolsHelp }}</p>
+      <p :id="idOf('tools', 'help')" :class="fieldHelpClass">{{ choices.length === 0 ? WRITE.noTool : WRITE.toolsHelp }}</p>
       <FieldFaults :id="idOf('tools', 'error')" :lines="problems.tools" />
     </TickList>
   </WritingForm>

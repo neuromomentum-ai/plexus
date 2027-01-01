@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { h, nextTick, reactive } from 'vue'
-import { fieldsOf } from '../registry'
+import { h, nextTick, reactive, ref } from 'vue'
+import { fieldsOf, saysOf, sectionsOf } from '../registry'
 import type { Field, GraphNode, InputTakes, NodeCall, Registry } from '../types'
 import NodePanel from './NodePanel.vue'
-import { stepNode, triggerNode } from '../graph/testing'
-import { AnchorStub, linesOf, mountsApps, NoLinkStub, settleTimers, words } from '../testing'
-import { REGISTRY } from './testing'
+import { provideOpenGroups } from '../graph/openGroups'
+import { edge, stepNode, triggerNode } from '../graph/testing'
+import { AnchorStub, button, control, linesOf, mountsApps, NoLinkStub, settle, settleTimers, words } from '../testing'
+import { GUARD_LIMIT, head, heads, headOf, lineOf, nodeForm, REGISTRY, WITHHOLD } from './testing'
 import { fieldsToStore, type InputField } from './fields/inputFields'
 import { inputField, MODEL } from './fields/testing'
 
@@ -122,7 +123,7 @@ describe("NodePanel: a stored condition's cases", () => {
   // Fails without: a port with no name left out of the Ports lines.
   it('draws no line for a port with no name', async () => {
     const root = await panel({ ...route([]), ports: ['urgent', '', 'else'] }, [CASES])
-    const ports = [...root.querySelectorAll('h3')].find((one) => one.textContent === 'Ports')!.nextElementSibling!
+    const ports = [...root.querySelectorAll('h4')].find((one) => one.textContent === 'Ports')!.nextElementSibling!
 
     expect([...ports.querySelectorAll('li')].map((line) => line.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['urgent leads nowhere', 'else leads nowhere'])
   })
@@ -320,13 +321,13 @@ describe('NodePanel: a stored flow trigger', () => {
   const under = (root: HTMLElement, key: string): HTMLElement => [...root.querySelectorAll('dt')].find((dt) => dt.textContent === key)!.nextElementSibling as HTMLElement
 
   // Fails without: the ticked fields listed with their types and notes, and what a run is given, read from what the flow returns.
-  it('lists the ticked fields, the conditions and what a run is given, with nothing to press', async () => {
+  it('lists the ticked fields, the conditions and what a run is given, and presses the last head alone', async () => {
     const root = await panel(start(['order.id', 'gone']))
 
     expect(linesOf(under(root, 'fields'))).toEqual(['order.id Whole number Only where the run ends at reply.', 'gone Version 5 does not return it.'])
     expect(linesOf(under(root, 'when'))).toEqual(['order.id is 7 (Number)'])
     expect(linesOf([...root.querySelectorAll<HTMLElement>('[role="group"]')].find((group) => group.textContent!.includes('What a run is given'))!)).toContain('fields › order › id Whole number')
-    expect(root.querySelector('input, select, button')).toBeNull()
+    expect([...root.querySelectorAll('input, select, button')]).toEqual([head(root, 'Name and connections')])
   })
 
   // Fails without: an empty list said so, and a value that is no list of texts shown as it is stored.
@@ -413,15 +414,15 @@ describe('NodePanel: a node that calls a flow', () => {
     return root
   }
 
-  // Fails without: the line of a stored version missing, or standing above what the node reads or under its settings; or the ports' sentence missing.
-  it('says the version between what the node reads and its stored settings, and what each port means', async () => {
+  // Fails without: the line of the stored version above its settings, what the node reads last, and the ports' sentence.
+  it('says the version above the stored settings, what the node reads under them and what each port means', async () => {
     const text = words(await panel(false))
     const at = (part: string): number => text.indexOf(part)
 
     expect(text).toContain('out: the called run ended done; this node puts out its output and its run. failed: it failed.')
     expect(text).toContain('Version 3 d47a0b92, the version of Customer note that was active when this version was made.')
-    expect(at('Reads from the run')).toBeLessThan(at('The version it calls'))
-    expect(at('The version it calls')).toBeLessThan(at('Settings, as stored'))
+    expect(at('The version it calls')).toBeLessThan(at('Settings'))
+    expect(at('Settings')).toBeLessThan(at('Reads from the run'))
   })
 
   // Fails without: a read-only panel of an edited graph saying a version was made where the call is the one a save would take.
@@ -666,7 +667,7 @@ describe('NodePanel: what a failed step does', () => {
     expect(words(root)).not.toContain('No settings.')
 
     unmount()
-    expect(words(await panel({}))).not.toContain(GROUP)
+    expect(words(await panel({ on_failure: 'end' }))).toContain('Left empty: Try again.')
   })
 
   // Fails without: a key left out only where the group draws it for the type.
@@ -675,5 +676,406 @@ describe('NodePanel: what a failed step does', () => {
 
     expect(headings(root)).toEqual(['on_failure'])
     expect(words(root)).not.toContain(GROUP)
+  })
+})
+
+describe('NodePanel: what a step does, and its name and connections', () => {
+  const CONNECTIONS = 'Name and connections'
+  const SAYS = saysOf(REGISTRY, 'agent')!
+  const summarize: GraphNode = {
+    ...stepNode('agent', { provider: 'anthropic', model: 'demo-model' }),
+    id: 'summarize',
+    ports: ['out', 'error'],
+    calls_model: true,
+    reads: ['input.text'],
+  }
+  const graph = (node: GraphNode) => ({
+    nodes: [node, stepNode('tool', {})],
+    edges: [edge(node.id, 'out', 'publish'), edge(node.id, 'error', 'notify')],
+  })
+
+  /** The panel of a step under one set of open groups, as the page draws it, with its form in the slot. */
+  function mounted(step: GraphNode, more: Record<string, unknown> & { problems?: string[] } = {}) {
+    const { problems = [], ...rest } = more
+    const node = { ...step, problems }
+    const panel = ref<InstanceType<typeof NodePanel> | null>(null)
+    const form = fieldsOf(REGISTRY, node.type)
+    const says = saysOf(REGISTRY, node.type)
+    const held = { graph: graph(node), node, form, says, registry: REGISTRY }
+    const props = { ref: panel, ...held, scrolls: false, editing: true, rename: () => null, ...rest }
+    const slots = {
+      default: () =>
+        nodeForm(node, undefined, { form, sections: sectionsOf(REGISTRY, node.type), registry: REGISTRY, problems }),
+      foot: () => h('button', 'Delete this node'),
+    }
+    const page = { setup: () => (provideOpenGroups(), () => h(NodePanel, props, slots)) }
+    const { root } = mount(page, { before: (app) => app.component('RouterLink', NoLinkStub) })
+
+    return { root, panel }
+  }
+
+  const isOpen = (root: HTMLElement): boolean => heads(root).find((one) => one.title === CONNECTIONS)!.open
+  const bodyOf = (root: HTMLElement, title: string): HTMLElement =>
+    document.getElementById(head(root, title).getAttribute('aria-controls')!)!
+
+  // Fails without: the type's sentence under the head, the id, ports and readings in the last group, the foot after it.
+  it('says what the step does and ends with its name and connections', () => {
+    const { root } = mounted(summarize)
+    const text = words(root)
+    const at = (part: string): number => text.indexOf(part)
+    const body = bodyOf(root, CONNECTIONS)
+
+    expect(at(SAYS)).toBeGreaterThan(-1)
+    expect(at(SAYS)).toBeLessThan(at('What it is asked'))
+    expect(at(CONNECTIONS)).toBeLessThan(at('Delete this node'))
+    expect(lineOf(root, CONNECTIONS)).toBe('out to publish, error to notify')
+    expect(body.contains(control(root, 'Id'))).toBe(true)
+    expect(words(body)).toMatch(/Ports.*Reads from the run\s?input\.text/)
+    expect(text).not.toContain('anthropic / demo-model')
+  })
+
+  // Fails without: the two groups every type has after its own, both closed when a step is chosen.
+  it('ends the heads of an agent with the two groups every type has', () => {
+    expect(heads(mounted(summarize).root).slice(-3).map((one) => [one.title, one.open])).toEqual([
+      ['What it answers', false],
+      ['When this step fails', false],
+      [CONNECTIONS, false],
+    ])
+  })
+
+  // Fails without: the rename opening the group that holds the id before it focuses.
+  it('opens its last group for a rename', async () => {
+    const { root, panel } = mounted(summarize)
+
+    await panel.value!.focusId()
+
+    expect(isOpen(root)).toBe(true)
+    expect(document.activeElement).toBe(control(root, 'Id'))
+  })
+
+  // Fails without: another step's panel shown from its top, and the panel left where it is as the same step is renamed.
+  it('starts at its top for another step, and stays for the same one renamed', async () => {
+    const held = reactive({ graph: { nodes: [summarize, stepNode('judge', {})], edges: [] }, id: summarize.id })
+    const { root } = mount({
+      render: () =>
+        h(NodePanel, { graph: held.graph, node: held.graph.nodes.find((one) => one.id === held.id)!, scrolls: true }),
+    })
+    const panel = root.querySelector('aside')!
+    const [first, other] = held.graph.nodes as [GraphNode, GraphNode]
+
+    panel.scrollTop = 90
+    Object.assign(held, { graph: { nodes: [{ ...first, id: 'renamed' }, other], edges: [] }, id: 'renamed' })
+    await settle()
+    expect(panel.scrollTop).toBe(90)
+
+    held.id = other.id
+    await settle()
+    expect(panel.scrollTop).toBe(0)
+  })
+
+  const closeEvery = async (root: HTMLElement): Promise<void> => {
+    for (const { title } of heads(root).filter((one) => one.open)) {
+      head(root, title).click()
+      await settle()
+    }
+  }
+  const TIMEOUT = 'timeout must be a whole number of seconds from 1 to 600'
+
+  // Fails without: a pressed problem opening its field's group alone, the focus on the field, it and its sentence seen.
+  it.each<[string, string, (root: HTMLElement) => Element | null]>([
+    [TIMEOUT, 'Model', (root) => control(root, 'Timeout, seconds')],
+    ['prompt must be a template string', 'What it is asked', (root) => root.querySelector('[role="textbox"]')],
+    ['stops must be a list of refused and cut', 'What it answers', (root) =>
+      [...root.querySelectorAll('fieldset')]
+        .find((one) => words(one).startsWith('Leave by a port'))!
+        .querySelector('input')],
+    ['output must be a JSON Schema object', 'What it answers', (root) => button(root, 'Add a field')],
+    ['try_again must be 1, 2 or 3', 'When this step fails', (root) => control(root, 'Try again')],
+    ['the port error is on and leads nowhere', CONNECTIONS, (root) => control(root, 'out leads to')],
+  ])('shows the place of the problem: %s', async (sentence, title, place) => {
+    const seen = vi.fn()
+    HTMLElement.prototype.scrollIntoView = seen
+    const { root, panel } = mounted(summarize, { problems: [sentence] })
+    await closeEvery(root)
+
+    panel.value!.reveal(sentence)
+    await settle()
+
+    expect(heads(root).filter((one) => one.open).map((one) => one.title)).toEqual([title])
+    expect(document.activeElement).toBe(place(root))
+    const shown = seen.mock.contexts as HTMLElement[]
+    expect(shown.at(-1)).toBe(place(root))
+    expect(shown.some((one) => words(one).includes(sentence))).toBe(true)
+  })
+
+  // Fails without: the text that reads a gone value found by what it holds, its default among it, as the sentence names no key.
+  it('shows the text that reads a gone value', async () => {
+    const sentence = 'reads input.text, and the trigger gives no text'
+    const { root, panel } = mounted(summarize, { problems: [sentence] })
+    await closeEvery(root)
+
+    panel.value!.reveal(sentence)
+    await settle()
+
+    expect(heads(root).filter((one) => one.open).map((one) => one.title)).toEqual(['What it is asked'])
+    expect(document.activeElement).toBe(root.querySelector('[role="textbox"]'))
+  })
+
+  const step = (type: string, config: Record<string, unknown>): GraphNode =>
+    ({ ...stepNode(type, config), id: 'summarize' })
+  const boxes = (root: HTMLElement, label: string): HTMLElement[] =>
+    [...root.querySelectorAll('label')]
+      .filter((one) => words(one) === label)
+      .map((one) => document.getElementById(one.htmlFor)!)
+  const boxNamed = (root: HTMLElement, name: string): HTMLElement =>
+    [...root.querySelectorAll<HTMLElement>('[role="textbox"]')].find(
+      (one) => words(document.getElementById(one.getAttribute('aria-labelledby')!)) === name,
+    )!
+  const CASES = {
+    cases: ['one', 'two'].map((port) => ({ port, path: '', exists: true })),
+  }
+  const UNCOMPARED = { cases: [CASES.cases[0], { port: 'two', path: 'input.text' }] }
+  const WHEN = { when: [{ field: 'a', equals: 'x' }, { field: 'b', changed: true }] }
+  const LABELS = { labels: { yes: 'Yes.' } }
+  const CLASSES = { classes: { '2': LABELS, reason: LABELS, tone: LABELS } }
+  const ARGUMENTS = { tool: 'look_up', arguments: { topic: 'x', language: 'y', extra: 'z' } }
+  const classAt = (at: number) => (root: HTMLElement) => boxes(root, 'Name')[at]!
+  const withhold = (more = {}) => ({ use: 'withhold', ...more })
+
+  // Fails without: a sentence that begins with no key led to the row or the option it names; else the heading stays.
+  it.each<[string, string, Record<string, unknown>, (root: HTMLElement) => Element]>([
+    ['case 2 needs a path', 'condition', CASES, (root) => boxes(root, 'Leaves by')[1]!],
+    ['case 1: in must be a list', 'condition', CASES, (root) => boxes(root, 'Leaves by')[0]!],
+    ['case 2 needs exactly one of equals, in, matches or exists', 'condition', UNCOMPARED, (root) =>
+      root.querySelectorAll('fieldset')[1]!.querySelector('[aria-invalid="true"]')!],
+    ['case 2 must be an object', 'condition', { cases: ['a', 'b'] }, (root) => button(root, 'Start with rows')],
+    ['condition 2: changed must be true', 'trigger.record', WHEN, (root) => boxes(root, 'Field')[1]!],
+    ['class "tone" needs 2 to 20 labels', 'classify', CLASSES, classAt(2)],
+    ['class "" needs 2 to 20 labels', 'classify', { classes: { '': LABELS } }, classAt(0)],
+    ['the class "2" may not be only digits', 'classify', CLASSES, classAt(0)],
+    ["a class may not be named reason, which holds the model's reason", 'classify', CLASSES, classAt(1)],
+    ['The argument language must be a whole number.', 'tool', ARGUMENTS, (root) => boxNamed(root, 'language')],
+    ['look_up takes no argument named extra', 'tool', ARGUMENTS, (root) => boxNamed(root, 'extra')],
+    ['the withhold guard needs the option fallback', 'guard', withhold(), (root) => control(root, 'Fallback')],
+    ['the withhold pattern does not compile', 'guard', withhold({ pattern: '(' }), (root) => control(root, 'Pattern')],
+    ['fallback must be short', 'guard', withhold({ fallback: 'x' }), (root) => control(root, 'Fallback')],
+    ['Pattern does not compile', 'guard', withhold({ pattern: '(' }), (root) => control(root, 'Pattern')],
+    ['the house_rule guard needs the option words', 'guard', { use: 'house_rule' }, (root) => control(root, 'Value')],
+    ['the fallback text must be a string', 'guard', withhold(), (root) => root.querySelector('h2')!],
+    ['the word list must be a string', 'guard', withhold(), (root) => root.querySelector('h2')!],
+    ['the gone guard needs the option words', 'guard', withhold(), (root) => root.querySelector('h2')!],
+  ])('leads to what the sentence is about: %s', async (sentence, type, config, place) => {
+    const { root, panel } = mounted(step(type, config), { problems: [sentence] })
+
+    panel.value!.reveal(sentence)
+    await settle()
+
+    expect(place(root)).toBeInstanceOf(HTMLElement)
+    expect(document.activeElement).toBe(place(root))
+  })
+
+  // Fails without: the row told by where it stands, since the ids of the rows keep the order they were drawn in.
+  it('leads to the case that stands at the number of the sentence after a move', async () => {
+    const { root, panel } = mounted(step('condition', CASES), { problems: ['case 1 needs a path'] })
+
+    button(root, 'Move down').click()
+    await settle()
+    panel.value!.reveal('case 1 needs a path')
+    await settle()
+
+    expect(document.activeElement).toBe(boxes(root, 'Leaves by')[0])
+    expect((document.activeElement as HTMLInputElement).value).toBe('two')
+  })
+
+  // Fails without: the second press on a problem leading to its field as the first did.
+  it('shows the field again at a second press', async () => {
+    const { root, panel } = mounted(summarize, { problems: [TIMEOUT] })
+
+    for (const _ of ['first', 'second']) {
+      panel.value!.reveal(TIMEOUT)
+      await settle()
+      expect(document.activeElement).toBe(control(root, 'Timeout, seconds'))
+      await closeEvery(root)
+      control(root, 'Id').focus()
+    }
+  })
+
+  // Fails without: a problem of no field and no port leading to the panel's heading, with every group as it was.
+  it.each([
+    ['no tool is registered as "send"', true],
+    [TIMEOUT, false],
+  ])('puts the focus on its heading where no field is found for %s, edited: %s', async (sentence, editing) => {
+    const { root, panel } = mounted(summarize, { editing })
+    const before = heads(root)
+
+    panel.value!.reveal(sentence)
+    await settle()
+
+    expect(document.activeElement).toBe(root.querySelector('h2'))
+    expect(heads(root)).toEqual(before)
+  })
+
+  // Fails without: a sentence about a port counted on the last group, which opens for it, and any other left out.
+  it('counts the problem of a port on its last group and opens it', () => {
+    const problems = ['the port error is on and leads nowhere', TIMEOUT]
+    const { root } = mounted(summarize, { problems })
+
+    expect(isOpen(root)).toBe(true)
+    expect(headOf(root, CONNECTIONS)).toBe(`${CONNECTIONS} 1 problem`)
+  })
+
+  // Fails without: each sentence of a port said once above the ports, for a reader too, and first by the first choice.
+  it.each([true, false])("says a port's problems above its ports, edited: %s", (editing) => {
+    const ofPorts = [
+      'the port error is on and leads nowhere',
+      'the port out leads nowhere. Every item needs a way back.',
+    ]
+    const { root } = mounted(summarize, { editing, problems: [TIMEOUT, ...ofPorts] })
+    const body = bodyOf(root, CONNECTIONS)
+    const said = [...body.querySelectorAll('p')].filter((line) => words(line).startsWith('the port'))
+    const described = [...body.querySelectorAll('select')].map((choice) =>
+      choice.getAttribute('aria-describedby')!.split(' ').map((id) => words(document.getElementById(id))))
+
+    expect(said.map((line) => words(line))).toEqual(ofPorts)
+    expect(words(body).indexOf(ofPorts[1]!)).toBeLessThan(words(body).indexOf('Ports'))
+    expect(described.map((texts) => texts.length)).toEqual(editing ? [2, 1] : [])
+    expect(described[0]?.[0] ?? null).toBe(editing ? ofPorts.join('') : null)
+  })
+
+  // Fails without: the last group open where a type shows no field above it; a delay, which has one, keeps it closed.
+  it.each([
+    ['host.bare', true],
+    ['delay', false],
+  ])('chosen, a step of the type %s has its last group open: %s', (type, open) => {
+    expect(isOpen(mounted({ ...summarize, type }).root)).toBe(open)
+  })
+
+  // Fails without: a type that says nothing drawn with no sentence and no empty paragraph.
+  it('draws no paragraph for a type that says nothing', () => {
+    const { root } = mounted({ ...summarize, type: 'host.bare' }, { says: null })
+
+    expect([...root.querySelectorAll('p')].filter((one) => words(one) === '')).toEqual([])
+    expect(headOf(root, CONNECTIONS)).toBe(CONNECTIONS)
+  })
+
+  const ONLY_READ = 'This version is only read here.'
+  const summary = { instructions: 'Write a summary of the article in three sentences.', model: 'demo-model' }
+
+  /** A step of the type under the id of `summarize`, read by one who may only view. */
+  const read = (type: string, config: Record<string, unknown>, more: Record<string, unknown> = {}): HTMLElement =>
+    mounted({ ...summarize, type, config }, { editing: false, ...more }).root
+
+  // Fails without: a stored agent drawn in its groups, each set field by its built piece, the empty ones in one line.
+  it('reads a stored agent in groups', async () => {
+    const root = read('agent', summary)
+
+    expect(heads(root).map((one) => one.title)).toEqual(heads(mounted(summarize).root).map((one) => one.title))
+    expect(heads(root).filter((one) => one.open).map((one) => one.title)).toEqual(['What it is asked'])
+    expect(words(bodyOf(root, 'What it is asked'))).toBe(`instructions${summary.instructions}Left empty: Prompt.`)
+    expect(lineOf(root, 'Model')).toBe('demo-model')
+    head(root, 'Model').click()
+    await settle()
+    expect(words(bodyOf(root, 'Model'))).toMatch(/model\s?demo-model\s?Left empty: Provider, Max tokens, Timeout\.$/)
+    expect(words(root).endsWith(ONLY_READ)).toBe(true)
+    expect(root.querySelectorAll('input, select, textarea')).toHaveLength(0)
+  })
+
+  // Fails without: the first group that holds a field open, where the type names one before it that holds none.
+  it('opens the first group that is drawn', () => {
+    const bare = { name: 'bare', title: 'Holds no field', says: 'Nothing.' }
+    const nodes = REGISTRY.nodes.map((one) => ({ ...one, sections: [bare, ...(one.sections ?? [])] }))
+    const registry = { ...REGISTRY, nodes }
+
+    expect(heads(read('agent', summary, { registry }))[0]).toEqual({ title: 'What it is asked', open: true })
+  })
+
+  // Fails without: the settings of the model that no field draws standing with the model, none under "Other settings".
+  it("keeps the model's settings in the group of the model", () => {
+    const root = read('judge', { model: 'demo-model', temperature: 0.7, options: { top_p: 1 } })
+
+    const lines = [...bodyOf(root, 'Model').querySelectorAll('dl dl dt')]
+    expect(lines.map(words)).toEqual(['model', 'temperature', 'options › top_p'])
+    expect(words(root)).not.toContain('Other settings')
+  })
+
+  // Fails without: "No settings." said of a step that stores none, only where no group says what was left empty.
+  it('says that a step has no settings only where no group is drawn', () => {
+    expect(words(read('agent', {}))).not.toContain('No settings.')
+    expect(words(read('tool', {}))).not.toContain('No settings.')
+    expect(words(read('condition', {}))).toContain('No settings.')
+  })
+
+  // Fails without: a group whose every field is set drawn with no line of what is left empty.
+  it('names nothing left empty in a group that is set whole', () => {
+    const root = read('judge', { retries: 0, feedback_for: 'draft' })
+
+    expect(words(bodyOf(root, 'When the reply fails'))).toMatch(/retries\s?0\s?feedback_for\s?draft$/)
+  })
+
+  // Fails without: the settings of a type with no group drawn under its sentence, with no line of what is left empty.
+  it('reads a stored condition under its sentence', async () => {
+    const root = read('condition', { cases: [{ port: 'urgent', path: 'input.urgent', equals: true }] })
+    await settle()
+
+    expect(root.querySelector('ol[aria-label="Cases"]')!.textContent).toContain('Leaves by urgent')
+    expect(words(root)).not.toContain('Left empty')
+    expect(words(read('output', { text: 'Hi.' }))).not.toContain('Left empty')
+    expect(heads(root).map((one) => one.title)).toEqual([CONNECTIONS])
+  })
+
+  // Fails without: a stored key no field draws under its heading, between the type's groups and the two every type has.
+  it('puts a stored key no field draws after the groups', () => {
+    const text = words(read('agent', { ...summary, notes: 'Kept.', try_again: 1 }))
+    const parts = ['What it answers', 'Other settings', 'notesKept.', 'When this step fails', CONNECTIONS, ONLY_READ]
+
+    const places = parts.map((part) => text.indexOf(part))
+    expect(places).toEqual([...places].sort((a, b) => a - b))
+    expect(parts.filter((part) => !text.includes(part))).toEqual([])
+  })
+
+  // Fails without: a guard's options read after its own fields, and a key that is none of them under "Other settings".
+  it("reads a stored guard's options with its fields", () => {
+    const free = { ...GUARD_LIMIT, name: 'free', fields: [] }
+    const registry = { ...REGISTRY, guard_details: [WITHHOLD, GUARD_LIMIT, free] }
+    const keys = (use: string): string[] => {
+      const options = { fallback: 'Sorry.', pattern: '/a/', most: 3, note: 'Kept.' }
+      const root = read('guard', { ...options, use, text: 'Hi.' }, { registry })
+
+      return [...root.querySelectorAll('dt, h3')].filter((one) => one.querySelector('button') === null).map(words)
+    }
+
+    expect(keys('withhold')).toEqual(['use', 'text', 'fallback', 'pattern', 'Other settings', 'most', 'note'])
+    expect(keys('limit')).toEqual(['use', 'text', 'most', 'Other settings', 'fallback', 'pattern', 'note'])
+    expect(keys('free')).toEqual(['use', 'text', 'fallback', 'pattern', 'most', 'note'])
+    expect(keys('gone')).toEqual(['use', 'text', 'Other settings', 'fallback', 'pattern', 'most', 'note'])
+  })
+
+  // Fails without: the last group left out for a reader where it would hold nothing; an editor keeps it.
+  it('draws no group of connections for a reader where the step has no port and no reading', () => {
+    const more = { ports: [], reads: [], graph: { nodes: [], edges: [] } }
+    const titles = (editing: boolean): string[] => {
+      const node = { ...summarize, ...more, type: 'output', config: {} }
+
+      return heads(mounted(node, { editing, graph: { nodes: [node], edges: [] } }).root).map((one) => one.title)
+    }
+
+    expect(titles(false)).toEqual([])
+    expect(titles(true)).toEqual([CONNECTIONS])
+  })
+
+  // Fails without: one who may edit told that the version is only read, while the form is read or could not be.
+  it('does not say a version is only read to one who may edit it', () => {
+    expect(words(read('agent', summary, { editable: true }))).not.toContain(ONLY_READ)
+  })
+
+  // Fails without: the same sentence and the same last group for one who may only view, every setting still shown.
+  it('says the same of a step that is only read, and keeps its settings', async () => {
+    const { root } = mounted(summarize, { editing: false })
+    await settle()
+
+    expect(words(root)).toContain(SAYS)
+    expect(lineOf(root, CONNECTIONS)).toBe('out to publish, error to notify')
+    expect([...root.querySelectorAll('dl dl dt')].map(words)).toEqual(['provider', 'model'])
+    expect(words(root)).not.toContain('Delete this node')
   })
 })

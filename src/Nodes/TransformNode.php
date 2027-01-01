@@ -39,15 +39,21 @@ class TransformNode extends Node
         return self::TYPE;
     }
 
+    public function says(): ?string
+    {
+        return 'Makes named values out of values the run already has, with no model. A later step reads them by name.';
+    }
+
     public function ports(array $config): array
     {
         return ['out'];
     }
 
-    /** @return list<array{key: string, label: string, kind: string}> */
+    /** @return list<array{key: string, label: string, kind: string, help: string}> */
     public function form(): array
     {
-        return [['key' => 'values', 'label' => 'Values', 'kind' => 'shaped']];
+        return [['key' => 'values', 'label' => 'Values', 'kind' => 'shaped',
+            'help' => 'Each row names a value and says what it is made of. The names are what later steps read.']];
     }
 
     public function problems(array $config): array

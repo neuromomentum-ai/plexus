@@ -74,6 +74,32 @@ class RunNowReadTest extends TestCase
         ])->all();
     }
 
+    // Fails without: a draft's cost counted in the day's spend, which the budget's fence reads.
+    public function test_a_drafts_cost_counts_in_the_days_spend(): void
+    {
+        $this->scheduled([]);
+        $this->spent('0.50', by: 'draft', caller: 'editor:ada@example.com');
+
+        $this->assertSame('0.50', $this->read()['spent']['amount']);
+    }
+
+    // Fails without: the read of a version's run answering for that version, not for the active one.
+    public function test_the_read_of_a_version_says_what_that_version_takes_and_whether_it_calls_a_model(): void
+    {
+        $active = $this->scheduled([], [], 'trigger.manual');
+        $draft = Version::draft($active, Graph::fromArray(['schema' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger.manual', 'config' => ['input' => [['name' => 'order', 'type' => 'integer', 'required' => true]]]],
+            ['id' => 'end', 'type' => 'output', 'config' => ['text' => 'Done.']],
+        ], 'edges' => [['from' => 'start', 'port' => 'out', 'to' => 'end']]], $this->app->make(Registry::class)));
+
+        $read = $this->getJson("/plexus/api/versions/{$draft->getKey()}/run")->assertOk()->json();
+        $flows = $this->read();
+
+        $this->assertSame([$draft->number, false, ['order']], [$read['version'], $read['calls_model'], array_column($read['takes']['fields'], 'name')]);
+        $this->assertSame([$this->version->number, true], [$flows['version'], $flows['calls_model']]);
+        $this->getJson('/plexus/api/versions/999999/run')->assertNotFound();
+    }
+
     public function test_the_page_reads_what_a_press_would_meet_and_the_days_spend(): void
     {
         $this->scheduled([]);

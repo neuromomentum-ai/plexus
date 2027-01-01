@@ -26,6 +26,23 @@ abstract class TriggerNode extends Node
     }
 
     /**
+     * The form's row of the window that events are gathered in, with what the type adds about them.
+     *
+     * @return array{key: string, label: string, kind: string, help: string}
+     */
+    protected static function gathersField(string $also = ''): array
+    {
+        return [
+            'key' => 'coalesce_seconds',
+            'label' => 'One run for the events of',
+            'kind' => 'number',
+            'help' => 'How many seconds events are gathered for, from 1 to 3600: '
+                .'events of one subject within that time make one run, with the fields of the latest. '
+                .$also.'Left empty, each event makes a run.',
+        ];
+    }
+
+    /**
      * The form's row of the conditions on what starts a run.
      *
      * @param  'event'|'ending'|'mail'  $each  what is counted where there is no condition

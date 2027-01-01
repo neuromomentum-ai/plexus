@@ -1,6 +1,6 @@
 import { createApp, defineComponent, h, ref } from 'vue'
 import { describe, expect, it } from 'vitest'
-import { invalidOnce, reportInvalid } from './faults'
+import { invalidOnce, portProblems, reportInvalid } from './faults'
 
 describe('reportInvalid', () => {
   const holder = (bad: ReturnType<typeof ref<boolean>>, said: boolean[]) => {
@@ -58,5 +58,14 @@ describe('invalidOnce', () => {
     say(false)
 
     expect(said).toEqual([true, false])
+  })
+})
+
+describe('portProblems', () => {
+  // Fails without: the sentences about a port told from those of a setting whose name begins alike.
+  it('takes the sentences about a port alone', () => {
+    const about = 'the port error is on and leads nowhere'
+
+    expect(portProblems([about, 'the portrait must be a text', 'port must be a number'])).toEqual([about])
   })
 })

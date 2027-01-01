@@ -8,21 +8,21 @@ const sources = import.meta.glob<string>(['./**/*.vue', './**/*.ts', '!./**/*.te
 
 const named = (path: string): string => path.replace(/^\.\//, '')
 
-describe('no JSON box is left outside the node form', () => {
+describe("no JSON box is left outside a step's form", () => {
   // Fails without: a page that imports JsonField again, so a person types JSON where a form should ask.
-  it('has JsonField imported by the node form alone', () => {
+  it('has JsonField imported by a field of a step and its other settings alone', () => {
     const importers = Object.entries(sources)
       .filter(([, source]) => /JsonField\.vue['"]/.test(source))
       .map(([path]) => named(path))
 
-    expect(importers).toEqual(['components/NodeForm.vue'])
+    expect(importers).toEqual(['components/OtherSettings.vue', 'components/StepField.vue'])
   })
 
   // Fails without: what a called run is given drawn by its own fields, so it falls to the JSON box of the settings no form knows.
-  it('has the node form draw what a called run is given by its fields', () => {
-    const form = sources['./components/NodeForm.vue']!
+  it('has a field of a step draw what a called run is given by its fields', () => {
+    const field = sources['./components/StepField.vue']!
 
-    expect(form).toMatch(/<GivenField\s+v-else-if="field\.kind === 'given'"/)
+    expect(field).toMatch(/<GivenField\s+v-else-if="field\.kind === 'given'"/)
   })
 
   // Fails without: a case or settings page that reads a typed text as JSON.

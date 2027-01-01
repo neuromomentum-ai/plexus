@@ -7,6 +7,15 @@ export interface BuiltInType {
   waits?: true
 }
 
+/** The port a failed step is left by, and the value of `on_failure` that says so. */
+export const FAILURE_PORT = 'error'
+
+/** The port a loop leads each item to its steps by. */
+export const EACH_PORT = 'each'
+
+/** What the step "End as failed" does, and a failed step that leads nowhere. */
+export const ENDS_FAILED = 'Ends the run as failed'
+
 /** The type of the step that shapes values. */
 export const TRANSFORM = 'transform'
 
@@ -33,7 +42,7 @@ export const BUILT_IN_TYPES: readonly BuiltInType[] = [
   { type: 'trigger.flow', words: 'Flow trigger', group: 'Start and end', line: "The end of a flow's run starts a run" },
   { type: 'trigger.mail', words: 'Mail trigger', group: 'Start and end', line: 'A mail your app hands over starts a run' },
   { type: 'output', words: 'Output', group: 'Start and end', line: 'Ends with a reply' },
-  { type: 'fail', words: 'End as failed', group: 'Start and end', line: 'Ends the run as failed' },
+  { type: 'fail', words: 'End as failed', group: 'Start and end', line: ENDS_FAILED },
   { type: 'approval', words: 'Approval', group: 'People and time', line: "Waits for a person's yes or no", waits: true },
   { type: 'delay', words: 'Delay', group: 'People and time', line: 'Waits a set time', waits: true },
 ]

@@ -480,7 +480,7 @@ class Version extends Model
         $given = [];
         foreach ($nodes as $node) {
             if (is_array($node) && is_string($node['id'] ?? null) && is_array($node['config'] ?? null)) {
-                $steps[$node['id']] = $node['config']['max_steps'] ?? 1;
+                $steps[$node['id']] = $node['config']['max_steps'] ?? AgentNode::USUAL_STEPS;
                 // A skill given at once is never loaded, so it takes no turn; read as the run reads it, so that a
                 // `preload` of an odd shape gives none here as there.
                 $given[$node['id']] = AgentNode::preloadNames($node['config']['preload'] ?? null);
@@ -759,7 +759,7 @@ class Version extends Model
      */
     public function graph(Registry $registry): Graph
     {
-        $graph = Graph::fromArray($this->graph, $registry);
+        $graph = Graph::fromArray(is_array($this->graph) ? $this->graph : throw new InvalidGraph(['graph must be an object']), $registry);
         // A graph whose agents name no skill holds none to check: the stored column, decoded on every read, is not read.
         if (self::skillsNamed($graph->nodes()) === []) {
             return $graph;
@@ -1315,6 +1315,7 @@ class Version extends Model
         return ! in_array($key, self::HASHED, true);
     }
 
+    /** @return BelongsTo<Flow, $this> */
     public function flow(): BelongsTo
     {
         return $this->belongsTo(Flow::class);

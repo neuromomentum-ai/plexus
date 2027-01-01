@@ -24,6 +24,11 @@ class RecordTrigger extends TriggerNode
         return self::TYPE;
     }
 
+    public function says(): ?string
+    {
+        return 'Starts the flow when a record of your application is created, updated or deleted, as you tick here.';
+    }
+
     public function uses(array $config): array
     {
         return is_string($config['record'] ?? null) ? [Trigger::prefix(StartedBy::RECORD).":{$config['record']}"] : [];
@@ -59,10 +64,13 @@ class RecordTrigger extends TriggerNode
     public function form(): array
     {
         return [
-            ['key' => 'record', 'label' => 'Record', 'kind' => 'choice', 'help' => 'One of the records your application registered in its code.', 'options' => 'records'],
+            ['key' => 'record', 'label' => 'Record', 'kind' => 'choice',
+                'help' => 'The record whose changes start the flow. '
+                    .'The list holds the records your application registered in its code. Required.',
+                'options' => 'records'],
             ['key' => 'on', 'label' => 'Events', 'kind' => 'names', 'help' => self::NAMES_HELP, 'options' => ['created' => 'Created', 'updated' => 'Updated', 'deleted' => 'Deleted']],
             self::conditionsField('event'),
-            ['key' => 'coalesce_seconds', 'label' => 'One run for the events of', 'kind' => 'number', 'help' => 'Seconds, from 1 to 3600. Events of one record within them make one run, with the fields of the latest. Left empty, each event makes a run.'],
+            self::gathersField(),
         ];
     }
 

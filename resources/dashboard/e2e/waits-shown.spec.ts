@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { closeSections, HEAD_FROM, menuOf, openSections, pressAndHold, sectionsOf } from './head'
-import { changed, routeMapOf, type Row, scan, sideways, WIDTHS } from './page'
+import { ALL_WIDTHS, atEveryWidth, box, changed, EVERY_FLOW, routeMapOf, type Row, scan, sideways, WIDTHS, withClipboard } from './page'
 
 // A run that waits, for a person or a time, and one that was stopped, on a run's page, and what waits in the head, the runs
 // list and a flow's card. The demo's seed (workbench/database/seeders/DemoSeeder.php) holds the flow `reviewed` and no run of
@@ -143,6 +143,42 @@ test('one without the ability reads the line and no button', async ({ page }) =>
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   }
   await scan(page)
+})
+
+// Fails without: a long text and a long list of a wait's JSON shown whole, by its fields and as JSON, at every width.
+test("a wait whose text is JSON shows it whole by its fields or as JSON, and holds at every width", async ({ page }) => {
+  const list = Array.from({ length: 51 }, (_, at) => `item ${at + 1}`)
+  await asWaiting(page, (body) => {
+    Object.assign(body.run.waits[1]!, { shown: JSON.stringify({ body: 'b'.repeat(942), list }) })
+  })
+  const box = region(page).getByRole('region', { name: 'Waiting for a person' })
+  const shown = box.getByRole('region', { name: 'What the person reads' })
+
+  await expect(shown.getByText('The text is JSON. Shown by its fields.', { exact: true })).toBeVisible()
+  await expect(shown.getByRole('listitem')).toHaveCount(51)
+  await expect(box.getByRole('button', { name: /^Show all/ })).toHaveCount(0)
+  await atEveryWidth(page, 'a wait whose text is JSON, by its fields', { widths: ALL_WIDTHS })
+
+  await shown.getByRole('radio', { name: 'JSON', exact: true }).click()
+  await expect(shown).toContainText('"item 51"')
+  await expect(box.getByRole('button', { name: /^Show all/ })).toHaveCount(0)
+  await atEveryWidth(page, 'a wait whose text is JSON, as JSON', { widths: ALL_WIDTHS })
+})
+
+// Fails without: the buttons resting again when a press on "JSON" moves them.
+test('pressing "JSON" in the box of a wait rests its buttons for a second', async ({ page }) => {
+  await asWaiting(page, (body) => {
+    Object.assign(body.run.waits[1]!, { shown: JSON.stringify({ draft: 'Dear guest' }) })
+  })
+  const box = region(page).getByRole('region', { name: 'Waiting for a person' })
+  const yes = box.getByRole('button', { name: 'Yes', exact: true })
+  await expect(yes).not.toHaveAttribute('aria-disabled', 'true')
+
+  await box.getByRole('radio', { name: 'JSON', exact: true }).click()
+
+  await expect(yes).toHaveAttribute('aria-disabled', 'true')
+  await page.clock.runFor(1_000)
+  await expect(yes).not.toHaveAttribute('aria-disabled', 'true')
 })
 
 // Fails without: the box of a time, whose node and limit are the last wait's.
@@ -780,7 +816,7 @@ test('a flow\'s card counts its waiting runs as a link to them', async ({ page }
       Object.assign(body.flows.find((flow) => flow.slug === 'reviewed')!, { runs: { total: 214, failed: 3, waiting: 2, by_trigger: {} } })
     }),
   )
-  await page.goto('/plexus/flows')
+  await page.goto(EVERY_FLOW)
 
   const card = page.getByRole('article').filter({ hasText: 'reviewed' })
   await expect(card.getByText('214 runs, 3 failed, 2 waiting', { exact: true })).toBeVisible()
@@ -1044,11 +1080,11 @@ test.describe('on the canvas, as one who may edit', () => {
 
     await expect(panel.getByLabel('Question', { exact: true })).toHaveValue('Publish this?')
     await expect(panel.getByLabel('Show', { exact: true })).toBeVisible()
-    await expect(panel.getByLabel('Limit', { exact: true })).toHaveAccessibleDescription('How long it waits for an answer, from 1 hour to 30 days. 3 days when left empty.')
+    await expect(panel.getByLabel('Limit', { exact: true })).toHaveAccessibleDescription('How long the run waits for an answer, from 1 hour to 30 days. After that it leaves by the port none. Left empty it is 3 days.')
     await expect(panel.getByLabel('Limit, unit', { exact: true }).locator('option')).toHaveText(['hours', 'days'])
-    await expect(panel.getByLabel('Rounds', { exact: true })).toHaveAccessibleDescription('How many times a no leads back, from 1 to 10. 3 when left empty.')
+    await expect(panel.getByLabel('Rounds', { exact: true })).toHaveAccessibleDescription('How many times a no may send the run back to be written again, from 1 to 10, before it leaves by exhausted. Left empty it is 3.')
     await expect(panel.getByLabel('Feedback for', { exact: true })).toHaveAccessibleDescription(
-      'The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason.',
+      'The agent that is told why the answer was no. On its next call it reads the text that was turned down and the note the person wrote.',
     )
     await expect(page.getByText('A flow with a chat trigger may hold no node that waits.', { exact: true })).toBeVisible()
   })
@@ -1062,3 +1098,25 @@ test.describe('on the canvas, as one who may edit', () => {
     await expect(problems.getByRole('button', { name: 'review: a flow with a chat trigger may hold no node that waits', exact: true })).toBeVisible()
   })
 })
+
+// Fails without: the bar keeping room for "Copied." from the start, so the word moves neither the text nor the answers.
+for (const width of [1440, 375]) {
+  test(`"Copy" of what a person is asked about moves neither the text nor "Yes" at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await withClipboard(page)
+    await asWaiting(page)
+    const waiting = region(page).getByRole('region', { name: 'Waiting for a person' })
+    const text = waiting.getByRole('region', { name: 'What the person reads' }).getByText(SHOWN)
+    const yes = waiting.getByRole('button', { name: 'Yes', exact: true })
+    const copy = waiting.getByRole('button', { name: 'Copy, What the person reads' })
+    await expect(text).toBeVisible()
+    // The press must not scroll the page: both boxes are read against the window.
+    await copy.scrollIntoViewIfNeeded()
+    const before = [await box(text), await box(yes)]
+
+    await copy.click()
+
+    await expect(waiting.getByText('Copied.')).toBeVisible()
+    expect([await box(text), await box(yes)]).toEqual(before)
+  })
+}

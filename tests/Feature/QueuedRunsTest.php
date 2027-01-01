@@ -71,6 +71,23 @@ class QueuedRunsTest extends TestCase
         return $other;
     }
 
+    // Fails without: a version to play checked against the flow before anything is stored.
+    public function test_a_version_of_another_flow_is_not_asked_for(): void
+    {
+        Queue::fake();
+        $other = $this->flowThat('other');
+
+        try {
+            $this->app->make(QueuedRuns::class)->ask($this->flow, ['text' => 'Hi'], version: $other->activeVersion);
+            $this->fail('A version of another flow was asked for.');
+        } catch (\InvalidArgumentException $error) {
+            $this->assertSame('The version belongs to the flow other, not to decide.', $error->getMessage());
+        }
+
+        $this->assertSame(0, Run::query()->count());
+        Queue::assertNothingPushed();
+    }
+
     public function test_the_job_carries_the_time_the_run_was_asked_for_as_unix_seconds()
     {
         Queue::fake();
@@ -405,7 +422,7 @@ class QueuedRunsTest extends TestCase
     {
         Queue::fake();
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('A queued run is manual, schedule, webhook, record, event, flow, mail or mcp.');
+        $this->expectExceptionMessage('A queued run is manual, draft, schedule, webhook, record, event, flow, mail or mcp.');
 
         $this->app->make(QueuedRuns::class)->ask($this->flow, ['text' => 'Hi'], 'cron');
     }

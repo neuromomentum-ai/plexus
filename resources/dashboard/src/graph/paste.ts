@@ -3,7 +3,8 @@ import type { Clip } from './clipboard'
 import { copiesOf } from './duplicate'
 import type { Graph } from './edit'
 import type { FormOf } from './readers'
-import { cardSize, nodeIds, type Positions } from './shape'
+import { boxesOf, shown } from './place'
+import { nodeIds, type Positions } from './shape'
 
 export interface Pasted {
   nodes: GraphNode[]
@@ -13,14 +14,14 @@ export interface Pasted {
   triggers: string[]
   /** Each pasted node's place from the top-left corner of the pasted, by its id here. */
   places: Positions
-  /** The box of the pasted cards, by `cardSize`. */
+  /** The box of the pasted cards as they are shown. */
   size: { width: number; height: number }
 }
 
 /**
  * What a paste of a clip makes in a graph: `copiesOf` over the graph's ids, so a node keeps its id where free and nothing is
  * replaced. Triggers are left out. A pasted node that reads another pasted one reads it by the id that one is given here.
- * `places` are re-based to the top-left of the pasted nodes, `size` is the box of their cards.
+ * `places` are re-based to the top-left of the pasted nodes, `size` is the box of their cards as shown.
  */
 export function pastedInto(graph: Graph, clip: Clip, formOf: FormOf): Pasted {
   const made = copiesOf(nodeIds(graph.nodes), clip.nodes.map(({ at: _at, ...node }) => node), clip.edges, formOf)
@@ -29,7 +30,7 @@ export function pastedInto(graph: Graph, clip: Clip, formOf: FormOf): Pasted {
   const left = Math.min(...where.map(([, place]) => place.x))
   const top = Math.min(...where.map(([, place]) => place.y))
   const places: Positions = Object.fromEntries(where.map(([now, place]) => [now, { x: place.x - left, y: place.y - top }]))
-  const boxes = made.nodes.map((node) => ({ place: places[node.id]!, card: cardSize(node) }))
+  const boxes = [...boxesOf(made.nodes, shown(made.nodes, places)).values()]
 
   return {
     nodes: made.nodes,
@@ -37,6 +38,9 @@ export function pastedInto(graph: Graph, clip: Clip, formOf: FormOf): Pasted {
     pairs: made.pairs,
     triggers: made.triggers,
     places,
-    size: { width: Math.max(0, ...boxes.map(({ place, card }) => place.x + card.width)), height: Math.max(0, ...boxes.map(({ place, card }) => place.y + card.height)) },
+    size: {
+      width: Math.max(0, ...boxes.map((box) => box.x + box.width)),
+      height: Math.max(0, ...boxes.map((box) => box.y + box.height)),
+    },
   }
 }

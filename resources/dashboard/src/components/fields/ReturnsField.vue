@@ -11,7 +11,7 @@ import { problemsOf } from './faults'
 import { ariaDescribedBy } from './ids'
 import StoredOnly from './StoredOnly.vue'
 import { useStored } from './stored'
-import { labelClass, noteClass, rowButtonClass } from './style'
+import { fieldHelpClass, labelClass, noteClass, rowButtonClass } from './style'
 import { drawsStored, textsFrom } from './values'
 
 /**
@@ -85,7 +85,7 @@ function readAgain(): void {
 </script>
 
 <template>
-  <StoredOnly v-if="asStored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems, field.key)" @restart="restart" />
+  <StoredOnly v-if="asStored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems, field.key, true)" @restart="restart" />
 
   <div v-else-if="readOnly" ref="frame" tabindex="-1" class="flex min-w-0 flex-col gap-1.5">
     <ul role="list" :aria-label="field.label" class="m-0 flex min-w-0 list-none flex-col rounded-lg border border-line bg-ground px-3 py-1">
@@ -133,12 +133,13 @@ function readAgain(): void {
       <p v-for="(parts, n) in silentLines(returns)" :key="n" :class="[noteClass, 'text-muted']"><LineParts :parts="parts" :code="noteCodeClass" /></p>
       <p :class="[noteClass, 'text-muted']">{{ versionWords(returns) }}</p>
     </template>
+    <slot />
     <!-- With no flow chosen the sentence takes the help's place. -->
-    <p v-if="instead !== null" :id="chosen ? undefined : `${id}-help`" :class="[noteClass, 'text-muted']">{{ instead }}</p>
+    <p v-if="instead !== null" :id="chosen ? undefined : `${id}-help`" :class="chosen ? [noteClass, 'text-muted'] : fieldHelpClass">{{ instead }}</p>
     <p role="status" :class="failedLine.class">{{ failedLine.text }}</p>
     <button v-if="unread" type="button" :class="[rowButtonClass, 'self-start']" @click="readAgain">{{ RETURNS.again }}</button>
     <template v-if="chosen">
-      <p v-if="help !== null" :id="`${id}-help`" :class="[noteClass, 'text-muted']">{{ help }}</p>
+      <p v-if="help !== null" :id="`${id}-help`" :class="fieldHelpClass">{{ help }}</p>
       <p :id="`${id}-full`" role="status" :class="full ? [noteClass, 'text-muted'] : 'sr-only'">{{ full ? RETURNS.full(MOST) : '' }}</p>
       <template v-if="!reading">
         <p v-if="on.includes('failed')" :class="[noteClass, 'text-muted']">{{ RETURNS.failed }}</p>

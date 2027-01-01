@@ -57,6 +57,15 @@ describe('JudgeModel', () => {
     expect(held.model).toEqual({ model: 'claude-sonnet-5-5', provider: 'anthropic' })
   })
 
+  // Fails without: a refused model said between its choice and the help, and named before the help to assistive technology.
+  it('says a problem above the help', async () => {
+    const { root } = await drawn({ model: 'gpt-x' }, { model: ['model must be one of Settings'] })
+    const said = root.querySelector('#j-model')!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!)
+
+    expect(said.map((one) => one.textContent!.trim())).toEqual(['model must be one of Settings', 'One of the models of Settings.'])
+    expect(said[0]!.compareDocumentPosition(said[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   // Fails without: the model's own fields and its settings are not drawn under the choice, so max tokens and temperature stay JSON.
   it('draws max tokens, timeout and the settings of the model chosen', async () => {
     const { root, held } = await drawn({ model: 'claude-sonnet-5-5' })

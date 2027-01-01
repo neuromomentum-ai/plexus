@@ -1,26 +1,45 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { useId } from 'vue'
 import { FIXED_WORDS_CONTEXT } from '../registry'
 import type { Field } from '../types'
-import FieldGroup from './fields/FieldGroup.vue'
+import { problemsOf } from './fields/faults'
 import FieldOf from './fields/FieldOf.vue'
-import { groupedClass } from './fields/style'
-import { FAILURE_LABEL, failureShown, failureStored, ON_FAILURE } from './fields/values'
-import { FAILURE_PORT } from '../graph/shape'
+import { FAILURE_LABEL, failureShown, failureStored } from './fields/values'
 
-/** What a failed step does, as a group of its choices. A value that is not one of those stored is shown as stored. */
-const props = defineProps<{ fields: Field[]; config: Record<string, unknown>; id?: string; describedBy?: string }>()
+/**
+ * The choices of what a failed step does, under the head that names them. A value that is none of those stored is
+ * shown as stored.
+ */
+defineProps<{
+  fields: Field[]
+  config: Record<string, unknown>
+  problems?: string[]
+  id?: string
+  describedBy?: string
+}>()
 const emit = defineEmits<{ set: [key: string, value: unknown] }>()
 
 const ids = useId()
-/** The help of "Then" speaks of the port, so it stands only while the port is chosen. */
-const drawn = computed(() => props.fields.map((field) => (field.key === ON_FAILURE && props.config[ON_FAILURE] !== FAILURE_PORT ? { ...field, help: undefined } : field)))
 </script>
 
 <template>
-  <FieldGroup :id="id ?? ids" :label="FAILURE_LABEL" :described-by="describedBy ?? ''">
-    <div :class="groupedClass">
-      <FieldOf v-for="field in drawn" :key="field.key" :field="field" :value="failureShown(field, config)" :id="`${ids}-${field.key}`" :context="FIXED_WORDS_CONTEXT" :siblings="config" @update="emit('set', field.key, failureStored(field, $event))" />
-    </div>
-  </FieldGroup>
+  <div
+    :id="id ?? ids"
+    role="group"
+    :aria-label="FAILURE_LABEL"
+    :aria-describedby="describedBy || undefined"
+    class="flex min-w-0 flex-col gap-4"
+  >
+    <FieldOf
+      v-for="field in fields"
+      :key="field.key"
+      :field="field"
+      :value="failureShown(field, config)"
+      :id="`${id ?? ids}-${field.key}`"
+      :context="FIXED_WORDS_CONTEXT"
+      :siblings="config"
+      :refusal="problemsOf(problems ?? [], field.key, true)[0]"
+      @update="emit('set', field.key, failureStored(field, $event))"
+    />
+  </div>
 </template>

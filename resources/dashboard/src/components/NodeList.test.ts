@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { h, nextTick } from 'vue'
+import type { RunMarks } from '../graph/marks'
 import { stepNode } from '../graph/testing'
 import { mountsApps, words } from '../testing'
 import type { GraphNode, NodeCall } from '../types'
@@ -48,5 +49,25 @@ describe('a sub-flow in the list of nodes', () => {
   it('says the type alone with no flow set, and the flow once one is', async () => {
     expect((await row(subflow({}))).said).toBe('Sub-flow')
     expect((await row(subflow({ flow: 'customer-note' }))).said).toBe('Sub-flow, calls customer-note')
+  })
+})
+
+describe('a run in the list of nodes', () => {
+  const nodes = ['start', 'collect', 'write_report', 'send'].map((id) => ({ ...stepNode('tool', {}), id, trigger: id === 'start' }))
+  const marks: RunMarks = { lit: { nodes: new Set(['start', 'collect', 'write_report']), edges: new Set() }, running: { node: 'write_report', words: 'running 4 s' }, flowing: null }
+
+  /** The word of the run on each row, in the rows' order. */
+  async function said(shown?: RunMarks): Promise<(string | null)[]> {
+    const edges = nodes.slice(1).map((node, at) => ({ from: nodes[at]!.id, port: nodes[at]!.ports[0]!, to: node.id }))
+    const { root } = mount({ render: () => h(NodeList, { graph: { nodes, edges }, chosen: [], marks: shown }) })
+    await nextTick()
+
+    return [...root.querySelectorAll('[data-row]')].map((found) => found.querySelector('[data-run-word]')?.textContent?.trim() ?? null)
+  }
+
+  // Fails without: the run said on the rows of the list, in words.
+  it('says on each row what the run did there', async () => {
+    expect(await said(marks)).toEqual(['played', 'played', 'running 4 s', null])
+    expect((await said()).every((word) => word === null)).toBe(true)
   })
 })

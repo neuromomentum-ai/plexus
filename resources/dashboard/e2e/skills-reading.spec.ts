@@ -4,7 +4,7 @@ import { MARKUP, VIEWER } from './demo'
 import { openSections, sectionsOf } from './head'
 import { chooseShown, chooseShownAndRead } from './canvas'
 import { entryOf, termOf } from './library'
-import { hold, panelOf, scan, sideways, versionCardOf } from './page'
+import { hold, openGroup, panelOf, scan, sideways, versionCardOf } from './page'
 import { DRAFT_MESSAGE, NAME_RULE, OFFICE_HOURS, SKILLS_PAGE, skillsOf } from './skills'
 
 // Reading the library of skills and one skill, and a version's skills where a version is shown, against the demo's seed (workbench/database/seeders/DemoSeeder.php): the
@@ -657,6 +657,7 @@ test.describe("the agent's form of a version that holds skills", () => {
   async function opened(page: Page, number: number): Promise<void> {
     await page.goto(`/plexus/flows/held-skills/versions/${number}`)
     await chooseShownAndRead(page)
+    await openGroup(page, 'Knowledge, tools and skills')
   }
 
   test('a held copy that has changed in the library: what it brings, the version that took it, and the way to read the skill; unticked, its line', async ({ page }) => {
@@ -811,6 +812,7 @@ test.describe("the agent's form of a version that holds skills", () => {
     // Not waiting for the page's load, which waits for the fonts.
     await page.goto('/plexus/flows/held-skills/versions/2', { waitUntil: 'domcontentloaded' })
     await chooseShown(page)
+    await openGroup(page, 'Knowledge, tools and skills')
     const text = optionOf(page, 'office-hours').getByText(description, { exact: true })
     await expect(text).toBeVisible()
     expect(await page.evaluate(() => document.fonts.check('13px "Instrument Sans Variable"'))).toBe(false)
@@ -885,7 +887,8 @@ test.describe("the agent's form of a version that holds skills", () => {
       agent.config.skills = ['draft-message', 'never-held', 'old-pricing']
       await route.fulfill({ response: real, json: body })
     })
-    await opened(page, 2)
+    await page.goto('/plexus/flows/held-skills/versions/2')
+    await chooseShownAndRead(page)
 
     await expect(panelOf(page).getByRole('checkbox')).toHaveCount(0)
     await expect(storedOf(page).getByRole('listitem')).toHaveCount(2)
@@ -960,6 +963,7 @@ test.describe("a version's card", () => {
     const panel = page.getByRole('complementary')
     const chooseAnswer = async (): Promise<void> => {
       await chooseShown(page)
+      await openGroup(page, 'Knowledge, tools and skills')
     }
     await chooseAnswer()
     const old = panel.getByRole('group', { name: 'Skills', exact: true }).getByRole('checkbox', { name: 'old-pricing (cannot be used from the library)', exact: true })

@@ -4,7 +4,7 @@ import { openSections, sectionsOf } from './head'
 import { chooseShownAndRead } from './canvas'
 import { HARBOUR_OFFICE, INFORMED_VERSIONS, KNOWLEDGE_PAGE, LONG, NO_BASE } from './knowledge'
 import { entryOf, termOf } from './library'
-import { articleNamed, hold, panelOf, scan, sideways } from './page'
+import { articleNamed, flowsWith, hold, openGroup, panelOf, scan, sideways } from './page'
 import { servedAs } from './kept'
 import { NAME_RULE } from './skills'
 
@@ -819,7 +819,7 @@ test.describe('the flows page and the dialog before activating', () => {
   test('the card of Harbour assistant says its active version is behind the library, in the warning ink, and leads to its canvas', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 })
     const sent = writeLinesOf(page)
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Harbour assistant'))
 
     const card = articleNamed(page, 'Harbour assistant')
     await expect(card.getByText(HARBOUR_ACTIVE, { exact: true })).toHaveClass(/text-warn-ink/)
@@ -830,7 +830,7 @@ test.describe('the flows page and the dialog before activating', () => {
 
   test('behind a source and the library at once it says one sentence, and the link stands once', async ({ page }) => {
     await routeFlowsDocuments(page, 'harbour', { behind: ['site'], unreadable: [], library: { behind: ['harbour-office'], gone: [] } })
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Harbour assistant'))
 
     const card = articleNamed(page, 'Harbour assistant')
     await expect(
@@ -843,7 +843,7 @@ test.describe('the flows page and the dialog before activating', () => {
 
   test('a base no longer in the library is not said there', async ({ page }) => {
     await routeFlowsDocuments(page, 'harbour', { behind: [], unreadable: [], library: { behind: [], gone: ['harbour-office'] } })
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Harbour assistant'))
 
     const card = articleNamed(page, 'Harbour assistant')
     await expect(card.getByText('Version 1', { exact: true })).toBeVisible()
@@ -891,7 +891,7 @@ test.describe('the flows page and the dialog before activating', () => {
 
   test('at 375 px the dialog and the flows page scroll nothing sideways', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
-    await page.goto('/plexus/flows')
+    await page.goto(flowsWith('Harbour assistant'))
     await expect(articleNamed(page, 'Harbour assistant').getByText(HARBOUR_ACTIVE, { exact: true })).toBeVisible()
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     await page.goto('/plexus/flows/harbour/versions')
@@ -906,6 +906,7 @@ test.describe('the flows page and the dialog before activating', () => {
 async function agentOf(page: Page, number = 1): Promise<void> {
   await page.goto(`${INFORMED_VERSIONS}/${number}`)
   await chooseShownAndRead(page)
+  await openGroup(page, 'Knowledge, tools and skills')
 }
 
 test.describe('the read-only panel of a node', () => {

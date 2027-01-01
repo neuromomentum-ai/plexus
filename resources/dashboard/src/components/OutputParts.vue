@@ -7,7 +7,7 @@ import { withoutAt, type Graph } from '../graph/edit'
 import AlsoStored from './fields/AlsoStored.vue'
 import { useFaults } from './fields/faults'
 import StoredOnly from './fields/StoredOnly.vue'
-import { groupHeadingClass, labelClass, noteClass } from './fields/style'
+import { fieldHelpClass, groupHeadingClass, labelClass } from './fields/style'
 import HeldRows from './HeldRows.vue'
 import NodeSelect from './NodeSelect.vue'
 import StepRows from './StepRows.vue'
@@ -47,12 +47,12 @@ const holder = useFaults((invalid) => emit('invalid', invalid))
     <div v-else role="group" :aria-labelledby="`${id}-route-heading`" class="flex min-w-0 flex-col gap-1">
       <span :id="`${id}-route-heading`" :class="labelClass">{{ CASES.way }}</span>
       <StepRows :id="`${id}-route`" :steps="steps" :stored="storedSteps(output)" :graph="graph" :number="number" @update="setSteps" @invalid="holder.mark('route', $event)" />
-      <p :class="[noteClass, 'text-muted']">{{ CASES.wayHelp }}</p>
+      <p :class="fieldHelpClass">{{ CASES.wayHelp }}</p>
     </div>
     <div role="group" :aria-labelledby="`${id}-holds-heading`" class="flex min-w-0 flex-col gap-1">
       <span :id="`${id}-holds-heading`" :class="[groupHeadingClass]">{{ CASES.holds }}</span>
       <HeldRows :id="`${id}-holds`" :held="output.holds" :names="names" :ended="output.ended_at" @update="setHeld" @invalid="holder.mark('holds', $event)" />
-      <p :class="[noteClass, 'text-muted']">{{ CASES.holdsHelp }}</p>
+      <p :class="fieldHelpClass">{{ CASES.holdsHelp }}</p>
     </div>
     <AlsoStored v-if="entries.length > 0" :id="`${id}-also`" :label="CASES.alsoExample" :help="null" :entries="entries" @remove="removeAlso" />
   </div>

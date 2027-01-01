@@ -3,13 +3,15 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { get, post, put } from '../api'
 import CrumbSlash from '../components/CrumbSlash.vue'
+import HeadedPanel from '../components/HeadedPanel.vue'
+import HoldersPanel from '../components/HoldersPanel.vue'
 import WritingForm from '../components/WritingForm.vue'
 import { useKeptForm } from '../drafts/form'
 import { useSaveState } from '../saveState'
 import { focusFirstProblem } from '../navigation'
 import { useResource } from '../resource'
 import { announceSkill, flattenLines } from '../skills/write'
-import { basePageRoute } from '../knowledge/library'
+import { BASE_HOLDERS, BASE_PAGE, basePageRoute, documentsWords, NO_DOCUMENT } from '../knowledge/library'
 import {
   BASE_SHAPE,
   baseBody,
@@ -105,6 +107,12 @@ const count = computed(() => descriptionCount(draft.value.description))
 /** The base's page, as the stale refusal links it, in a new tab. */
 const pageHref = computed(() => (props.name === undefined || !hasPage(props.name) ? null : router.resolve(basePageRoute(props.name)).href))
 const whose = computed(() => whoseName(answer.value?.actor, 'it'))
+/** What stands beside an edited base's form under its note: its documents and the versions that hold it. */
+const column = computed(() => {
+  const shown = editing.value ? base.value : null
+
+  return shown === null ? null : { documents: shown.documents === 0 ? NO_DOCUMENT : documentsWords(shown.documents, shown.bytes), holders: shown.versions }
+})
 
 const nameInput = ref<InstanceType<typeof NameInput> | null>(null)
 const lineInput = ref<InstanceType<typeof DescriptionField> | null>(null)
@@ -244,6 +252,12 @@ function cancel(): void {
         <NameCrumb :name="name" :to="hasPage(name) ? basePageRoute(name) : null" />
         <CrumbSlash />
       </template>
+    </template>
+    <template v-if="column" #side>
+      <HeadedPanel :id="`${ids}-documents`" :heading="BASE_PAGE.documents">
+        <p class="m-0 px-6 py-4">{{ column.documents }}</p>
+      </HeadedPanel>
+      <HoldersPanel :id="`${ids}-held`" v-bind="BASE_HOLDERS" :holders="column.holders" />
     </template>
 
     <NameInput ref="nameInput" v-model="draft.name" :ids="ids" :editing="editing" :name="name" :faults="problems.name" :words="WRITE" @typed="typed('name')" />

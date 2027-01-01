@@ -30,6 +30,11 @@ class FlowTrigger extends TriggerNode
         return self::TYPE;
     }
 
+    public function says(): ?string
+    {
+        return 'Starts the flow when a run of another flow ends.';
+    }
+
     public function problems(array $config): array
     {
         $problems = [];
@@ -58,7 +63,10 @@ class FlowTrigger extends TriggerNode
     public function form(): array
     {
         return [
-            ['key' => 'flow', 'label' => 'Flow', 'kind' => 'choice', 'help' => 'One of the flows here. A run of it that an evaluation plays starts nothing.', 'options' => 'flows'],
+            ['key' => 'flow', 'label' => 'Flow', 'kind' => 'choice',
+                'help' => 'The flow whose ended run starts this one. '
+                    .'A run of it that an evaluation plays starts nothing, and neither does a run of a draft tried from the editor. Required.',
+                'options' => 'flows'],
             ['key' => 'on', 'label' => 'When its run ends', 'kind' => 'names', 'help' => self::NAMES_HELP, 'options' => [RunStatus::DONE => 'Done', RunStatus::FAILED => 'Failed', RunStatus::REFUSED => 'Refused']],
             ['key' => 'fields', 'label' => 'Fields of its output that may go', 'kind' => 'returns', 'of' => 'flow', 'help' => 'A run is given the ended run\'s flow, run, status and failure, and the ticked fields under fields. Nothing else of its output goes into a run. At most 20.'],
             self::conditionsField('ending'),

@@ -213,20 +213,18 @@ describe('limitProblem', () => {
 })
 
 describe('editsReason', () => {
-  it('says once, for both buttons, that the edits must be saved or discarded', () => {
-    expect(editsReason(true, true, true)).toBe('Save or discard your edits to evaluate or activate.')
-  })
+  // Fails without: the reason naming the verbs of the buttons that are there, Run first.
+  it('says which buttons unsaved edits hold back', () => {
+    const all = { run: true, evaluate: true, activate: true }
 
-  it('names only the button that is drawn', () => {
-    expect(editsReason(true, true, false)).toBe('Save or discard your edits to evaluate.')
-    expect(editsReason(true, false, true)).toBe('Save or discard your edits to activate.')
-  })
-
-  it('is null with nothing unsaved, or with no button to describe', () => {
-    expect(editsReason(false, true, true)).toBeNull()
-    expect(editsReason(false, true, false)).toBeNull()
-    expect(editsReason(false, false, true)).toBeNull()
-    expect(editsReason(true, false, false)).toBeNull()
+    expect(editsReason(true, all)).toBe('Save or discard your edits to run, evaluate or activate.')
+    expect(editsReason(true, { ...all, activate: false })).toBe('Save or discard your edits to run or evaluate.')
+    expect(editsReason(true, { ...all, evaluate: false })).toBe('Save or discard your edits to run or activate.')
+    expect(editsReason(true, { ...all, run: false })).toBe('Save or discard your edits to evaluate or activate.')
+    expect(editsReason(true, { run: true, evaluate: false, activate: false })).toBe('Save or discard your edits to run.')
+    expect(editsReason(true, { run: false, evaluate: false, activate: true })).toBe('Save or discard your edits to activate.')
+    expect(editsReason(true, { run: false, evaluate: false, activate: false })).toBeNull()
+    expect(editsReason(false, all)).toBeNull()
   })
 })
 

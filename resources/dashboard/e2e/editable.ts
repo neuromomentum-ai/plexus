@@ -1,4 +1,5 @@
-import type { Page, Request } from '@playwright/test'
+import { expect, type Page, type Request } from '@playwright/test'
+import { faultOf, openGroup, panelOf } from './page'
 
 // The demo's seeded flow `editable`: its address, its drawing's positions, its registry's effort entry, and the requests a page sends: kept or recognised.
 
@@ -79,3 +80,13 @@ export async function withEfforts(page: Page): Promise<void> {
   })
 }
 
+
+/** The agent of `editable` chosen, two more of its groups open and a problem at Timeout: a panel with all it can say. */
+export async function troubledAgent(page: Page): Promise<void> {
+  await page.goto(PATH)
+  await page.locator('.vue-flow__node[data-id="answer"]').click()
+  await openGroup(page, 'Model')
+  await openGroup(page, 'Knowledge, tools and skills')
+  await panelOf(page).getByLabel('Timeout, seconds', { exact: true }).fill('700')
+  await expect(faultOf(page, 'timeout must be a whole number of seconds from 1 to 600')).toBeVisible()
+}

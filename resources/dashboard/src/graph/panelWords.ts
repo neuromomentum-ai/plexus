@@ -81,6 +81,9 @@ export function portRows(node: { id: string; ports: readonly string[] }, edges: 
   return [...node.ports, ...extra].filter((port) => port !== '').map((port) => ({ port, to: leaving.find((edge) => edge.port === port)?.to ?? '' }))
 }
 
+/** What is said of a port no connection leaves. */
+export const LEADS_NOWHERE = 'leads nowhere'
+
 /** What the button beside a port's choice says: it chooses the node the port leads to. */
 export function goToWords(target: string): string {
   return `Go to ${target}`

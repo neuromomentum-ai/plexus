@@ -6,7 +6,7 @@ import { button, buttons, choose, labelled, mountsApps, press, type } from '../.
 import type { Step } from './testing'
 import { provideUnsent, type Unsent } from './unsent'
 
-const OUTPUT: Field = { key: 'output', label: 'Structured answer', kind: 'schema', help: 'What the model must answer, as named fields. A condition and a text after this node can read each of them.' }
+const OUTPUT: Field = { key: 'output', label: 'Structured answer', kind: 'schema', help: 'A help of the field.' }
 
 const SEEDED = { type: 'object', properties: { kind: { type: 'string', enum: ['answer', 'decline'] }, text: { type: 'string' } }, required: ['kind', 'text'] }
 const KEPT = { type: 'object', additionalProperties: false, properties: { kind: { type: 'string' }, fit: { type: 'integer', minimum: 0 } }, required: ['kind'] }

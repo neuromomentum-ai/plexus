@@ -12,7 +12,7 @@ import type { Change } from './changes'
 import { useFaults } from './faults'
 import { MODEL_WORDS, TEMPERATURE, temperatureSent } from './model'
 import NumberField from './NumberField.vue'
-import { labelClass, noteClass } from './style'
+import { fieldHelpClass, labelClass, noteClass } from './style'
 import TextField from './TextField.vue'
 import ToggleField from './ToggleField.vue'
 import { provideNamed } from './unsent'
@@ -39,7 +39,14 @@ const props = defineProps<{
   faults?: Record<string, string[]>
   temperatureId?: string
 }>()
-const emit = defineEmits<{ update: [change: Change<Config>]; invalid: [invalid: boolean] }>()
+const emit = defineEmits<{
+  update: [change: Change<Config>]
+  invalid: [invalid: boolean]
+  /** The settings at fault, by a key of each, said before `invalid`. */
+  faulty: [keys: string[]]
+  /** Whether a line of the block says a setting changed since the stored version. */
+  changed: [changed: boolean]
+}>()
 
 const model = computed(() => sentence(props.model))
 const effort = computed(() => (model.value === null ? null : effortOf({ ...props.config, model: props.model, provider: props.provider }, props.registry?.model_efforts ?? [])))
@@ -95,6 +102,12 @@ function placeOf(key: string): number {
 
 const namedSlots = computed(() => named.value.map((one) => slot(nestedId(props.id, placeOf(one.setting.key)), one.setting.label, one.path, one.setting.help ?? null)))
 
+watch(
+  () => [effortSlot.value, temperatureSlot.value, ...namedSlots.value].some((one) => one !== null && one.line !== null),
+  (changed) => emit('changed', changed),
+  { immediate: true },
+)
+
 // The application may name another setting before this one, so a text is held by its setting's key.
 provideNamed((id) => {
   const key = places.find((one) => nestedId(props.id, placeOf(one)) === id)
@@ -102,7 +115,7 @@ provideNamed((id) => {
   return key === undefined ? id : settingId(props.id, key)
 })
 
-const { mark, keep } = useFaults((invalid) => emit('invalid', invalid))
+const { mark, keep } = useFaults((invalid) => emit('invalid', invalid), (keys) => emit('faulty', keys))
 
 /** The Temperature field's own key, by its highest: another highest draws it again, with no fault of the earlier one. */
 const temperatureKey = computed(() => (temperatureField.value === null ? null : temperatureField.value.off ? 'temperature/off' : `temperature/${temperatureField.value.max}`))
@@ -138,7 +151,7 @@ function setNamed(path: string[], value: unknown): void {
 
       <div v-if="effort !== null && effortSlot !== null" class="flex min-w-0 flex-col gap-1">
         <EffortField :choice="effort" :value="valueAt(config, heldPath(effort))" :id="effortSlot.id" :described-by="effortSlot.described" @update="setEffort" />
-        <p :id="effortSlot.help!" :class="[noteClass, 'text-muted']">{{ effortHelp(effort) }}</p>
+        <p :id="effortSlot.help!" :class="fieldHelpClass">{{ effortHelp(effort) }}</p>
         <WarnLine v-if="effortSlot.line !== null" warn wrap :id="effortSlot.changed">{{ effortSlot.line }}</WarnLine>
       </div>
 
@@ -148,7 +161,7 @@ function setNamed(path: string[], value: unknown): void {
           :field="TEMPERATURE"
           :value="temperatureField.shown"
           :id="temperatureSlot.id"
-          :described-by="ariaDescribedBy(temperatureSlot.described, temperatureFaults.length > 0 ? `${temperatureSlot.id}-error` : '') ?? ''"
+          :described-by="ariaDescribedBy(temperatureFaults.length > 0 ? `${temperatureSlot.id}-error` : '', temperatureSlot.described) ?? ''"
           :refused="temperatureFaults.length > 0"
           :min="temperatureField.min"
           :max="temperatureField.max"
@@ -157,8 +170,8 @@ function setNamed(path: string[], value: unknown): void {
           @update="setTemperature"
           @invalid="mark(temperatureKey!, $event)"
         />
-        <p :id="temperatureSlot.help!" :class="[noteClass, 'text-muted']">{{ temperatureHelp }}</p>
         <FieldFaults :id="`${temperatureSlot.id}-error`" :lines="temperatureFaults" />
+        <p :id="temperatureSlot.help!" :class="fieldHelpClass">{{ temperatureHelp }}</p>
         <WarnLine v-if="temperatureSlot.line !== null" warn wrap :id="temperatureSlot.changed">{{ temperatureSlot.line }}</WarnLine>
       </div>
 
@@ -186,7 +199,7 @@ function setNamed(path: string[], value: unknown): void {
         />
         <ToggleField v-else-if="one.setting.kind === 'toggle'" :field="one.field" :value="valueAt(config, one.path)" :id="namedSlots[at]!.id" :described-by="namedSlots[at]!.described" @update="setNamed(one.path, $event)" />
         <TextField v-else :field="one.field" :value="valueAt(config, one.path)" :id="namedSlots[at]!.id" :described-by="namedSlots[at]!.described" @update="setNamed(one.path, $event)" />
-        <p v-if="namedSlots[at]!.help !== null" :id="namedSlots[at]!.help!" :class="[noteClass, 'text-muted']">{{ one.setting.help }}</p>
+        <p v-if="namedSlots[at]!.help !== null" :id="namedSlots[at]!.help!" :class="fieldHelpClass">{{ one.setting.help }}</p>
         <WarnLine v-if="namedSlots[at]!.line !== null" warn wrap :id="namedSlots[at]!.changed">{{ namedSlots[at]!.line }}</WarnLine>
       </div>
     </div>

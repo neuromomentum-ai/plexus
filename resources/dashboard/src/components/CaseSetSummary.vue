@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CASES } from '../cases/page'
+import FoldSummary from './FoldSummary.vue'
 import { groupLine, hashLine, hashShort, judgeLine, type ModelsSaid } from '../cases/words'
 import type { CaseSetData } from '../types'
 import { isObject } from '../plain'
@@ -37,7 +38,7 @@ const madeOn = computed(() => hashLine(props.active?.version ?? null, props.acti
       <template v-if="judge !== null">
         <p class="m-0 [overflow-wrap:anywhere]">{{ judgeLine(judge, models) }}</p>
         <details v-if="instructions !== ''" class="min-w-0">
-          <summary class="min-h-7 cursor-pointer">{{ CASES.instructions }}</summary>
+          <FoldSummary class="min-h-7 cursor-pointer">{{ CASES.instructions }}</FoldSummary>
           <p class="m-0 whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{{ instructions }}</p>
         </details>
       </template>

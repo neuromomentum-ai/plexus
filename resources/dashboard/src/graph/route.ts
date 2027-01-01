@@ -35,3 +35,16 @@ export function route(
 
   return lit
 }
+
+/** The nodes of a run's route that only steps before its last going on played; empty of a run never sent on. */
+export function earlier(steps: readonly { sequence: number; node_id: string }[], halts: readonly { after_step: number }[], lit: { nodes: Set<string> }): Set<string> {
+  const after = halts.at(-1)?.after_step
+
+  if (after === undefined) {
+    return new Set()
+  }
+
+  const since = new Set(steps.filter((step) => step.sequence > after).map((step) => step.node_id))
+
+  return new Set([...lit.nodes].filter((id) => !since.has(id)))
+}

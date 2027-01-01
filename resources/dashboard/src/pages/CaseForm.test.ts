@@ -654,3 +654,63 @@ describe('a new case filled from a run', () => {
     expect([reads(), note(root), turn(root)]).toEqual([[], null, undefined])
   })
 })
+
+describe('CaseForm: the column beside it', () => {
+  const beside = (root: HTMLElement): string[] =>
+    [...root.querySelectorAll('h2')].map((heading) => words(heading)).filter((one) => one === 'The set' || one === 'Its last changes')
+
+  // Fails without: the set and its last changes standing beside the form of a case.
+  it('holds the set and its last changes beside the form', async () => {
+    const root = await opened()
+
+    expect(root.querySelector('form')).not.toBeNull()
+    expect(beside(root)).toEqual(['The set', 'Its last changes'])
+    expect(root.querySelector('form')!.textContent).not.toContain('Its last changes')
+  })
+
+  // Fails without: the same column beside a case that one who may not change it only reads.
+  it('holds the same beside a case that is only read', async () => {
+    cases = { ...CASES, can_change: false }
+    const root = await opened()
+
+    expect(root.querySelector('form')).toBeNull()
+    expect(beside(root)).toEqual(['The set', 'Its last changes'])
+  })
+
+  // Fails without: a column drawn beside the sentence that stands in the place of a new case's form.
+  it('has no column for a new case of a flow with no set', async () => {
+    cases = { ...CASES, set: null }
+    const { root } = mount({ render: () => h(CaseForm, { slug: 'f' }) }, { tag: 'main', before: (app) => app.component('RouterLink', AnchorStub) })
+    await settleTimers()
+
+    expect(root.textContent).toContain(WORDS.noSetYet)
+    expect(beside(root)).toEqual([])
+  })
+})
+
+describe("a new case's kept edits, and the column beside it", () => {
+  const open = opensPage(CaseForm, { slug: 'f' })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    configuredAt('/plexus', 'anna')
+    cases = answer()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  // Fails without: a column drawn beside the lone line of the kept edits of a new case.
+  it('draws no column while the kept edits wait for an answer', async () => {
+    await typeIn(idBox(await open())!, 'mine')
+    await vi.advanceTimersByTimeAsync(2000)
+
+    const again = await open()
+
+    expect(line(again)).toContain('Continue')
+    expect([...again.querySelectorAll('h2')].map((heading) => words(heading))).not.toContain('Its last changes')
+  })
+})

@@ -42,6 +42,12 @@ class ToolNode extends Node
         return 'tool';
     }
 
+    public function says(): ?string
+    {
+        return 'Calls one tool of your application with the arguments you fill here, '
+            .'and gives what the tool returned to the next step. No model is asked.';
+    }
+
     public function canTryAgain(): bool
     {
         return true;
@@ -84,7 +90,9 @@ class ToolNode extends Node
     public function form(): array
     {
         return [
-            ['key' => 'tool', 'label' => 'Tool', 'kind' => 'choice', 'help' => 'The name of a registered tool. Required.', 'options' => 'tools'],
+            ['key' => 'tool', 'label' => 'Tool', 'kind' => 'choice',
+                'help' => 'The tool this step calls. The list holds the tools your application registered. Required.',
+                'options' => 'tools'],
             ['key' => 'arguments', 'label' => 'Arguments', 'kind' => 'arguments',
                 'help' => 'The arguments the tool takes, as the tool names them. '
                     .'Each is written as a text and reaches the tool as the type the tool declares.'],

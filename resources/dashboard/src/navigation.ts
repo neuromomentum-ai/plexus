@@ -113,11 +113,13 @@ export function onlyPlayChanged(to: Place, from: Place): boolean {
 }
 
 /**
- * True when the reader stays where they are: another play of the same evaluation, or another pair of versions compared
- * on the versions page of the same flow (only its query changes). Nothing scrolls and focus stays where it is.
+ * True when the reader stays where they are: another play of one evaluation, another pair of versions of one flow, or
+ * another search of Flows (only the query changes). Nothing scrolls and focus stays where it is.
  */
 export function inPlace(to: Place, from: Place): boolean {
-  return onlyPlayChanged(to, from) || (to.name === 'versions' && from.name === 'versions' && one(to.params.slug) === one(from.params.slug))
+  const sameVersions = to.name === 'versions' && from.name === 'versions' && one(to.params.slug) === one(from.params.slug)
+
+  return onlyPlayChanged(to, from) || sameVersions || (to.name === 'flows' && from.name === 'flows')
 }
 
 /** The saved position on back and forward; none when the reader stays in place; else the top. */
@@ -191,9 +193,21 @@ export function focusAfter(id: string): void {
   void nextTick(() => document.getElementById(id)?.focus())
 }
 
-/** The control a fault's link or a new row moves to: the place itself where it is one, else the first control inside it. */
-export const controlIn = (place: HTMLElement | null): HTMLElement | null =>
-  place === null || place.matches('input, textarea, select, button') ? place : (place.querySelector<HTMLElement>('input, textarea, select, button') ?? place)
+const CONTROLS = ':is(input, textarea, select, button)'
+
+/**
+ * The control a fault's link or a new row moves to: the place itself where it is one, else the first inside it that is
+ * not shut, else the place. A place that is a shut control takes no focus: what frames it stands for it.
+ */
+export function controlIn(place: HTMLElement | null): HTMLElement | null {
+  if (place === null || place.matches(`${CONTROLS}:not(:disabled)`)) {
+    return place
+  }
+
+  return place.matches(CONTROLS)
+    ? controlIn(place.parentElement)
+    : (place.querySelector<HTMLElement>(`${CONTROLS}:not(:disabled)`) ?? place)
+}
 
 /** An element, or a component that exposes `focus`. */
 type Focusable = { focus: () => void }
@@ -203,8 +217,12 @@ type Focusable = { focus: () => void }
  * the places the server refused, by the ids of these, come last, since such a one may be sent again as it is: of them,
  * first a box whose own check fails or a kept text.
  */
-export function firstInvalid(root: ParentNode | null, fallback: Focusable | null, refused: readonly string[] = []): Focusable | null {
-  const faulty = [...(root?.querySelectorAll<HTMLElement>('[aria-invalid="true"], [data-kept-texts] button') ?? [])]
+export function firstInvalid<Fallback extends Focusable>(
+  root: ParentNode | null,
+  fallback: Fallback | null,
+  refused: readonly string[] = [],
+): HTMLElement | Fallback | null {
+  const faulty = [...(root?.querySelectorAll<HTMLElement>('[aria-invalid="true"]:not(:disabled), [data-kept-texts] button') ?? [])]
   const places = refused.map((id) => document.getElementById(id))
 
   return faulty.find((control) => !places.some((place) => place?.contains(control))) ?? faulty.find((control) => control.matches(':invalid, [data-kept-texts] button')) ?? faulty[0] ?? fallback
@@ -227,11 +245,55 @@ export function walkToolbar(toolbar: ParentNode | null, event: KeyboardEvent): v
   buttons[(to + buttons.length) % buttons.length]?.focus()
 }
 
-/** Brings the place of this id to the middle of the window and focuses the control in it, as a fault's link does. */
-export function scrollToControl(id: string): void {
+/** The box of a text with values, which has no id of its own, by the id of its label. */
+export const textBoxOf = (label: string): HTMLElement | null =>
+  document.querySelector<HTMLElement>(`[aria-labelledby="${label}"]`)
+
+/** The elements this one is described by, the first of them last. */
+const describing = (element: Element | null): HTMLElement[] =>
+  (element?.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .reverse()
+    .flatMap((id) => document.getElementById(id) ?? [])
+
+/**
+ * Brings the control of this place into view with the focus on it: the first at fault inside it, else its first, else
+ * the place itself. A text with values is found by its label. What is said of the control is brought into view too;
+ * where there is no room for all of it, the control is seen, then its problem, which is named first.
+ */
+export function showControl(id: string, block: ScrollLogicalPosition = 'nearest'): void {
   const place = document.getElementById(id)
-  place?.scrollIntoView({ block: 'center' })
-  controlIn(place)?.focus()
+  const control = place === null ? textBoxOf(`${id}-label`) : firstInvalid(place, controlIn(place))
+
+  if (place !== null && control !== null && control.tabIndex < 0) {
+    control.setAttribute('tabindex', '-1')
+  }
+
+  const said = [...new Set([...describing(place), ...describing(control)])]
+
+  control?.scrollIntoView?.({ block })
+  for (const one of said) {
+    one.scrollIntoView?.({ block: 'nearest' })
+  }
+  if (said.length > 0) {
+    control?.scrollIntoView?.({ block: 'nearest' })
+  }
+  control?.focus()
+}
+
+/**
+ * The id `showControl` finds a row by, in the field at `id`: the row of this number, from 1, or of this name; the
+ * field's own where no such row is drawn, or for '', no name.
+ */
+export function rowPlace(id: string, row: number | string): string {
+  const place = document.getElementById(id)
+  const boxes = [...(place?.querySelectorAll<HTMLElement>(':scope > fieldset') ?? [])]
+  const labels = [...(place?.querySelectorAll('[id$="-label"]') ?? [])]
+  const named = (one: Element | null): boolean => row !== '' && one?.textContent?.trim() === row
+  const box = typeof row === 'number' ? boxes[row - 1] : boxes.find((one) => named(one.querySelector('legend')))
+  const control = box === undefined ? null : firstInvalid(box, controlIn(box))
+
+  return control?.id || labels.find(named)?.id.replace(/-label$/, '') || id
 }
 
 /** Focuses what the ref holds once the next tick has drawn it. */
@@ -309,9 +371,18 @@ export function pagesAround<Place>(
 /** The focus has fallen out of the page with the element that held it. */
 export const focusFell = (): boolean => document.activeElement === null || document.activeElement === document.body
 
+/** How the browser is asked a media query; undefined where it cannot be asked. */
+export const browserMedia = (): typeof window.matchMedia | undefined =>
+  typeof window.matchMedia === 'function' ? (query) => window.matchMedia(query) : undefined
+
+/** Whether the browser asks for reduced motion; false where it cannot be asked. */
+export function prefersStill(matchMedia: ((query: string) => { matches: boolean }) | undefined): boolean {
+  return matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
 /** Whether a media query holds, kept current while the component is mounted; false where the browser has no media queries. */
 export function useMedia(query: string): Ref<boolean> {
-  const list = typeof window.matchMedia === 'function' ? window.matchMedia(query) : null
+  const list = browserMedia()?.(query) ?? null
   const holds = ref(list?.matches ?? false)
   const follow = (event: MediaQueryListEvent): void => {
     holds.value = event.matches

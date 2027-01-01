@@ -25,7 +25,7 @@ import { STORED } from '../evaluation'
 import { pageWordsOf } from '../graph/words'
 import type { EvaluationEstimate, StartedEvaluation } from '../types'
 import { READ_AGAIN } from '../writing'
-import { controlClass, labelClass, noteClass } from './fields/style'
+import { fieldHelpClass, controlClass, labelClass } from './fields/style'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
@@ -379,7 +379,7 @@ defineExpose({ open, close })
             @input="written"
           />
           <ErrorLine v-if="fieldProblem !== null" :id="`${ids}-problem`" :key="problemPresses" role="alert">{{ fieldProblem }}</ErrorLine>
-          <p :id="`${ids}-help`" :class="[noteClass, 'text-muted']">The limit is checked between plays, so an evaluation can pass it by what one play costs.</p>
+          <p :id="`${ids}-help`" :class="fieldHelpClass">The limit is checked between plays, so an evaluation can pass it by what one play costs.</p>
         </div>
       </template>
 

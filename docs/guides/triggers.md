@@ -304,6 +304,7 @@ A condition of a flow trigger compares a path that `fields` lists, as `{"field":
 Every stored run of the named flow counts when it ends, whatever started it: your code, a chat, a schedule, a webhook, another trigger, an outside agent or a call from another flow. A run that waits at a node has not ended. These start nothing and are not recorded:
 
 - a run that an evaluation plays;
+- a run of a draft tried from the editor, and a run it called (any version that is not the active one is such a draft: see "A draft's run" in [The dashboard](dashboard.md));
 - a refusal that was not stored, such as that of a chat's turn (see [A refused run](fences.md#a-refused-run));
 - a run of `Plexus::run()` that `plexus:prune` closes as abandoned, if it never waited and was never sent on;
 - a run that ends inside `Plexus::withoutTriggers()`.

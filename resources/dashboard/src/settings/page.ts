@@ -41,6 +41,7 @@ export const SETTINGS = {
   noModel: 'The catalog holds no model.',
   limits: 'Limits',
   keeping: 'Keeping and mail',
+  sectionsName: 'Sections of the settings',
   offInConfig: 'Off in config/plexus.php',
   bytesHelp: 'Changed here, never turned off: "no cap" is set only in config/plexus.php.',
   ceilingHelp: 'The ceiling is changed here, never taken away.',

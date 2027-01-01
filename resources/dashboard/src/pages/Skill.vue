@@ -3,15 +3,16 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import DeleteSkill from '../components/DeleteSkill.vue'
-import HolderRows from '../components/HolderRows.vue'
+import HeadedPanel from '../components/HeadedPanel.vue'
+import HoldersPanel from '../components/HoldersPanel.vue'
 import PageState from '../components/PageState.vue'
 import WarningNote from '../components/WarningNote.vue'
 import { useResource } from '../resource'
-import { holdsWords, originWord, problemWords, savedLine, SKILL_PAGE, toolLine, UNKNOWN_SKILL } from '../skills/words'
+import { originWord, problemWords, savedLine, SKILL_HOLDERS, SKILL_PAGE, toolLine, UNKNOWN_SKILL } from '../skills/words'
 import { announceSkill, keepsNameRule, takeSkillAnnouncement, WRITE } from '../skills/write'
 import { deletedSentence } from '../writing'
 import type { SkillAnswer } from '../types'
-import { panelClass, panelHeadClass, wrapClass, libraryPageHeadClass, originBadgeClass, deleteButtonClass } from '../style'
+import { panelWordsClass, wrapClass, libraryPageHeadClass, originBadgeClass, deleteButtonClass, pathsCodeClass } from '../style'
 
 const props = defineProps<{ name: string }>()
 
@@ -46,7 +47,7 @@ const saved = computed(() => (skill.value === null || skill.value.origin === 'fi
 </script>
 
 <template>
-  <!-- The ways into writing stand at the head's right, within the page's measure; under it when narrow. -->
+  <!-- The ways into writing stand at the head's right; under it when narrow. -->
   <div :class="libraryPageHeadClass">
     <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-muted">
@@ -62,7 +63,7 @@ const saved = computed(() => (skill.value === null || skill.value.origin === 'fi
         <WarningNote v-if="skill.problem !== null" max="70ch">{{ problemWords(skill.problem) }}</WarningNote>
         <p v-if="skill.description !== ''" class="m-0 max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">{{ skill.description }}</p>
         <p v-if="saved" class="m-0 text-muted [overflow-wrap:anywhere]">{{ saved }}</p>
-        <p v-if="skill.origin === 'files' && skill.path" class="m-0 text-muted">Read from <span class="font-mono text-[13px] text-ink [overflow-wrap:anywhere]">{{ skill.path }}</span>.</p>
+        <p v-if="skill.origin === 'files' && skill.path" class="m-0 text-muted">Read from <span :class="pathsCodeClass">{{ skill.path }}</span>.</p>
       </template>
     </div>
     <div v-if="skill && canEdit" class="flex flex-wrap items-center gap-2">
@@ -78,25 +79,16 @@ const saved = computed(() => (skill.value === null || skill.value.origin === 'fi
   <DeleteSkill v-if="canEdit" ref="deleting" @deleted="deleted" />
 
   <PageState :state="state" :missing="UNKNOWN_SKILL" :done="said">
-    <!-- The instructions beside the tools and the versions, each column at least 420 px; one column below that. The
-         whole is kept to the 1120 px measure from the frame's left edge, as the library's list is. -->
-    <div v-if="skill" class="grid w-full max-w-[1120px] grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] items-start gap-5">
-      <section v-if="skill.instructions !== ''" aria-labelledby="skill-text" :class="panelClass">
-        <div :class="panelHeadClass">
-          <h2 id="skill-text" class="m-0 text-base font-bold leading-6">{{ SKILL_PAGE.instructions }}</h2>
-          <p class="m-0 text-muted">{{ SKILL_PAGE.instructionsLead }}</p>
-        </div>
+    <!-- The instructions beside the tools and the versions, each column at least 420 px; one column below that. -->
+    <div v-if="skill" class="grid w-full grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] items-start gap-5">
+      <HeadedPanel v-if="skill.instructions !== ''" id="skill-text" :heading="SKILL_PAGE.instructions" :lead="SKILL_PAGE.instructionsLead">
         <!-- As text, never as markup: its line breaks kept, a long word broken where it must be. -->
         <div class="max-w-[72ch] whitespace-pre-wrap px-6 py-4 [overflow-wrap:anywhere]">{{ skill.instructions }}</div>
-      </section>
+      </HeadedPanel>
 
       <div class="flex min-w-0 flex-col gap-5">
-        <section aria-labelledby="skill-tools" :class="panelClass">
-          <div :class="panelHeadClass">
-            <h2 id="skill-tools" class="m-0 text-base font-bold leading-6">{{ SKILL_PAGE.tools }}</h2>
-            <p class="m-0 text-muted">{{ SKILL_PAGE.toolsLead }}</p>
-          </div>
-          <p v-if="skill.tools.length === 0" class="m-0 px-6 py-3 text-muted">{{ SKILL_PAGE.noTool }}</p>
+        <HeadedPanel id="skill-tools" :heading="SKILL_PAGE.tools" :lead="SKILL_PAGE.toolsLead">
+          <p v-if="skill.tools.length === 0" :class="panelWordsClass">{{ SKILL_PAGE.noTool }}</p>
           <template v-else>
             <ul role="list" class="m-0 list-none p-0">
               <!-- By place, not by name: a SKILL.md may name a tool twice. A rule between two; its description keeps its
@@ -106,18 +98,11 @@ const saved = computed(() => (skill.value === null || skill.value.origin === 'fi
                 <span class="whitespace-pre-wrap [overflow-wrap:anywhere]" :class="toolLine(tool).missing ? 'text-warn-ink' : 'text-muted'">{{ toolLine(tool).text }}</span>
               </li>
             </ul>
-            <p class="m-0 border-t border-line px-6 py-3 text-muted">{{ SKILL_PAGE.turns }}</p>
+            <p :class="panelWordsClass" class="border-t border-line">{{ SKILL_PAGE.turns }}</p>
           </template>
-        </section>
+        </HeadedPanel>
 
-        <section aria-labelledby="skill-held" :class="panelClass">
-          <div :class="panelHeadClass">
-            <h2 id="skill-held" class="m-0 text-base font-bold leading-6">{{ SKILL_PAGE.holders }}</h2>
-            <p class="m-0 text-muted">{{ SKILL_PAGE.holdersLead }}</p>
-          </div>
-          <p v-if="skill.versions.length === 0" class="m-0 px-6 py-3 text-muted">{{ SKILL_PAGE.noHolder }}</p>
-          <HolderRows v-else :holders="skill.versions" :words="holdsWords" />
-        </section>
+        <HoldersPanel id="skill-held" v-bind="SKILL_HOLDERS" :holders="skill.versions" />
       </div>
     </div>
   </PageState>

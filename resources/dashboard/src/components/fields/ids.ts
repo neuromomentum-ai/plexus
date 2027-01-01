@@ -1,4 +1,5 @@
 import { sentences } from '../../plain'
+import type { Field } from '../../types'
 
 /** The id of the field at a dotted path of a form whose ids begin with `ids`: every dot is a dash, so it is no selector. */
 export const pathId = (ids: string, path: string): string => `${ids}-${path.replace(/\./g, '-')}`
@@ -27,3 +28,11 @@ export function faultAria<Path extends string = string>(
 
 /** The id of a part of one row of a field of rows: the field's id, the row's key, then the part. */
 export const rowControlId = (id: string, key: number | string, part: string): string => `${id}-${key}-${part}`
+
+/** The id of a field of a step's form: the form's own id, then the field's place in the form. */
+export const fieldId = (ids: string, form: readonly Field[], field: Field): string =>
+  `${ids}-field-${form.indexOf(field)}`
+
+/** A path in a step's form that begins with a field's place, as {@see fieldId} has it, begun with the field's key. */
+export const byFieldKey = (path: string, form: readonly Field[]): string =>
+  path.replace(/^field-(\d+)/, (slotted: string, at: string) => form[Number(at)]?.key ?? slotted)

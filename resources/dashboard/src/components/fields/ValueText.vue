@@ -7,7 +7,7 @@ import { askedFrom, changedAt, takenBack, type Place } from '../../values/refocu
 import type { GraphFieldProps } from './fieldProps'
 import { ariaDescribedBy } from './ids'
 import Note from './Note.vue'
-import { fieldNameClass, labelClass, noteClass, wideButtonClass } from './style'
+import { fieldHelpClass, fieldNameClass, labelClass, noteClass, wideButtonClass } from './style'
 import { wrapClass } from '../../style'
 import { textFrom, textNote, textShown } from './values'
 import ValueTextBox from './ValueTextBox.vue'
@@ -28,8 +28,8 @@ const props = defineProps<Omit<GraphFieldProps, 'readOnly'> & {
   strong?: boolean
   /** The type of the value in words, said beside the label. */
   type?: string
-  /** A fault of the field as a whole, said under it, and its box drawn refused. */
-  fault?: string
+  /** The faults of the field as a whole, said under it, and its box drawn refused. */
+  fault?: string | readonly string[]
   /** A row among others: the help is the one given alone, without how a value is put in. */
   inRow?: boolean
   /** The stored version holds no value of the key, so the default typed again writes none. */
@@ -45,6 +45,7 @@ const PAUSE = 1000
 
 const labelId = `${props.id}-label`
 const helpId = `${props.id}-help`
+const faultsId = `${props.id}-faults`
 const underId = `${props.id}-under`
 
 /** The text when the field is drawn: the stored one, or the default where nothing is stored. */
@@ -73,7 +74,7 @@ const paths = computed(() => new Set(piecesOf(text.value).map((piece) => piece.p
 
 /** The field's own fault, then the node's problems that name a path it holds, said with its label and the path in words. */
 const faults = computed(() => [
-  ...(props.fault === undefined ? [] : [props.fault]),
+  ...([] as string[]).concat(props.fault ?? []),
   ...goneLines(props.field.label, paths.value, props.problems),
 ])
 
@@ -87,7 +88,13 @@ const notes = computed(() => {
   return [...new Set(missed)].map(mayNotRunWords)
 })
 
-const described = computed(() => ariaDescribedBy(...new Set([...props.describedBy.split(' '), props.inRow === true && props.help === null ? '' : helpId, underId, note.value === null ? '' : noteId])) ?? '')
+const described = computed(() => ariaDescribedBy(...new Set([
+  faultsId,
+  ...props.describedBy.split(' '),
+  props.inRow === true && props.help === null ? '' : helpId,
+  underId,
+  note.value === null ? '' : noteId,
+])) ?? '')
 
 const fieldBox = ref<InstanceType<typeof ValueTextBox> | null>(null)
 const wideBox = ref<InstanceType<typeof ValueTextBox> | null>(null)
@@ -178,13 +185,15 @@ onBeforeUnmount(() => clearTimeout(pause))
       @choosing="emit('seal')"
     />
     <button type="button" :class="[wideButtonClass, 'self-start']" @click="fieldBox?.ask()">Insert a value</button>
+    <!-- Always there, as the one under the help is, so the editor is described by them whether or not they hold a line. -->
+    <div :id="faultsId" class="flex min-w-0 flex-col gap-1 empty:hidden">
+      <ErrorLine v-for="fault in faults" :key="fault" role="alert">{{ fault }}</ErrorLine>
+    </div>
     <Note v-if="note !== null" :id="noteId" :text="note" />
-    <p v-if="!inRow || help !== null" :id="helpId" :class="[noteClass, 'text-muted']">
+    <p v-if="!inRow || help !== null" :id="helpId" :class="fieldHelpClass">
       <template v-if="help !== null">{{ help }}<template v-if="!inRow">{{ ' ' }}</template></template><template v-if="!inRow">{{ HELP }}</template>
     </p>
-    <!-- Always there, so the editor is described by it whether or not it holds a line. -->
     <div :id="underId" class="flex min-w-0 flex-col gap-1">
-      <ErrorLine v-for="fault in faults" :key="fault" role="alert">{{ fault }}</ErrorLine>
       <p v-for="line in notes" :key="line" :class="[noteClass, 'text-muted']">{{ line }}</p>
     </div>
     <WideEditor ref="wideView" :heading="wideHeading(nodeId, field.label)" :help="help === null ? HELP : `${help} ${HELP}`" :changed="changed" :error="null" :text="text">

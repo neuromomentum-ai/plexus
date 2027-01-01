@@ -5,10 +5,11 @@ import { saidOf } from '../cases/checks'
 import { exampleForm, type OutputForm } from '../cases/examples'
 import { CASES } from '../cases/page'
 import { resultsRead, SUBFLOWS } from '../cases/subflows'
-import { turnText } from '../cases/words'
+import { givesNothing, inputOf, NO_TEXT } from '../cases/words'
 import type { CaseData, CheckDetail, Field } from '../types'
 import FormSection from './FormSection.vue'
 import AlsoStored from './fields/AlsoStored.vue'
+import ValueView from './ValueView.vue'
 import { readWords, type StoredEntry } from './fields/values'
 import { isObject, jsonOf, list, shown, without } from '../plain'
 import { monoNameClass, wrapClass } from '../style'
@@ -27,7 +28,11 @@ const turns = computed(() =>
   list(props.read.turns).map((turn) => {
     const rest = isObject(turn) ? without(turn, ['text']) : {}
 
-    return { text: turnText(turn), more: Object.keys(rest).length === 0 ? '' : jsonOf(rest) }
+    // A turn that gives nothing has no value: the sentence stands in its place.
+    const nothing = givesNothing(turn)
+
+    // The viewer takes the text as it is stored.
+    return { text: nothing ? null : isObject(turn) ? turn.text : turn, empty: nothing ? NO_TEXT : undefined, other: Object.keys(rest).length === 0 ? null : rest }
   }),
 )
 
@@ -64,7 +69,8 @@ const checks = computed(() =>
 )
 
 interface OutputRead {
-  text: string
+  /** As stored, for the viewer. */
+  text: unknown
   notes: string[]
   way: string[]
   holds: { name: string; value: string }[]
@@ -91,12 +97,12 @@ function wayOf(stored: unknown): string[] | null {
   return Array.isArray(stored) && lines.every((line): line is string => line !== null) ? lines : null
 }
 
-function outputRead(output: OutputForm): OutputRead {
+function outputRead(output: OutputForm, text: unknown): OutputRead {
   const way = 'stored' in output.route ? wayOf(output.route.stored) : output.route.map((step) => stepLine(step.node, step.port))
   const lost: StoredEntry[] = 'stored' in output.route && way === null ? [{ path: ['route'], value: output.route.stored }] : []
 
   return {
-    text: output.text,
+    text,
     notes: [...(output.fixed ? [CASES.fixed] : []), ...(output.ended_at !== '' ? [`${CASES.ended} ${output.ended_at}`] : [])],
     way: way ?? [],
     holds: output.holds.map(({ name, value }) => ({ name, value })),
@@ -108,10 +114,10 @@ const examples = computed(() =>
   (['good', 'bad'] as const).flatMap((kind) =>
     list(props.read[kind]).map((stored, at) => {
       const form = exampleForm(stored)
-      const own = outputRead(form)
+      const own = outputRead(form, form.shape === 'string' ? form.stored : form.read.text)
       const lost: StoredEntry[] = Array.isArray(form.earlier) ? [] : [{ path: ['earlier'], value: form.earlier.stored }]
 
-      return { kind, at, ...own, also: [...own.also, ...lost], earlier: Array.isArray(form.earlier) ? form.earlier.map(outputRead) : [] }
+      return { kind, at, ...own, also: [...own.also, ...lost], earlier: Array.isArray(form.earlier) ? form.earlier.map((output) => outputRead(output, output.read?.text)) : [] }
     }),
   ),
 )
@@ -132,9 +138,10 @@ const itemClass = `flex ${wrapClass} flex-col gap-1 border-t border-line pt-3`
   <FormSection :id="`${ids}-turns`" :heading="CASES.said">
     <p v-if="turns.length === 0" class="m-0 text-muted">{{ CASES.noTurn }}</p>
     <div v-for="(turn, at) in turns" :key="at" :class="itemClass">
-      <span class="font-semibold">{{ CASES.turn(at + 1) }}</span>
-      <p class="m-0 whitespace-pre-wrap">{{ turn.text }}</p>
-      <p v-if="turn.more !== ''" class="m-0 font-mono text-[13px] text-muted">{{ turn.more }}</p>
+      <ValueView :value="turn.text" :label="CASES.turn(at + 1)" :empty="turn.empty">
+        <template #name="{ label }"><span class="font-semibold">{{ label }}</span></template>
+      </ValueView>
+      <ValueView v-if="turn.other !== null" :value="turn.other" :label="inputOf(CASES.turn(at + 1))" />
     </div>
   </FormSection>
 
@@ -174,10 +181,11 @@ const itemClass = `flex ${wrapClass} flex-col gap-1 border-t border-line pt-3`
 
   <FormSection :id="`${ids}-examples`" :heading="CASES.examples" :lead="CASES.examplesHelp">
     <div v-for="one in examples" :key="`${one.kind}-${one.at}`" :class="itemClass">
-      <span class="font-semibold">{{ CASES.example(one.kind, one.at + 1) }}</span>
       <template v-for="(part, place) in [one, ...one.earlier]" :key="place">
-        <span v-if="place > 0" class="mt-1 font-semibold">{{ CASES.earlierN(place) }}</span>
-        <p class="m-0 whitespace-pre-wrap">{{ part.text }}</p>
+        <!-- Each example has its earlier answers, so the name read of one says whose it is. -->
+        <ValueView :value="part.text" :label="place === 0 ? CASES.example(one.kind, one.at + 1) : `${CASES.earlierN(place)}, ${CASES.example(one.kind, one.at + 1)}`" :class="place > 0 ? 'mt-1' : ''">
+          <template #name="{ label }"><span class="font-semibold">{{ place === 0 ? label : CASES.earlierN(place) }}</span></template>
+        </ValueView>
         <p v-for="(note, at) in part.notes" :key="at" class="m-0 text-muted">{{ note }}</p>
         <div v-if="part.way.length > 0" class="flex min-w-0 flex-col gap-0.5">
           <span class="font-medium">{{ CASES.way }}</span>

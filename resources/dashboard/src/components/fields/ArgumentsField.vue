@@ -5,11 +5,11 @@ import { problemsOf } from './faults'
 import type { GraphFieldProps } from './fieldProps'
 import NamedTextsRead from './NamedTextsRead.vue'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, labelClass, noteClass, wideButtonClass } from './style'
+import { fieldHelpClass, borderOf, controlClass, labelClass, wideButtonClass } from './style'
 import { typeName } from './inputFields'
 import { namedMap, namedTexts } from './values'
 import ValueText from './ValueText.vue'
-import { focusAfter } from '../../navigation'
+import { focusAfter, textBoxOf } from '../../navigation'
 import { useStored } from './stored'
 import ErrorLine from '../ErrorLine.vue'
 
@@ -88,7 +88,7 @@ function add(): void {
 
 /** Puts the focus in the editor labelled by `label`. */
 function focusIn(label: string): void {
-  void nextTick(() => document.querySelector<HTMLElement>(`[aria-labelledby="${label}"]`)?.focus())
+  void nextTick(() => textBoxOf(label)?.focus())
 }
 
 /** The word beside each argument: what is written for it is a text. */
@@ -102,14 +102,14 @@ const help = computed(() =>
 </script>
 
 <template>
-  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems, field.key)" @restart="restart" />
+  <StoredOnly v-if="stored && !readOnly" :id="id" :label="field.label" :value="value" :problems="problemsOf(problems, field.key, true)" @restart="restart" />
 
   <NamedTextsRead v-else-if="readOnly" :label="field.label" :rows="read" :node="node" />
 
   <div v-else :id="id" role="group" :aria-labelledby="labelId" :aria-describedby="describedBy || undefined" class="flex min-w-0 flex-col gap-3">
     <div class="flex min-w-0 flex-col gap-1">
       <span :id="labelId" tabindex="-1" :class="labelClass">{{ field.label }}</span>
-      <p :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
+      <p :id="helpId" :class="fieldHelpClass">{{ help }}</p>
     </div>
 
     <template v-if="named !== null">

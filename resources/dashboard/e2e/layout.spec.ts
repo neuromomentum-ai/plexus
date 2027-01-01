@@ -1,11 +1,12 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { AGENT_BOXES, openedBox } from './agents'
 import { newestRun } from './api'
-import { barOf, chooseShown, chooseShownAndRead, checkAnswered, foldOf, graphOf, nodesOf, noteOf, saidOf, typesOf, typesUnread, wordsOf, zoomShown } from './canvas'
-import { MODEL, PATH, sentOf, withEfforts } from './editable'
+import { barOf, chooseShown, chooseShownAndRead, checkAnswered, foldOf, graphOf, nodesOf, noteOf, saidOf, typesOf, typesUnread, wordsOf, zoomShown, openConnections } from './canvas'
+import { MODEL, PATH, sentOf, troubledAgent, withEfforts } from './editable'
 import { ARRANGER, MARKUP, VIEWER } from './demo'
 import { filledFromTheMail, MAIL_FLOW, mailBoxOf, openMailTrigger } from './mail'
-import { ALL_WIDTHS, articleNamed, atEveryWidth, box, dialogOf, panelOf, recordedOf, scan, WIDTHS } from './page'
+import { askedFromTheEditor, done, fakedDraftRun, runLine } from './draft-run'
+import { ALL_WIDTHS, articleNamed, atEveryWidth, beside, box, type Box, cardsOf, dialogOf, EVERY_FLOW, flowsWith, frameEdges, openEveryGroup, openGroup, overflow, panelOf, reachable, recordedOf, regionOf, scan, settingsWithEveryRow, sidewaysOfPanel, WIDTHS } from './page'
 import { HARBOUR_OFFICE, HARBOUR_OFFICE_EDIT, KNOWLEDGE_PAGE, NEW_KNOWLEDGE } from './knowledge'
 import { DRAFT_MESSAGE, NEW_SKILL, OFFICE_HOURS, OFFICE_HOURS_EDIT, SKILLS_PAGE } from './skills'
 import { fits } from './tables'
@@ -33,18 +34,11 @@ const whatChanged = (page: Page) => page.getByRole('region', { name: 'What chang
 
 const answeredRun = (request: APIRequestContext): Promise<number> => newestRun(request, 'flow=decide&triggered_by=manual')
 
-/** How far the document scrolls each way: zero or less when it does not. */
-async function overflow(page: Page): Promise<{ sideways: number; down: number }> {
-  return page.evaluate(() => ({
-    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    down: document.documentElement.scrollHeight - document.documentElement.clientHeight,
-  }))
-}
-
 /** Opens version 2 of `held-skills` and chooses its agent, from the list a narrow window opens or from the drawing. */
 async function openAgent(page: Page): Promise<void> {
   await page.goto('/plexus/flows/held-skills/versions/2')
   await chooseShownAndRead(page)
+  await openGroup(page, 'Knowledge, tools and skills')
 }
 
 /** Opens the canvas of `reviewed` and chooses its approval, as openAgent() chooses an agent. */
@@ -72,12 +66,24 @@ interface Shown {
 
 const PAGES: Shown[] = [
   {
+    name: 'Flows, with a text typed',
+    plain: true,
+    open: async (page) => {
+      await page.goto(flowsWith('news'))
+      await expect(page.getByRole('heading', { name: 'Morning news', level: 2 })).toBeVisible()
+    },
+  },
+  {
     name: 'Flows',
     plain: true,
     open: async (page) => {
       await page.goto('/plexus/flows')
       await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
     },
+  },
+  {
+    name: 'Settings, with its rows shown',
+    open: settingsWithEveryRow,
   },
   {
     name: 'a flow\'s Versions',
@@ -249,7 +255,6 @@ const PAGES: Shown[] = [
   },
   {
     name: 'Skills',
-    plain: true,
     open: async (page) => {
       await page.goto(SKILLS_PAGE)
       await expect(page.getByRole('heading', { name: 'price-list', level: 2 })).toBeVisible()
@@ -257,7 +262,6 @@ const PAGES: Shown[] = [
   },
   {
     name: 'a skill',
-    plain: true,
     open: async (page) => {
       await page.goto(DRAFT_MESSAGE)
       await expect(page.getByRole('link', { name: 'Held skills, version 1' })).toBeVisible()
@@ -265,7 +269,6 @@ const PAGES: Shown[] = [
   },
   {
     name: 'Knowledge',
-    plain: true,
     open: async (page) => {
       await page.goto(KNOWLEDGE_PAGE)
       await expect(page.getByRole('heading', { name: 'returns', level: 2 })).toBeVisible()
@@ -273,7 +276,6 @@ const PAGES: Shown[] = [
   },
   {
     name: 'a knowledge base',
-    plain: true,
     open: async (page) => {
       await page.goto(HARBOUR_OFFICE)
       await expect(page.getByRole('link', { name: 'Harbour assistant, version 3' })).toBeVisible()
@@ -428,6 +430,63 @@ const WRITING: Shown[] = [
   },
 ]
 
+/** The cards stand two a row from the heading's left edge to the frame's right one, the two of a row equally tall. */
+async function twoARow(page: Page, heading: string): Promise<Box[]> {
+  const title = await box(page.getByRole('heading', { name: heading, level: 1 }))
+  const frame = await frameEdges(page)
+  const boxes = await Promise.all((await cardsOf(page).all()).map((card) => box(card)))
+
+  for (const [at, one] of boxes.entries()) {
+    const left = boxes[at - (at % 2)]!
+    expect(one.y, `card ${at + 1}`).toBe(left.y)
+    expect(Math.abs(one.height - left.height), `card ${at + 1}`).toBeLessThanOrEqual(1)
+    expect(one.width, `card ${at + 1}`).toBeGreaterThan(720)
+    if (at % 2 === 0) {
+      expect(Math.abs(one.x - title.x), `card ${at + 1}`).toBeLessThanOrEqual(1)
+    } else {
+      expect(one.x, `card ${at + 1}`).toBeGreaterThan(left.x + left.width)
+      expect(Math.abs(one.x + one.width - frame.right), `card ${at + 1}`).toBeLessThanOrEqual(1)
+    }
+  }
+
+  return boxes
+}
+
+/** A writing form at its measure from the heading's left edge, its note in the column at its right. */
+async function formKeeps(page: Page, save: string): Promise<void> {
+  const note = page.getByRole('note')
+  await expect(note).toBeVisible()
+  const heading = await box(page.getByRole('heading', { level: 1 }))
+  const parts = await Promise.all([page.locator('main form > fieldset > div').first(), page.getByRole('button', { name: save })].map((part) => box(part)))
+  const column = await box(note)
+
+  expect(Math.abs(Math.min(...parts.map((one) => one.x)) - heading.x)).toBeLessThanOrEqual(1)
+  for (const part of parts) {
+    expect(part.x + part.width - heading.x).toBeLessThanOrEqual(880)
+    expect(column.x).toBeGreaterThan(part.x + part.width)
+  }
+  expect(parts[0]!.width).toBeGreaterThan(860)
+}
+
+/** The control stands beside the heading's line, its right edge the frame's. */
+async function atTheRight(page: Page, control: Locator, heading: Locator): Promise<void> {
+  const [one, title] = [await box(control), await box(heading)]
+
+  expect(Math.abs(one.x + one.width - (await frameEdges(page)).right)).toBeLessThanOrEqual(1)
+  expect(one.y).toBeLessThan(title.y + title.height)
+}
+
+/** The main part starts at the frame's left edge, and the side, beside it, ends at its right one. */
+async function fillsTheFrame(page: Page, main: string, side: string): Promise<void> {
+  const [first, second] = [regionOf(page, main), regionOf(page, side)]
+  const frame = await frameEdges(page)
+
+  expect(await beside(page, first, second)).toBe(true)
+  expect(Math.abs((await box(first)).x - frame.left)).toBeLessThanOrEqual(1)
+  const end = await box(second)
+  expect(Math.abs(end.x + end.width - frame.right)).toBeLessThanOrEqual(1)
+}
+
 // A read the page sends through a route may still be on its way when a test ends: it is let go of, or its `route.fetch` throws into whichever test runs next in the worker.
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
@@ -437,8 +496,8 @@ test.afterEach(async ({ page }) => {
 // styles.css), so a page that is not the canvas is one box from 1760 px up, and the canvas's panel stops at 440 px from 1692 px
 // (`clamp(340px,26vw,440px)` in Canvas.vue), the bar's rules (`@5xl`, 1024 px of bar) being passed at both.
 const SIDEWAYS_WIDTHS = [375, 768, 1280, 2560]
-// A page marked `plain` has no rule of its own above 768 px, and is the same box at 1280 as at 768 (the flows' cards, one to a
-// row below 1460 px of frame) or at 2560 (the lists and pages of the library, held to 1120 px), so 1280 is not run for it.
+// A page marked `plain` has no rule of its own above 768 px, and is the same box at 1280 as at 768 (the flows' cards, one
+// to a row below 1460 px of frame) or at 2560, so 1280 is not run for it.
 const WIDTHS_OF_A_PAGE_WITHOUT_A_RULE = [375, 768, 2560]
 
 for (const width of SIDEWAYS_WIDTHS) {
@@ -478,8 +537,8 @@ for (const width of SIDEWAYS_WIDTHS) {
         expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
       })
 
-      // Writing the library: its ways in, the form and the question before a delete, opened and left as they are. Its pages are all `plain`.
-      for (const writing of WIDTHS_OF_A_PAGE_WITHOUT_A_RULE.includes(width) ? WRITING : []) {
+      // Writing the library: its ways in, the form and the question before a delete, opened and left as they are.
+      for (const writing of WRITING) {
         test(`${writing.name} does not scroll sideways`, async ({ page }) => {
           await writing.open(page)
           expect((await overflow(page)).sideways).toBeLessThanOrEqual(0)
@@ -558,152 +617,102 @@ test.describe('on a very wide screen, 2560 by 1300', () => {
   })
 })
 
-// 1920 px is not run: it is the same box as 2560 px (the frame stops at 1760 px, the cards at 1120 px).
+// 1920 px is not run: it is the same box as 2560 px (the frame stops at 1760 px).
 for (const width of [2560]) {
   test.describe(`the library of skills at ${width} px`, () => {
     test.use({ viewport: { width, height: 1000 } })
 
-    test('stands one card a row, each as high as it needs, with its three terms in a row and a path on two lines at most', async ({ page }) => {
+    // Fails without: the cards of a list two a row across the frame, those of a row stretched to one height.
+    test('stands two cards a row, the two of a row equally tall, with its three terms in a row and a path on three lines at most', async ({ page }) => {
       await opened('Skills')(page)
-      const cards = page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2 }) })
-      const boxes = await Promise.all((await cards.all()).map((card) => box(card)))
-      expect(boxes.length).toBe(4)
-      for (const one of boxes) {
-        expect(one.x).toBe(boxes[0]!.x)
-        expect(one.width).toBe(boxes[0]!.width)
-      }
+      const cards = await twoARow(page, 'Skills')
+      expect(cards.length).toBe(4)
 
-      // The file's card: three terms side by side, and its path on one or two lines.
-      const file = cards.first()
+      // The file's card: three terms side by side, and its path on two lines, or on three where the browser rounds a
+      // letter of the mono face from 7.8 to 8 px, as the one of these tests does.
+      const file = cardsOf(page).first()
       const terms = await Promise.all((await file.locator('dt').all()).map((term) => box(term)))
       expect(terms.map((term) => term.y)).toEqual([terms[0]!.y, terms[0]!.y, terms[0]!.y])
       const path = await box(file.locator('dt', { hasText: 'Read from' }).locator('xpath=following-sibling::dd[1]'))
-      expect(path.height).toBeLessThanOrEqual(2 * 20 + 1)
-
-      // A short card is as high as its own content: the hidden row has no third term and is not stretched.
-      const hidden = cards.nth(1)
-      const inner = await hidden.evaluate((card) => [...card.children].reduce((sum, child) => sum + child.getBoundingClientRect().height, 0))
-      expect(Math.abs((await box(hidden)).height - inner)).toBeLessThanOrEqual(3)
+      expect(path.height).toBeLessThanOrEqual(3 * 20 + 1)
     })
 
-    test("its cards keep to the mockups' measure, at most 1120 px, from the heading's left edge", async ({ page }) => {
+    // Fails without: the muted ink of a row that a file hides.
+    test('the row a file hides keeps its muted look', async ({ page }) => {
       await opened('Skills')(page)
-      const heading = await box(page.getByRole('heading', { name: 'Skills', level: 1 }))
-      const cards = page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2 }) })
-      for (const card of await cards.all()) {
-        const one = await box(card)
-        expect(one.width).toBeLessThanOrEqual(1120)
-        expect(Math.abs(one.x - heading.x)).toBeLessThanOrEqual(1)
-      }
+      const hidden = cardsOf(page).nth(1)
+      const colourOf = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).color)
+      const said = hidden.getByText('A file of this name is read in its place, so this one is not used.', { exact: true })
+      const line = hidden.getByText('Drafts a message, as it was written here before a file took its name.', { exact: true })
+
+      expect(await colourOf(line)).toBe(await colourOf(said))
+      expect(await colourOf(line)).not.toBe(await colourOf(hidden.getByRole('heading', { level: 2 })))
     })
 
     test.describe('for one who may change', () => {
       test.use({ extraHTTPHeaders: {} })
 
-      test("the form keeps to S3's measure, at most 880 px, from its heading's left edge", async ({ page }) => {
+      // Fails without: the form kept to its measure at the left, with its note and boxes in a column at its right.
+      test("the form is at most 880 px wide from its heading's left edge, and its column stands at its right", async ({ page }) => {
         for (const address of [NEW_SKILL, OFFICE_HOURS_EDIT]) {
           await page.goto(address)
-          await expect(page.getByRole('note')).toBeVisible()
-          const heading = await box(page.getByRole('heading', { level: 1 }))
-          const parts = await Promise.all(
-            [page.locator('main form > fieldset > div').first(), page.getByRole('note'), page.getByRole('button', { name: 'Save the skill' })].map((part) => box(part)),
-          )
-          expect(Math.abs(Math.min(...parts.map((one) => one.x)) - heading.x)).toBeLessThanOrEqual(1)
-          for (const part of parts) {
-            expect(part.x + part.width - heading.x).toBeLessThanOrEqual(880)
-          }
-          expect(parts[0]!.width).toBeGreaterThan(860)
+          await formKeeps(page, 'Save the skill')
         }
       })
 
-      test('"New skill" and a skill\'s Delete stand at the head\'s right, within the 1120 px measure', async ({ page }) => {
+      // Fails without: a list's and a skill's head as wide as the frame.
+      test('"New skill" and a skill\'s Delete stand at the frame\'s right edge', async ({ page }) => {
         await page.goto(SKILLS_PAGE)
-        const heading = await box(page.getByRole('heading', { name: 'Skills', level: 1 }))
-        const way = await box(page.getByRole('link', { name: 'New skill', exact: true }))
-        expect(way.x + way.width - heading.x).toBeLessThanOrEqual(1120)
-        expect(way.x + way.width - heading.x).toBeGreaterThan(1100)
-        expect(way.y).toBeLessThan(heading.y + heading.height)
+        await atTheRight(page, page.getByRole('link', { name: 'New skill', exact: true }), page.getByRole('heading', { name: 'Skills', level: 1 }))
 
         await page.goto(OFFICE_HOURS)
-        const name = await box(page.getByRole('heading', { name: 'office-hours', level: 1 }))
-        const remove = await box(page.getByRole('button', { name: 'Delete', exact: true }))
-        expect(remove.x + remove.width - name.x).toBeLessThanOrEqual(1120)
-        expect(remove.x + remove.width - name.x).toBeGreaterThan(1100)
+        await atTheRight(page, page.getByRole('button', { name: 'Delete', exact: true }), page.getByRole('heading', { name: 'office-hours', level: 1 }))
       })
     })
 
-    test("a skill's parts keep to the same measure, from its heading's left edge", async ({ page }) => {
+    // Fails without: a skill's two columns laid across the frame.
+    test("a skill's two columns fill the frame", async ({ page }) => {
       await opened('a skill')(page)
-      const heading = await box(page.getByRole('heading', { name: 'draft-message', level: 1 }))
-      const parts = await Promise.all(
-        ['Instructions', 'Tools it brings', 'Versions that hold it'].map((name) => box(page.getByRole('region', { name, exact: true }))),
-      )
-      expect(Math.abs(Math.min(...parts.map((part) => part.x)) - heading.x)).toBeLessThanOrEqual(1)
-      expect(Math.max(...parts.map((part) => part.x + part.width)) - heading.x).toBeLessThanOrEqual(1120)
+      await fillsTheFrame(page, 'Instructions', 'Tools it brings')
     })
   })
 }
 
-// 1920 px is not run: it is the same box as 2560 px (the frame stops at 1760 px, the cards at 1120 px).
+// 1920 px is not run: it is the same box as 2560 px (the frame stops at 1760 px).
 for (const width of [2560]) {
   test.describe(`the library of knowledge and a base at ${width} px`, () => {
     test.use({ viewport: { width, height: 1000 } })
 
-    test("the library's cards stand one a row, each as high as it needs, and keep to 1120 px from the heading's left edge", async ({ page }) => {
+    // Fails without: the cards of a list two a row across the frame, those of a row stretched to one height.
+    test("the library's cards stand two a row, the two of a row equally tall", async ({ page }) => {
       await opened('Knowledge')(page)
-      const heading = await box(page.getByRole('heading', { name: 'Knowledge', level: 1 }))
-      const cards = page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2 }) })
-      expect(await cards.count()).toBe(6)
-      for (const card of await cards.all()) {
-        const one = await box(card)
-        expect(one.width).toBeLessThanOrEqual(1120)
-        expect(Math.abs(one.x - heading.x)).toBeLessThanOrEqual(1)
-      }
-
-      // A card with no third term is as high as its own content: the empty base is not stretched to the others.
-      const empty = cards.filter({ has: page.getByRole('heading', { name: 'returns', level: 2 }) })
-      const inner = await empty.evaluate((card) => [...card.children].reduce((sum, child) => sum + child.getBoundingClientRect().height, 0))
-      expect(Math.abs((await box(empty)).height - inner)).toBeLessThanOrEqual(3)
+      expect((await twoARow(page, 'Knowledge')).length).toBe(6)
     })
 
-    test("a base's two sections keep to the same measure, from its heading's left edge", async ({ page }) => {
+    // Fails without: a base's page laid as a main part and a side across the frame.
+    test("a base's main part and side fill the frame", async ({ page }) => {
       await opened('a knowledge base')(page)
-      const heading = await box(page.getByRole('heading', { name: 'harbour-office', level: 1 }))
-      const parts = await Promise.all(['Documents', 'Versions that hold it'].map((name) => box(page.getByRole('region', { name, exact: true }))))
-      expect(Math.abs(Math.min(...parts.map((part) => part.x)) - heading.x)).toBeLessThanOrEqual(1)
-      expect(Math.max(...parts.map((part) => part.x + part.width)) - heading.x).toBeLessThanOrEqual(1120)
+      await fillsTheFrame(page, 'Documents', 'Versions that hold it')
     })
 
     test.describe('for one who may change', () => {
       test.use({ extraHTTPHeaders: {} })
 
-      test("the form keeps to 880 px from its heading's left edge", async ({ page }) => {
+      // Fails without: the form kept to its measure at the left, with its note in a column at its right.
+      test("the form is at most 880 px wide from its heading's left edge, and its column stands at its right", async ({ page }) => {
         for (const address of [NEW_KNOWLEDGE, HARBOUR_OFFICE_EDIT]) {
           await page.goto(address)
-          await expect(page.getByRole('note')).toBeVisible()
-          const heading = await box(page.getByRole('heading', { level: 1 }))
-          const parts = await Promise.all([page.locator('main form > fieldset > div').first(), page.getByRole('note'), page.getByRole('button', { name: 'Save the knowledge base' })].map((part) => box(part)))
-          expect(Math.abs(Math.min(...parts.map((one) => one.x)) - heading.x)).toBeLessThanOrEqual(1)
-          for (const part of parts) {
-            expect(part.x + part.width - heading.x).toBeLessThanOrEqual(880)
-          }
-          expect(parts[0]!.width).toBeGreaterThan(860)
+          await formKeeps(page, 'Save the knowledge base')
         }
       })
 
-      test("a document's form keeps to 880 px from its heading's left edge, and a row's Edit and Add a document to the base's 1120", async ({ page }) => {
+      // Fails without: a document's form at its measure, and the controls of a base's rows inside its main part.
+      test("a document's form is at most 880 px wide beside its column, and a row's controls stand inside the base's main part", async ({ page }) => {
         await page.goto('/plexus/knowledge/harbour-office/documents/new')
-        await expect(page.getByRole('note')).toBeVisible()
-        const heading = await box(page.getByRole('heading', { level: 1 }))
-        const parts = await Promise.all([page.locator('main form > fieldset > div').first(), page.getByRole('note'), page.getByRole('button', { name: 'Save the document' })].map((part) => box(part)))
-        expect(Math.abs(Math.min(...parts.map((one) => one.x)) - heading.x)).toBeLessThanOrEqual(1)
-        for (const part of parts) {
-          expect(part.x + part.width - heading.x).toBeLessThanOrEqual(880)
-        }
-        expect(parts[0]!.width).toBeGreaterThan(860)
+        await formKeeps(page, 'Save the document')
 
         await page.goto(HARBOUR_OFFICE)
-        const name = await box(page.getByRole('heading', { name: 'harbour-office', level: 1 }))
+        const documents = await box(page.getByRole('region', { name: 'Documents', exact: true }))
         for (const control of [
           page.getByRole('link', { name: 'Add a document', exact: true }),
           page.getByRole('button', { name: 'Upload files', exact: true }),
@@ -712,25 +721,19 @@ for (const width of [2560]) {
           page.getByRole('button', { name: 'Move down Contact.txt', exact: true }),
         ]) {
           const one = await box(control)
-          expect(one.x + one.width - name.x).toBeLessThanOrEqual(1120)
+          expect(one.x + one.width).toBeLessThanOrEqual(documents.x + documents.width)
         }
         const upload = await box(page.getByRole('button', { name: 'Upload files', exact: true }))
-        expect(upload.x + upload.width - name.x).toBeGreaterThan(1050)
+        expect(upload.x + upload.width).toBeGreaterThan(documents.x + documents.width - 40)
       })
 
-      test('"New knowledge base" and a base\'s two controls stand at the head\'s right, within the 1120 px measure', async ({ page }) => {
+      // Fails without: a list's and a base's head as wide as the frame.
+      test('"New knowledge base" and a base\'s Delete stand at the frame\'s right edge', async ({ page }) => {
         await page.goto(KNOWLEDGE_PAGE)
-        const heading = await box(page.getByRole('heading', { name: 'Knowledge', level: 1 }))
-        const way = await box(page.getByRole('link', { name: 'New knowledge base', exact: true }))
-        expect(way.x + way.width - heading.x).toBeLessThanOrEqual(1120)
-        expect(way.x + way.width - heading.x).toBeGreaterThan(1100)
-        expect(way.y).toBeLessThan(heading.y + heading.height)
+        await atTheRight(page, page.getByRole('link', { name: 'New knowledge base', exact: true }), page.getByRole('heading', { name: 'Knowledge', level: 1 }))
 
         await page.goto(HARBOUR_OFFICE)
-        const name = await box(page.getByRole('heading', { name: 'harbour-office', level: 1 }))
-        const remove = await box(page.getByRole('button', { name: 'Delete', exact: true }))
-        expect(remove.x + remove.width - name.x).toBeLessThanOrEqual(1120)
-        expect(remove.x + remove.width - name.x).toBeGreaterThan(1100)
+        await atTheRight(page, page.getByRole('button', { name: 'Delete', exact: true }), page.getByRole('heading', { name: 'harbour-office', level: 1 }))
       })
     })
   })
@@ -782,7 +785,7 @@ test.describe('the way into the canvas', () => {
     const flows = read.flows.filter((flow) => seeded.includes(flow.slug))
     expect(flows.map((flow) => flow.slug).sort()).toEqual([...seeded].sort())
 
-    await page.goto('/plexus/flows')
+    await page.goto(EVERY_FLOW)
     await expect(page.getByRole('heading', { name: 'Decide, then act', level: 2 })).toBeVisible()
 
     for (const flow of flows) {
@@ -824,68 +827,6 @@ test.describe('the way into the canvas', () => {
     await expect(page.getByRole('heading', { name: 'Sketch, version 1', level: 1 })).toBeVisible()
   })
 })
-
-/**
- * The element can be scrolled into the viewport as a reader does, and then lies whole inside the viewport and every
- * ancestor that would clip it. Only what a reader can scroll is scrolled (overflow auto or scroll, then the document):
- * `scrollIntoView` would also scroll a hidden-overflow box.
- */
-async function reachable(locator: Locator): Promise<void> {
-  await expect(locator).toBeAttached()
-  await locator.evaluate((element) => {
-    for (let at = element.parentElement; at !== null && at !== document.body && at !== document.documentElement; at = at.parentElement) {
-      const overflowY = getComputedStyle(at).overflowY
-
-      if (overflowY !== 'auto' && overflowY !== 'scroll') {
-        continue
-      }
-
-      const own = element.getBoundingClientRect()
-      const edge = at.getBoundingClientRect()
-
-      if (own.bottom > edge.bottom) {
-        at.scrollTop += own.bottom - edge.bottom + 8
-      } else if (own.top < edge.top) {
-        at.scrollTop -= edge.top - own.top + 8
-      }
-    }
-
-    const own = element.getBoundingClientRect()
-
-    if (own.bottom > window.innerHeight) {
-      window.scrollBy(0, own.bottom - window.innerHeight + 8)
-    } else if (own.top < 0) {
-      window.scrollBy(0, own.top - 8)
-    }
-  })
-  await expect(locator).toBeInViewport({ ratio: 1 })
-  const clipped = await locator.evaluate((element) => {
-    const own = element.getBoundingClientRect()
-    const found: string[] = []
-
-    for (let at = element.parentElement; at !== null && at !== document.documentElement; at = at.parentElement) {
-      const style = getComputedStyle(at)
-
-      if (style.overflowX === 'visible' && style.overflowY === 'visible') {
-        continue
-      }
-
-      const edge = at.getBoundingClientRect()
-      const name = `${at.tagName}.${at.className}`
-
-      if (own.top < edge.top - 0.5 || own.bottom > edge.bottom + 0.5 || own.left < edge.left - 0.5 || own.right > edge.right + 0.5) {
-        found.push(`${name} clips ${Math.round(own.top)}..${Math.round(own.bottom)} to ${Math.round(edge.top)}..${Math.round(edge.bottom)}`)
-      }
-
-      if ((style.overflowY === 'hidden' || style.overflowX === 'hidden' || style.overflowY === 'clip') && (at.scrollTop !== 0 || at.scrollLeft !== 0)) {
-        found.push(`${name} is scrolled, which a reader cannot do`)
-      }
-    }
-
-    return found
-  })
-  expect(clipped).toEqual([])
-}
 
 /** The drawing's controls and the line under it: the toolbar's first button, and the sentence that counts the graph. */
 async function controlsReachable(page: Page): Promise<void> {
@@ -1006,6 +947,7 @@ for (const width of [375, 768, 1280, 2560]) {
       const field = panelOf(page).getByLabel('Instructions', { exact: true })
       await expect(field).toBeVisible()
 
+      await openEveryGroup(page)
       await field.fill('')
       await expect(page.getByText("Mend the graph's problems to save.", { exact: true })).toBeVisible()
       await expect(panelOf(page).getByText(/^Instructions is “/)).toBeVisible()
@@ -1078,8 +1020,10 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
       const card = page.locator('.vue-flow__node[data-id="answer"]')
       await expect(list.or(card)).toBeVisible()
       await ((await list.isVisible()) ? list.click() : card.click({ position: { x: 20, y: 40 } }))
+      await openGroup(page, 'Model')
       await panelOf(page).getByLabel('Model', { exact: true }).selectOption(MODEL)
       await panelOf(page).getByLabel('Effort', { exact: true }).selectOption('high')
+      await openEveryGroup(page)
 
       const panel = await box(panelOf(page))
       for (const control of await panelOf(page).locator('textarea, input, select, [contenteditable="true"]').all()) {
@@ -1093,6 +1037,7 @@ for (const width of [375, 768, 1024, 1280, 2560]) {
       await ((await startRow.isVisible()) ? startRow.click() : page.locator('.vue-flow__node[data-id="start"]').click({ position: { x: 20, y: 40 } }))
       await expect(panelOf(page).getByLabel('Input', { exact: true })).toBeVisible()
       await expect(panelOf(page).getByText('A trigger has no settings.', { exact: true })).toHaveCount(0)
+      await openConnections(page)
       // The button says it is disabled (aria-disabled) yet is pressed all the same, as a hand would.
       await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click({ force: true })
       await expect(panelOf(page).getByText('The id is the same: type another to rename.', { exact: true })).toBeVisible()
@@ -1262,6 +1207,7 @@ for (const width of [375, 2560]) {
         await card.click()
       }
 
+      await openConnections(page)
       const hint = panelOf(page).getByText('Choosing here connects a port without dragging.', { exact: true })
       await expect(panelOf(page).getByLabel('else leads to', { exact: true })).toBeVisible()
       await hint.scrollIntoViewIfNeeded()
@@ -1314,7 +1260,7 @@ test.describe('a flow\'s name', () => {
   test.use({ viewport: { width: 1280, height: 900 } })
 
   test('leads to the canvas of its latest version, as "Open the canvas" does', async ({ page }) => {
-    await page.goto('/plexus')
+    await page.goto(flowsWith('Sketch'))
     const flow = articleNamed(page, 'Sketch')
     await flow.getByRole('heading', { level: 2 }).getByRole('link').click()
     await expect(page).toHaveURL(/\/plexus\/flows\/sketch\/versions\/2$/)
@@ -2174,6 +2120,7 @@ for (const width of [375, 768, 1280, 1920, 2560]) {
       await items.getByRole('group', { name: 'New field', exact: true }).getByLabel('Name', { exact: true }).fill('title')
       await expect(items.getByRole('group', { name: 'title', exact: true })).toBeVisible()
 
+      await openConnections(page)
       const panel = await box(panelOf(page))
       for (const control of await panelOf(page).locator('textarea, input, select').all()) {
         const at = await box(control)
@@ -2260,3 +2207,43 @@ for (const width of WIDTHS) {
     }
   })
 }
+
+// The panel in its groups, for one who may change: nothing is saved.
+test.describe('the panel of an agent with two more groups open and a problem', () => {
+  test.use({ extraHTTPHeaders: {} })
+
+  // Fails without: the groups, their lines and a field's problem kept inside the panel at every width.
+  test('keeps inside the panel at every width', async ({ page }) => {
+    await troubledAgent(page)
+    await atEveryWidth(page, "an agent's panel", {
+      widths: ALL_WIDTHS,
+      also: async (width) => {
+        expect(await sidewaysOfPanel(page), `the panel at ${width} px`).toEqual({ panel: 0, page: 0 })
+        await panelOf(page).screenshot({ path: `test-results/layout/agent-panel-${width}.png`, animations: 'disabled' })
+      },
+    })
+  })
+})
+
+test.describe('the editor with a run shown', () => {
+  test.use({ extraHTTPHeaders: {} })
+
+  test('keeps the ways of the run\'s line inside the window at every width', async ({ page }) => {
+    // Fails without: the wrapping of EditorRunLine.vue.
+    await fakedDraftRun(page, done)
+    await askedFromTheEditor(page)
+    await expect(runLine(page)).toBeVisible()
+    const ways = [page.getByRole('link', { name: 'Open the run', exact: true }), page.getByRole('button', { name: 'Clear the marks', exact: true })]
+
+    await atEveryWidth(page, 'the editor with a run shown', {
+      widths: ALL_WIDTHS,
+      also: async (width) => {
+        for (const way of ways) {
+          const at = await box(way)
+          expect(at.x, `at ${width} px`).toBeGreaterThanOrEqual(0)
+          expect(at.x + at.width, `at ${width} px`).toBeLessThanOrEqual(width)
+        }
+      },
+    })
+  })
+})

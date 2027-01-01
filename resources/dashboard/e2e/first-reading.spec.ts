@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import { VIEWER } from './demo'
-import { articleNamed, playPanelOf } from './page'
+import { articleNamed, flowsWith, playPanelOf } from './page'
 
 // What the first reading of real data asked for, read from the demo's seeded rows
 // (workbench/database/seeders/DemoSeeder.php) and from nothing stubbed but the save answered 401:
@@ -48,9 +48,9 @@ test('a draft is read with its subject, and a case of three turns with each turn
     await expect(turns.nth(0).getByText('Hello, I would like to talk about a project.')).toBeVisible()
     await expect(turns.nth(1).getByText('It is for a school.')).toBeVisible()
     // The turn's other input is a list of labelled values, not raw JSON.
-    await expect(turns.nth(1).getByRole('term')).toHaveText(['channel', 'page'])
+    await expect(turns.nth(1).getByRole('term')).toHaveText(['channel', 'page', 'path'])
     await expect(turns.nth(1).getByRole('definition').first()).toHaveText('web')
-    await expect(turns.nth(1).getByText('"path": "/contact"')).toBeVisible()
+    await expect(turns.nth(1).getByRole('definition').filter({ hasText: /^\/contact$/ })).toBeVisible()
     await expect(turns.nth(2).getByText('Please send me a draft of your answer.')).toBeVisible()
     for (const turn of [0, 1, 2]) {
       await expect(turns.nth(turn).getByRole('link', { name: /^Run \d+, ended at drafted$/ })).toBeVisible()
@@ -62,7 +62,7 @@ test('a draft is read with its subject, and a case of three turns with each turn
     await expect(panel.getByText("Some of this is the model's own words.")).toBeVisible()
     await expect(panel.getByText(/^Dear visitor,/)).toBeVisible()
     await expect(panel.getByRole('heading', { name: 'The rest of the output' })).toBeVisible()
-    await expect(panel.getByRole('term')).toHaveText(['channel', 'page', 'kind', 'subject'])
+    await expect(panel.getByRole('term')).toHaveText(['channel', 'page', 'path', 'kind', 'subject'])
     await expect(panel.getByRole('definition').filter({ hasText: /^draft$/ })).toBeVisible()
     await expect(panel.getByRole('definition').filter({ hasText: /^Your project, a draft$/ })).toBeVisible()
   })
@@ -78,7 +78,7 @@ test('a draft is read with its subject, and a case of three turns with each turn
     // What the run was asked, with its other input, and what it answered, with the output's other fields.
     const told = page.getByRole('region', { name: 'What was asked and what was answered' })
     await expect(told.getByText('It is for a school.')).toBeVisible()
-    await expect(told.getByRole('term')).toHaveText(['channel', 'page', 'kind', 'subject'])
+    await expect(told.getByRole('term')).toHaveText(['channel', 'page', 'path', 'kind', 'subject'])
     await expect(told.getByRole('definition').filter({ hasText: /^Your project$/ })).toBeVisible()
 
     await thread.getByRole('link', { name: 'Run after' }).click()
@@ -197,7 +197,7 @@ test('a version\'s card says how often it was evaluated, and one who may only vi
 })
 
 test('a flow whose newest version is not evaluated names the last one that was', async ({ page }) => {
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Contact, drafted'))
 
   const card = articleNamed(page, 'Contact, drafted')
   await expect(card.getByText('Version 2 has not been evaluated.')).toBeVisible()
@@ -207,8 +207,9 @@ test('a flow whose newest version is not evaluated names the last one that was',
   await expect(page.getByRole('heading', { name: 'Evaluation 4', level: 1 })).toBeVisible()
 
   // A flow whose newest version has an evaluation of its own says nothing of an earlier one.
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Decide, then act'))
   const decide = articleNamed(page, 'Decide, then act')
+  await expect(decide).toBeVisible()
   await expect(decide.getByText(/^The last version with an evaluation is/)).toHaveCount(0)
 })
 

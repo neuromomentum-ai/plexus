@@ -1,9 +1,9 @@
 import { expect, test, type BrowserContext, type Locator, type Page, type Request } from '@playwright/test'
-import { choose, idField, instructions, saveOf } from './canvas'
+import { choose, idField, instructions, saveOf, openConnections } from './canvas'
 import { isSave, ORIGINAL, PATH } from './editable'
 import { atRest, openSections } from './head'
 import { DISCARD, drafts, heldOf, kept, lineOf, markOf, outdated, overtaken, pressLine, rowsOf, servedAs, staysAsKept } from './kept'
-import { atEveryWidth, changed, dialogOf, field, groupOf, panelGroupOf, panelOf, recordsDialogs, scan, sideways } from './page'
+import { atEveryWidth, changed, dialogOf, field, groupOf, openGroup, panelGroupOf, panelOf, recordsDialogs, scan, sideways } from './page'
 import { typeInto } from './values'
 
 // The edits kept in the browser, walked as a person walks them. A test's browser is new, so nothing is left over in it. It
@@ -565,6 +565,7 @@ test('rows of one name read the renamed node still, where another node took its 
   const names = data.getByLabel('Name', { exact: true })
   const renamed = async (from: string, to: string): Promise<void> => {
     await choose(page, from)
+    await openConnections(page)
     await idField(page).fill(to)
     await panelOf(page).getByRole('button', { name: 'Rename', exact: true }).click()
     await expect(panelOf(page).getByRole('heading', { name: to, level: 2 })).toBeVisible()
@@ -656,6 +657,7 @@ test('a new time\'s dialog shows its line alone until it is answered', async ({ 
 test('a number box holding what is no number comes back empty, says so and holds the save', async ({ page }) => {
   const tokens = () => panelOf(page).getByLabel('Max tokens', { exact: true })
   await agent(page)
+  await openGroup(page, 'Model')
   await tokens().click()
   // A browser drops a letter other than "e" from a number box, so "12a" arrives as 12 and only "12e" is no number.
   await page.keyboard.type('12e')
@@ -665,6 +667,7 @@ test('a number box holding what is no number comes back empty, says so and holds
   await page.reload()
   await pressLine(page, 'Continue')
   await choose(page, 'answer')
+  await openGroup(page, 'Model')
   await expect(tokens()).toHaveValue('')
   await expect(panelOf(page).getByText('This is not a number.', { exact: true })).toBeVisible()
   await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')

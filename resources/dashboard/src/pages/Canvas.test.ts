@@ -6,16 +6,18 @@ import { read, remove, write, type Entry } from '../drafts/store'
 import { writtenElsewhere, writtenWhileAsked } from '../drafts/testing'
 import type { KeptVersion } from '../graph/keptEdits'
 import { announce } from '../graph/saveVersion'
+import { tidy } from '../graph/place'
 import type { GraphNode, InputTakes } from '../types'
 import { canvasPlace } from '../navigation'
 import { AnchorStub, button, choose as select, configuredAt, control, mountsApps, settleTimers, type, typeNoNumber, words } from '../testing'
+import { FAST_POLL_MS } from '../runs'
 import { portedNode } from '../graph/testing'
 import { stubLayout } from '../values/fixture'
-import { REGISTRY as FORMS } from '../components/testing'
+import { REGISTRY as FORMS, head } from '../components/testing'
 
 const { get, put, post } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
 /** The drawing's `select`, as the stand-in hands it to a test. */
-const drawn = vi.hoisted(() => ({ select: (_id: string): void => {}, attrs: {} as Record<string, unknown> }))
+const drawn = vi.hoisted(() => ({ select: (_id: string): void => {}, attrs: {} as Record<string, unknown>, toolbar: false, focused: vi.fn((): boolean => false) }))
 /** The router's stand-in: where the page went, and what it registered for a move to another version and to another page. */
 const router = vi.hoisted(() => ({ push: vi.fn(), update: [] as (() => unknown)[], leave: [] as (() => unknown)[] }))
 
@@ -28,12 +30,12 @@ vi.mock('../components/GraphCanvas.vue', async () => {
     default: defineComponent({
       name: 'GraphCanvas',
       inheritAttrs: false,
-      setup(_, { attrs, expose }) {
-        expose({ focusDrawing: () => {} })
+      setup(_, { attrs, expose, slots }) {
+        expose({ focusDrawing: drawn.focused, fit: () => {}, reveal: () => {} })
         drawn.attrs = attrs
         drawn.select = (id) => (attrs.onSelect as (id: string, add: boolean) => void)(id, false)
 
-        return () => null
+        return () => (drawn.toolbar ? slots.toolbar?.() : null)
       },
     }),
   }
@@ -56,6 +58,7 @@ beforeEach(() => {
   router.push.mockReset()
   router.update.length = 0
   router.leave.length = 0
+  drawn.toolbar = false
   stubLayout()
   get.mockReset().mockImplementation(async (path: string) => {
     if (path === 'registry') {
@@ -1268,5 +1271,397 @@ describe('Canvas: a layout save that got no answer', () => {
 
     expect(words(said)).toBe('No answer came: the layout may have been saved. Reload the page before saving it again.')
     expect(said.classList).toContain('text-fail-ink')
+  })
+})
+
+describe('Canvas: what a layout save holds while a card is shown pushed', () => {
+  /** `Reply` stored so near under `Classify` that the drawing shows it moved down. */
+  const NEAR = { Classify: { x: 0, y: 0 }, Reply: { x: 0, y: 120 } }
+
+  // Fails without: a drop that stores the place of every card as drawn.
+  it('stores the dragged card moved and the other where it was', async () => {
+    version = { ...VERSION, positions: NEAR } as unknown as typeof VERSION
+    await opened()
+
+    ;(drawn.attrs.onMoved as (places: unknown) => void)({ Classify: { x: 40, y: 8 } })
+    await settleTimers()
+
+    expect(put).toHaveBeenLastCalledWith('versions/1/layout', { positions: { Classify: { x: 40, y: 8 }, Reply: { x: 0, y: 120 } } })
+  })
+
+  // Fails without: "Tidy up" storing its own result whole.
+  it("stores what Tidy up lays out", async () => {
+    version = { ...VERSION, positions: NEAR } as unknown as typeof VERSION
+    drawn.toolbar = true
+    const root = await opened()
+
+    button(root, 'Tidy up').click()
+    await settleTimers()
+
+    expect(put).toHaveBeenLastCalledWith('versions/1/layout', { positions: tidy(GRAPH.nodes, GRAPH.edges) })
+  })
+
+  // Fails without: the places filled in at the opening stored with a shown place beside them.
+  it('stores the place it filled in, and the others as stored', async () => {
+    version = { ...VERSION, graph: { nodes: [...GRAPH.nodes, node('Third')], edges: [] }, positions: NEAR } as unknown as typeof VERSION
+    await opened()
+
+    expect(put).toHaveBeenLastCalledWith('versions/1/layout', { positions: { ...NEAR, Third: expect.any(Object) } })
+  })
+})
+
+describe('Canvas: the groups of a panel', () => {
+  // Fails without: the groups of the node's type handed to its form, and one set of the open ones held by the page.
+  it('opens the next node of a type as the person left the last one', async () => {
+    const answers = get.getMockImplementation()!
+    get.mockImplementation((path: string) => (path === 'registry' ? Promise.resolve(FORMS) : answers(path)))
+    const root = await opened()
+    const isOpen = (): string | null => head(root, 'Model').getAttribute('aria-expanded')
+
+    await choose('Classify')
+    expect(isOpen()).toBe('false')
+    head(root, 'Model').click()
+
+    await choose('Reply')
+    expect(isOpen()).toBe('true')
+  })
+
+  const CONNECTIONS = 'Name and connections'
+  const stateOf = (root: HTMLElement, title: string): string | null => head(root, title).getAttribute('aria-expanded')
+  const pressF2 = async (root: HTMLElement): Promise<void> => {
+    const graph = root.querySelector('section[aria-label="The graph"]')!
+    graph.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }))
+    await settleTimers()
+  }
+
+  // Fails without: F2 opening the group of the id with the id selected, and the group forgotten at another node.
+  it('shows the id for a rename, and closes its group on the next node', async () => {
+    const root = await opened()
+    await choose('Classify')
+    expect(stateOf(root, CONNECTIONS)).toBe('false')
+
+    await pressF2(root)
+    const box = document.activeElement as HTMLInputElement
+    expect(stateOf(root, CONNECTIONS)).toBe('true')
+    expect([box.value, box.selectionStart, box.selectionEnd]).toEqual(['Classify', 0, 'Classify'.length])
+
+    await choose('Reply')
+    expect(stateOf(root, CONNECTIONS)).toBe('false')
+  })
+
+  // Fails without: the rename showing the group again for the node under its new id, with the focus on that id.
+  it('keeps the group open and the focus on the id after a rename', async () => {
+    const root = await opened()
+    await choose('Classify')
+    await pressF2(root)
+
+    await type(document.activeElement as HTMLInputElement, 'Sort')
+    await press(root, 'Rename')
+    await settleTimers()
+
+    expect(stateOf(root, CONNECTIONS)).toBe('true')
+    expect(document.activeElement).toBe(control(root, 'Id'))
+    expect(control(root, 'Id').value).toBe('Sort')
+  })
+
+  // Fails without: the panel given the problems of its node, and opening the group of the ports for each that has one.
+  it('opens the group of the ports on each node with a problem of a port', async () => {
+    const problems = ['the port error is on and leads nowhere']
+    const graph = { nodes: GRAPH.nodes.map((one) => ({ ...one, problems })), edges: [] }
+    post.mockResolvedValue({ graph, problems: [], valid: false, cases_name: {}, cases_judge: null, calls: [] })
+    const root = await opened()
+    await choose('Classify')
+    await type(boxOf(root), '{"a":2}')
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    await settleTimers()
+
+    for (const id of ['Classify', 'Reply']) {
+      await choose(id)
+      expect([id, stateOf(root, CONNECTIONS)]).toEqual([id, 'true'])
+      expect(words(head(root, CONNECTIONS))).toMatch(/1 problem$/)
+    }
+  })
+
+  // Fails without: the page telling its groups that a check got no answer, those of the form and that of the ports.
+  it('leaves a group closed over its problem through a check that got no answer', async () => {
+    const answers = get.getMockImplementation()!
+    get.mockImplementation((path: string) => (path === 'registry' ? Promise.resolve(FORMS) : answers(path)))
+    const problems = ['timeout must be a whole number', 'the port error is on and leads nowhere']
+    const graph = { nodes: GRAPH.nodes.map((one) => ({ ...one, problems })), edges: [] }
+    const answer = { graph, problems: [], valid: false, cases_name: {}, cases_judge: null, calls: [] }
+    const root = await opened()
+    await choose('Reply')
+    const checked = async (typed: string): Promise<(string | null)[]> => {
+      await type(control(root, 'Max tokens'), typed)
+      await new Promise((resolve) => setTimeout(resolve, 450))
+      await settleTimers()
+
+      return ['Model', CONNECTIONS].map((title) => stateOf(root, title))
+    }
+
+    post.mockResolvedValue(answer)
+    expect(await checked('100')).toEqual(['true', 'true'])
+    head(root, 'Model').click()
+    head(root, CONNECTIONS).click()
+
+    post.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    expect(await checked('200')).toEqual(['false', 'false'])
+    expect(words(head(root, 'Model'))).not.toContain('problem')
+
+    expect(await checked('300')).toEqual(['false', 'false'])
+    expect(words(head(root, 'Model'))).toMatch(/1 problem$/)
+  })
+
+  // Fails without: the sentence of a problem pressed under the drawing handed to the panel of its node.
+  it('puts the focus on the field of a problem pressed under the drawing', async () => {
+    const problems = ['extra must be an object', 'no tool is registered as "send"']
+    const nodes = GRAPH.nodes.map((one) => ({ ...one, problems: one.id === 'Reply' ? problems : [] }))
+    const graph = { nodes, edges: [] }
+    post.mockResolvedValue({ graph, problems: [], valid: false, cases_name: {}, cases_judge: null, calls: [] })
+    const root = await opened()
+    await choose('Classify')
+    await type(boxOf(root), '{"a":2}')
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    await settleTimers()
+
+    await press(root, 'Reply: extra must be an object')
+    expect(words(root.querySelector('aside h2'))).toBe('Reply')
+    expect(document.activeElement).toBe(boxOf(root))
+
+    await press(root, 'Reply: no tool is registered as "send"')
+    expect(document.activeElement).toBe(root.querySelector('aside h2'))
+  })
+
+  // Fails without: the panel told a reader from one who may edit and has no form to edit in.
+  it.each<[string, boolean, () => Promise<unknown>, boolean]>([
+    ['one who may edit, while the form loads', true, () => new Promise(() => {}), false],
+    ['one who may edit, where the form failed', true, () => Promise.reject(new Error('Broken.')), false],
+    ['one who may only view', false, () => Promise.resolve(REGISTRY), true],
+  ])('says to %s whether the version is only read', async (_who, edit, registry, said) => {
+    const answers = get.getMockImplementation()!
+    version = { ...VERSION, can: { ...VERSION.can, change: edit, edit } }
+    get.mockImplementation((path: string) => (path === 'registry' ? registry() : answers(path)))
+    const root = await opened()
+    await choose('Classify')
+
+    expect(words(root.querySelector('aside h2'))).toBe('Classify')
+    expect(boxOf(root)).toBeNull()
+    expect(words(root.querySelector('aside')).includes('This version is only read here.')).toBe(said)
+  })
+
+  // Fails without: what the page opened forgotten where a deletion and its Undo choose the node.
+  it('forgets what it opened when a deletion and its Undo choose', async () => {
+    const root = await opened()
+    await choose('Classify')
+    await pressF2(root)
+
+    await press(root, 'Delete this node')
+    await press(root, 'Undo')
+    await choose('Classify')
+
+    expect(stateOf(root, CONNECTIONS)).toBe('false')
+  })
+
+  // Fails without: what the page opened forgotten where another version is opened, whose node chosen has the same id.
+  it('forgets what it opened when another version is opened', async () => {
+    versions = [NEWER, VERSION]
+    const number = ref('1')
+    const root = await opened(number)
+    await choose('Classify')
+    await pressF2(root)
+
+    number.value = '2'
+    await settleTimers()
+    await choose('Classify')
+
+    expect(stateOf(root, CONNECTIONS)).toBe('false')
+  })
+})
+
+describe('a run asked for from the editor', () => {
+  const READ = { version: 1, calls_model: false, refusal: null, reason: null, spent: { amount: '0.41', currency: 'USD', day: null }, takes: null }
+  const STEP = { sequence: 1, node_id: 'Classify', type: 'agent', port: 'out', duration_ms: 12, input: { text: 'Hello' }, output: { text: 'A greeting' }, undone: false }
+  const RUN = { run: { id: 412, status: 'done', expired: false, failure: null, failed_steps: 0, version: { id: 1, number: 1, hash: 'abc' }, steps: [STEP] }, chain: null }
+
+  /** The page of version 1 for one who may run it, after "Run version 1" and the window's own button are pressed. */
+  async function askedRun(): Promise<HTMLElement> {
+    version = { ...VERSION, can: { ...VERSION.can, run: true } as typeof VERSION.can }
+    const before = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => (path === 'versions/1/run' ? READ : path === 'runs/412' ? RUN : before(path)))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ run: 412, status: 'queued' }), { status: 202 })))
+
+    const root = await opened()
+    button(root, 'Run version 1').click()
+    await settleTimers()
+    button(document.querySelector('dialog[open]')!, 'Run now').click()
+    await settleTimers()
+
+    return root
+  }
+
+  // Fails without: the page watching the run its head asked for, on the line over the drawing and on the cards, until the graph is edited.
+  it('shows the run on its drawing, stays where it is and takes the marks away at an edit', async () => {
+    const root = await askedRun()
+
+    expect(words(root)).toContain('Run 412 of version 1.')
+    expect([...(drawn.attrs.lit as { nodes: Set<string> }).nodes]).toEqual(['Classify'])
+    expect(router.push).not.toHaveBeenCalled()
+
+    drawn.select('Reply')
+    await settleTimers()
+    button(root, 'Delete').click()
+    await settleTimers()
+
+    expect(words(root)).not.toContain('Run 412 of version 1.')
+    expect(drawn.attrs.lit).toBeNull()
+    vi.unstubAllGlobals()
+  })
+
+  // Fails without: the chosen step and what can be redone kept where a press reads the same version again.
+  it('keeps the choice and the history when a press reads the same version again', async () => {
+    version = { ...VERSION, can: { ...VERSION.can, run: true } as typeof VERSION.can }
+    const before = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => (path === 'versions/1/run' ? READ : before(path)))
+    const root = await opened()
+    await choose('Reply')
+    await press(root, 'Delete this node')
+    await press(root, 'Undo')
+    await choose('Reply')
+
+    await press(root, 'Run version 1')
+
+    expect(drawn.attrs.chosen).toEqual(['Reply'])
+    await press(root, 'Redo')
+    expect((drawn.attrs.graph as typeof GRAPH).nodes.map((one) => one.id)).toEqual(['Classify'])
+  })
+
+  // Fails without: the window of a run opened once the flow's read has answered, so that it names who runs.
+  it('opens the window of a run once the flow has been read', async () => {
+    version = { ...VERSION, can: { ...VERSION.can, run: true } as typeof VERSION.can }
+    const before = get.getMockImplementation()!
+    const FLOW = { flow: { slug: 'f', name: 'F', active_version: null }, can: {}, actor: 'dashboard:anna', trigger: { kind: 'trigger.manual', schedules: [] } }
+    const waiting: ((flow: unknown) => void)[] = []
+    get.mockImplementation(async (path: string) => (path === 'versions/1/run' ? READ : path === 'flows/f' ? new Promise((done) => waiting.push(done)) : before(path)))
+    const root = await opened()
+    button(root, 'Run version 1').click()
+    await settleTimers()
+    const early = document.querySelector('dialog[open]')?.textContent ?? ''
+
+    waiting.forEach((done) => done(FLOW))
+    await settleTimers()
+
+    expect(early).not.toContain('Nobody')
+    expect(document.querySelector('dialog[open]')!.textContent).toContain('dashboard:anna')
+  })
+
+  // Fails without: a reading shown whole in the editor where the browser asks for reduced motion.
+  it('shows a reading of its run whole where nothing is to move', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion'), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    version = { ...VERSION, can: { ...VERSION.can, run: true } as typeof VERSION.can }
+    const before = get.getMockImplementation()!
+    const step = (sequence: number, node_id: string) => ({ ...STEP, sequence, node_id })
+    let read = { run: { ...RUN.run, status: 'running', steps: [step(1, 'Classify')] }, chain: null }
+    get.mockImplementation(async (path: string) => (path === 'versions/1/run' ? READ : path === 'runs/412' ? read : before(path)))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ run: 412, status: 'queued' }), { status: 202 })))
+    const root = await opened()
+    await press(root, 'Run version 1')
+    button(document.querySelector('dialog[open]')!, 'Run now').click()
+    await settleTimers()
+
+    read = { run: { ...read.run, status: 'done', steps: [step(1, 'Classify'), step(2, 'Reply'), step(3, 'Classify')] }, chain: null }
+    await new Promise((resolve) => setTimeout(resolve, FAST_POLL_MS + 100))
+
+    expect((drawn.attrs.visits as Map<string, number>).get('Classify')).toBe(2)
+    vi.unstubAllGlobals()
+  })
+
+  // Fails without: the chosen step and what can be redone kept where an activation reads the same version again.
+  it('keeps the choice and the history when the version shown is activated', async () => {
+    version = { ...VERSION, can: { ...VERSION.can, activate: true } as typeof VERSION.can }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: { id: 1, number: 1, state: 'active' }, flow: {}, retired: null, notes: [], callers: null }))))
+    const root = await opened()
+    await choose('Reply')
+    await press(root, 'Delete this node')
+    await press(root, 'Undo')
+    await choose('Reply')
+
+    await press(root, 'Activate')
+    post.mockResolvedValueOnce({ version: { id: 1, number: 1, state: 'active' }, flow: {}, retired: null, notes: [], callers: null })
+    version = { ...version, state: 'active' }
+    document.querySelector('dialog[open] form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await settleTimers()
+
+    expect(words(root)).toContain('Version 1 is active.')
+    expect(drawn.attrs.chosen).toEqual(['Reply'])
+    await press(root, 'Redo')
+    expect((drawn.attrs.graph as typeof GRAPH).nodes.map((one) => one.id)).toEqual(['Classify'])
+    vi.unstubAllGlobals()
+  })
+
+  // Fails without: the focus given to the drawing, or to the list where that is shown, when "Clear the marks" goes with its line.
+  it.each([['the drawing', false], ['the list', true]])('gives the focus to %s after the marks are cleared', async (_, list) => {
+    drawn.focused.mockReset().mockReturnValue(!list)
+    const root = await askedRun()
+    if (list) {
+      await press(root, 'Show the nodes as a list')
+    }
+    document.body.append(root)
+
+    await press(root, 'Clear the marks')
+
+    if (list) {
+      expect(document.activeElement!.closest('ol')).not.toBeNull()
+    } else {
+      expect(drawn.focused).toHaveBeenCalled()
+    }
+    vi.unstubAllGlobals()
+  })
+
+  // Fails without: the box of a played step above its settings, none for a step the run did not play, gone with the marks.
+  it('shows in the panel what a played step was given, and nothing of a step not played', async () => {
+    const root = await askedRun()
+
+    drawn.select('Classify')
+    await settleTimers()
+    expect(words(root)).toContain('In run 412')
+    expect(words(root)).toContain('Step 1, left by out after 12 ms')
+
+    drawn.select('Reply')
+    await settleTimers()
+    expect(words(root)).not.toContain('In run 412')
+
+    drawn.select('Classify')
+    await settleTimers()
+    button(root, 'Clear the marks').click()
+    await settleTimers()
+    expect(words(root)).not.toContain('In run 412')
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('Canvas: where a type let go on the drawing is put', () => {
+  /** `Reply` stored so near under `Classify` that the drawing shows it moved down. */
+  const NEAR = { Classify: { x: 0, y: 0 }, Reply: { x: 0, y: 120 } }
+
+  async function droppedAt(point: { x: number; y: number }): Promise<{ x: number; y: number }> {
+    version = { ...VERSION, positions: NEAR } as unknown as typeof VERSION
+    await opened()
+
+    ;(drawn.attrs.onDropType as (type: string, at: { x: number; y: number }) => void)('agent', point)
+    await settleTimers()
+
+    const places = drawn.attrs.positions as Record<string, { x: number; y: number }>
+
+    return places[Object.keys(places).find((id) => !(id in NEAR))!]!
+  }
+
+  // Fails without: the new card sized with the lines it will have.
+  it('is centred on the point by the height of its lines', async () => {
+    expect(await droppedAt({ x: 1000, y: 1000 })).toEqual({ x: 880, y: 936 })
+  })
+
+  // Fails without: the other cards measured where they are shown, not where they are stored.
+  it('moves clear of a card where it is shown', async () => {
+    expect(await droppedAt({ x: 120, y: 354 })).toEqual({ x: 0, y: 450 })
   })
 })

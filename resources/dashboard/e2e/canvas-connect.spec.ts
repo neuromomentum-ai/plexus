@@ -14,6 +14,7 @@ import {
   undoOf,
   undoSays,
   wordsOf,
+  openConnections,
 } from './canvas'
 import { layoutsOf, PATH } from './editable'
 import { panelOf, scan, still } from './page'
@@ -51,6 +52,7 @@ async function chooseFittingIfCut(page: Page, id: string): Promise<void> {
 
   await card.click()
   await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
+  await openConnections(page)
 }
 
 test('a port set to another node says where it now leads and where it led, and Undo gives it back', async ({ page }) => {

@@ -34,11 +34,11 @@ beforeEach(() => {
 
 const { mount } = mountsApps()
 
-async function opened(what: RunNowRead): Promise<{ root: HTMLElement; asked: number[] }> {
+async function opened(what: RunNowRead, draft: { state: string } | null = null): Promise<{ root: HTMLElement; asked: number[] }> {
   const dialog = ref<InstanceType<typeof RunNow> | null>(null)
   const asked: number[] = []
   const { root } = mount(defineComponent({ setup: () => () => h(RunNow, { ref: dialog, slug: 'order-note', onAsked: (run: number) => asked.push(run) }) }))
-  await dialog.value!.open(what, 'trigger.manual', 'dashboard:gp')
+  await dialog.value!.open(what, 'trigger.manual', 'dashboard:gp', draft)
   await nextTick()
 
   return { root, asked }
@@ -49,6 +49,45 @@ async function press(root: Element): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve))
   await nextTick()
 }
+
+describe('RunNow: a page that goes to another flow under the window', () => {
+  // Fails without: the slug the window was opened with posted to, though the page's prop has moved on.
+  it('posts to the flow it was opened for', async () => {
+    const slug = ref('order-note')
+    const dialog = ref<InstanceType<typeof RunNow> | null>(null)
+    mount(defineComponent({ setup: () => () => h(RunNow, { ref: dialog, slug: slug.value }) }))
+    await dialog.value!.open(read(null), 'trigger.manual', 'dashboard:gp')
+    await nextTick()
+
+    slug.value = 'other-flow'
+    await nextTick()
+    await press(document.querySelector('dialog')!)
+
+    expect(postKeyed.mock.calls[0]![0]).toBe('flows/order-note/runs')
+  })
+
+  // Fails without: an answer dropped that came after the window was left; it would be told as the next window's.
+  it('drops the answer of a press whose window was left, and its next window can be pressed', async () => {
+    const told: [string, number][] = []
+    const dialog = ref<InstanceType<typeof RunNow> | null>(null)
+    mount(defineComponent({ setup: () => () => h(RunNow, { ref: dialog, slug: 'order-note', onAsked: (run: number) => told.push(['asked', run]), onAlready: (run: number) => told.push(['already', run]) }) }))
+    let answer = (_: { status: number; body: unknown }): void => {}
+    postKeyed.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    await dialog.value!.open(read(null), 'trigger.manual', 'dashboard:gp')
+    await press(document.querySelector('dialog')!)
+
+    dialog.value!.leave()
+    await dialog.value!.open(read(null), 'trigger.manual', 'dashboard:gp')
+    answer({ status: 202, body: { run: 412, status: 'queued' } })
+    await nextTick()
+    await nextTick()
+
+    expect(told).toEqual([])
+    expect(document.querySelector('dialog[open]')).not.toBeNull()
+    await press(document.querySelector('dialog')!)
+    expect(postKeyed).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('RunNow: a flow whose trigger names fields', () => {
   // Fails without: the form of the list drawn in the place of the text box.
@@ -324,5 +363,43 @@ describe('RunNow: a flow that a mail starts', () => {
     await typed({ ...rest, subject: '' })
 
     expect(postKeyed.mock.calls[0]![1]).toEqual({ input: { mailbox: 'support', fields: rest } })
+  })
+})
+
+describe('RunNow: a version that is not the active one', () => {
+  const seven = { ...read(null), version: 7 }
+  const heading = (root: Element) => root.querySelector('h2')!.textContent!.trim()
+
+  // Fails without: the version named in the press of a draft's run, and none in a run of the active version.
+  it('names the version in its heading and in the press, and neither for the active one', async () => {
+    const draft = await opened(seven, { state: 'draft' })
+    expect(heading(draft.root)).toBe('Run version 7 of order-note')
+    expect(draft.root.textContent).toContain('Version 7, a draft, is run once on the queue.')
+    await type(draft.root.querySelector('textarea')!, 'Hello')
+    await press(draft.root)
+    expect(postKeyed.mock.calls[0]![1]).toEqual({ input: { text: 'Hello' }, version: 7 })
+
+    const active = await opened(seven)
+    expect(heading(active.root)).toBe('Run order-note now')
+    await type(active.root.querySelector('textarea')!, 'Hello')
+    await press(active.root)
+    expect(postKeyed.mock.calls[1]![1]).toEqual({ input: { text: 'Hello' } })
+
+    for (const named of [{ state: 'draft' }, null]) {
+      const { root } = await opened({ ...seven, refusal: 'This flow rests.', reason: 'resting' }, named)
+      expect(root.querySelector('[role="alert"]')!.textContent).toContain('This flow rests.')
+      expect(root.querySelector('button[type="submit"]')).toBeNull()
+    }
+  })
+
+  // Fails without: the active version named in a press from the editor, so that another one activated meanwhile is not run in its place.
+  it('names the active version too where the window was opened for it', async () => {
+    const { root } = await opened(seven, { state: 'active' })
+    expect(heading(root)).toBe('Run order-note now')
+    expect(root.textContent).toContain('Version 7, the active one, is run once on the queue.')
+    await type(root.querySelector('textarea')!, 'Hello')
+    await press(root)
+
+    expect(postKeyed.mock.calls[0]![1]).toEqual({ input: { text: 'Hello' }, version: 7 })
   })
 })

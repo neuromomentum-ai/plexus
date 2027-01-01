@@ -93,6 +93,7 @@ test('a run started by hand ends done, and its step shows the shaped values', as
   const steps = page.getByRole('region', { name: 'Steps of this run' })
   await steps.getByRole('row').filter({ hasText: 'reshape' }).getByRole('button').click()
   const step = page.getByRole('region', { name: /^Step 2, reshape/ })
+  await step.getByRole('radio', { name: 'JSON' }).first().click()
   // What the step read holds the stories as groups, so only what it gave can read so.
   await expect(step).toContainText('"titles": [ "Night market returns" ]')
   await expect(step).toContainText('"headline": "Top news of 30 December"')

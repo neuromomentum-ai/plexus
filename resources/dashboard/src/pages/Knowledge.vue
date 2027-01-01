@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { focusDrawn } from '../navigation'
-import { accentLinkClass, secondaryButton34Class, panelClass, wrapClass, libraryHeadClass, libraryListClass, libraryCardHeadClass } from '../style'
+import { accentLinkClass, secondaryButton34Class, panelClass, wrapClass, libraryHeadClass, cardListClass, libraryCardHeadClass } from '../style'
 import { computed, nextTick, ref } from 'vue'
 import DeleteKnowledge from '../components/DeleteKnowledge.vue'
 import PageState from '../components/PageState.vue'
@@ -93,7 +93,7 @@ async function reread(): Promise<void> {
 </script>
 
 <template>
-  <!-- "New knowledge base" stands at the head's right, as "New skill" does, within the list's measure; under the lead when narrow. -->
+  <!-- "New knowledge base" stands at the head's right, as "New skill" does; under the lead when narrow. -->
   <div :class="libraryHeadClass">
     <div class="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
       <h1 ref="heading" tabindex="-1" class="m-0 text-2xl font-bold leading-8">Knowledge</h1>
@@ -114,8 +114,8 @@ async function reread(): Promise<void> {
   <PageState :state="state" :done="said">
     <p v-if="data && data.bases.length === 0" class="m-0 text-muted">{{ EMPTY_LIBRARY }}</p>
 
-    <!-- One card a row, kept to the 1120 px measure from the frame's left edge, as the skills' list is. -->
-    <ul v-if="rows.length > 0" role="list" :class="libraryListClass">
+    <!-- The cards stand as the skills' do. -->
+    <ul v-if="rows.length > 0" role="list" :class="cardListClass">
       <li v-for="{ base, terms, opens: openable } in rows" :key="base.name" :class="panelClass">
         <div :class="libraryCardHeadClass">
           <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">

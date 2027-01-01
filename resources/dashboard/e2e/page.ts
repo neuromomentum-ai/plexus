@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page, type Route } from '@playwright/test'
 
-// What the test of any page needs: the accessibility scan, the sideways check, the named dialogs, articles and regions, the waits that settle, and the sentences of the demo's refusals.
+// What the test of any page needs: the accessibility scan, the sideways check, where its parts stand, the named dialogs, articles and regions, the waits that settle, and the sentences of the demo's refusals.
 
 /** What axe finds of the page, or of the part of it that matches `within`, against WCAG 2.1 A and AA: a line for each rule and its elements. */
 export async function violationsOf(page: Page, within?: string): Promise<string[]> {
@@ -199,6 +199,9 @@ export const NO_HOOK_ADDRESS = 'No address answers on this host: its configurati
 
 export const FLOW_UNREAD = 'The flow could not be read again: try once more, or reload the page.'
 
+/** The cards of a library's list. */
+export const cardsOf = (page: Page) => page.getByRole('main').getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2 }) })
+
 export const regionOf = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 
 /** The box in which a person answers a run that waits. */
@@ -206,7 +209,7 @@ export const personBox = (page: Page) => regionOf(page, 'Waiting for a person')
 
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-/** The page's own pace, 10 seconds while a run waits or is queued, and the worker's play. */
+/** Long enough for a page to read what the worker played: its reads come a second to 10 seconds apart. */
 export const PLAYED = { timeout: 25_000 }
 
 /** The part of a flow's box "How this flow is started" that says its trigger's mode and holds the buttons that set it. */
@@ -283,4 +286,188 @@ export function recordsDialogs(page: Page, first: 'accept' | 'dismiss' = 'dismis
   })
 
   return { asked, answerWith: (how) => { answer = how } }
+}
+
+/** The address of Flows with this text typed: a flow's card is on the page whatever stands before it by name. */
+export const flowsWith = (typed: string): string => `/plexus/flows?q=${encodeURIComponent(typed)}`
+
+/** The address of Flows with every card shown, for what is said of the page as a whole. */
+export const EVERY_FLOW = '/plexus/flows?rows=1000'
+
+/** Presses the button of rows held back, by its words, if the page has it closed. The page's rows must be drawn. */
+export async function showHeld(page: Page, words: RegExp): Promise<void> {
+  const closed = page.getByRole('button', { name: words, expanded: false })
+
+  if ((await closed.count()) > 0) {
+    await closed.click()
+  }
+
+  await expect(closed).toHaveCount(0)
+}
+
+/** The buttons over which Settings holds rows back. */
+export const HELD_PROVIDERS = /^Show the \d+ providers? with no key and no model$/
+export const HELD_MODELS = /^Show the \d+ models? Plexus brings that no node uses$/
+
+/** Opens Settings and shows the rows it holds back, for what reads every provider and model. */
+export async function settingsWithEveryRow(page: Page): Promise<void> {
+  await page.goto('/plexus/settings')
+  await expect(regionOf(page, 'Models')).toBeVisible()
+  await showHeld(page, HELD_PROVIDERS)
+  await showHeld(page, HELD_MODELS)
+}
+
+/** The head of a folded part of the panel, by its title. */
+export const groupHeadOf = (page: Page, title: string) =>
+  panelOf(page).locator('h3 > button').filter({ has: page.getByText(title, { exact: true }) })
+
+/**
+ * Presses the head of that title in the panel while its group is closed. The page opens a group itself when a check
+ * finds a problem in it, so a press that comes just then closes it, and it is pressed again.
+ */
+export async function openGroup(page: Page, title: string): Promise<void> {
+  const head = groupHeadOf(page, title)
+
+  await expect(async () => {
+    if ((await head.getAttribute('aria-expanded')) === 'false') {
+      await head.click()
+    }
+
+    await expect(head).toHaveAttribute('aria-expanded', 'true', { timeout: 500 })
+  }).toPass({ timeout: 10_000 })
+}
+
+/** What the panel says to one who may not edit the version. */
+export const onlyRead = (page: Page) => panelOf(page).getByText('This version is only read here.', { exact: true })
+
+/** The titles of an agent's own groups, the one open at first before the others. */
+export const AGENT_GROUPS = ['What it is asked', 'Model', 'Knowledge, tools and skills', 'Conversation and turns', 'What it answers']
+
+/** Opens every group of the chosen agent's own. */
+export async function openAgentGroups(page: Page): Promise<void> {
+  for (const title of AGENT_GROUPS) {
+    await openGroup(page, title)
+  }
+}
+
+/** Every group of the chosen agent's panel, the two every type has last. */
+export const EVERY_GROUP = [...AGENT_GROUPS, 'When this step fails', 'Name and connections']
+
+/** Opens all of them, so that every control of the panel is drawn. */
+export async function openEveryGroup(page: Page): Promise<void> {
+  for (const title of EVERY_GROUP) {
+    await openGroup(page, title)
+  }
+}
+
+/** A sentence of a problem where it stands at its field, apart from the box that lists them all. */
+export const faultOf = (page: Page, sentence: string) => panelOf(page).locator('[id$="-problem"]').filter({ hasText: sentence })
+
+/** How far the document scrolls each way: zero or less when it does not. */
+export async function overflow(page: Page): Promise<{ sideways: number; down: number }> {
+  return page.evaluate(() => ({
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    down: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  }))
+}
+
+/** Whether the right one starts at or after the left one's right edge, their tops within 40 px. */
+export async function beside(_page: Page, left: Locator, right: Locator): Promise<boolean> {
+  const [first, second] = [await box(left), await box(right)]
+
+  return second.x >= first.x + first.width && Math.abs(second.y - first.y) <= 40
+}
+
+/** Whether the lower one starts at or under the upper one's bottom. */
+export async function under(_page: Page, upper: Locator, lower: Locator): Promise<boolean> {
+  const [first, second] = [await box(upper), await box(lower)]
+
+  return second.y >= first.y + first.height
+}
+
+/** The left and right edge of the page's frame: its main, inside the gutters. */
+export async function frameEdges(page: Page): Promise<{ left: number; right: number }> {
+  return page.locator('main').evaluate((main) => {
+    const [edge, style] = [main.getBoundingClientRect(), getComputedStyle(main)]
+
+    return { left: edge.left + Number.parseFloat(style.paddingLeft), right: edge.right - Number.parseFloat(style.paddingRight) }
+  })
+}
+
+/**
+ * The element can be scrolled into the viewport as a reader does, and then lies whole inside the viewport and every
+ * ancestor that would clip it. Only what a reader can scroll is scrolled (overflow auto or scroll, then the document):
+ * `scrollIntoView` would also scroll a hidden-overflow box.
+ */
+export async function reachable(locator: Locator): Promise<void> {
+  await expect(locator).toBeAttached()
+  await locator.evaluate((element) => {
+    for (let at = element.parentElement; at !== null && at !== document.body && at !== document.documentElement; at = at.parentElement) {
+      const overflowY = getComputedStyle(at).overflowY
+
+      if (overflowY !== 'auto' && overflowY !== 'scroll') {
+        continue
+      }
+
+      const own = element.getBoundingClientRect()
+      const edge = at.getBoundingClientRect()
+
+      if (own.bottom > edge.bottom) {
+        at.scrollTop += own.bottom - edge.bottom + 8
+      } else if (own.top < edge.top) {
+        at.scrollTop -= edge.top - own.top + 8
+      }
+    }
+
+    const own = element.getBoundingClientRect()
+
+    if (own.bottom > window.innerHeight) {
+      window.scrollBy(0, own.bottom - window.innerHeight + 8)
+    } else if (own.top < 0) {
+      window.scrollBy(0, own.top - 8)
+    }
+  })
+  await expect(locator).toBeInViewport({ ratio: 1 })
+  const clipped = await locator.evaluate((element) => {
+    const own = element.getBoundingClientRect()
+    const found: string[] = []
+
+    for (let at = element.parentElement; at !== null && at !== document.documentElement; at = at.parentElement) {
+      const style = getComputedStyle(at)
+
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') {
+        continue
+      }
+
+      const edge = at.getBoundingClientRect()
+      const name = `${at.tagName}.${at.className}`
+
+      if (own.top < edge.top - 0.5 || own.bottom > edge.bottom + 0.5 || own.left < edge.left - 0.5 || own.right > edge.right + 0.5) {
+        found.push(`${name} clips ${Math.round(own.top)}..${Math.round(own.bottom)} to ${Math.round(edge.top)}..${Math.round(edge.bottom)}`)
+      }
+
+      if ((style.overflowY === 'hidden' || style.overflowX === 'hidden' || style.overflowY === 'clip') && (at.scrollTop !== 0 || at.scrollLeft !== 0)) {
+        found.push(`${name} is scrolled, which a reader cannot do`)
+      }
+    }
+
+    return found
+  })
+  expect(clipped).toEqual([])
+}
+
+/**
+ * Runs the page's clock past the first minute of a run's page, in which a run that plays or waits on the queue is read
+ * every second. The read made on the way is waited for.
+ */
+export async function pastTheMinute(page: Page, id: number): Promise<void> {
+  const read = page.waitForResponse((answer) => new URL(answer.url()).pathname === `/plexus/api/runs/${id}`)
+  await page.clock.fastForward(60_000)
+  await (await read).finished()
+  await applied(page)
+}
+
+/** Stops the page's clock, half a second on: from here it is run by the test alone. */
+export async function standStill(page: Page): Promise<void> {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500))
 }

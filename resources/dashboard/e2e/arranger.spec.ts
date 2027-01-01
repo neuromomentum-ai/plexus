@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { cardOf, layoutLine, nodesOf } from './canvas'
 import { ARRANGER } from './demo'
-import { panelOf } from './page'
+import { onlyRead, panelOf } from './page'
 
 // One who may arrange a version and not edit it: the page of the one real host's user on the day it installs the
 // dashboard, when `changePlexus` is defined and `editPlexus` is not. The demo refuses `editPlexus` and nothing else to a
@@ -35,7 +35,7 @@ test('one who may arrange and not edit sees the settings as stored, nothing to s
 
   // The read-only panel, with nothing of editing.
   await expect(panel.getByRole('heading', { name: 'loud', level: 2 })).toBeVisible()
-  await expect(panel.getByText('Settings, as stored', { exact: true })).toBeVisible()
+  await expect(onlyRead(page)).toBeVisible()
   await expect(panel.getByRole('textbox')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Save as version/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Discard edits' })).toHaveCount(0)
@@ -47,7 +47,7 @@ test('one who may arrange and not edit sees the settings as stored, nothing to s
   await expect(layoutLine(page)).toHaveText('Layout saved.')
   const before = await positionsOf(page)
 
-  const box = (await cardOf(page, 'quiet').boundingBox())!
+  const box = (await cardOf(page, 'check').boundingBox())!
   const from = { x: box.x + box.width / 2, y: box.y + 14 }
   const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && /\/api\/versions\/\d+\/layout$/.test(response.url()))
   await page.mouse.move(from.x, from.y)
@@ -59,7 +59,7 @@ test('one who may arrange and not edit sees the settings as stored, nothing to s
   await expect(layoutLine(page)).toHaveText('Layout saved.')
 
   const after = await positionsOf(page)
-  expect(after.positions.quiet).not.toEqual(before.positions.quiet)
+  expect(after.positions.check).not.toEqual(before.positions.check)
   expect(after.positions.loud).toEqual(before.positions.loud)
 
   // Of everything sent, only layouts; nothing asked for the form's registry.

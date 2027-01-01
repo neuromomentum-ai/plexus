@@ -3,8 +3,10 @@ import { computed, ref } from 'vue'
 import { count } from '../format'
 import { wordsOf } from '../lineParts'
 import { callLine, type CallLine } from '../graph/calls'
+import { MARK_CLASS, markOf, rowWords, type RunMarks } from '../graph/marks'
 import { alongRoute } from '../graph/order'
-import { drawable, modelOf, typeWords } from '../graph/shape'
+import { modelOf } from '../graph/said'
+import { drawable, typeWords } from '../graph/shape'
 import type { RouteLocationRaw } from 'vue-router'
 import type { CanvasLine } from '../trigger'
 import type { GraphEdge, GraphNode } from '../types'
@@ -26,6 +28,8 @@ const props = defineProps<{
   startedMay?: boolean
   menus?: boolean
   expanded?: string | null
+  /** The run shown on the drawing's place: each row says its word. */
+  marks?: RunMarks
 }>()
 /** `select`: a node chosen; `add` (a row's Shift-, Ctrl- or Meta-click) adds it to the choice or takes it out, else it is chosen alone. */
 const emit = defineEmits<{ select: [id: string, add: boolean]; menu: [id: string, opener: HTMLElement] }>()
@@ -38,6 +42,28 @@ const ordered = computed(() => alongRoute(drawn.value))
 
 /** What a row says of the flow its node calls; null with no flow set, and for a node that calls none. */
 const calledBy = (node: GraphNode): CallLine | null => (node.known && sentence(node.config.flow) !== null ? callLine(node) : null)
+
+/** A row's word of the run shown, with its colours: filled at work and waiting, outlined else. */
+function runWord(id: string): { words: string; look: string[] } | null {
+  const mark = props.marks === undefined ? null : markOf(id, props.marks)
+  const words = mark === null ? null : rowWords(mark)
+
+  if (mark === null || words === null) {
+    return null
+  }
+
+  if (mark.waits) {
+    return { words, look: ['border-warn-ink', MARK_CLASS.waitChip] }
+  }
+
+  if (mark.atWork) {
+    return { words, look: [MARK_CLASS.played, MARK_CLASS.chip] }
+  }
+
+  return { words, look: mark.failed ? ['border-fail-ink text-fail-ink'] : [mark.earlier ? MARK_CLASS.earlier : MARK_CLASS.played, 'text-accent'] }
+}
+
+const said = computed(() => new Map(ordered.value.map((node) => [node.id, runWord(node.id)])))
 
 const list = ref<HTMLElement | null>(null)
 
@@ -96,6 +122,7 @@ const lines = computed(() => {
           <span class="text-muted">
             {{ typeWords(node.type) }}<template v-if="calledBy(node) !== null">, calls <span v-for="(part, p) in calledBy(node)!.parts" :key="p" :class="p > 0 ? 'text-warn-ink' : undefined">{{ wordsOf([part]) }}</span></template><template v-if="!node.known">, not registered here</template><template v-if="node.calls_model === true">, calls a model<template v-if="modelOf(node) !== null">, {{ modelOf(node) }}</template></template>
           </span>
+          <span v-if="said.get(node.id)" data-run-word class="rounded-full border border-solid px-2 text-xs leading-[18px]" :class="said.get(node.id)!.look">{{ said.get(node.id)!.words }}</span>
           <span v-if="(node.problems ?? []).length > 0" class="font-medium text-fail-ink">
             <TriangleMark :size="12" :drawing="14" split class="mr-1 inline-block align-[-1px] fill-none stroke-fail-ink stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]" />{{ count((node.problems ?? []).length, 'problem') }}
           </span>

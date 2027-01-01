@@ -1,6 +1,6 @@
 /** The classes the form's fields share, so that every control looks and sizes alike: as wide as its column, never wider. */
 
-import { plainListOf, wrapClass } from '../../style'
+import { plainListOf, sidePanelBandClass, wrapClass } from '../../style'
 
 /** The heading of a group of fields, the size of a field's label wherever it stands. */
 export const groupHeadingClass = 'text-[13px] font-medium leading-[18px] text-ink'
@@ -21,7 +21,7 @@ export const offControlClass = offControlOf('w-full')
 export const areaClass = 'block w-full min-w-0 resize-y rounded-lg border bg-surface px-3 py-2 leading-5 text-ink'
 /** A text box that starts one line high, as high as a control, and grows to its text. */
 export const lineAreaClass = 'block w-full min-w-0 resize-none rounded-lg border bg-surface px-3 py-[5px] leading-5 text-ink'
-export const errorClass = 'm-0 flex items-start gap-1.5 text-[13px] leading-[18px] text-fail-ink'
+export const errorClass = 'm-0 flex items-start gap-1.5 text-[14px] leading-5 text-fail-ink'
 
 /** A number box 96 px wide, in mono and with no spinner: a temperature, the number of a duration. */
 export const shortClass = 'w-24 font-mono text-[13px] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
@@ -32,6 +32,17 @@ export const unitClass = controlOf('w-30')
 export const areaWide = 'block min-h-0 w-full min-w-0 flex-1 resize-none rounded-lg border bg-surface p-3 text-ink'
 /** A note under a control, in the form's size. */
 export const noteClass = `m-0 ${wrapClass} text-[13px] leading-[18px]`
+/** A sentence of a step's panel, in the size of a help. */
+const panelSentenceClass = `m-0 ${wrapClass} text-[14px] leading-5`
+/** The sentence under a field that explains it: every help takes this, and no colour beside it. */
+export const fieldHelpClass = `${panelSentenceClass} text-help`
+/** The sentence of what a step of a type does, at the top of its panel. */
+export const typeSentenceClass = `${panelSentenceClass} text-ink`
+/** A part of a step's panel that no group holds: a column, with no room taken where it holds nothing. */
+export const openPartClass = 'flex min-w-0 flex-col gap-4 pb-4 empty:hidden'
+/** What stands after the parts of a step's settings: under a rule of its own where a group is above it. */
+export const afterPartsClass = (grouped: boolean): string =>
+  grouped ? `${sidePanelBandClass} py-4` : 'pb-4'
 /** The small, quiet button in a label's row that opens the field wide: the secondary button, smaller. */
 export const wideButtonClass = 'h-6 flex-none cursor-pointer rounded-md border border-solid border-line-strong bg-surface px-2 text-[12px] font-medium leading-4 text-ink'
 

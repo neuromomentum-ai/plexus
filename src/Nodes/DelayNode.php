@@ -15,6 +15,11 @@ class DelayNode extends Node implements Waits
         return 'delay';
     }
 
+    public function says(): ?string
+    {
+        return 'Stops the run for the time you set, then goes on.';
+    }
+
     public function canFail(): bool
     {
         return false;
@@ -48,7 +53,9 @@ class DelayNode extends Node implements Waits
     public function form(): array
     {
         return [
-            ['key' => 'for', 'label' => 'Wait for', 'kind' => 'duration', 'units' => ['minute', 'hour', 'day'], 'required' => true, 'help' => 'How long the run waits, from 1 minute to 30 days. Required.'],
+            ['key' => 'for', 'label' => 'Wait for', 'kind' => 'duration',
+                'units' => ['minute', 'hour', 'day'], 'required' => true,
+                'help' => 'How long the run waits before it goes on, from 1 minute to 30 days. Required.'],
         ];
     }
 

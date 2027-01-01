@@ -13,6 +13,13 @@ class ConditionNode extends Node
         return 'condition';
     }
 
+    public function says(): ?string
+    {
+        return 'Chooses where the run goes next, with no model. '
+            .'The cases are tried from the top, and the run leaves by the port of the first that holds, '
+            .'or by else when none holds.';
+    }
+
     public function canFail(): bool
     {
         return false;
@@ -85,7 +92,10 @@ class ConditionNode extends Node
     public function form(): array
     {
         return [
-            ['key' => 'cases', 'label' => 'Cases', 'kind' => 'cases', 'help' => 'Tried in order. The first that holds names the port the run leaves by. Required.'],
+            ['key' => 'cases', 'label' => 'Cases', 'kind' => 'cases',
+                'help' => 'Each case compares a value of the run with what you write and names a port. '
+                    .'They are tried from the top, and the first that holds decides. '
+                    .'When none holds, the run leaves by the port else. Required.'],
         ];
     }
 

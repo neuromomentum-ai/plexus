@@ -13,6 +13,7 @@ use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
 use NeuroMomentum\Plexus\Dashboard\OfferWriting;
+use NeuroMomentum\Plexus\Dashboard\RunNow;
 use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Evaluation\CaseSet;
@@ -260,6 +261,9 @@ class DemoSeeder extends Seeder
         // Last of every demo's flows, so that each before them keeps its id; neither has a run.
         $this->rated($plexus);
         $this->mailed($plexus);
+
+        // Before `offered`, whose runs of `tenders` and after stay the first listed.
+        $this->priced(fn () => $this->draftRun());
 
         // After `looped` and `taking`, whose flows it offers, and before the runs below, which stay the first listed.
         $this->offered();
@@ -596,6 +600,21 @@ class DemoSeeder extends Seeder
 
             $waiting = $this->at('2026-12-14 10:00:00', fn () => $plexus->run('newsletter', ['text' => "Draft December's newsletter."], version: $newsletter));
             $this->at('2026-12-14 16:40:00', fn () => $plexus->stop($waiting, 'ada@example.com', 'Not this week.'));
+        });
+    }
+
+    /** One draft's run of `held-skills` version 2, as "Run version 2" in the editor asks for it (e2e/queued.spec.ts). */
+    private function draftRun(): void
+    {
+        $flow = Flow::where('slug', 'held-skills')->firstOrFail();
+        $draft = Version::where('flow_id', $flow->getKey())->where('number', 2)->firstOrFail();
+        $answer = new AgentResult('We build agent flows.', null, [], 'stop', new Usage('anthropic', 'demo-model', 640, 32));
+
+        $this->playedHere(function () use ($flow, $draft, $answer): void {
+            $this->container->instance(Caller::class, new FakeCaller($answer));
+            $this->at('2026-12-14 09:12:00', fn () => app(QueuedRuns::class)->ask(
+                $flow, ['text' => 'What do you build?'], StartedBy::DRAFT, RunNow::caller('ada@example.com', true), version: $draft,
+            ));
         });
     }
 

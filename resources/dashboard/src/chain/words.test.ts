@@ -42,12 +42,14 @@ describe('moreWords', () => {
 
 describe('startedWords', () => {
   // Fails without: the stored word of a start that has no words.
+  // Fails without: a draft's run said by who asked for it from the editor.
   it('says what started a run', () => {
     const [first] = sevenRuns().rows
     const by = (triggered_by: string, caller: string | null) => startedWords({ ...first!, triggered_by, caller })
 
     expect(by('flow', 'flow:order-follow-up')).toBe('by the end of a run of the flow order-follow-up')
     expect(by('record', 'record:orders')).toBe('by an event of the record orders')
+    expect(by('draft', 'editor:Ona')).toBe('from the editor by Ona')
     expect(by('chat', null)).toBe('chat')
   })
 })

@@ -1,6 +1,7 @@
 import { clock, date, day, wallClock } from './format'
 import { sameConfig } from './graph/edit'
-import { listensTo, NOT_SET } from './graph/shape'
+import { listensTo } from './graph/listens'
+import { NOT_SET } from './plain'
 import { type ListedToken, tokensFoot } from './tokens'
 import type { FlowListener, FlowTrigger, ScheduleEntry } from './types'
 

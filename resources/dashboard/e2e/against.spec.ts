@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { MARKUP } from './demo'
-import { applied, articleNamed, changed } from './page'
+import { applied, articleNamed, changed, flowsWith } from './page'
 
 // One evaluation beside another, what a version's card says of its evaluations, and what a flow's card says of the
 // last version with an evaluation, against the demo's seeded database (workbench/database/seeders/DemoSeeder.php): evaluations 1
@@ -269,7 +269,7 @@ test('a flow whose newest version is not evaluated names the last one that was, 
       decide.latest_version = { ...decide.latest_version, id: 999, number: 2, evaluation: null, latest_evaluation: null }
     }),
   )
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Decide, then act'))
 
   const card = articleNamed(page, 'Decide, then act')
   await expect(card.getByText('Version 2 has not been evaluated.')).toBeVisible()
@@ -281,7 +281,7 @@ test('a flow whose newest version is not evaluated names the last one that was, 
 })
 
 test('a flow whose newest version has an evaluation of its own says nothing of an earlier one', async ({ page }) => {
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Decide, then act'))
   const card = articleNamed(page, 'Decide, then act')
   await expect(card).toBeVisible()
   await expect(card.getByText(/^The last version with an evaluation is/)).toHaveCount(0)

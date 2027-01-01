@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test'
 import { newestRun, tokenOfPage } from './api'
-import { layoutLine, nodesOf, pullCard } from './canvas'
+import { layoutLine, nodesOf, pullCard, openConnections } from './canvas'
 import { VIEWER } from './demo'
 import type { Positions } from './editable'
 import { applied, articleNamed, noScrollOfThePage, panelOf } from './page'
@@ -195,7 +195,7 @@ test.describe('as one who may change', () => {
     await expect(page.getByRole('complementary', { name: 'decide' })).toHaveAttribute('tabindex', '0')
     // One who may change sees the settings as a form: the instructions are the value of a field, not a line of text.
     await expect(panelOf(page).getByLabel('Instructions', { exact: true })).toHaveValue('Decide whether to answer, using only the documents.')
-    await expect(panelOf(page).getByText('Settings, as stored')).toHaveCount(0)
+    await expect(panelOf(page).getByRole('heading', { name: 'Settings', level: 3, exact: true })).toHaveCount(0)
     await expect(panelOf(page).getByText('Calls a model', { exact: true })).toHaveCount(0)
     await quiet(page)
 
@@ -209,7 +209,8 @@ test.describe('as one who may change', () => {
     const before = await placed(page)
 
     const saved = page.waitForResponse((response) => isLayout(response.request()))
-    await drag(page, 'answered', { x: 90, y: 70 })
+    // Away from `declined`, which a card dropped on it would be shown under.
+    await drag(page, 'answered', { x: 90, y: -70 })
     expect((await saved).status()).toBe(200)
     await expect(layoutLine(page)).toHaveText('Layout saved.')
 
@@ -410,6 +411,7 @@ test.describe('as one who may change', () => {
     const heading = panelOf(page).getByRole('heading', { name: 'route', level: 2 })
     await expect(heading).toBeVisible()
     await expect(heading).toBeFocused()
+    await openConnections(page)
     // The condition's form: its one field holds the cases.
     await expect(panelOf(page).getByRole('group', { name: 'Cases', exact: true })).toBeVisible()
     await expect(panelOf(page).getByRole('group', { name: 'declined', exact: true }).getByLabel('Leaves by', { exact: true })).toHaveValue('declined')

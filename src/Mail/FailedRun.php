@@ -214,16 +214,17 @@ final class FailedRun
 
         return match (true) {
             $flow !== null => "a call from the flow {$flow}",
-            $run->triggered_by === StartedBy::MANUAL && RunNow::askedBy($run->caller) => self::pressedBy($run->caller),
+            $run->triggered_by === StartedBy::DRAFT => self::askedAs('A draft run from the editor', $run),
+            $run->triggered_by === StartedBy::MANUAL && RunNow::askedBy($run->triggered_by, $run->caller) => self::askedAs('Run now on the dashboard', $run),
             $run->triggered_by === StartedBy::MANUAL => "the application's code or the console",
             default => StartedBy::WORDS[$run->triggered_by] ?? $run->triggered_by,
         };
     }
 
-    private static function pressedBy(string $caller): string
+    private static function askedAs(string $words, Run $run): string
     {
-        $name = RunNow::nameIn($caller);
+        $name = RunNow::nameIn($run->triggered_by, $run->caller);
 
-        return 'Run now on the dashboard'.($name === null ? '' : ", by {$name}");
+        return $words.($name === null ? '' : ", by {$name}");
     }
 }

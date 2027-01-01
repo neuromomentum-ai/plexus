@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { route } from './route'
+import { earlier, route } from './route'
 
 const nodes = [{ id: 'answered' }, { id: 'decide' }, { id: 'declined' }, { id: 'route' }, { id: 'start' }]
 const edges = [
@@ -60,5 +60,17 @@ describe('route', () => {
 
     expect(lit.nodes.size).toBe(0)
     expect(lit.edges.size).toBe(0)
+  })
+})
+
+describe('earlier', () => {
+  // Fails without: the steps before the last going on told apart from those it played.
+  it('names the nodes only the route before the last going on played', () => {
+    const steps = [{ sequence: 1, node_id: 'start' }, { sequence: 2, node_id: 'collect' }, { sequence: 3, node_id: 'write_report' }, { sequence: 4, node_id: 'write_report' }, { sequence: 5, node_id: 'send' }]
+    const lit = { nodes: new Set(['start', 'collect', 'write_report', 'send']) }
+
+    expect(earlier(steps, [{ after_step: 3 }], lit)).toEqual(new Set(['start', 'collect']))
+    expect(earlier(steps, [], lit)).toEqual(new Set())
+    expect(earlier(steps, [{ after_step: 1 }, { after_step: 3 }], lit)).toEqual(new Set(['start', 'collect']))
   })
 })

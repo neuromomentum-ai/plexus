@@ -9,7 +9,7 @@ import KnowledgeDocumentForm from './KnowledgeDocumentForm.vue'
 
 vi.mock('vue-router', async () => (await import('../drafts/testing')).routerStub)
 
-const BASE = { id: 2, name: 'harbour', description: 'Times.', stamp: 1, contents: [], versions: [] }
+const BASE = { id: 2, name: 'harbour', description: 'Times.', stamp: 1, documents: 0, bytes: 0, contents: [], versions: [] }
 const READS: Record<string, unknown> = {
   '/plexus/api/knowledge': { bases: [], can: { edit: true }, actor: 'Anna' },
   '/plexus/api/knowledge/harbour': { base: BASE, can: { edit: true }, actor: 'Anna' },

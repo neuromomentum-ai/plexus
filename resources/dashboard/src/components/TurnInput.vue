@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { entriesOf } from '../output'
-import { NO_TEXT } from '../cases/words'
-import JsonBlock from './JsonBlock.vue'
+import { inputOf, NO_TEXT } from '../cases/words'
 import OutputFields from './OutputFields.vue'
+import ValueView from './ValueView.vue'
 
 /**
- * What a turn gave: its text, then its other input by key, never raw JSON. `empty` is said when the text is
- * empty; by default it points at the input below, or says only that there is no text when nothing else was given.
+ * What a turn gave: its text under `label`, then its other input by key. `empty` is said when the text is empty; by
+ * default it points at the input below, or says only that there is no text when nothing else was given.
  */
-const props = defineProps<{ turn: { text: string | null; other: unknown }; empty?: string }>()
+const props = defineProps<{ turn: { text: string | null; other: unknown }; label: string; empty?: string }>()
+defineSlots<{ name?: (given: { label: string }) => unknown }>()
 
 const other = computed(() => entriesOf(props.turn.other))
 const given = computed(() => other.value.fields.length > 0 || other.value.whole !== null)
@@ -18,9 +19,10 @@ const said = computed(() => props.empty ?? (given.value ? 'No text: only the inp
 
 <template>
   <div class="flex min-w-0 flex-col gap-1.5">
-    <p v-if="turn.text" class="m-0 max-w-[70ch] whitespace-pre-wrap break-words">{{ turn.text }}</p>
-    <p v-else class="m-0 text-muted">{{ said }}</p>
-    <OutputFields :fields="other.fields" :heading="null" of="the input" />
-    <JsonBlock v-if="other.whole !== null" :value="other.whole" />
+    <ValueView :value="turn.text" :label="label" :empty="said">
+      <template v-if="$slots.name" #name="named"><slot name="name" v-bind="named" /></template>
+    </ValueView>
+    <OutputFields :fields="other.fields" :heading="null" :of="inputOf(label)" />
+    <ValueView v-if="other.whole !== null" :value="other.whole" :label="inputOf(label)" />
   </div>
 </template>

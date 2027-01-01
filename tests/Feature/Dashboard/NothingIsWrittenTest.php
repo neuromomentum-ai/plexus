@@ -149,6 +149,7 @@ class NothingIsWrittenTest extends TestCase
             'plexus.api.versions.show' => ["api/versions/{$version->getKey()}"],
             'plexus.api.versions.compare' => ["api/versions/{$version->getKey()}/compare/{$version->getKey()}"],
             'plexus.api.versions.export' => ["api/versions/{$version->getKey()}/export"],
+            'plexus.api.versions.run.show' => ["api/versions/{$version->getKey()}/run"],
             'plexus.api.versions.estimate' => ["api/versions/{$version->getKey()}/evaluation-estimate", "api/versions/{$abandoned->version_id}/evaluation-estimate"],
             'plexus.api.flows.threads' => ['api/flows/decide/threads', 'api/flows/decide/threads?refused=1&key=user-42&from=2000-01-01&to=2999-01-01&page=1'],
             'plexus.api.threads.show' => ["api/threads/{$thread->getKey()}", "api/threads/{$thread->getKey()}?before=run:{$run->getKey()}"],

@@ -1,6 +1,6 @@
 import { expect, test, type Dialog, type Page, type Request } from '@playwright/test'
 import { nodesOf, typesUnread } from './canvas'
-import { panelOf } from './page'
+import { groupHeadOf, onlyRead, openGroup, panelOf } from './page'
 import { typeInto } from './values'
 import { isSaveOfShapable } from './editable'
 
@@ -30,7 +30,7 @@ async function opened(page: Page, path: string): Promise<string[]> {
 
 /**
  * Chooses each card in turn on the drawing fitted to the view, its panel shown, and answers whether the panels drew
- * the form: the field `Id` stands in a form, and "Settings, as stored" where the version cannot be edited here.
+ * the form: the field `Id` stands in a form, and where the version cannot be edited here the panel says it is only read.
  */
 async function openEach(page: Page, ids: readonly string[]): Promise<boolean> {
   const forms: boolean[] = []
@@ -39,9 +39,16 @@ async function openEach(page: Page, ids: readonly string[]): Promise<boolean> {
     await page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Fit to view', exact: true }).click()
     await page.locator(`.vue-flow__node[data-id="${id}"]`).getByText(id, { exact: true }).first().click()
     await expect(panelOf(page).getByRole('heading', { name: id, level: 2 })).toBeVisible()
-    const form = panelOf(page).getByLabel('Id', { exact: true })
-    await expect(form.or(panelOf(page).getByRole('heading', { name: 'Settings, as stored', level: 3 }))).toBeVisible()
-    forms.push(await form.isVisible())
+    const connections = groupHeadOf(page, 'Name and connections')
+    await expect(connections.or(onlyRead(page)).first()).toBeVisible()
+    const form = !(await onlyRead(page).isVisible())
+
+    if (form) {
+      await openGroup(page, 'Name and connections')
+      await expect(panelOf(page).getByLabel('Id', { exact: true })).toBeVisible()
+    }
+
+    forms.push(form)
   }
 
   expect(new Set(forms).size, ids.join(' ')).toBeLessThanOrEqual(1)

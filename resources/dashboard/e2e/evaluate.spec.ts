@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test'
 import { tokenOfPage } from './api'
 import { ARRANGER, VIEWER } from './demo'
-import { applied, articleNamed, dayOf, dialogNamed, READ_AGAIN_FAILED, scan, sideways, srStatusOf } from './page'
+import { applied, articleNamed, dayOf, dialogNamed, flowsWith, READ_AGAIN_FAILED, scan, sideways, srStatusOf } from './page'
 
 // Evaluating from the browser, against the demo's seeded flows `evaluable`, `first-time` and `stoppable`
 // (workbench/database/seeders/DemoSeeder.php). The demo plays an evaluation for real, with no model: its own caller
@@ -876,7 +876,7 @@ test("answered: a version's card and the flow's band say an abandoned evaluation
   await expect(card.getByRole('link', { name: 'Read the evaluation', exact: true })).toHaveAttribute('href', `/plexus/evaluations/${id}`)
   await expect(card.getByText(/being played/)).toHaveCount(0)
 
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Overrulable'))
   const flow = articleNamed(page, 'Overrulable')
   await expect(flow.getByText(`Evaluation ${id} is abandoned`, { exact: true })).toBeVisible()
   await expect(flow.getByText(/being played/)).toHaveCount(0)

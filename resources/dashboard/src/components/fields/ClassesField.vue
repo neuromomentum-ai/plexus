@@ -5,7 +5,7 @@ import type { Field } from '../../types'
 import { faults, holdsKeyBesideLabels, listed, moved, soundClass, soundName, storedNames, written, type ClassRow } from './classes'
 import { useFaults } from './faults'
 import StoredOnly from './StoredOnly.vue'
-import { borderOf, controlClass, labelClass, noteClass, wideButtonClass, rowBoxClass, rowNameLegendClass } from './style'
+import { fieldHelpClass, borderOf, controlClass, labelClass, wideButtonClass, rowBoxClass, rowNameLegendClass } from './style'
 import { keyMaker, patched } from '../../plain'
 import { focusAfter, typedValue } from '../../navigation'
 import { useStored } from './stored'
@@ -242,11 +242,12 @@ const helpId = `${props.id}-help`
 <template>
   <div v-if="stored" class="flex min-w-0 flex-col gap-1">
     <StoredOnly :id="id" :label="field.label" :value="value" :problems="[]" :why="why" @restart="restart" />
-    <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
+    <slot />
+    <p v-if="help !== null" :id="helpId" :class="fieldHelpClass">{{ help }}</p>
   </div>
   <div v-else :id="id" role="group" :aria-labelledby="headingId" :aria-describedby="describedBy || undefined" class="flex min-w-0 flex-col gap-2.5">
     <span :id="headingId" :class="labelClass">{{ field.label }}</span>
-    <p v-if="help !== null" :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
+    <p v-if="help !== null" :id="helpId" :class="fieldHelpClass">{{ help }}</p>
     <fieldset v-for="(row, index) in rows" :id="classId(row)" :key="row.key" data-inner :class="rowBoxClass">
       <legend :class="rowNameLegendClass">{{ row.name === '' ? `Class ${index + 1}` : row.name }}</legend>
       <div class="flex min-w-0 flex-col gap-3">
@@ -317,5 +318,6 @@ const helpId = `${props.id}-help`
     <div>
       <button :id="`${id}-add`" type="button" :class="wideButtonClass" @click="addClass">Add a class</button>
     </div>
+    <slot />
   </div>
 </template>

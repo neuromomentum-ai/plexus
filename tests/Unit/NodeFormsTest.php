@@ -3,6 +3,11 @@
 namespace NeuroMomentum\Plexus\Tests\Unit;
 
 use NeuroMomentum\Plexus\Graph\InputFields;
+use NeuroMomentum\Plexus\Nodes\AgentNode;
+use NeuroMomentum\Plexus\Nodes\ApprovalNode;
+use NeuroMomentum\Plexus\Nodes\ClassifyNode;
+use NeuroMomentum\Plexus\Nodes\ForEachNode;
+use NeuroMomentum\Plexus\Nodes\JudgeNode;
 use NeuroMomentum\Plexus\Nodes\ModelFields;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\Tests\TestCase;
@@ -30,7 +35,11 @@ class NodeFormsTest extends TestCase
     {
         $keys = [];
         foreach ($this->app->make(Registry::class)->nodeType($type)->form() as $field) {
-            $this->assertSame([], array_diff(array_keys($field), ['key', 'label', 'kind', 'help', 'options', 'also', 'template', 'default', 'of', 'units', 'types', 'none', 'required', 'fields', 'add', 'only', 'from']));
+            $this->assertSame([], array_diff(array_keys($field), ['key', 'label', 'kind', 'help', 'options', 'also', 'template', 'default', 'of', 'units', 'types', 'none', 'required', 'fields', 'add', 'only', 'from', 'section', 'when_empty']));
+            if (array_key_exists('when_empty', $field)) {
+                $said = is_string($field['when_empty']) || is_int($field['when_empty']);
+                $this->assertTrue($said, "{$type}.{$field['key']}: when_empty");
+            }
             if (array_key_exists('template', $field)) {
                 $this->assertTrue($field['template'], "{$type}.{$field['key']}: template is true alone");
                 $this->assertSame('long_text', $field['kind'], "{$type}.{$field['key']}: only a long text is a template");
@@ -45,15 +54,12 @@ class NodeFormsTest extends TestCase
                     $this->assertSame(['value', $value], [$field['kind'], $field[$key]], "{$type}.{$field['key']}: {$key}");
                 }
             }
-            // The dashboard writes the help of what a called flow is given; a step's named values have no help.
-            $worded = ! in_array($field['kind'] ?? null, ['given', 'shaped'], true);
-            $this->assertSame($worded, array_key_exists('help', $field), "{$type}.{$field['key']}: help");
-            foreach (['key', 'label', 'kind', ...($worded ? ['help'] : [])] as $name) {
+            foreach (['key', 'label', 'kind', 'help'] as $name) {
                 $this->assertIsString($field[$name] ?? null, "{$type}: {$name}");
                 $this->assertNotSame('', $field[$name]);
             }
             $this->assertContains($field['kind'], self::KINDS);
-            $this->assertStringEndsWith('.', $field['help'] ?? '.');
+            $this->assertStringEndsWith('.', $field['help']);
 
             if (! array_key_exists('options', $field)) {
                 $this->assertNotContains($field['kind'], ['choice', 'names'], "{$type}.{$field['key']} needs options");
@@ -149,12 +155,12 @@ class NodeFormsTest extends TestCase
             'classify' => [
                 'classes' => ['classes', 'Classes', null, null],
                 'route' => ['choice', 'Leaves by the labels of', 'classes', null],
+                'stops' => ['names', 'Leave by a port of its own when', $stops, null],
                 'input' => ['long_text', 'Input', null, null],
                 'instructions' => ['long_text', 'Instructions', null, null],
+                'history' => ['choice', 'History', 'histories', $none],
                 ...$model,
                 'knowledge' => ['names', 'Knowledge', 'knowledge', null],
-                'history' => ['choice', 'History', 'histories', $none],
-                'stops' => ['names', 'Leave by a port of its own when', $stops, null],
             ],
             'judge' => [
                 'rubric' => ['long_text', 'Rubric', null, null],
@@ -215,20 +221,20 @@ class NodeFormsTest extends TestCase
         $registry = $this->app->make(Registry::class);
         // Only what no other pin reads: the tuple pin has kind, label and options, the mockup pin the approval's helps.
         $expected = [
-            'agent.model' => ['help' => 'One of the models of Settings; the provider\'s default when left at "The provider\'s default".'],
-            'agent.provider' => ['help' => 'A provider of config/ai.php. It follows the model where the catalog names the model\'s provider; the SDK\'s default when left at "The SDK\'s default".'],
-            'classify.classes' => ['help' => 'What the message is sorted by. A class has 2 to 20 labels, and each label says what it means in one sentence. Required.'],
-            'classify.route' => ['help' => 'The run leaves by a port for each label of this class. Every class is still answered, and a condition after this node can read any of them.'],
-            'judge.feedback_for' => ['types' => ['agent'], 'none' => 'Nobody', 'help' => 'The agent that gets the reason of a failure as feedback on its next call.'],
+            'agent.model' => ['help' => 'The model that answers. Left at "The provider\'s default", the provider\'s own default model answers.'],
+            'agent.provider' => ['help' => 'Where the model is called. It follows the model you chose. Change it only when more than one provider offers that model.'],
+            'classify.classes' => ['help' => 'What the message is sorted by. A class has 2 to 20 labels, and each label says in one sentence what it means: the model reads those sentences to choose. Required.'],
+            'classify.route' => ['help' => 'The class whose labels are this step\'s ports: the run leaves by the port of the label the model chose. The other classes are answered too, and a condition after this step can read any of them.'],
+            'judge.feedback_for' => ['types' => ['agent'], 'none' => 'Nobody', 'help' => 'The agent that is told why its reply failed. It reads the judge\'s reason on its next call and can mend the reply.'],
             'approval.limit' => ['units' => ['hour', 'day']],
             'approval.feedback_for' => ['types' => ['agent'], 'none' => 'Nobody'],
-            'delay.for' => ['units' => ['minute', 'hour', 'day'], 'required' => true, 'help' => 'How long the run waits, from 1 minute to 30 days. Required.'],
-            'guard.use' => ['help' => 'The name of a registered guard. Required.'],
-            'subflow.flow' => ['help' => 'One of the flows here. Its run is played inside this run, and this node goes on when that run has ended.'],
-            'foreach.list' => ['only' => 'list', 'help' => 'Only a list can be chosen.'],
-            'foreach.at_most' => ['help' => 'From 1 to 100; 20 when left empty. The steps of the loop do not count in the run\'s limit of steps.'],
-            'foreach.gives' => ['from' => 'loop', 'help' => 'A value of the loop\'s steps. After the loop, results is the list of what each item gave. Left empty, the loop collects nothing.'],
-            'foreach.item_fails' => ['default' => 'end', 'help' => 'For a step in the loop that has no error port of its own.'],
+            'delay.for' => ['units' => ['minute', 'hour', 'day'], 'required' => true, 'help' => 'How long the run waits before it goes on, from 1 minute to 30 days. Required.'],
+            'guard.use' => ['help' => 'The guard this step calls. The list holds the guards Plexus brings and those your application registered. Required.'],
+            'subflow.flow' => ['help' => 'The flow this step runs. Its run is played inside this run, and this step goes on when that run has ended. Required.'],
+            'foreach.list' => ['only' => 'list', 'help' => 'The list whose items are played one after another. Only a value that is a list can be chosen. Required.'],
+            'foreach.at_most' => ['help' => 'How many items the loop may play, from 1 to 100. A longer list fails this step. Left empty it is 20. The steps of the loop do not count in the run\'s limit of steps.'],
+            'foreach.gives' => ['from' => 'loop', 'help' => 'What the loop keeps of each item: a value of one of its steps. After the loop, results is the list of them, which a later step can read. Left empty, the loop keeps nothing.'],
+            'foreach.item_fails' => ['default' => 'end', 'help' => 'What happens when a step of the loop fails and has no error port of its own: the run ends as failed, or the item is skipped and the loop goes on.'],
         ];
 
         foreach ($expected as $where => $field) {
@@ -284,12 +290,13 @@ class NodeFormsTest extends TestCase
         $when = 'At most ten, all of which must hold. With none, every event counts.';
         $expected = [
             'tool.arguments' => 'The arguments the tool takes, as the tool names them. Each is written as a text and reaches the tool as the type the tool declares.',
-            'output.data' => 'Extra named values of the answer. The names text, fixed, ended_at and route are the output\'s own and may not be used.',
-            'condition.cases' => 'Tried in order. The first that holds names the port the run leaves by. Required.',
+            'output.data' => 'Named values the run answers beside its text, for the application that started it. The names text, fixed, ended_at and route are the output\'s own and may not be used.',
+            'condition.cases' => 'Each case compares a value of the run with what you write and names a port. They are tried from the top, and the first that holds decides. When none holds, the run leaves by the port else. Required.',
             'trigger.record.when' => $when,
             'trigger.event.when' => $when,
-            'trigger.mail.mailbox' => 'One of the mailboxes your application registered in its code.',
+            'trigger.mail.mailbox' => 'The mailbox whose mail starts the flow. The list holds the mailboxes your application registered in its code. Required.',
             'trigger.mail.when' => 'At most ten, all of which must hold. With none, every mail counts.',
+            'trigger.flow.flow' => 'The flow whose ended run starts this one. A run of it that an evaluation plays starts nothing, and neither does a run of a draft tried from the editor. Required.',
             'trigger.flow.when' => 'At most ten, all of which must hold. With none, every ending counts.',
             'trigger.flow.fields' => 'A run is given the ended run\'s flow, run, status and failure, and the ticked fields under fields. Nothing else of its output goes into a run. At most 20.',
         ];
@@ -304,7 +311,7 @@ class NodeFormsTest extends TestCase
     public function test_the_fields_a_type_cannot_be_without_end_their_help_with_required(): void
     {
         $registry = $this->app->make(Registry::class);
-        $required = ['agent' => ['instructions'], 'judge' => ['rubric'], 'classify' => ['classes'], 'condition' => ['cases'], 'guard' => ['use'], 'delay' => ['for'], 'approval' => ['question', 'show'], 'tool' => ['tool']];
+        $required = ['agent' => ['instructions'], 'judge' => ['rubric'], 'classify' => ['classes'], 'condition' => ['cases'], 'guard' => ['use'], 'delay' => ['for'], 'approval' => ['question', 'show'], 'tool' => ['tool'], 'foreach' => ['list'], 'subflow' => ['flow'], 'trigger.flow' => ['flow'], 'trigger.event' => ['event'], 'trigger.record' => ['record'], 'trigger.mail' => ['mailbox']];
 
         foreach (array_keys(self::types()) as $type) {
             foreach ($registry->nodeType($type)->form() as $field) {
@@ -320,13 +327,13 @@ class NodeFormsTest extends TestCase
     public function test_the_knowledge_field_of_the_three_nodes_that_name_a_base_says_what_a_library_base_is(): void
     {
         $registry = $this->app->make(Registry::class);
-        $help = fn (string $after) => "Knowledge bases whose documents go after the {$after}, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library's others. A base of the library is copied into the version when it is saved, and left out again when no node names it.";
+        $help = 'Documents the model reads whole on every call, after its instructions. Tick a base when the answer must rest on your own texts. Each ticked base makes every call longer and dearer. A base of the library is copied into this version when you save.';
 
-        foreach (['agent' => 'instructions', 'classify' => 'instructions', 'judge' => 'rubric'] as $type => $after) {
+        foreach (['agent', 'classify', 'judge'] as $type) {
             $field = collect($registry->nodeType($type)->form())->firstWhere('key', 'knowledge');
 
-            $this->assertSame($help($after), $field['help'], $type);
-            $this->assertSame(['key', 'label', 'kind', 'help', 'options'], array_keys($field), $type);
+            $this->assertSame($help, $field['help'], $type);
+            $this->assertSame(['key', 'label', 'kind', 'help', 'options', 'section'], array_keys($field), $type);
             $this->assertSame(['Knowledge', 'names', 'knowledge'], [$field['label'], $field['kind'], $field['options']], $type);
         }
     }
@@ -337,11 +344,11 @@ class NodeFormsTest extends TestCase
         $form = $this->app->make(Registry::class)->nodeType('approval')->form();
 
         $this->assertSame([
-            ['question', 'Question', 'What the person is asked, as "Publish this?". Required.'],
-            ['show', 'Show', 'What the person reads before answering, a template, as "{{ nodes.draft.text }}". Required.'],
-            ['limit', 'Limit', 'How long it waits for an answer, from 1 hour to 30 days. 3 days when left empty.'],
-            ['rounds', 'Rounds', 'How many times a no leads back, from 1 to 10. 3 when left empty.'],
-            ['feedback_for', 'Feedback for', 'The agent that gets the note of a no. It is given the shown text as its reply that was turned down and the note as the reason.'],
+            ['question', 'Question', 'What the person is asked, as "Publish this?". It stands in the mail and on the run\'s page. Required.'],
+            ['show', 'Show', 'What the person reads before answering, usually the text of an earlier step. Choose it with Insert a value. Required.'],
+            ['limit', 'Limit', 'How long the run waits for an answer, from 1 hour to 30 days. After that it leaves by the port none. Left empty it is 3 days.'],
+            ['rounds', 'Rounds', 'How many times a no may send the run back to be written again, from 1 to 10, before it leaves by exhausted. Left empty it is 3.'],
+            ['feedback_for', 'Feedback for', 'The agent that is told why the answer was no. On its next call it reads the text that was turned down and the note the person wrote.'],
         ], array_map(fn (array $field) => [$field['key'], $field['label'], $field['help']], $form));
     }
 
@@ -370,6 +377,137 @@ class NodeFormsTest extends TestCase
         foreach (InputFields::TRIGGERS as $type) {
             $this->assertSame([$input], $registry->nodeType($type)->form(), $type);
         }
+    }
+
+    // Fails without: a type whose groups are named once, hold fields that stand together and come after those in none.
+    #[DataProvider('types')]
+    public function test_the_groups_of_a_type_are_named_once_and_their_fields_stand_together(string $type): void
+    {
+        $node = $this->app->make(Registry::class)->nodeType($type);
+        $names = array_column($node->sections(), 'name');
+        $this->assertSame($names, array_values(array_unique($names)), "{$type} names a group twice");
+
+        $met = [];
+        foreach ($node->form() as $field) {
+            $section = $field['section'] ?? null;
+            $this->assertTrue(
+                $section === null ? $met === [] : in_array($section, $names, true),
+                "{$type}.{$field['key']}: a field in no group stands first, and a group is one the type names",
+            );
+            if ($section !== null && end($met) !== $section) {
+                $said = "{$type}.{$field['key']}: the fields of {$section} stand together";
+                $this->assertNotContains($section, $met, $said);
+                $met[] = $section;
+            }
+        }
+        $this->assertSame($names, $met, "{$type}: the groups in the order of their fields, none empty");
+
+        foreach ($node->sections() as $section) {
+            $this->assertSame([], array_diff(array_keys($section), ['name', 'title', 'says', 'when_empty']));
+            $this->assertMatchesRegularExpression('/\A[a-z][a-z0-9_]*\z/', $section['name']);
+            $this->assertStringEndsWith('.', $section['says']);
+        }
+    }
+
+    // Fails without: the groups of the agent, the judge and the classifier as the design names them.
+    public function test_the_three_model_steps_name_the_designs_groups(): void
+    {
+        $registry = $this->app->make(Registry::class);
+        $titles = fn (string $type) => array_column($registry->nodeType($type)->sections(), 'title', 'name');
+
+        $this->assertSame([
+            'asked' => 'What it is asked',
+            'model' => 'Model',
+            'sources' => 'Knowledge, tools and skills',
+            'turns' => 'Conversation and turns',
+            'answer' => 'What it answers',
+        ], $titles('agent'));
+        $this->assertSame([
+            'checks' => 'What it checks',
+            'reply' => 'When the reply fails',
+            'model' => 'Model',
+            'knowledge' => 'Knowledge',
+        ], $titles('judge'));
+        $this->assertSame([
+            'sorts' => 'What it sorts',
+            'instructions' => 'Instructions and conversation',
+            'model' => 'Model',
+            'knowledge' => 'Knowledge',
+        ], $titles('classify'));
+        $this->assertSame('Asks a model one question and gives its answer to the next step. The model can read the knowledge and call the tools you tick here.', $registry->nodeType('agent')->says());
+    }
+
+    // Fails without: the two shared fields given to a host that names no group, with no section on them.
+    public function test_the_shared_fields_are_given_without_a_group_as_well(): void
+    {
+        foreach ([ModelFields::knowledgeField(...), ModelFields::stopsField(...)] as $field) {
+            $this->assertArrayNotHasKey('section', $field());
+            $this->assertSame([...$field(), 'section' => 'mark'], $field('mark'));
+        }
+    }
+
+    /** What the type's field of this key says holds while it is left empty. */
+    private function whenEmpty(string $type, string $key): string|int|null
+    {
+        $form = $this->app->make(Registry::class)->nodeType($type)->form();
+
+        return collect($form)->firstWhere('key', $key)['when_empty'] ?? null;
+    }
+
+    // Fails without: when_empty on the four fields, each the constant the step's run() reads.
+    public function test_what_holds_when_a_field_is_left_empty_is_the_constant_the_step_reads(): void
+    {
+        $of = $this->whenEmpty(...);
+
+        $this->assertSame(AgentNode::USUAL_HISTORY, $of('agent', 'history'));
+        $this->assertSame(AgentNode::USUAL_STEPS, $of('agent', 'max_steps'));
+        $this->assertSame(ClassifyNode::USUAL_HISTORY, $of('classify', 'history'));
+        $this->assertSame(JudgeNode::USUAL_RETRIES, $of('judge', 'retries'));
+        $this->assertNull($of('agent', 'instructions'));
+    }
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function sentences(): array
+    {
+        $said = [
+            'tool' => 'Calls one tool of your application with the arguments you fill here, and gives what the tool returned to the next step. No model is asked.',
+            'condition' => 'Chooses where the run goes next, with no model. The cases are tried from the top, and the run leaves by the port of the first that holds, or by else when none holds.',
+            'guard' => 'Passes a text through a guard and gives the guarded text to the next step.',
+            'approval' => 'Stops the run and asks a person yes or no. The run leaves by yes or by no, by none when nobody answered in time, and by exhausted when no was said too many times.',
+            'delay' => 'Stops the run for the time you set, then goes on.',
+            'subflow' => 'Runs another flow inside this run and goes on when that run has ended: by out when it is done, by failed when it failed, by refused when it could not start.',
+            'transform' => 'Makes named values out of values the run already has, with no model. A later step reads them by name.',
+            'foreach' => 'Plays the steps on its port each once for every item of a list, then goes on by done.',
+            'output' => 'Ends the run as done and says what it answers: a text, and named values beside it.',
+            'fail' => 'Ends the run as failed, with the text you write.',
+            'trigger.manual' => 'Starts the flow when a person presses Run now, or when your application\'s code runs it.',
+            'trigger.chat' => 'Starts the flow for each message of a conversation your application sends.',
+            'trigger.webhook' => 'Starts the flow when something outside posts to the flow\'s address. The address and its tokens stand on the flow\'s page Versions, under How this flow is started.',
+            'trigger.schedule' => 'Starts the flow at set times. The times stand on the page Schedules.',
+            'trigger.event' => 'Starts the flow when your application raises the event you choose here.',
+            'trigger.record' => 'Starts the flow when a record of your application is created, updated or deleted, as you tick here.',
+            'trigger.flow' => 'Starts the flow when a run of another flow ends.',
+            'trigger.mail' => 'Starts the flow for each mail your application receives for the mailbox you choose here.',
+        ];
+
+        return array_combine(array_keys($said), array_map(null, array_keys($said), $said));
+    }
+
+    // Fails without: says() on the steps and triggers the design gives a sentence.
+    #[DataProvider('sentences')]
+    public function test_each_step_and_trigger_says_what_it_does(string $type, string $sentence): void
+    {
+        $this->assertSame($sentence, $this->app->make(Registry::class)->nodeType($type)->says());
+    }
+
+    // Fails without: when_empty on the approval's two fields and the loop's bound.
+    public function test_the_approval_and_the_loop_say_what_holds_when_left_empty(): void
+    {
+        $of = $this->whenEmpty(...);
+
+        $usual = [ApprovalNode::LIMIT, ApprovalNode::ROUNDS, ForEachNode::USUAL];
+        $this->assertSame($usual, [$of('approval', 'limit'), $of('approval', 'rounds'), $of('foreach', 'at_most')]);
+        $this->assertSame(['3 days', 3, 20], $usual);
     }
 
     /** @return list<string> every key in backticks in the first column of the tables under the type's heading in the node types page */

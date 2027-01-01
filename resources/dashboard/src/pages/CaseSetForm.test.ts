@@ -347,3 +347,39 @@ describe("the set's form, its first case filled from a run", () => {
     expect(get.mock.calls.map(([path]) => path).join()).not.toContain('/runs/')
   })
 })
+
+describe("the set's form: the column beside it", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const beside = (root: HTMLElement): string[] =>
+    [...root.querySelectorAll('h2')].map((heading) => words(heading)).filter((one) => one === 'Its cases' || one === 'Its last changes')
+
+  // Fails without: the set's cases and its last changes standing beside the form.
+  it('holds its cases and its last changes beside the form', async () => {
+    const root = await open()
+
+    expect(beside(root)).toEqual(['Its cases', 'Its last changes'])
+    expect(root.querySelector('form')!.textContent).not.toContain('Its last changes')
+  })
+
+  // Fails without: a box of no case drawn over the last changes.
+  it('has no box of cases for a set with no case', async () => {
+    cases = answer('a', 'Judge.', { set: { ...SET, cases: [] } })
+
+    expect(beside(await open())).toEqual(['Its last changes'])
+  })
+
+  // Fails without: a column beside what one who may not change the set is told.
+  it('has no column for one who may not change the set', async () => {
+    cases = answer('a', 'Judge.', { can_change: false })
+    const root = await open()
+
+    expect(root.textContent).toContain(CASE_WORDS.notAllowed)
+    expect(beside(root)).toEqual([])
+  })
+})

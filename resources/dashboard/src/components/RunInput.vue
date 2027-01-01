@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { RUN_INPUT } from '../runInput'
 import { alsoGivenParts } from '../runInputForm'
 import { ariaDescribedBy } from './fields/ids'
-import { areaClass, borderOf, errorClass, labelClass, noteClass, roomyAreaClass, roomyLabelClass, roomyNoteClass } from './fields/style'
+import { fieldHelpClass, areaClass, borderOf, errorClass, labelClass, noteClass, roomyAreaClass, roomyLabelClass, roomyNoteClass } from './fields/style'
 import LineParts from './LineParts.vue'
 
 /** What a run is given, typed as a text (read as `{"text": …}`), and under it the stored keys the box does not show. */
@@ -37,7 +37,7 @@ defineExpose({ focus: () => field.value?.focus() })
       :aria-describedby="describedBy"
       :class="[roomy ? roomyAreaClass : areaClass, borderOf(problem !== null)]"
     ></textarea>
-    <p :id="`${props.id}-help`" :class="[roomy ? roomyNoteClass : noteClass, 'text-muted']">{{ RUN_INPUT.asText }}</p>
+    <p :id="`${props.id}-help`" :class="fieldHelpClass">{{ RUN_INPUT.asText }}</p>
     <p v-if="more !== null" :id="`${props.id}-more`" :class="[roomy ? roomyNoteClass : noteClass, 'text-muted [overflow-wrap:anywhere]']">
       <LineParts :parts="more" />
     </p>

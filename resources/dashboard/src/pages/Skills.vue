@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { accentLinkClass, monoClass, panelClass, wrapClass, libraryHeadClass, libraryListClass, libraryCardHeadClass, originBadgeClass } from '../style'
+import { accentLinkClass, pathsCodeClass, panelClass, wrapClass, libraryHeadClass, cardListClass, libraryCardHeadClass, originBadgeClass } from '../style'
 import { computed, nextTick, ref } from 'vue'
 import DeleteSkill from '../components/DeleteSkill.vue'
 import LineParts from '../components/LineParts.vue'
@@ -81,7 +81,7 @@ async function deleted(name: string): Promise<void> {
 </script>
 
 <template>
-  <!-- "New skill" stands at the head's right, within the list's measure; under the lead when narrow. -->
+  <!-- "New skill" stands at the head's right; under the lead when narrow. -->
   <div :class="libraryHeadClass">
     <div class="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
       <h1 class="m-0 text-2xl font-bold leading-8">Skills</h1>
@@ -100,9 +100,8 @@ async function deleted(name: string): Promise<void> {
   <PageState :state="state" :done="said">
     <p v-if="data && data.skills.length === 0" class="m-0 text-muted">{{ EMPTY_LIBRARY }}</p>
 
-    <!-- One card a row, kept to the 1120 px measure from the frame's left edge, as the heading starts there:
-         a wider card would stand sparse across a wide screen. Each is as high as its own content. -->
-    <ul v-if="rows.length > 0" role="list" :class="libraryListClass">
+    <!-- The cards of one row are equally tall. -->
+    <ul v-if="rows.length > 0" role="list" :class="cardListClass">
       <li v-for="{ skill, key, terms, opens: openable } in rows" :key="key" :class="panelClass">
         <div :class="libraryCardHeadClass">
           <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
@@ -136,6 +135,6 @@ async function deleted(name: string): Promise<void> {
       </li>
     </ul>
 
-    <p v-if="note" class="m-0 max-w-[80ch] text-muted"><LineParts :parts="note" :code="`${monoClass} text-ink [overflow-wrap:anywhere]`" /></p>
+    <p v-if="note" class="m-0 max-w-[80ch] text-muted"><LineParts :parts="note" :code="pathsCodeClass" /></p>
   </PageState>
 </template>

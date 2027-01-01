@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { tokenOfPage } from './api'
 import { ARRANGER, VIEWER } from './demo'
-import { describedBy, scan, sideways } from './page'
+import { describedBy, flowsWith, scan, sideways } from './page'
 
 // Importing a flow file from the Flows page and from a flow's Versions, against the demo's seeded database
 // (workbench/database/seeders/DemoSeeder.php). The demo has no login: it allows editing unless a request carries a header
@@ -196,7 +196,7 @@ test('an answer that cannot be read says the flow may have been imported, and th
 
     await route.fulfill({ status: response.status(), contentType: 'text/html', body: '<html><body>Bad gateway page</body></html>' })
   })
-  await page.goto('/plexus/flows')
+  await page.goto(flowsWith('Imported unread'))
   await expect(page.getByRole('link', { name: 'Imported unread' })).toHaveCount(0)
   await importButtonOf(page).click()
   await choose(page, UNREAD_FLOW)
@@ -256,7 +256,7 @@ test.describe('a valid file', () => {
 
   test('makes a flow; what was done is said in the status the dialog held, and Open version 1 leads to its canvas', async ({ page }) => {
     const sent = importsOf(page)
-    await opened(page)
+    await opened(page, flowsWith('Imported one'))
     // The status the dialog opened with is marked, to tell it from one made with the words.
     await importDialogOf(page).getByRole('status').evaluate((element) => element.setAttribute('data-test-held', ''))
     await choose(page, ONE)

@@ -2,26 +2,31 @@
 import { Handle, Position } from '@vue-flow/core'
 import { computed } from 'vue'
 import { count } from '../format'
-import { callLine } from '../graph/calls'
 import { dropOn } from '../graph/connectTarget'
-import { CARD_BORDER, CARD_HEADER, CARD_LINE, CARD_PORT_ROW, CARD_PORTS_PADDING, CARD_WIDTH, cardLine, cardSize, handleId, typeWords } from '../graph/shape'
-import type { GraphNode } from '../types'
+import { FAILED_WORD, MARK_CLASS, type StepMark } from '../graph/marks'
+import { cardLines, wholeCardLines } from '../graph/said'
+import { CARD_BORDER, CARD_HEADER, CARD_LINE, CARD_PORT_ROW, CARD_PORTS_PADDING, CARD_WIDTH, cardSize, handleId, typeWords } from '../graph/shape'
+import { underSmallCardClass } from '../style'
+import type { GraphNode, Registry } from '../types'
+import MapCount from './MapCount.vue'
 import TriangleMark from './TriangleMark.vue'
 
 /**
  * `chosen`: the node is in the page's choice; its card is ringed. `nodeOf`: the drawing's node of an id, for a dragged
  * port. `refused`: a dragged port cannot connect here; the card is greyed with a sign of refusal. `dragged`: the handle
- * id of this card's port being dragged, else null.
+ * id of this card's port being dragged, else null. `registry`: what a line of the card says where a setting is left empty.
  */
 const props = defineProps<{
   node: GraphNode
   chosen: boolean
-  lit: boolean
+  /** What the run shown says of the step; null where no run is shown. */
+  mark: StepMark | null
   connectable: boolean
   nodeOf: (id: string) => GraphNode | undefined
   focused?: boolean
   refused?: boolean
   dragged?: string | null
+  registry?: Registry | null
 }>()
 
 /**
@@ -36,16 +41,15 @@ function takes(connection: { source: string; target: string }): boolean {
 
 /** Every part's height is fixed here from the constants `place()` measures cards by. */
 const size = computed(() => cardSize(props.node))
-const line = computed(() => cardLine(props.node))
-/** A sub-flow's line warns where a later version is active in the flow it calls. */
-const warns = computed(() => props.node.known && callLine(props.node)?.warns === true)
+const lines = computed(() => cardLines(props.node, props.registry ?? null))
+const titles = computed(() => wholeCardLines(props.node, props.registry ?? null).map((line) => line.words))
 const words = computed(() => typeWords(props.node.type))
 const problemCount = computed(() => props.node.problems?.length ?? 0)
 const ring = computed(() =>
   props.chosen
     ? '0 0 0 2px var(--color-accent), 0 0 0 6px var(--color-ring-tint)'
-    : props.lit
-      ? '0 0 0 2px var(--color-accent)'
+    : props.mark?.played
+      ? `0 0 0 2px var(--color-accent${props.mark.earlier ? '-pale' : ''})`
       : 'var(--shadow-card)',
 )
 </script>
@@ -57,6 +61,10 @@ const ring = computed(() =>
     :class="refused ? 'plexus-refused border-dashed border-edge bg-badge' : node.known ? 'border-solid border-card-line bg-surface' : 'border-dashed border-muted bg-surface'"
     :style="{ width: `${CARD_WIDTH}px`, height: `${size.height}px`, borderWidth: `${CARD_BORDER}px`, boxShadow: ring, outline: focused ? '2px solid var(--color-ink)' : undefined, outlineOffset: focused ? '6px' : undefined }"
   >
+    <!-- A run's marks, in the map's colours and motion at a card's own sizes: the triangle on the corner and the halo
+         behind the card; the count and the chip come after the ports, so that the id leads the card's name. -->
+    <TriangleMark v-if="mark?.failed" :size="14" :drawing="14" class="pointer-events-none absolute -left-2 -top-2 fill-surface stroke-fail-ink stroke-[1.5] [stroke-linejoin:round]" />
+    <span v-if="mark?.chip != null" data-halo class="pointer-events-none absolute -inset-[9px] -z-10 rounded-2xl" :class="mark.waits ? MARK_CLASS.waitHalo : MARK_CLASS.halo"></span>
     <!-- The card's own, level with the middle of the header (its padding box, under the bottom border). While a port is dragged
          the stylesheet stretches it over the whole card, so a drop anywhere on the card finds it (styles.css). -->
     <Handle
@@ -95,14 +103,17 @@ const ring = computed(() =>
       <span class="ml-auto min-w-0 max-w-[45%] flex-none truncate whitespace-nowrap text-xs leading-4 text-muted" :title="words">{{ words }}{{ " " }}</span>
       <span v-if="node.calls_model === true" class="sr-only">calls a model{{ " " }}</span>
     </div>
+    <!-- One row a line, cut with an ellipsis; a line whose words wait for the registry keeps its row. -->
     <div
-      v-if="line !== null"
+      v-for="(line, i) in lines"
+      :key="i"
+      data-card-line
       class="box-border flex-none truncate whitespace-nowrap px-[9px] text-xs"
-      :class="warns ? 'text-warn-ink' : 'text-muted'"
+      :class="line.warns ? 'text-warn-ink' : i === 0 && node.known ? 'text-ink' : 'text-muted'"
       :style="{ height: `${CARD_LINE}px`, lineHeight: `${CARD_LINE}px` }"
-      :title="line"
+      :title="titles[i]"
     >
-      {{ line }}
+      {{ line.words }}{{ " " }}
     </div>
     <div class="box-border flex flex-none flex-col" :style="{ paddingTop: `${CARD_PORTS_PADDING}px`, paddingBottom: `${CARD_PORTS_PADDING}px` }">
       <!-- Each port row is the source of its connection: the handle sits on the card's right edge, level with it. -->
@@ -126,5 +137,15 @@ const ring = computed(() =>
       </div>
       <div v-if="node.ports.length === 0" class="box-border" :style="{ height: `${CARD_PORT_ROW}px` }" />
     </div>
+    <!-- Placed absolutely, each with its space in the card's name; the chip stands within the room between two
+         cards. -->
+    <template v-if="mark != null && mark.visits !== null">
+      <MapCount :said="mark.visits" :waits="false" small />{{ " " }}
+    </template>
+    <span
+      v-if="mark?.chip != null"
+      :class="[underSmallCardClass, 'font-mono', mark.waits ? MARK_CLASS.waitChip : MARK_CLASS.chip]"
+    >{{ mark.chip }}{{ " " }}</span>
+    <span v-if="mark?.failed" class="sr-only">{{ FAILED_WORD }}{{ " " }}</span>
   </div>
 </template>

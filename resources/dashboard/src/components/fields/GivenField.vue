@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { sameConfig, type Graph } from '../../graph/edit'
-import { sourceKey } from '../../graph/shape'
+import { sourceKey } from '../../graph/listens'
 import { focusControlAfter } from '../../navigation'
 import { GIVEN, unshownWords } from '../../startFields'
 import { wrapClass } from '../../style'
@@ -11,11 +11,11 @@ import NothingNamed from '../NothingNamed.vue'
 import { notTakenWords, type CalledForm } from './calledForm'
 import { changesOf, type Change } from './changes'
 import GivenRows, { type GivenPlace } from './GivenRows.vue'
-import { useFaults } from './faults'
+import { problemsOf, useFaults } from './faults'
 import { ariaDescribedBy } from './ids'
 import type { InputField } from './inputFields'
 import StoredOnly, { FIELD_STORED } from './StoredOnly.vue'
-import { fieldNameClass, labelClass, noteClass } from './style'
+import { fieldHelpClass, fieldNameClass, labelClass, noteClass } from './style'
 import { provideLeaving } from './unsent'
 import { groupFrom } from './values'
 
@@ -129,9 +129,7 @@ const help = computed(() => {
     return `${flow} names no field, so the called run is given a text.`
   }
 
-  return from === 'unshown'
-    ? unshownWords(version, flow)
-    : `What the called run is given: the fields version ${version} of ${flow} names. Each is written here, with the control of its type, or chosen from the run.`
+  return from === 'unshown' ? unshownWords(version, flow) : (props.field.help ?? '')
 })
 const described = computed(() => ariaDescribedBy(...new Set([...props.describedBy.split(' '), helpId])))
 </script>
@@ -142,7 +140,7 @@ const described = computed(() => ariaDescribedBy(...new Set([...props.describedB
     :id="id"
     :label="field.label"
     :value="value"
-    :problems="[]"
+    :problems="problemsOf(problems, field.key, true)"
     v-bind="FIELD_STORED"
     @restart="restart"
   />
@@ -173,6 +171,8 @@ const described = computed(() => ariaDescribedBy(...new Set([...props.describedB
       @seal="emit('seal')"
     />
 
-    <p :id="helpId" :class="[noteClass, 'text-muted']">{{ help }}</p>
+    <slot />
+    <p :id="helpId" :class="fieldHelpClass">{{ help }}</p>
   </div>
+  <slot v-else />
 </template>

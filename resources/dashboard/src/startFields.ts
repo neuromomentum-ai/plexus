@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import { ApiError, get } from './api'
 import { takenWords, typeName, type InputField, type TakenLine } from './components/fields/inputFields'
-import { SOURCES, sourceKey, type SourceKind } from './graph/shape'
+import { SOURCES, sourceKey, type SourceKind } from './graph/listens'
 import { useLatest } from './latest'
 import { formFieldsOf } from './runInputForm'
 import type { InputTakes, ReturnedType, TypedName } from './types'

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { added, checkAnswered, chooseByRowOrFitted, drawnAndKnown, leadsTo, saveButton } from './canvas'
+import { added, checkAnswered, chooseByRowOrFitted, drawnAndKnown, leadsTo, openConnections, saveButton } from './canvas'
 import { ALL_WIDTHS, atEveryWidth, panelOf, regionOf, routeMapOf, scan, sidewaysOfPanel } from './page'
 
 // The step For each over the demo's seeded flow `morning-stories` (workbench/database/seeders/DemoSeeder.php, `looped`),
@@ -53,10 +53,13 @@ test("the step's form, at every width", async ({ page }) => {
 test('a step added, given its list and what each item gives, and led back to, is saved', async ({ page }) => {
   await opened(page, 1, 'reshape')
   await added(page, 'For each', 'foreach')
+  await openConnections(page)
   await leadsTo(page, 'each').selectOption({ label: 'publish' })
   await chooseByRowOrFitted(page, 'reshape')
+  await openConnections(page)
   await leadsTo(page, 'out').selectOption({ label: 'foreach' })
   await chooseByRowOrFitted(page, 'publish')
+  await openConnections(page)
   await leadsTo(page, 'out').selectOption({ label: 'foreach' })
 
   await chooseByRowOrFitted(page, 'foreach')

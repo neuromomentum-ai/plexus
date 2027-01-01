@@ -11,6 +11,11 @@ class ChatTrigger extends InputTrigger
         return self::TYPE;
     }
 
+    public function says(): ?string
+    {
+        return 'Starts the flow for each message of a conversation your application sends.';
+    }
+
     protected function chat(): bool
     {
         return true;

@@ -1,6 +1,6 @@
 import { FROM_LIBRARY, GONE_FROM_LIBRARY, stringValues } from './knowledge/words'
 import { CANNOT_BE_USED, NOT_IN_LIBRARY } from './skills/words'
-import type { Field, GraphEdge, GraphNode, HeldBase, Registry } from './types'
+import type { Field, GraphEdge, GraphNode, HeldBase, Registry, RegistryNode, Section } from './types'
 import { compare, isObject, isStrings } from './plain'
 
 export interface Option {
@@ -25,14 +25,27 @@ export interface OptionContext {
   config?: Record<string, unknown>
 }
 
+const nodeOf = (registry: Registry | null, type: string): RegistryNode | undefined =>
+  registry?.nodes.find((node) => node.type === type)
+
 /** The form of a node type; none for a type the registry does not hold (a host's, or before it has arrived). */
 export function fieldsOf(registry: Registry | null, type: string): Field[] {
-  return registry?.nodes.find((node) => node.type === type)?.form ?? []
+  return nodeOf(registry, type)?.form ?? []
 }
 
 /** The fields of what a failed step of a type does; none for a type the registry does not hold. */
 export function failureFieldsOf(registry: Registry | null, type: string): Field[] {
-  return registry?.nodes.find((node) => node.type === type)?.failure ?? []
+  return nodeOf(registry, type)?.failure ?? []
+}
+
+/** What a type says it does; null for a type that says nothing or that the registry does not hold. */
+export function saysOf(registry: Registry | null, type: string): string | null {
+  return nodeOf(registry, type)?.says ?? null
+}
+
+/** The groups of a type's form; none for a type that names none or that the registry does not hold. */
+export function sectionsOf(registry: Registry | null, type: string): Section[] {
+  return nodeOf(registry, type)?.sections ?? []
 }
 
 /**

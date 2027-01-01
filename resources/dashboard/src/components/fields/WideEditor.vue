@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
-import { areaWide, borderOf, noteClass } from './style'
+import { fieldHelpClass, areaWide, borderOf } from './style'
 import { ariaDescribedBy } from './ids'
 import { counted } from './wide'
 import ErrorLine from '../ErrorLine.vue'
@@ -91,7 +91,7 @@ defineExpose({ open })
   <dialog ref="dialog" class="wide-editor" :aria-labelledby="`${ids}-heading`" @close="closed" @mousedown="pressed" @click="clicked">
     <div v-if="shown" class="box-border flex h-full min-h-0 flex-col gap-2 p-4">
       <h2 :id="`${ids}-heading`" class="m-0 text-base font-semibold leading-6 text-ink">{{ heading }}</h2>
-      <p v-if="help !== null" :id="`${ids}-help`" :class="[noteClass, 'text-muted']">{{ help }}</p>
+      <p v-if="help !== null" :id="`${ids}-help`" :class="fieldHelpClass">{{ help }}</p>
       <!-- A field that draws its own editor gives it here, in the place of the dialog's text, named and described as that text is. -->
       <slot v-if="$slots.default" :labelled-by="`${ids}-heading`" :described-by="described" />
       <textarea

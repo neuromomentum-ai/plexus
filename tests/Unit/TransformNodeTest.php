@@ -23,11 +23,13 @@ class TransformNodeTest extends TestCase
         return ['name' => $name, 'from' => $from] + ($then === null ? [] : ['then' => $then]);
     }
 
-    // Fails without: the type registered with one port and the one field of its form, which has no help
+    // Fails without: the type registered with one port and the one field of its form
     public function test_the_type_has_one_port_and_one_field(): void
     {
         $this->assertSame(['out'], $this->node()->ports([]));
-        $this->assertSame([['key' => 'values', 'label' => 'Values', 'kind' => 'shaped']], $this->node()->form());
+        $this->assertSame([['key' => 'values', 'label' => 'Values', 'kind' => 'shaped',
+            'help' => 'Each row names a value and says what it is made of. The names are what later steps read.'],
+        ], $this->node()->form());
     }
 
     // Fails without: a step that can fail, calls no model and so is never tried again

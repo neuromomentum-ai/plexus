@@ -33,7 +33,7 @@ describe('SettingsHistory: the saves of the settings', () => {
     const root = await open()
 
     expect(drawnHtml(root)).toMatchInlineSnapshot(`
-      "<div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5">
+      "<div class="flex w-full min-w-0 flex-col gap-5">
       <div class="flex flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-2 text-muted">
       <a href="/plexus/settings" class="text-muted no-underline">Settings</a>

@@ -23,7 +23,7 @@ Laravel finds the service provider and the `Plexus` facade by itself. `plexus:in
 The dashboard is at `/plexus` in your application, and gates your application defines decide who may do what there. Define three, in the `boot()` method of your `App\Providers\AppServiceProvider`:
 
 - `viewPlexus`, to open the dashboard at all;
-- `runPlexus`, to run a flow from it with "Run now";
+- `runPlexus`, to run a flow from it with "Run now", or a version, a draft too, from the editor;
 - `editPlexus`, to edit a version on the canvas and save it, as step 6 does.
 
 The `use` line goes at the top of the file, and the `Gate::define` lines go inside `boot()`.

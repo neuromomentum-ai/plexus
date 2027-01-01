@@ -1,7 +1,11 @@
 /** PHP's `trim()`: space, tab, newline, carriage return, NUL and vertical tab only, so a no-break space is kept. */
 export function phpTrim(text: string): string {
-  // eslint-disable-next-line no-control-regex -- PHP's trim() strips these six bytes
-  return text.replace(/^[ \t\n\r\0\x0B]+/, '').replace(/[ \t\n\r\0\x0B]+$/, '')
+  return phpTrimStart(text).replace(/[ \t\n\r\0\v]+$/, '')
+}
+
+/** The start of `phpTrim` alone: what stands before a text, dropped. */
+export function phpTrimStart(text: string): string {
+  return text.replace(/^[ \t\n\r\0\v]+/, '')
 }
 
 /** An object with keys: not null, not a list. */

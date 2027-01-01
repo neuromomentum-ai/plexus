@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Engine\Interpreter;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Queued\QueuedRuns;
+use NeuroMomentum\Plexus\Runs\Draft;
 use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Runs\Unwatched;
 use NeuroMomentum\Plexus\Tests\Support\EndedRuns;
@@ -72,6 +73,7 @@ class UnwatchedTest extends TestCase
             'by nobody named' => [null, true],
             'by a name of the application' => ['orders', true],
             "by a name that begins as the dashboard's" => ['dashboard-import', true],
+            "by a name that begins as the editor's" => ['editor:12', true],
             'by a press' => [RunNow::caller(null), false],
             'by a press of a person' => [RunNow::caller('ada'), false],
         ];
@@ -84,6 +86,20 @@ class UnwatchedTest extends TestCase
         $run = $this->queued($this->flow(['send' => self::fails()]), StartedBy::MANUAL, $caller);
 
         $this->assertSame([$unwatched, false], [Unwatched::is($run), Unwatched::ruledOut($run)]);
+    }
+
+    // Fails without: a draft's run read as a person's run: watched while it only played, unwatched once it has waited.
+    public function test_a_drafts_run_is_watched_until_it_has_waited(): void
+    {
+        $played = $this->queued($this->flow(['send' => self::fails()]), StartedBy::DRAFT, 'editor:Ona');
+
+        $this->assertSame('failed', $played->status);
+        $this->assertFalse(Unwatched::ruledOut($played));
+        $this->assertFalse(Unwatched::is($played));
+
+        $waits = $this->waits();
+        $this->assertTrue(Unwatched::is($this->queued($waits, StartedBy::DRAFT, 'editor:Ona')));
+        $this->assertTrue(Unwatched::is($this->queued($waits, StartedBy::MANUAL, 'dashboard:Ona')));
     }
 
     // Fails without: queued_at asked of a manual run
@@ -174,5 +190,34 @@ class UnwatchedTest extends TestCase
         Run::query()->whereKey($run->origin_run_id)->delete();
 
         $this->assertFalse(Unwatched::is($run->fresh()));
+    }
+
+    /** @return array<string, array{string, ?string, bool}> */
+    public static function tops(): array
+    {
+        return [
+            'a draft from the editor' => [StartedBy::DRAFT, 'editor:Ona', true],
+            'Run now' => [StartedBy::MANUAL, 'dashboard:Ona', false],
+            'a schedule' => [StartedBy::SCHEDULE, 'schedule:nightly', false],
+        ];
+    }
+
+    // Fails without: Draft::is() walking up from a called run to the run that started the chain.
+    #[DataProvider('tops')]
+    public function test_a_called_run_is_a_drafts_where_the_run_that_started_its_chain_is(string $by, ?string $caller, bool $draft): void
+    {
+        $called = $this->calledUnder($by, $caller);
+
+        $this->assertSame(StartedBy::SUBFLOW, $called->triggered_by);
+        $this->assertSame($draft, Draft::is($called));
+    }
+
+    // Fails without: Draft::is() answering no where a caller's row is gone.
+    public function test_a_called_run_whose_caller_is_gone_is_no_drafts(): void
+    {
+        $run = $this->calledUnder(StartedBy::DRAFT, 'editor:Ona');
+        Run::query()->whereKey($run->origin_run_id)->delete();
+
+        $this->assertFalse(Draft::is($run->fresh()));
     }
 }

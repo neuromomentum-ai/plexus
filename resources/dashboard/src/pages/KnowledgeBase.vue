@@ -5,13 +5,15 @@ import { outcomeOfSend, put } from '../api'
 import { focusDrawn } from '../navigation'
 import CrumbSlash from '../components/CrumbSlash.vue'
 import DeleteKnowledge from '../components/DeleteKnowledge.vue'
-import HolderRows from '../components/HolderRows.vue'
+import FoldSummary from '../components/FoldSummary.vue'
+import HoldersPanel from '../components/HoldersPanel.vue'
 import PageState from '../components/PageState.vue'
+import SideLayout from '../components/SideLayout.vue'
 import WarningNote from '../components/WarningNote.vue'
 import UploadFiles from '../components/UploadFiles.vue'
 import { buttonOffClass, buttonOnClass } from '../components/fields/style'
 import { size } from '../format'
-import { BASE_PAGE, holderWords, NO_DESCRIPTION, NO_DOCUMENT, sentWords, UNKNOWN_BASE } from '../knowledge/library'
+import { BASE_HOLDERS, BASE_PAGE, NO_DESCRIPTION, NO_DOCUMENT, sentWords, UNKNOWN_BASE } from '../knowledge/library'
 import {
   addedSentence,
   deleteStamp,
@@ -33,7 +35,7 @@ import { useResource } from '../resource'
 import { savedLine } from '../skills/words'
 import { announceSkill, takeSkillAnnouncement } from '../skills/write'
 import type { BaseAnswer } from '../types'
-import { accentLinkClass, panelClass, panelHeadClass, wrapClass, libraryPageHeadClass, deleteButtonClass } from '../style'
+import { accentLinkClass, panelClass, wrapClass, libraryPageHeadClass, deleteButtonClass } from '../style'
 
 const props = defineProps<{ name: string }>()
 
@@ -154,7 +156,7 @@ const moveClass = 'h-8 rounded-lg border border-solid border-line-strong px-2.5 
 </script>
 
 <template>
-  <!-- The ways into writing stand at the head's right, within the page's measure; under it when narrow. -->
+  <!-- The ways into writing stand at the head's right; under it when narrow. -->
   <div :class="libraryPageHeadClass">
     <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5">
       <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted">
@@ -185,7 +187,7 @@ const moveClass = 'h-8 rounded-lg border border-solid border-line-strong px-2.5 
   <UploadFiles v-if="canEdit" ref="uploading" @added="added" />
 
   <PageState :state="state" :missing="UNKNOWN_BASE" :done="said">
-    <div v-if="base" class="flex w-full max-w-[1120px] flex-col gap-5">
+    <SideLayout v-if="base" shape="read">
       <section aria-labelledby="base-documents" :class="panelClass">
         <!-- The ways into adding stand at the heading's right; under it when narrow. -->
         <div class="flex flex-wrap items-start gap-x-4 gap-y-3 border-b border-line px-6 py-4">
@@ -259,21 +261,16 @@ const moveClass = 'h-8 rounded-lg border border-solid border-line-strong px-2.5 
             </div>
             <!-- Closed on arrival, its text read as text, never as markup: the line breaks kept, a long word broken where it must be. -->
             <details class="pl-8">
-              <summary class="cursor-pointer text-muted">{{ BASE_PAGE.text }}<span class="sr-only"> of {{ document.name }}</span></summary>
+              <FoldSummary class="cursor-pointer text-muted">{{ BASE_PAGE.text }}<span class="sr-only"> of {{ document.name }}</span></FoldSummary>
               <pre class="m-0 mt-2 max-w-[80ch] whitespace-pre-wrap font-mono text-[13px] leading-5 [overflow-wrap:anywhere]">{{ document.text }}</pre>
             </details>
           </li>
         </ol>
       </section>
 
-      <section aria-labelledby="base-held" :class="panelClass">
-        <div :class="panelHeadClass">
-          <h2 id="base-held" class="m-0 text-base font-bold leading-6">{{ BASE_PAGE.holders }}</h2>
-          <p class="m-0 text-muted">{{ BASE_PAGE.holdersLead }}</p>
-        </div>
-        <p v-if="base.versions.length === 0" class="m-0 px-6 py-3 text-muted">{{ BASE_PAGE.noHolder }}</p>
-        <HolderRows v-else :holders="base.versions" :words="holderWords" />
-      </section>
-    </div>
+      <template #side>
+        <HoldersPanel id="base-held" v-bind="BASE_HOLDERS" :holders="base.versions" />
+      </template>
+    </SideLayout>
   </PageState>
 </template>

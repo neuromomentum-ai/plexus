@@ -51,9 +51,28 @@ final class RunNamesTest extends TestCase
         $this->assertSame('subflow', StartedBy::SUBFLOW);
         $this->assertSame('mail', StartedBy::MAIL);
         $this->assertSame('mcp', StartedBy::MCP);
-        $this->assertSame(['manual', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'mcp'], StartedBy::ALL);
-        $this->assertSame(['manual', 'schedule', 'webhook', 'record', 'event', 'flow', 'mail', 'mcp'], StartedBy::QUEUED);
+        $this->assertSame(['manual', 'draft', 'chat', 'evaluation', 'schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'mcp'], StartedBy::ALL);
+        $this->assertSame(['manual', 'draft', 'schedule', 'webhook', 'record', 'event', 'flow', 'mail', 'mcp'], StartedBy::QUEUED);
         $this->assertSame(['schedule', 'webhook', 'record', 'event', 'flow', 'subflow', 'mail', 'mcp'], StartedBy::UNATTENDED);
+    }
+
+    // Fails without: the kind draft, in ALL and QUEUED and not in UNATTENDED.
+    public function test_a_drafts_run_has_a_kind_of_its_own(): void
+    {
+        $this->assertSame('draft', StartedBy::DRAFT);
+        $this->assertNotContains('draft', StartedBy::UNATTENDED);
+    }
+
+    // Fails without: every kind of StartedBy::ALL named on the dashboard, in the order its filter offers them.
+    public function test_the_dashboard_names_every_kind_of_start(): void
+    {
+        $source = __DIR__.'/../../resources/dashboard/src/';
+        preg_match('/export const STARTED_BY = \{([^}]*)\}/', file_get_contents($source.'runs/names.ts'), $found);
+        preg_match_all("/(\w+): '(\w+)'/", $found[1] ?? '', $pairs);
+
+        $this->assertSame(StartedBy::ALL, $pairs[2]);
+        $this->assertSame($pairs[1], $pairs[2]);
+        $this->assertStringContainsString('v-for="kind in Object.values(STARTED_BY)"', file_get_contents($source.'pages/Runs.vue'));
     }
 
     // Fails without: a wait's kind and answer equal to the words its row holds, and the answers after which the run goes on.

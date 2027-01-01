@@ -1,11 +1,12 @@
-import { andList, count, money, millionths } from '../format'
+import { andList, count, duration, elapsed, money, millionths } from '../format'
 import { atWork } from '../graph/live'
 import type { LinePart } from '../lineParts'
 import { same } from '../plain'
-import type { RunDetail, RunStep } from '../types'
+import type { RunDetail, RunStep, RunWait } from '../types'
 import { callsModel } from './called'
 import { failedItself, failureWords, wentOnFrom, wentOnParts, type FailedStep } from './failures'
 import { RUN_STATUS } from './names'
+import { nothingYetWords, timeOfStep } from './waits'
 
 /** The items of the loops a run passed: its route in groups, and the words of an item wherever its page names one. */
 
@@ -224,4 +225,57 @@ export function bandLines(run: RunDetail): LinePart[][] {
     ...(ended === undefined ? [] : [['Ended by the step ', { code: ended.node_id }, '.']]),
     ...(item === null ? [] : [atItemParts(item)]),
   ]
+}
+
+/** The word of the column "Left by" for the output step that ends the run. */
+export const ENDS_THE_RUN = 'ends the run'
+
+/** The output step that is the run's last ends it. */
+export const endsRun = (step: RunStep, last: RunStep | null | undefined): boolean => step === last && step.type === 'output'
+
+/** The last step that played a node and how many did; null of a node no step played. */
+export function lastPlay(steps: readonly RunStep[], nodeId: string): { step: RunStep; plays: number } | null {
+  const played = steps.filter((step) => step.node_id === nodeId)
+  const step = played.at(-1)
+
+  return step === undefined ? null : { step, plays: played.length }
+}
+
+/** The sentence that stands for a value a step does not hold: at work, waiting for `wait` or ended. */
+export function noValueWords(
+  step: RunStep,
+  at: { working: RunStep | null; unended: RunStep | null; waiting: RunStep | null; wait: RunWait | null },
+): { given: string; returned: string } {
+  const given = step === at.working ? 'Written when the step ends.' : 'Nothing recorded.'
+
+  if (step !== at.waiting || at.wait === null) {
+    return { given, returned: step === at.unended ? 'Nothing yet.' : 'Nothing recorded.' }
+  }
+
+  return { given, returned: nothingYetWords(at.wait) }
+}
+
+/** How a step left, that it failed or that it is at work, as the editor's box says it; null of a step that waits. */
+export function stepLine(
+  step: RunStep,
+  at: { working: RunStep | null; workingMs: number | null; last: RunStep | null; failed: ReadonlySet<string>; waits: readonly RunWait[] },
+): string | null {
+  const name = `Step ${step.sequence}`
+
+  if (step === at.working) {
+    return `${name}, running${at.workingMs === null ? '' : ` for ${elapsed(at.workingMs)}`}`
+  }
+
+  const { ms } = timeOfStep(step, at.waits)
+  const after = ms === null ? '' : ` after ${duration(ms)}`
+
+  if (step.skipped === true || (step.failure !== null && at.failed.has(step.node_id))) {
+    return `${name}, failed${after}`
+  }
+
+  if (endsRun(step, at.last)) {
+    return `${name}, ${ENDS_THE_RUN}${after}`
+  }
+
+  return step.port === null ? null : `${name}, left by ${step.port}${after}`
 }

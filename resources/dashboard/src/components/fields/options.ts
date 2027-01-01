@@ -1,6 +1,8 @@
 /** The options of a guard or a check that no field describes, as rows: each asked as one of four kinds. */
 import type { GuardDetail } from '../../types'
 import { has, isStrings } from '../../plain'
+import { NEEDS_OPTION } from './faults'
+import { pathId } from './ids'
 
 type Config = Record<string, unknown>
 
@@ -108,7 +110,14 @@ export function nameFault(rows: readonly OptionRow[], row: OptionRow, taken: rea
 
 /** The guard's refusal of each required option it is not given, by the option's key, where the draft's check says it. */
 export function refusalsOf(problems: readonly string[], guard: GuardDetail): Record<string, string> {
-  const sentences = guard.requires.map((key): [string, string] => [key, `the ${guard.name} guard needs the option ${key}`]).filter(([, sentence]) => problems.includes(sentence))
+  const sentences = problems.flatMap((sentence): [string, string][] => {
+    const said = NEEDS_OPTION.exec(sentence)?.groups
+
+    return said?.guard === guard.name && guard.requires.includes(said.row!) ? [[said.row!, sentence]] : []
+  })
 
   return Object.assign(Object.create(null) as Record<string, string>, Object.fromEntries(sentences))
 }
+
+/** The id of the row of an option that no field of the guard describes, in the block of the guard's options. */
+export const optionRowId = (block: string, name: string): string => pathId(`${block}--option`, name)

@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import type { Reply } from '../output'
-import JsonBlock from './JsonBlock.vue'
 import OutputFields from './OutputFields.vue'
+import ValueView from './ValueView.vue'
 
-/** A reply: its text, drawn by the slot, or the sentence in its place, then what is shown whole and the other fields. */
-defineProps<{ reply: Reply }>()
-defineSlots<{ default(props: { text: string }): unknown }>()
+/**
+ * A reply: its text, or what is shown whole in place of one, or the sentence under `label`; then its other fields. A
+ * class put on it falls on the first viewer.
+ */
+defineOptions({ inheritAttrs: false })
+defineProps<{ reply: Reply; label: string }>()
+defineSlots<{ name?: (given: { label: string }) => unknown }>()
 </script>
 
 <template>
-  <slot v-if="reply.text !== null" :text="reply.text" />
-  <p v-else-if="reply.said" class="m-0 text-muted">{{ reply.said }}</p>
-  <JsonBlock v-if="reply.whole !== null" :value="reply.whole" />
+  <ValueView v-bind="$attrs" :value="reply.text ?? reply.whole" :label="label" :empty="reply.said ?? undefined">
+    <template v-if="$slots.name" #name="named"><slot name="name" v-bind="named" /></template>
+  </ValueView>
   <OutputFields :fields="reply.fields" />
 </template>

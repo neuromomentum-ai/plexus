@@ -11,6 +11,7 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Nodes\FailureSettings;
+use NeuroMomentum\Plexus\Runs\Draft;
 use NeuroMomentum\Plexus\Runs\RunFailure;
 use NeuroMomentum\Plexus\Runs\RunStatus;
 
@@ -68,7 +69,7 @@ class Breaker
         }
 
         try {
-            if (! $this->providerFailed($run, $settings['window_minutes'])) {
+            if (! $this->providerFailed($run, $settings['window_minutes']) || Draft::is($run)) {
                 return;
             }
 

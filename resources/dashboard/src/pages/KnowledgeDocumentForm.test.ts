@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, reactive } from 'vue'
 import { ApiError } from '../api'
 import { read, write } from '../drafts/store'
@@ -162,5 +162,26 @@ describe('the form of a document keeps its edits', () => {
     await vi.advanceTimersByTimeAsync(20)
 
     expect(root.querySelector('[role="status"]')?.textContent?.trim()).toBe(DOCUMENT.read('Boats.md'))
+  })
+})
+
+describe('what stands beside the form of a document', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  // Fails without: what a node is sent beside the form, and not under its foot.
+  it('shows what a node is sent beside the form', async () => {
+    const root = await open()
+    const heading = [...root.querySelectorAll('h2')].find((one) => one.textContent === DOCUMENT.noteHeading)!
+
+    expect(heading.closest('form')).toBeNull()
+    expect(heading.parentElement!.querySelector('pre')!.textContent).toContain('Park here.')
   })
 })

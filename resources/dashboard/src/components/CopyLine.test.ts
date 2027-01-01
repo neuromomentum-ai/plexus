@@ -28,4 +28,13 @@ describe('CopyLine', () => {
     expect(written).toHaveBeenCalledWith('https://example.test/hook')
     expect(words(root.querySelector('[role="status"]')!)).toBe(says)
   })
+
+  // Fails without: a button among several named for what it copies, to one who does not see the page.
+  it('takes words that are read and not seen into its name', () => {
+    const { root } = mount(defineComponent({ setup: () => () => h(CopyLine, { label: 'Copy', of: 'Asked', text: 'x' }) }))
+    const button = root.querySelector('button')!
+
+    expect(button.getAttribute('aria-label')).toBe('Copy, Asked')
+    expect(button.textContent).toBe('Copy')
+  })
 })

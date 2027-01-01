@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import { FENCE_WORDS, FENCES_SHAPE } from '../fences/form'
 import { FENCES } from '../fences/page'
@@ -15,7 +15,7 @@ vi.mock('vue-router', async () => (await import('../drafts/testing')).routerStub
 const read = (stamp: string, tag: string, fences = true) => ({
   flow: { slug: 'news', name: 'News' },
   can: { fences },
-  fences: { stamp, settings: { limits: [{ name: 'callers', by: 'caller', tag, max: 5, per_hours: 1, host: { a: 1 } }], budget: { day: 1, month: 9, currency: 'USD', usd_rate: 1 }, refused: { rate: 'Later.' } }, spend: null },
+  fences: { stamp, settings: { limits: [{ name: 'callers', by: 'caller', tag, max: 5, per_hours: 1, host: { a: 1 } }], budget: { day: 1, month: 9, currency: 'USD', usd_rate: 1 }, refused: { rate: 'Later.' } }, spend: null, changes: [] as unknown[] },
 })
 
 beforeEach(() => {
@@ -97,5 +97,46 @@ describe('the fences keep their edits', () => {
     await drawn()
 
     expect(line(again)).toContain('cannot be continued here')
+  })
+})
+
+describe('the fences beside their form', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  const open = opensPage(FencesForm, { slug: 'news' })
+  const column = (root: HTMLElement): HTMLElement =>
+    [...root.querySelectorAll('h2')].find((one) => one.textContent === 'Its last changes')!.closest('section')!
+
+  // Fails without: the column's block of the flow's last changes, with the sentence of none.
+  it('says that no change of its settings is recorded', async () => {
+    const last = column(await open())
+
+    expect(last.textContent).toContain(FENCES.noChange)
+    expect(last.querySelector('a')!.textContent).toBe(FENCES.all)
+    expect(last.querySelector('form')).toBeNull()
+  })
+
+  // Fails without: a line in the column for each change of the flow's settings.
+  it('lists a line for each change of its settings', async () => {
+    const shown = read('a', 'one')
+    const change = { id: 4, at: '2026-12-05T10:12:00Z', actor: 'ada@example.com', via: 'dashboard', changes: [] }
+    get.mockResolvedValue({ ...shown, fences: { ...shown.fences, changes: [change, { ...change, id: 3 }] } })
+
+    expect(column(await open()).querySelectorAll('li')).toHaveLength(2)
+  })
+
+  // Fails without: the column kept from one who may not change the fences.
+  it('draws no column for one who may not change them', async () => {
+    get.mockResolvedValue(read('a', 'one', false))
+
+    expect([...(await open()).querySelectorAll('h2')].map((one) => one.textContent)).not.toContain('Its last changes')
   })
 })

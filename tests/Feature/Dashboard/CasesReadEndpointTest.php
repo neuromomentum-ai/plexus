@@ -190,6 +190,22 @@ class CasesReadEndpointTest extends TestCase
         $this->assertSame('models', $fields[0]['options']);
     }
 
+    // Fails without: the evaluation's judge keeping its own help when a step's is rewritten.
+    public function test_the_judge_of_an_evaluation_keeps_its_own_help_and_names_no_group(): void
+    {
+        $this->withCases(export: true, change: false);
+
+        $read = $this->getJson('/plexus/api/flows/decide/cases')->assertOk();
+        $fields = array_column($read->json('judge_fields'), null, 'key');
+
+        $this->assertSame([
+            'provider' => 'A provider of config/ai.php. It follows the model where the catalog names the model\'s provider; the SDK\'s default when left at "The SDK\'s default".',
+            'max_tokens' => 'An upper bound on the answer\'s length, a positive whole number; the SDK\'s default when left empty.',
+            'timeout' => 'Seconds the call may take, from 1 to 600; the SDK\'s default when left empty.',
+        ], array_map(fn (array $field) => $field['help'], array_diff_key($fields, ['model' => true])));
+        $this->assertSame([], array_column($fields, 'section'));
+    }
+
     public function test_a_stored_set_that_no_longer_reads_is_read_as_stored_with_its_faults(): void
     {
         $flow = $this->withCases(export: true, change: false);

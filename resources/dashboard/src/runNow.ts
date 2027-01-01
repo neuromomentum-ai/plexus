@@ -1,4 +1,5 @@
 import { leastSpent } from './format'
+import { VERSION_STATE } from './evaluations/names'
 import { RUN_STATUS } from './runs/names'
 import type { RunNowRead } from './types'
 import { endedWords, FLOW_GONE, messageOf, reasonOf, under, writeRefusal } from './api'
@@ -8,6 +9,7 @@ import { sentencesByKey } from './plain'
 export const RUN_NOW = {
   button: 'Run now',
   heading: (slug: string): string => `Run ${slug} now`,
+  versionHeading: (slug: string, version: number): string => `Run version ${version} of ${slug}`,
   cancel: 'Cancel',
   asking: 'Asking…',
   spentTerm: 'Spent today (UTC)',
@@ -54,12 +56,20 @@ export function newKey(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-/** What is run, said under the heading; a schedule's flow is said to be run as its times run it, and a model's call to be paid for. */
-export function introWords(read: RunNowRead, kind: string | null): string {
+/** What is run, said under the heading: the active version, as a schedule runs it where one does, or the version `draft` names. */
+export function introWords(read: RunNowRead, kind: string | null, draft: { state: string } | null = null): string {
   const how = kind === 'trigger.schedule' ? ', as a schedule would run it' : ''
   const paid = read.calls_model === true ? ' It calls a model, and the call is paid for.' : ''
 
-  return `Version ${read.version}, the active one, is run once on the queue${how}.${paid}`
+  if (draft === null) {
+    return `Version ${read.version}, the active one, is run once on the queue${how}.${paid}`
+  }
+
+  const which = draft.state === VERSION_STATE.draft
+    ? `Version ${read.version}, a draft, is run once on the queue. It has passed no evaluation.`
+    : `Version ${read.version}, which is not the active one, is run once on the queue.`
+
+  return `${which}${paid}`
 }
 
 /** The UTC day's spend, against the flow's budget for a day when it sets one; at least that when a call had no price. */

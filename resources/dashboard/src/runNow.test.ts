@@ -181,3 +181,17 @@ describe('the key of one opening', () => {
     random.mockRestore()
   })
 })
+
+describe('the window of a version that is not the active one', () => {
+  // Fails without: the heading and the first sentence of a draft's run, and the built ones of the active version untouched.
+  it('says a draft is run, and that it has passed no evaluation', () => {
+    const run = read({ version: 7 })
+
+    expect(RUN_NOW.versionHeading('weekly-report', 7)).toBe('Run version 7 of weekly-report')
+    expect(introWords(run, 'trigger.schedule', { state: 'draft' })).toBe('Version 7, a draft, is run once on the queue. It has passed no evaluation. It calls a model, and the call is paid for.')
+    expect(introWords({ ...run, calls_model: false }, null, { state: 'draft' })).toBe('Version 7, a draft, is run once on the queue. It has passed no evaluation.')
+    expect(introWords({ ...run, calls_model: false }, null, { state: 'passed' })).toBe('Version 7, which is not the active one, is run once on the queue.')
+    expect(introWords(run, 'trigger.schedule')).toBe('Version 7, the active one, is run once on the queue, as a schedule would run it. It calls a model, and the call is paid for.')
+    expect(RUN_NOW.heading('weekly-report')).toBe('Run weekly-report now')
+  })
+})

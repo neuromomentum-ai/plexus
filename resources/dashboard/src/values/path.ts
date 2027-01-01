@@ -75,6 +75,9 @@ export function unlisted(given: readonly Given[]): Given[] {
 /** The start of the server's sentence of a value that cannot be read there, with its path. */
 const READS = /^reads (\S+), (?=(?:and|which) )/
 
+/** The path of a value that cannot be read there, of the server's sentence of it; null for another sentence. */
+export const goneIn = (sentence: string): string | null => READS.exec(sentence)?.[1] ?? null
+
 /** The server's sentence of such a value, `reads {path}, and …` or `…, which …`, with the path in words; others as they are. */
 export function inWords(sentence: string): string {
   return sentence.replace(READS, (_whole, path: string) => `reads ${pathWords(path)}, `)
@@ -89,9 +92,9 @@ export function goneLines(name: string | null, paths: Iterable<string>, problems
 
   return problems
     .filter((problem) => {
-      const path = READS.exec(problem)?.[1]
+      const path = goneIn(problem)
 
-      return path !== undefined && read.has(path)
+      return path !== null && read.has(path)
     })
     .map((problem) => (name === null ? inWords(problem).replace(/^r/, 'R') : `${name} ${inWords(problem)}`))
 }

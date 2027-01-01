@@ -22,6 +22,16 @@ final class CaseResource
 {
     private const RECENT = 3;
 
+    /** The helps of the judge's model on a case set, by field. */
+    private const JUDGE_HELPS = [
+        'model' => 'One of the models of Settings.',
+        'provider' => 'A provider of config/ai.php. It follows the model '
+            .'where the catalog names the model\'s provider; the SDK\'s default when left at "The SDK\'s default".',
+        'max_tokens' => 'An upper bound on the answer\'s length, a positive whole number; '
+            .'the SDK\'s default when left empty.',
+        'timeout' => 'Seconds the call may take, from 1 to 600; the SDK\'s default when left empty.',
+    ];
+
     private readonly StoredCases $stored;
 
     public function __construct(private readonly Registry $registry, private readonly CaseChanges $history)
@@ -98,11 +108,14 @@ final class CaseResource
         ];
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return list<array<string, mixed>> the model's fields in the words of a case set's judge, in no group */
     private function judgeFields(): array
     {
         return array_map(
-            fn (array $field) => $field['key'] === 'model' ? [...$field, 'help' => 'One of the models of Settings.'] : $field,
+            fn (array $field) => [
+                ...array_diff_key($field, ['section' => true]),
+                'help' => self::JUDGE_HELPS[$field['key']],
+            ],
             ModelFields::form(),
         );
     }

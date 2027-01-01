@@ -26,11 +26,14 @@ export const UNKNOWN_BASE = 'There is no knowledge base of that name in the libr
 export const BASE_PAGE = {
   documents: 'Documents',
   text: 'Its text',
-  holders: 'Versions that hold it',
-  holdersLead:
-    'Each keeps the documents it was made with. Changing them here changes none of them: "Draft with the current documents", on a version, makes a draft with these.',
-  noHolder: 'No version holds it yet.',
 } as const
+
+/** What HoldersPanel says of a base, on its page and beside its form. */
+export const BASE_HOLDERS = {
+  lead:
+    'Each keeps the documents it was made with. Changing them here changes none of them: "Draft with the current documents", on a version, makes a draft with these.',
+  words: holderWords,
+}
 
 /** What a card says of a base's documents: `None`, else their number and size. */
 export function documentsWords(documents: number, bytes: number): string {

@@ -139,18 +139,6 @@ parameters:
 			path: src/Console/ExportFlow.php
 
 		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Triggers\\Trigger\:\:of\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Console/FlowSettings.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:startsAt\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Console/HookTokens.php
-
-		-
 			message: '#^Cannot call method utc\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 2
@@ -259,12 +247,6 @@ parameters:
 			path: src/Console/RunFlow.php
 
 		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:startsAt\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Console/RunSchedules.php
-
-		-
 			message: '#^Call to function is_array\(\) with string will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
@@ -307,21 +289,9 @@ parameters:
 			path: src/Dashboard/CaseWriting.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
-			identifier: property.notFound
-			count: 2
-			path: src/Dashboard/Evaluating.php
-
-		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:flow\(\)\.$#'
 			identifier: method.notFound
 			count: 3
-			path: src/Dashboard/Evaluating.php
-
-		-
-			message: '#^Parameter \#1 \$flow of method NeuroMomentum\\Plexus\\Dashboard\\Evaluating\:\:shape\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
 			path: src/Dashboard/Evaluating.php
 
 		-
@@ -332,12 +302,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Dashboard\\Evaluating\:\:calls\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Dashboard/Evaluating.php
-
-		-
-			message: '#^Parameter \#2 \$flow of method NeuroMomentum\\Plexus\\Dashboard\\Evaluating\:\:read\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Dashboard/Evaluating.php
@@ -427,34 +391,10 @@ parameters:
 			path: src/Dashboard/ModelUses.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/Resources/CallersResource.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/Resources/CallersResource.php
-
-		-
 			message: '#^Call to method Illuminate\\Support\\Collection\<int,string\|null\>\:\:isNotEmpty\(\) will always evaluate to true\.$#'
 			identifier: method.alreadyNarrowedType
 			count: 1
 			path: src/Dashboard/Resources/CallersResource.php
-
-		-
-			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,NeuroMomentum\\Plexus\\Models\\Version\>\:\:map\(\) contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
-			path: src/Dashboard/Resources/CallersResource.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$number\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/Resources/CaseResource.php
 
 		-
 			message: '#^Call to function is_array\(\) with null will always evaluate to false\.$#'
@@ -489,12 +429,6 @@ parameters:
 		-
 			message: '#^Offset ''runs'' on null on left side of \?\? does not exist\.$#'
 			identifier: nullCoalesce.offset
-			count: 1
-			path: src/Dashboard/Resources/CaseResource.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Dashboard\\Resources\\CaseResource\:\:active\(\) expects NeuroMomentum\\Plexus\\Models\\Version\|null, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Dashboard/Resources/CaseResource.php
 
@@ -703,12 +637,6 @@ parameters:
 			path: src/Dashboard/Resources/FlowResource.php
 
 		-
-			message: '#^Parameter \#1 \$active of method NeuroMomentum\\Plexus\\Dashboard\\Resources\\VersionResource\:\:active\(\) expects NeuroMomentum\\Plexus\\Models\\Version\|null, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Dashboard/Resources/FlowResource.php
-
-		-
 			message: '#^Parameter \#1 \$version of method NeuroMomentum\\Plexus\\Dashboard\\Resources\\VersionResource\:\:summary\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
 			identifier: argument.type
 			count: 1
@@ -741,7 +669,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$number\.$#'
 			identifier: property.notFound
-			count: 3
+			count: 1
 			path: src/Dashboard/Resources/ListenerResource.php
 
 		-
@@ -777,7 +705,7 @@ parameters:
 		-
 			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Triggers\\Trigger\:\:of\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
 			identifier: argument.type
-			count: 2
+			count: 1
 			path: src/Dashboard/Resources/ListenerResource.php
 
 		-
@@ -855,18 +783,6 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$number\.$#'
 			identifier: property.notFound
-			count: 2
-			path: src/Dashboard/Resources/SchedulesResource.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:startsAt\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Dashboard/Resources/SchedulesResource.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$number\.$#'
-			identifier: property.notFound
 			count: 1
 			path: src/Dashboard/Resources/StartsResource.php
 
@@ -931,6 +847,12 @@ parameters:
 			path: src/Dashboard/Resources/ThreadResource.php
 
 		-
+			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string\|null given\.$#'
+			identifier: argument.type
+			count: 2
+			path: src/Dashboard/Resources/TokenResource.php
+
+		-
 			message: '#^Call to function is_array\(\) with \*NEVER\* will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
 			count: 1
@@ -955,22 +877,10 @@ parameters:
 			path: src/Dashboard/Resources/TriggerResource.php
 
 		-
-			message: '#^Method NeuroMomentum\\Plexus\\Dashboard\\Resources\\TriggerResource\:\:activeVersion\(\) should return NeuroMomentum\\Plexus\\Models\\Version\|null but returns Illuminate\\Database\\Eloquent\\Model\|null\.$#'
-			identifier: return.type
-			count: 1
-			path: src/Dashboard/Resources/TriggerResource.php
-
-		-
 			message: '#^Offset ''schedules'' on array\{\}\|string on left side of \?\? does not exist\.$#'
 			identifier: nullCoalesce.offset
 			count: 1
 			path: src/Dashboard/Resources/TriggerResource.php
-
-		-
-			message: '#^Parameter \#1 \$date of static method NeuroMomentum\\Plexus\\Dashboard\\Resources\\EvaluationResource\:\:date\(\) expects Carbon\\CarbonInterface\|null, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Dashboard/Resources/TokenResource.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
@@ -1003,30 +913,6 @@ parameters:
 			path: src/Dashboard/Resources/TriggersResource.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$activeVersion\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/Resources/VersionResource.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$active_version_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/Resources/VersionResource.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/Resources/VersionResource.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/Resources/VersionResource.php
-
-		-
 			message: '#^Call to function is_array\(\) with null will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
@@ -1035,7 +921,7 @@ parameters:
 		-
 			message: '#^Call to function is_array\(\) with string will always evaluate to false\.$#'
 			identifier: function.impossibleType
-			count: 5
+			count: 4
 			path: src/Dashboard/Resources/VersionResource.php
 
 		-
@@ -1047,12 +933,6 @@ parameters:
 		-
 			message: '#^Cannot call method getKey\(\) on int\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: src/Dashboard/Resources/VersionResource.php
-
-		-
-			message: '#^Method NeuroMomentum\\Plexus\\Dashboard\\Resources\\VersionResource\:\:built\(\) never returns NeuroMomentum\\Plexus\\Graph\\Graph so it can be removed from the return type\.$#'
-			identifier: return.unusedType
 			count: 1
 			path: src/Dashboard/Resources/VersionResource.php
 
@@ -1075,12 +955,6 @@ parameters:
 			path: src/Dashboard/Resources/VersionResource.php
 
 		-
-			message: '#^Parameter \#3 \$flow of method NeuroMomentum\\Plexus\\Dashboard\\Resources\\VersionResource\:\:passedBy\(\) expects NeuroMomentum\\Plexus\\Models\\Flow\|null, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Dashboard/Resources/VersionResource.php
-
-		-
 			message: '#^Parameter &\$followed by\-ref type of method NeuroMomentum\\Plexus\\Dashboard\\Resources\\VersionResource\:\:latestOf\(\) expects array\<int, array\{int\|null, bool, NeuroMomentum\\Plexus\\Models\\Flow\|null, NeuroMomentum\\Plexus\\Evaluation\\CaseSet\|null\}\>, non\-empty\-array\<int, array\{int\|null, bool, NeuroMomentum\\Plexus\\Models\\Flow\|null, NeuroMomentum\\Plexus\\Evaluation\\CaseSet\|null\}\|array\{mixed, bool, NeuroMomentum\\Plexus\\Models\\Flow\|null\}\> given\.$#'
 			identifier: parameterByRef.type
 			count: 1
@@ -1095,7 +969,7 @@ parameters:
 		-
 			message: '#^Unreachable statement \- code above always terminates\.$#'
 			identifier: deadCode.unreachable
-			count: 3
+			count: 2
 			path: src/Dashboard/Resources/VersionResource.php
 
 		-
@@ -1133,42 +1007,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: src/Dashboard/Resources/WaitResource.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$number\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Dashboard/RunNow.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:callsModelWith\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Dashboard/RunNow.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:graph\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Dashboard/RunNow.php
-
-		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Graph\\InputFields\:\:check\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Dashboard/RunNow.php
-
-		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Graph\\InputFields\:\:taken\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Dashboard/RunNow.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Fences\\Fences\:\:check\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Dashboard/RunNow.php
 
 		-
 			message: '#^Call to function is_array\(\) with \*NEVER\* will always evaluate to true\.$#'
@@ -1405,18 +1243,6 @@ parameters:
 			path: src/Evaluation/Evaluator.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Evaluation/Evaluator.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:caseSet\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Evaluation/Evaluator.php
-
-		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:flow\(\)\.$#'
 			identifier: method.notFound
 			count: 2
@@ -1425,12 +1251,6 @@ parameters:
 		-
 			message: '#^Call to function is_array\(\) with string\|null will always evaluate to false\.$#'
 			identifier: function.impossibleType
-			count: 1
-			path: src/Evaluation/Evaluator.php
-
-		-
-			message: '#^Method NeuroMomentum\\Plexus\\Evaluation\\Evaluator\:\:opened\(\) should return array\{NeuroMomentum\\Plexus\\Models\\Evaluation, NeuroMomentum\\Plexus\\Models\\Flow, NeuroMomentum\\Plexus\\Evaluation\\CaseSet\} but returns array\{NeuroMomentum\\Plexus\\Models\\Evaluation, Illuminate\\Database\\Eloquent\\Model, mixed\}\.$#'
-			identifier: return.type
 			count: 1
 			path: src/Evaluation/Evaluator.php
 
@@ -1461,12 +1281,6 @@ parameters:
 		-
 			message: '#^Offset ''fixed'' on string\|null on left side of \?\? does not exist\.$#'
 			identifier: nullCoalesce.offset
-			count: 1
-			path: src/Evaluation/Evaluator.php
-
-		-
-			message: '#^Parameter \#1 \$flow of method NeuroMomentum\\Plexus\\Evaluation\\ReadCases\:\:setOf\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Evaluation/Evaluator.php
 
@@ -1855,24 +1669,6 @@ parameters:
 			path: src/Http/Controllers/EvaluationsController.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Http/Controllers/FlowsController.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Http/Controllers/FlowsController.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:caseSetOrProblems\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Http/Controllers/FlowsController.php
-
-		-
 			message: '#^Call to function is_array\(\) with string will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
@@ -1891,26 +1687,8 @@ parameters:
 			path: src/Http/Controllers/FlowsController.php
 
 		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:caseSetOrProblems\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Http/Controllers/GraphsController.php
-
-		-
-			message: '#^Parameter \#2 \$flow of static method NeuroMomentum\\Plexus\\Models\\Version\:\:subflowsJudged\(\) expects NeuroMomentum\\Plexus\\Models\\Flow\|null, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Http/Controllers/GraphsController.php
-
-		-
 			message: '#^Access to an undefined property NeuroMomentum\\Plexus\\Models\\HookToken\:\:\$flow_slug\.$#'
 			identifier: property.notFound
-			count: 1
-			path: src/Http/Controllers/HookController.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:startsAt\(\)\.$#'
-			identifier: method.notFound
 			count: 1
 			path: src/Http/Controllers/HookController.php
 
@@ -1955,12 +1733,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: src/Http/Controllers/ThreadsController.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Http/Controllers/VersionsController.php
 
 		-
 			message: '#^Call to function is_array\(\) with \*NEVER\* will always evaluate to true\.$#'
@@ -2149,12 +1921,6 @@ parameters:
 			path: src/Models/Flow.php
 
 		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Triggers\\Trigger\:\:of\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Models/Flow.php
-
-		-
 			message: '#^Property NeuroMomentum\\Plexus\\Models\\Flow\:\:\$cases \(string\|null\) does not accept array\.$#'
 			identifier: assign.propertyType
 			count: 1
@@ -2227,12 +1993,6 @@ parameters:
 			path: src/Models/Run.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$active_version_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Models/Version.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$layout\.$#'
 			identifier: property.notFound
 			count: 1
@@ -2271,7 +2031,7 @@ parameters:
 		-
 			message: '#^Call to function is_array\(\) with string will always evaluate to false\.$#'
 			identifier: function.impossibleType
-			count: 8
+			count: 9
 			path: src/Models/Version.php
 
 		-
@@ -2319,18 +2079,6 @@ parameters:
 		-
 			message: '#^Offset ''source'' does not exist on array\{documents\: list\<array\{name\: string, text\: string\}\>\|null\}\.$#'
 			identifier: offsetAccess.notFound
-			count: 1
-			path: src/Models/Version.php
-
-		-
-			message: '#^Parameter \#1 \$flow of static method NeuroMomentum\\Plexus\\Triggers\\Listeners\:\:sync\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Models/Version.php
-
-		-
-			message: '#^Parameter \#1 \$graph of static method NeuroMomentum\\Plexus\\Graph\\Graph\:\:fromArray\(\) expects array, string given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Models/Version.php
 
@@ -2449,68 +2197,14 @@ parameters:
 			path: src/Plexus.php
 
 		-
-			message: '#^Parameter \#1 \$version of method NeuroMomentum\\Plexus\\Engine\\Interpreter\:\:begin\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Plexus.php
-
-		-
-			message: '#^Parameter \#1 \$version of method NeuroMomentum\\Plexus\\Engine\\Interpreter\:\:run\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Plexus.php
-
-		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Graph\\InputFields\:\:check\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Plexus.php
-
-		-
-			message: '#^Parameter \#2 \$given of method NeuroMomentum\\Plexus\\Plexus\:\:owned\(\) expects array\<string, NeuroMomentum\\Plexus\\Models\\Thread\|NeuroMomentum\\Plexus\\Models\\Version\|null\>, array\<string, Illuminate\\Database\\Eloquent\\Model\|null\> given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Plexus.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Engine\\Interpreter\:\:proceed\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Plexus.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Fences\\Fences\:\:admit\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Plexus.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Fences\\Fences\:\:check\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Plexus.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Plexus\:\:refusedWhileEvaluating\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Plexus.php
-
-		-
 			message: '#^Parameter \#2 \$version of static method NeuroMomentum\\Plexus\\Models\\Run\:\:refusedColumns\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
 			identifier: argument.type
-			count: 2
+			count: 1
 			path: src/Plexus.php
 
 		-
 			message: '#^Parameter \#3 \$thread of static method NeuroMomentum\\Plexus\\Models\\Run\:\:refusedColumns\(\) expects NeuroMomentum\\Plexus\\Models\\Thread\|null, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
 			identifier: argument.type
-			count: 1
-			path: src/Plexus.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>slug" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
 			count: 1
 			path: src/Plexus.php
 
@@ -2522,12 +2216,6 @@ parameters:
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$case_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Portable.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$cases\.$#'
 			identifier: property.notFound
 			count: 1
 			path: src/Portable.php
@@ -2546,12 +2234,6 @@ parameters:
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$judge\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Portable.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
 			identifier: property.notFound
 			count: 1
 			path: src/Portable.php
@@ -2582,18 +2264,6 @@ parameters:
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$run_index\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Portable.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$settings\.$#'
-			identifier: property.notFound
-			count: 1
-			path: src/Portable.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
 			identifier: property.notFound
 			count: 1
 			path: src/Portable.php
@@ -2635,13 +2305,31 @@ parameters:
 			path: src/Portable.php
 
 		-
+			message: '#^Parameter \#1 \$cases of static method NeuroMomentum\\Plexus\\Evaluation\\CaseSet\:\:written\(\) expects array, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Portable.php
+
+		-
 			message: '#^Parameter \#1 \$graph of static method NeuroMomentum\\Plexus\\Portable\:\:hash\(\) expects array, string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Portable.php
 
 		-
+			message: '#^Parameter \#1 \$settings of static method NeuroMomentum\\Plexus\\Offers\\Offer\:\:without\(\) expects array\|null, string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Portable.php
+
+		-
 			message: '#^Parameter \#2 \$knowledge of static method NeuroMomentum\\Plexus\\Portable\:\:hash\(\) expects array, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Portable.php
+
+		-
+			message: '#^Parameter \#3 \$cases of static method NeuroMomentum\\Plexus\\Portable\:\:hash\(\) expects array\|null, string\|null given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Portable.php
@@ -2773,31 +2461,7 @@ parameters:
 			path: src/Queued/HaltedRuns.php
 
 		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Graph\\InputFields\:\:check\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/QueuedRuns.php
-
-		-
 			message: '#^Parameter \#2 \$flow of static method NeuroMomentum\\Plexus\\Fences\\Chain\:\:andFencesAgain\(\) expects NeuroMomentum\\Plexus\\Models\\Flow, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/QueuedRuns.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Fences\\Fences\:\:admit\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/QueuedRuns.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Queued\\QueuedRuns\:\:refuse\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/QueuedRuns.php
-
-		-
-			message: '#^Parameter \#2 \$version of static method NeuroMomentum\\Plexus\\Models\\Run\:\:refusedColumns\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Queued/QueuedRuns.php
@@ -2807,18 +2471,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: src/Queued/QueuedRuns.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Queued\\QueuedRuns\:\:refuse\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/Schedules.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Queued\\QueuedRuns\:\:refuse\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Queued/Schedules.php
 
 		-
 			message: '#^Call to function is_array\(\) with string\|null will always evaluate to false\.$#'
@@ -2953,24 +2605,6 @@ parameters:
 			path: src/Triggers/Firings.php
 
 		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Triggers\\Trigger\:\:of\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Triggers/Firings.php
-
-		-
-			message: '#^Parameter \#2 \$version of method NeuroMomentum\\Plexus\\Triggers\\Firings\:\:ask\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Triggers/Firings.php
-
-		-
-			message: '#^Parameter \#3 \$version of method NeuroMomentum\\Plexus\\Triggers\\Firings\:\:record\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Triggers/Firings.php
-
-		-
 			message: '#^Using nullsafe property access "\?\-\>run" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 2
@@ -2997,12 +2631,6 @@ parameters:
 		-
 			message: '#^Call to function is_array\(\) with string\|null will always evaluate to false\.$#'
 			identifier: function.impossibleType
-			count: 1
-			path: src/Triggers/Mode.php
-
-		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Triggers\\Trigger\:\:of\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Triggers/Mode.php
 
@@ -3049,12 +2677,6 @@ parameters:
 			path: src/Triggers/Pending.php
 
 		-
-			message: '#^Parameter \#1 \$version of static method NeuroMomentum\\Plexus\\Triggers\\Trigger\:\:of\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Triggers/Pending.php
-
-		-
 			message: '#^Call to function is_array\(\) with string will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
@@ -3089,18 +2711,6 @@ parameters:
 			identifier: method.notFound
 			count: 1
 			path: src/VersionCopies.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
-			identifier: property.notFound
-			count: 2
-			path: src/Versions/Pins.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$slug\.$#'
-			identifier: property.notFound
-			count: 2
-			path: src/Versions/Pins.php
 
 		-
 			message: '#^Call to function is_array\(\) with string will always evaluate to false\.$#'

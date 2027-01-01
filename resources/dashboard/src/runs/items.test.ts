@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { wordsOf } from '../lineParts'
-import type { RunStep } from '../types'
+import type { RunStep, RunWait } from '../types'
+import { nothingYetWords } from './waits'
 import { FAILED_AT_SEVEN, itemRows, lastAtWork, loopDone, numbered, passed, runOf, SKIPPED_ONE } from './fixture'
-import { atItemParts, grouped, headWords, type ItemGroup, mapCounts, mapLine, opened, standsAt, wentOnLines } from './items'
+import { atItemParts, grouped, headWords, type ItemGroup, lastPlay, mapCounts, mapLine, noValueWords, opened, standsAt, stepLine, wentOnLines } from './items'
 
 const group = (steps: readonly RunStep[], number: number): ItemGroup =>
   grouped(steps).find((part) => part.item?.number === number) as ItemGroup
@@ -170,5 +171,53 @@ describe('where a run stands in a loop', () => {
 
     expect(parts[1]).toEqual({ code: 'each_item' })
     expect(wordsOf(parts)).toBe('At item 7 of 12 of the loop each_item.')
+  })
+})
+
+describe('a step of a run in the editor', () => {
+  const step = (sequence: number, node_id: string, over: Partial<RunStep> = {}) => ({ sequence, node_id, type: 'tool', port: 'out', duration_ms: 12, failure: null, ...over }) as RunStep
+  const NONE = { working: null, workingMs: null, last: null, failed: new Set<string>(), waits: [] }
+
+  // Fails without: the last play of a step and how many there were.
+  it('finds the last time a step played', () => {
+    const steps = [step(1, 'start'), step(2, 'collect'), step(3, 'collect'), step(4, 'collect')]
+
+    expect(lastPlay(steps, 'collect')).toEqual({ step: steps[3], plays: 3 })
+    expect(lastPlay(steps, 'start')).toEqual({ step: steps[0], plays: 1 })
+    expect(lastPlay(steps, 'send')).toBeNull()
+  })
+
+  // Fails without: the line that says how a step left, or that it is at work.
+  it('says how a step left, that it failed or ends the run, or that it is at work', () => {
+    const failed = new Set(['write'])
+    const end = step(5, 'end', { type: 'output', port: null, duration_ms: 0 })
+    const working = step(3, 'write', { port: null, duration_ms: null })
+
+    expect(stepLine(step(2, 'collect'), NONE)).toBe('Step 2, left by out after 12 ms')
+    expect(stepLine(step(3, 'write', { port: 'error', failure: 'node' }), { ...NONE, failed })).toBe('Step 3, failed after 12 ms')
+    expect(stepLine(step(3, 'write', { port: null, skipped: true }), { ...NONE, failed })).toBe('Step 3, failed after 12 ms')
+    expect(stepLine(end, { ...NONE, last: end })).toBe('Step 5, ends the run after 0 ms')
+    expect(stepLine(working, { ...NONE, working, workingMs: 4_000 })).toBe('Step 3, running for 4 s')
+    expect(stepLine(working, { ...NONE, working })).toBe('Step 3, running')
+    expect(stepLine(step(6, 'review', { port: null, duration_ms: null }), NONE)).toBeNull()
+  })
+
+  // Fails without: a step that waited said with the time it waited, as the column "Time" says it, and not with the time it was played.
+  it('gives a step that waited the time it waited', () => {
+    const waits = [{ step: 3, waiting_since: '2026-12-31T08:00:00Z', answered_at: '2026-12-31T10:00:00Z' } as RunWait]
+
+    expect(stepLine(step(3, 'review', { port: 'yes' }), { ...NONE, waits })).toBe('Step 3, left by yes after 2 h')
+  })
+
+  // Fails without: the sentence for a value a step does not hold, chosen once for a run's page and the editor.
+  it('says what stands for a value a step does not hold', () => {
+    const at = { working: null, unended: null, waiting: null, wait: null }
+    const working = step(3, 'write')
+    const waiting = step(6, 'review')
+    const wait = { kind: 'person' } as RunWait
+
+    expect(noValueWords(working, { ...at, working, unended: working })).toEqual({ given: 'Written when the step ends.', returned: 'Nothing yet.' })
+    expect(noValueWords(step(2, 'collect'), at)).toEqual({ given: 'Nothing recorded.', returned: 'Nothing recorded.' })
+    expect(noValueWords(waiting, { ...at, unended: waiting, waiting, wait })).toEqual({ given: 'Nothing recorded.', returned: nothingYetWords(wait) })
   })
 })

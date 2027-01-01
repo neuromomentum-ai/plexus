@@ -46,6 +46,8 @@ class RegistryController
                     'trigger' => $node->trigger(),
                     'calls_model' => $node->callsModel(),
                     'form' => $node instanceof Node ? $node->form() : [],
+                    'says' => $node instanceof Node ? $node->says() : null,
+                    'sections' => $node instanceof Node ? $node->sections() : [],
                     'failure' => FailureSettings::form($node),
                 ];
             }, $types),

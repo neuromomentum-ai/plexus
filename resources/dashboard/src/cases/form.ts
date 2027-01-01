@@ -1,7 +1,7 @@
 import { withoutAt } from '../graph/edit'
 import type { InputField } from '../components/fields/inputFields'
 import { changedPaths, inputFrom, ownOf, placed, put, stateFrom, unshown, untouchedAsRead, type FormState } from '../runInputForm'
-import { sourceKey } from '../graph/shape'
+import { sourceKey } from '../graph/listens'
 import { withSource, type StartSource } from '../startFields'
 import type { CaseData, CaseSetData } from '../types'
 import { approvalsForm, writeApprovals, type ApprovalNode, type ApprovalsForm } from './approvals'

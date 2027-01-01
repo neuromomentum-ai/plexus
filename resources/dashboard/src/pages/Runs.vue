@@ -289,17 +289,7 @@ const noneAsked = 'No text was asked.'
       Triggered by
       <select v-model="triggeredBy" :class="filterControlClass" class="max-w-[300px] text-sm font-normal">
         <option value="">Any</option>
-        <option :value="STARTED_BY.manual">manual</option>
-        <option :value="STARTED_BY.chat">chat</option>
-        <option :value="STARTED_BY.evaluation">evaluation</option>
-        <option :value="STARTED_BY.schedule">schedule</option>
-        <option :value="STARTED_BY.webhook">webhook</option>
-        <option :value="STARTED_BY.record">record</option>
-        <option :value="STARTED_BY.event">event</option>
-        <option :value="STARTED_BY.flow">flow</option>
-        <option :value="STARTED_BY.subflow">subflow</option>
-        <option :value="STARTED_BY.mail">mail</option>
-        <option :value="STARTED_BY.mcp">mcp</option>
+        <option v-for="kind in Object.values(STARTED_BY)" :key="kind" :value="kind">{{ kind }}</option>
         <option value="unattended">schedule, webhook, record, event, flow, subflow, mail or mcp</option>
       </select>
     </label>

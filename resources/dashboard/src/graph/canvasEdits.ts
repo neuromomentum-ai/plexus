@@ -545,7 +545,7 @@ export function useCanvasEdits(options: CanvasEditsOptions) {
       () => label.move(ids),
       null,
       () => {
-        places.value = next
+        places.value = { ...now, ...next }
         settle(choiceWords(chosen.value))
       },
     )

@@ -302,7 +302,7 @@ class Plexus
         $flow = $this->flow($flow);
         $version ??= $flow->activeVersion ?? throw NoActiveVersion::of($flow->slug);
 
-        $this->owned($flow, ['version' => $version, 'thread' => $thread]);
+        NotOfThisFlow::unless($flow, ['version' => $version, 'thread' => $thread]);
 
         // After the ownership checks: a call that is wrong is an exception, a call that is refused is a refused run.
         // Resolved here, not injected, so a Fences bound later (or in a test) is the one used.
@@ -429,28 +429,12 @@ class Plexus
     {
         $flow = $this->flow($flow);
         $version ??= $flow->activeVersion ?? throw NoActiveVersion::of($flow->slug);
-        $this->owned($flow, ['version' => $version, 'thread' => $thread]);
+        NotOfThisFlow::unless($flow, ['version' => $version, 'thread' => $thread]);
 
         $fences = app(Fences::class);
         $refusal = $fences->check($flow, $version, $thread, $caller, $tag);
 
         return new Admission($refusal === null, $refusal?->reason, $refusal?->period, $refusal?->text ?? '', $fences->limits($flow, $thread, $caller, $tag));
-    }
-
-    /**
-     * Running another flow's version or thread under this flow's name would hide which flow ran.
-     * Compared as numbers: a driver may return a foreign key as a string.
-     *
-     * @param  array<string, Version|Thread|null>  $given  by kind
-     */
-    private function owned(Flow $flow, array $given): void
-    {
-        foreach ($given as $kind => $one) {
-            if ($one !== null && (int) $one->flow_id !== (int) $flow->getKey()) {
-                $owner = Flow::find($one->flow_id)?->slug ?? "#{$one->flow_id}";
-                throw NotOfThisFlow::given($kind, $owner, $flow->slug);
-            }
-        }
     }
 
     /**

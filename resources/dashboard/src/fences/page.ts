@@ -1,7 +1,8 @@
 import { chainSum, date, leastSpent } from '../format'
 import type { Change, Fences, SpendPartial } from '../types'
 import { FENCE_WORDS } from './form'
-import { REASON_LABELS } from './words'
+import { REASON_LABELS, recentLine } from './words'
+import type { ChangeLine } from '../components/LastChanges.vue'
 import { capital, oneShot, uncapital } from '../plain'
 
 /** What the pages of a flow's fences say: the box on the flow's page, the form and the changes of its settings. */
@@ -14,7 +15,6 @@ export const FENCES = {
   budget: 'Budget',
   breakerAndTime: 'Breaker and time',
   refused: 'What a refused run answers',
-  last: 'Its last changes',
   all: 'All changes of its settings',
   today: 'Today',
   thisMonth: 'This month',
@@ -130,6 +130,10 @@ export function whenWho(change: Pick<Change, 'at' | 'actor' | 'via'>): string {
 
   return when === '' ? `${who}:` : `${when}, ${who}:`
 }
+
+/** The lines of "Its last changes" over these changes of the settings, their money in `currency`. */
+export const fenceLines = (changes: Change[], currency: string): ChangeLine[] =>
+  changes.map((change) => ({ key: change.id, who: whenWho(change), said: recentLine(change, currency) }))
 
 /** By whom and through what, under a change's time on the page of changes. */
 export function byWords(change: Pick<Change, 'at' | 'actor' | 'via'>): string {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { cut, prettyJson } from '../json'
-import { showButtonClass, codeBlockClass } from '../style'
+import { codeBlockClass } from '../style'
+import ShowMore from './ShowMore.vue'
 
 const LIMIT = 2000
 
@@ -23,13 +24,6 @@ const text = computed(() => prettyJson(all.value || props.whole ? props.value : 
       :aria-label="whole ? label : undefined"
       :class="[codeBlockClass, whole ? 'max-h-[60vh] overflow-auto' : '']"
     >{{ text }}</pre>
-    <button
-      v-if="cutResult.cut && !whole"
-      type="button"
-      :class="showButtonClass"
-      @click="all = !all"
-    >
-      {{ all ? 'Show less' : 'Show all' }}
-    </button>
+    <ShowMore v-if="cutResult.cut && !whole" :open="all" more="Show all" @press="all = !all" />
   </div>
 </template>

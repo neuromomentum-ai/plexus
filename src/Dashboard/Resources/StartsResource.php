@@ -24,7 +24,7 @@ final class StartsResource
     /** How many starts one answer holds at most, the newest. */
     private const NEWEST = 20;
 
-    /** The triggers whose flows answer the runs started by hand, at a time, by a webhook or call, or by an agent. */
+    /** The triggers whose flows answer the runs by hand, of a draft, at a time, by a webhook, a call or an agent. */
     private const BY_HAND = [ManualTrigger::TYPE, ScheduleTrigger::TYPE, WebhookTrigger::TYPE];
 
     /** A value's PHP type to the type a field is given; a float is a number. */
@@ -34,8 +34,8 @@ final class StartsResource
 
     /**
      * The newest starts of the flow by the trigger of its newest version: runs of Trigger::KINDS and the trial's
-     * firings, or runs by hand, at a time, by a webhook or a call. An outside agent's runs are listed for both.
-     * None for a chat or no version.
+     * firings, or runs by hand, of a draft, at a time, by a webhook or a call. An outside agent's runs are listed
+     * for both. None for a chat or no version.
      *
      * @return list<array<string, mixed>> each {at, by, version, source, event, subject, input}
      */
@@ -43,7 +43,7 @@ final class StartsResource
     {
         $type = $flow->versions()->orderByDesc('number')->first()?->startsAt($this->registry);
         if (in_array($type, self::BY_HAND, true)) {
-            $by = [StartedBy::MANUAL, StartedBy::SCHEDULE, StartedBy::WEBHOOK, StartedBy::SUBFLOW, StartedBy::MCP];
+            $by = [StartedBy::MANUAL, StartedBy::DRAFT, StartedBy::SCHEDULE, StartedBy::WEBHOOK, StartedBy::SUBFLOW, StartedBy::MCP];
 
             return $this->runs($flow, $by);
         }

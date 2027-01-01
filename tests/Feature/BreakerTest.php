@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Queue;
 use NeuroMomentum\Plexus\Agents\AgentResult;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Agents\FakeCaller;
@@ -24,7 +25,9 @@ use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Outcome;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Queued\QueuedRuns;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Runs\StartedBy;
 use NeuroMomentum\Plexus\Tests\Support\ClosureNode;
 use NeuroMomentum\Plexus\Tests\Support\EndedRuns;
 use NeuroMomentum\Plexus\Tests\Support\LoopingFlow;
@@ -99,6 +102,26 @@ class BreakerTest extends TestCase
         $this->travel(2)->minutes();
         $this->assertSame('done', $this->go()->status);
         $this->assertCount(6, $this->caller->specs);
+    }
+
+    // Fails without: Breaker::report() leaving out a draft's run.
+    public function test_a_drafts_runs_count_nothing_toward_resting_the_flow(): void
+    {
+        config(['plexus.queue.connection' => 'database']);
+        Queue::fake();
+        $version = $this->imported();
+        $this->calls('error', 'error', 'error', 'error', 'error', 'error');
+        $runs = $this->app->make(QueuedRuns::class);
+
+        foreach (range(1, 5) as $_) {
+            $run = $runs->ask($version->flow->fresh(), ['text' => 'hi'], StartedBy::DRAFT, 'editor:Ona');
+            $runs->play($run->getKey(), time(), 270);
+            $this->assertSame(['provider', 0], [$run->fresh()->failure, $this->counted($run)]);
+        }
+
+        $run = $this->go();
+        $this->assertSame(['failed', 1], [$run->status, $this->counted($run)]);
+        $this->assertFalse($this->app->make(Breaker::class)->resting($version->flow->fresh()));
     }
 
     public function test_the_rest_ends_by_the_clock_not_by_the_cache_being_cleared()

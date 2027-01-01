@@ -2,6 +2,7 @@
 import { computed, useId } from 'vue'
 import { useRoute } from 'vue-router'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
+import FoldSummary from '../components/FoldSummary.vue'
 import CaseRead from '../components/CaseRead.vue'
 import CaseSetSummary from '../components/CaseSetSummary.vue'
 import CasesTable from '../components/CasesTable.vue'
@@ -16,7 +17,7 @@ import { queryPage, sentence } from '../plain'
 import { useFlowTitle } from '../flowTitle'
 import { useResource } from '../resource'
 import type { CaseBefore, CaseChangesPage, CasesAnswer, FlowShown } from '../types'
-import { cellClass, headingClass, sectionClass, pageColumnClass } from '../style'
+import { cellClass, headingClass, sectionClass, frameColumnClass } from '../style'
 
 /**
  * The changes of a flow's cases, at `/flows/:slug/case-changes`: every save, newest first, fifty to a page, with the
@@ -52,7 +53,7 @@ const changes = computed(() => (data.value?.data ?? []).map((one) => ({ id: one.
 </script>
 
 <template>
-  <div :class="pageColumnClass">
+  <div :class="frameColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :section="{ route: 'cases', text: CASES.breadcrumb }" :current="CASES.historyBreadcrumb" />
       <h1 class="m-0 text-2xl font-bold leading-8 [overflow-wrap:anywhere]">{{ CASES.historyHeading(name) }}</h1>
@@ -77,8 +78,8 @@ const changes = computed(() => (data.value?.data ?? []).map((one) => ({ id: one.
               <CasesTable :cases="before.set.cases" :labelledby="`${ids}-before-cases`" />
             </div>
             <details v-for="(one, at) in before.set.cases" :key="at" class="flex min-w-0 flex-col gap-3">
-              <summary class="min-h-7 cursor-pointer font-mono text-[13px] font-medium">{{ one.id }}</summary>
-              <div class="mt-3 flex min-w-0 flex-col gap-3">
+              <FoldSummary class="min-h-7 cursor-pointer font-mono text-[13px] font-medium">{{ one.id }}</FoldSummary>
+              <div class="mt-3 flex min-w-0 max-w-[960px] flex-col gap-3">
                 <CaseRead :read="one" :checks="registry" />
               </div>
             </details>

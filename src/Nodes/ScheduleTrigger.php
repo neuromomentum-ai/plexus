@@ -10,4 +10,9 @@ class ScheduleTrigger extends InputTrigger
     {
         return self::TYPE;
     }
+
+    public function says(): ?string
+    {
+        return 'Starts the flow at set times. The times stand on the page Schedules.';
+    }
 }

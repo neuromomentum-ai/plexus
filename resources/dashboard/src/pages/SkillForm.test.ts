@@ -3,6 +3,7 @@ import { keepsItsEdits, opensPage, pressed, push, save, typeIn } from '../drafts
 import { read } from '../drafts/store'
 import { ApiError, UnreadAnswer } from '../api'
 import { REFUSED, saveOutcome, SKILL_SHAPE, WRITE } from '../skills/write'
+import { SKILLS_FILES } from '../skills/words'
 import { button, buttons, labelled, NO_ANSWERS } from '../testing'
 import SkillForm from './SkillForm.vue'
 
@@ -268,5 +269,50 @@ describe('the answer of a save of a skill', () => {
   // Fails without: the two ways of a stale save offered to a new skill, whose name another has taken.
   it('offers no two ways to a new skill', async () => {
     expect(buttons(await saved('new', () => Promise.reject(new ApiError(409, null, { message: REFUSED.stale }))), WRITE.saveOver)).toHaveLength(0)
+  })
+})
+
+describe('what stands beside the form of a skill', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  const panel = (root: ParentNode, heading: string): HTMLElement | null =>
+    [...root.querySelectorAll('h2')].find((one) => one.textContent === heading)?.closest('section') ?? null
+  const library = (paths: string[]) => {
+    const before = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => (path === 'skills' ? { skills: [], can: { edit: true }, actor: 'Anna', paths } : before(path)))
+  }
+
+  // Fails without: the versions that hold an edited skill beside its form, as its page says them.
+  it('shows the versions that hold an edited skill', async () => {
+    const holder = { id: 5, number: 2, hash: 'a'.repeat(64), state: 'draft', flow: { slug: 'news', name: 'News' }, same: true }
+    skill = { ...answer('a', 'Sort them.'), skill: { ...answer('a', 'Sort them.').skill, versions: [holder] } }
+    const root = await open()
+
+    expect(panel(root, 'Versions that hold it')!.textContent).toContain('Holds it as the library has it.')
+    expect(panel(root, SKILLS_FILES)).toBeNull()
+  })
+
+  // Fails without: where else skills come from, beside the form of a new one.
+  it('says beside a new skill that skills also come from files', async () => {
+    library(['app/Skills'])
+    const root = await openNew()
+
+    expect(panel(root, SKILLS_FILES)!.textContent).toContain('a directory with a SKILL.md in it, under app/Skills')
+    expect(panel(root, 'Versions that hold it')).toBeNull()
+  })
+
+  // Fails without: no empty panel where the application has no directory of skills.
+  it('draws no panel of files where there is no directory', async () => {
+    library([])
+
+    expect(panel(await openNew(), SKILLS_FILES)).toBeNull()
   })
 })

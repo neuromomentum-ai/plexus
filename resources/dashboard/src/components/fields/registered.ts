@@ -1,4 +1,4 @@
-import { inEventOrder } from '../../graph/shape'
+import { inEventOrder } from '../../graph/listens'
 import { sentence, strings } from '../../plain'
 import { returnsIn, type ReturnsRead } from '../../returns'
 import type { FlowSource, PanelSource } from '../../startFields'

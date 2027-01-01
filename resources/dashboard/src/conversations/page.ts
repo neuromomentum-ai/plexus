@@ -212,9 +212,17 @@ function ofEntry(turn: EntryTurn): Bubble[] {
   return [{ key: turn.key, side: 'right', look: 'application', head: entryHead(turn), texts: [turn.asked, turn.answered].filter(said), run: null, foot: ADDED_BY_THE_APPLICATION }]
 }
 
+const isRun = (turn: ConversationTurn): turn is RunTurn => turn.kind === 'run' && 'run_id' in turn
+
+/** The turns that are runs, in their order. */
+export const runTurns = (turns: ConversationTurn[]): RunTurn[] => turns.filter(isRun)
+
+/** How many runs are listed; of the turns shown, where older turns are not read. */
+export const runsShown = (runs: number, more: boolean): string => `${count(runs, 'run')}${more ? ' in the turns shown' : ''}.`
+
 /** A conversation's turns as the page draws them, in their order: words first. */
 export function bubbles(turns: ConversationTurn[]): Bubble[] {
-  return turns.flatMap((turn) => (turn.kind === 'run' && 'run_id' in turn ? ofRun(turn as RunTurn) : ofEntry(turn as EntryTurn)))
+  return turns.flatMap((turn) => (isRun(turn) ? ofRun(turn) : ofEntry(turn as EntryTurn)))
 }
 
 /** The conversation with the turns before those shown put ahead of them, and where the turns before those begin. */

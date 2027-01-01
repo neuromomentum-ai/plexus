@@ -1,5 +1,6 @@
 import { expect, test, webkit, type Page } from '@playwright/test'
-import { applied, box, READ_AGAIN_FAILED, routeMapOf, scan, sideways, type Row } from './page'
+import { type Readings, readingsOf, step } from './faked-run'
+import { applied, box, READ_AGAIN_FAILED, routeMapOf, scan, sideways, standStill, type Row } from './page'
 
 // A run's page while the run is played, and a connection back, over the demo's seeded flow `checked`
 // (workbench/database/seeders/DemoSeeder.php): a draft checked by a judge, whose "fail" goes back to the draft. The flow
@@ -7,68 +8,30 @@ import { applied, box, READ_AGAIN_FAILED, routeMapOf, scan, sideways, type Row }
 // its graph read for real. Nothing here is stored.
 test.use({ extraHTTPHeaders: { 'X-Plexus-Demo-Viewer': '1' } })
 
-// The page reads a run being played every 2 seconds: a read on its way when a test ends is let go of, so that it throws
+// The page reads a run being played every second or two: a read on its way when a test ends is let go of, so that it throws
 // into no other test.
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-const step = (sequence: number, node: string, type: string, port: string | null, duration: number | null, calls: boolean, running: number | null = null): Row => ({
-  sequence, node_id: node, type, port, duration_ms: duration, cost_usd: calls ? '0.000100' : null, provider: calls ? 'demo' : null,
-  model: calls ? 'demo-model' : null, input_tokens: calls ? 400 : 0, output_tokens: calls ? 60 : 0, cache_read_tokens: 0, cache_write_tokens: 0,
-  input: null, output: null, error: null, failure: null, loaded_skills: [], turns: null, kept_skills: [], running_ms: running,
-})
-
 /**
  * Opens the first run listed, answered at each read as a run of `checked` with what `change` makes of it, given the
- * milliseconds since the first read. `runFor` runs the page's clock, and what the server says of the time goes on with
- * it; `settled` waits until every read the page made has been answered and applied.
+ * milliseconds since the first read.
  */
-async function asRun(
-  page: Page,
-  change: (since: number) => Record<string, unknown>,
-): Promise<{ id: number; reads: () => number; runFor: (ms: number) => Promise<void>; settled: () => Promise<void> }> {
+async function asRun(page: Page, change: (since: number) => Row): Promise<Readings & { id: number }> {
   const listed = (await (await page.request.get('/plexus/api/runs')).json()) as { runs: { id: number }[] }
   const id = listed.runs[0]!.id
   const versions = (await (await page.request.get('/plexus/api/flows/checked/versions')).json()) as { versions: { id: number; number: number; hash: string }[] }
   const version = versions.versions[0]!
-  let reads = 0
-  let fulfilled = 0
-  let first: number | null = null
-  // The milliseconds the page's clock has been run, which no real time has passed for.
-  let skipped = 0
-
-  await page.route(`**/plexus/api/runs/${id}`, async (route) => {
-    reads += 1
-    first ??= Date.now()
-    const response = await route.fetch()
-    const body = (await response.json()) as { run: Record<string, unknown> }
-    Object.assign(body.run, {
-      flow: { slug: 'checked', name: 'Checked' }, version: { id: version.id, number: version.number, hash: version.hash },
-      input: { text: 'Can I change my booking?' }, asked: 'Can I change my booking?', thread: null, thread_id: null, evaluation: null,
-      expired: false, expired_error: null, error: null, failure: null, fixed: null, abandoned: false, called_model: true,
-      ...change(Date.now() - first + skipped),
-    })
-    await route.fulfill({ response, json: body })
-    fulfilled += 1
-  })
+  const readings = await readingsOf(page, id, (since) => ({
+    flow: { slug: 'checked', name: 'Checked' }, version: { id: version.id, number: version.number, hash: version.hash },
+    input: { text: 'Can I change my booking?' }, asked: 'Can I change my booking?', thread: null, thread_id: null, evaluation: null,
+    expired: false, expired_error: null, error: null, failure: null, fixed: null, abandoned: false, called_model: true,
+    ...change(since),
+  }))
   await page.goto(`/plexus/runs/${id}`)
 
-  return {
-    id,
-    reads: () => reads,
-    // The time is added before the clock is run, so that a read made by a tick of that run is answered with it.
-    runFor: async (ms) => {
-      skipped += ms
-      await page.clock.runFor(ms)
-    },
-    // Every read that reached this route has been given to the page, and a request of the page, sent after them and
-    // answered after them, is back: the page has applied them, and the clock may be run without ending one at its limit.
-    settled: async () => {
-      await expect.poll(() => fulfilled === reads).toBe(true)
-      await applied(page)
-    },
-  }
+  return { id, ...readings }
 }
 
 /** A run being played: its check has been at work for 12 seconds when it is first read, and the time goes on. */
@@ -99,13 +62,29 @@ function seconds(words: string): number {
   return (minutes === null ? 0 : Number(minutes[1]) * 60) + (rest === null ? 0 : Number(rest[1]))
 }
 
-test('a run being played names its step at work, counts its time and reads itself again every 2 seconds', async ({ page }) => {
-  // Fails without: RUNNING_POLL_MS in runs.ts (the page's clock is run past 2 seconds and no read comes).
-  // The page's clock is the test's: the two seconds to its next read are run, not waited for.
+const rows = (page: Page) => page.getByRole('region', { name: 'Steps of this run' }).getByRole('row')
+
+const unfinished = (every: string) => `This run has not finished. This page reads itself again every ${every} while it runs.`
+
+/** The reads the page makes in `seconds` of its clock, which stands still, run a second at a time. */
+async function readsIn(run: Readings, seconds: number): Promise<number> {
+  await run.settled()
+  const before = run.reads()
+  for (let second = 0; second < seconds; second += 1) {
+    await run.runFor(1_000)
+    await run.settled()
+  }
+
+  return run.reads() - before
+}
+
+test('a run being played names its step at work, counts its time and is read every second for a minute, then every 2 seconds', async ({ page }) => {
+  // Fails without: FAST_POLL_MS or the first minute of useWatchedRun() (runs/watched.ts), and RUNNING_POLL_MS after it.
+  // The page's clock is the test's: the seconds to each read are run, not waited for.
   await page.clock.install()
   const run = await asRun(page, playing)
 
-  await expect(page.getByText('This run has not finished. This page reads itself again every 2 seconds while it runs.')).toBeVisible()
+  await expect(page.getByText(unfinished('second'))).toBeVisible()
   const sentence = page.getByText(/^3 of 5 nodes were visited\. Now running: step 3, check, for \d+ s\.$/)
   await expect(sentence).toBeVisible()
   await expect(page.getByRole('caption')).toHaveText('The route, 3 steps so far')
@@ -121,23 +100,151 @@ test('a run being played names its step at work, counts its time and reads itsel
   await expect(node(page, 'check')).toContainText(/running \d+ s/)
   await expect(routeMapOf(page).locator('.vue-flow__edge.is-flowing')).toHaveCount(1)
 
-  // The page reads the run again when 2 seconds of its clock have passed, and the time counts on.
+  // Six seconds of the first minute: six reads, and the time counts on.
   const before = seconds((await sentence.textContent()) ?? '')
-  await run.settled()
-  const reads = run.reads()
-  await run.runFor(2_000)
-  await expect.poll(() => run.reads()).toBeGreaterThan(reads)
+  await standStill(page)
+  expect(await readsIn(run, 6)).toBe(6)
   await expect.poll(async () => seconds((await sentence.textContent()) ?? '')).toBeGreaterThan(before)
+
+  // Past the minute the same six seconds hold three, and the page says so.
+  await run.pass(60_000)
+  await expect(page.getByText(unfinished('2 seconds'))).toBeVisible()
+  expect(await readsIn(run, 6)).toBe(3)
+})
+
+/** A run that has played its trigger, and what a later reading of it holds: three steps more, and its end. */
+const begun = () => ({ ...playing(0), steps: [step(1, 'start', 'trigger.manual', 'out', 0, false)] })
+const threeMore = () => ({
+  ...wentBack(),
+  steps: [step(1, 'start', 'trigger.manual', 'out', 0, false), step(2, 'draft', 'agent', 'out', 2_100, true), step(3, 'check', 'judge', 'pass', 900, true), step(4, 'sent', 'output', null, 0, false)],
+})
+
+test('a reading that adds three steps shows a row at once, a second after 333 ms and the end with the third', async ({ page }) => {
+  // Fails without: useInOrder() in runs/watched.ts (the reading is shown whole).
+  await page.clock.install()
+  let grown = false
+  const run = await asRun(page, () => (grown ? threeMore() : begun()))
+  // The heading row and one step.
+  await expect(rows(page)).toHaveCount(2)
+  await run.settled()
+  await standStill(page)
+  await run.settled()
+
+  grown = true
+  await run.runFor(1_000)
+  await run.settled()
+  await expect(rows(page)).toHaveCount(3)
+  await run.runFor(333)
+  await expect(rows(page)).toHaveCount(4)
+  await expect(page.getByText('Done', { exact: true })).toHaveCount(0)
+  await run.runFor(333)
+  await expect(rows(page)).toHaveCount(5)
+  await expect(page.getByText('Done', { exact: true }).first()).toBeVisible()
+})
+
+test('where the browser asks for reduced motion a reading that adds three steps is shown whole at once', async ({ page }) => {
+  // Fails without: prefersStill() in Run.vue, given to useWatchedRun() (the rows come one by one, and the clock stands).
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.clock.install()
+  let grown = false
+  const run = await asRun(page, () => (grown ? threeMore() : begun()))
+  await expect(rows(page)).toHaveCount(2)
+  await run.settled()
+  await standStill(page)
+  await run.settled()
+
+  grown = true
+  await run.runFor(1_000)
+  await run.settled()
+  await expect(rows(page)).toHaveCount(5)
+  await expect(page.getByText('Done', { exact: true }).first()).toBeVisible()
+})
+
+/** A run that failed after two steps and can go on from the step it failed at. */
+const failedAtDraft = () => ({
+  ...wentBack(), status: 'failed', failure: 'provider', error: 'The provider did not answer.', output: null, answered: null, ended_at: null,
+  halts: [], go_on: { can: true, stopped: false, place: 'step', failed_step: true, reason: null, sentence: null, step: 'draft', not_again: [], next: null },
+  steps: [step(1, 'start', 'trigger.manual', 'out', 0, false), step(2, 'draft', 'agent', null, 900, true)],
+})
+
+test('after a press of "Go on" the next reading comes within a second', async ({ page }) => {
+  // Fails without: pressed() of useWatchedRun() at a press in Run.vue (the run that goes on is read every 2 seconds).
+  await page.clock.install()
+  let sent = false
+  const goingOn = () => ({ ...playing(0), halts: [], go_on: null })
+  const run = await asRun(page, () => (sent ? goingOn() : failedAtDraft()))
+  const real = (await (await page.request.get(`/plexus/api/runs/${run.id}`)).json()) as { run: Row }
+  await page.route(`**/plexus/api/runs/${run.id}/go-on`, (route) => {
+    sent = true
+
+    return route.fulfill({ json: { ...real, run: { ...real.run, ...goingOn(), id: run.id } } })
+  })
+  await expect(page.getByRole('button', { name: 'Go on', exact: true })).toBeVisible()
+  await run.settled()
+  await standStill(page)
+  await run.pass(60_000)
+  await run.settled()
+  const before = run.reads()
+
+  await page.getByRole('button', { name: 'Go on', exact: true }).click()
+  await expect.poll(() => run.reads()).toBe(before + 1)
+  await run.settled()
+  await expect(page.getByRole('caption')).toHaveText('The route, 3 steps so far')
+  await run.runFor(1_000)
+  await expect.poll(() => run.reads()).toBe(before + 2)
+})
+
+test('the map of a run that went on draws the steps before the going on paler', async ({ page }) => {
+  // Fails without: earlier() of graph/route.ts, given to the map as `earlier`.
+  await asRun(page, () => ({ ...wentBack(), halts: [{ failure: 'provider', halted_at: null, went_on_at: '2026-12-14T07:45:00Z', after_step: 2 }], steps: threeMore().steps }))
+
+  for (const before of ['start', 'draft']) {
+    await expect(node(page, before).locator('.border-accent-pale')).toHaveCount(1)
+  }
+  for (const after of ['check', 'sent']) {
+    await expect(node(page, after).locator('.border-accent')).toHaveCount(1)
+    await expect(node(page, after).locator('.border-accent-pale')).toHaveCount(0)
+  }
+})
+
+test('the panel stays at the step a person reads, and "Follow the run" goes back to following it', async ({ page }) => {
+  // Fails without: the panel picking its step on a focus or a press in its values (the heading moves to step 3), and the button.
+  await page.clock.install()
+  let grown = false
+  const given = { text: 'Can I change my booking?' }
+  const run = await asRun(page, (since) => {
+    const now = playing(since)
+    const draft = { ...step(2, 'draft', 'agent', grown ? 'out' : null, grown ? 29_000 : null, true, grown ? null : 5_000 + since), input: given }
+
+    return { ...now, steps: grown ? [now.steps[0]!, draft, now.steps[2]!] : [now.steps[0]!, draft] }
+  })
+  const heading = (name: string) => page.getByRole('heading', { name, level: 2 })
+  const copy = page.getByRole('button', { name: 'Copy, What the node was given', exact: true })
+  const follow = page.getByRole('button', { name: 'Follow the run', exact: true })
+  await expect(heading('Step 2, draft')).toBeVisible()
+  await expect(follow).toHaveCount(0)
+  await copy.focus()
+
+  grown = true
+  await run.settled()
+  await run.runFor(1_000)
+  await expect(stepRow(page, 'check')).toContainText('Running')
+  await expect(heading('Step 2, draft')).toBeVisible()
+  await expect(copy).toBeFocused()
+
+  await follow.click()
+  await expect(heading('Step 3, check')).toBeFocused()
+  await expect(follow).toHaveCount(0)
 })
 
 // A made 500 and a made 401 (a session that ended) are both an answer with a status that is no read of the run.
 for (const status of [500, 401]) {
   test(`a run being played whose reads start failing (${status}) says when it was read and stops its clock; the next read that answers takes the sentence away`, async ({ page }) => {
     // Fails without: <StaleLine> in Run.vue.
-    // Fails without: the ticker's "&& quietFailedAt.value === null" in Run.vue.
+    // Fails without: the ticker's "clock.stale?.() !== true" in graph/marks.ts, and the "stale" that Run.vue hands it.
     // Modelled on the first test of this file; the `failing` flag in a route is as starting.spec.ts has it. A route made after
     // asRun's is asked first and lets the read through to it when nothing fails. The page's clock is the test's, as in the test
-    // after this loop: the 2 seconds to each read and the 3 seconds the time stands are run, not waited for, each once the
+    // after this loop: the seconds to each read and the 3 seconds the time stands are run, not waited for, each once the
     // reads made before have been applied.
     await page.clock.install()
     const run = await asRun(page, playing)
@@ -204,7 +311,7 @@ test('a run being played whose reads get no answer says so after ten seconds and
   await expect(now).toBeVisible()
   await expect(sentence).toHaveCount(0)
 
-  // A read is sent within 2 seconds of the hold, and ends ten seconds after it was sent.
+  // A read is sent within a second of the hold, and ends ten seconds after it was sent.
   holding = true
   await page.clock.runFor(9_000)
   await expect(sentence).toHaveCount(0)
@@ -227,7 +334,7 @@ test('a run being played whose reads get no answer says so after ten seconds and
 
 test('the panel keeps to the step it followed when the run ends', async ({ page }) => {
   // Fails without: readsAgain in runs.ts (the run is never read again, and "Done" never comes).
-  // The page's clock is the test's: the 2 seconds to the read that finds the end are run, not waited for.
+  // The page's clock is the test's: the seconds to the read that finds the end are run, not waited for.
   await page.clock.install()
   let ended = false
   const run = await asRun(page, (since) =>
@@ -301,7 +408,7 @@ for (const width of [375, 390, 639]) {
     const steps = page.getByRole('region', { name: 'Steps of this run' })
     expect(await steps.evaluate((table) => table.scrollWidth - table.clientWidth)).toBe(0)
     await stepRow(page, 'draft').first().getByRole('button').click()
-    await expect(page.getByRole('region', { name: /^Step 2, draft/ }).getByRole('definition').last()).toHaveText(/^0\.\d+ USD$/)
+    await expect(page.getByRole('region', { name: /^Step 2, draft/ }).getByRole('definition').filter({ hasText: /^0\.\d+ USD$/ }).first()).toBeAttached()
     const time = await box(columns(page).filter({ hasText: 'Time' }))
     expect(time.x + time.width).toBeLessThanOrEqual(width - 16)
 

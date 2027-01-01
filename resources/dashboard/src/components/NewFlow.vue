@@ -6,7 +6,7 @@ import { computed, nextTick, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { outcomeOfSend, post } from '../api'
 import { MAKING, outcomeOf, slugOf, statusLine, type Outcome } from '../flows/newFlow'
-import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
+import { fieldHelpClass, borderOf, controlClass, labelClass, noteClass } from './fields/style'
 import { useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import DialogFoot from './DialogFoot.vue'
@@ -131,7 +131,7 @@ defineExpose({ open })
           :class="[controlClass, borderOf(problems.slug !== null), 'font-mono text-[13px]']"
           @input="typedSlug"
         />
-        <p :id="`${ids}-help`" :class="[noteClass, 'text-muted']">
+        <p :id="`${ids}-help`" :class="fieldHelpClass">
           Lower-case letters and digits in words joined by hyphens. It is the flow's address and cannot be changed here.
         </p>
         <ErrorLine v-if="problems.slug !== null" :id="`${ids}-slug-error`">{{ problems.slug }}</ErrorLine>

@@ -2,13 +2,13 @@
 import { computed, nextTick, ref, useId } from 'vue'
 import { focusFirstProblem } from '../navigation'
 import { withoutSaid } from '../plain'
-import { formLabelClass, helpClass, inputClass, monoClass } from '../style'
+import { formLabelClass, inputClass, monoClass } from '../style'
 import { type MadeOutcome, TOKEN, useShownToken } from '../tokens'
 import DialogAlert from './DialogAlert.vue'
 import DialogFoot from './DialogFoot.vue'
 import FieldFaults from './FieldFaults.vue'
 import { faultAria, pathId } from './fields/ids'
-import { borderOf, controlClass, labelClass, noteClass } from './fields/style'
+import { fieldHelpClass, borderOf, controlClass, labelClass } from './fields/style'
 import { DIALOG_WIDTH_WIDE, useModal } from './modal'
 import ModalDialog from './ModalDialog.vue'
 import TokenShown from './TokenShown.vue'
@@ -126,7 +126,7 @@ defineExpose({ open, isOpen: computed(() => shown.value), flowsChanged })
           :aria-invalid="invalid('name')"
           :class="[roomy ? inputClass : controlClass, 'box-border', borderOf(problems.name.length > 0), monoClass]"
         />
-        <p :id="idOf('help')" :class="roomy ? helpClass : [noteClass, 'text-muted']">{{ help }}</p>
+        <p :id="idOf('help')" :class="fieldHelpClass">{{ help }}</p>
         <FieldFaults :id="errorId('name')" :lines="problems.name" />
       </div>
 

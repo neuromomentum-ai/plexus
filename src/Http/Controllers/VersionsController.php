@@ -5,11 +5,13 @@ namespace NeuroMomentum\Plexus\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use NeuroMomentum\Plexus\Dashboard\Actor;
 use NeuroMomentum\Plexus\Dashboard\Difference;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\NotFound;
 use NeuroMomentum\Plexus\Dashboard\Resources\CallersResource;
 use NeuroMomentum\Plexus\Dashboard\Resources\VersionResource;
+use NeuroMomentum\Plexus\Dashboard\RunNow;
 use NeuroMomentum\Plexus\Exceptions\CannotActivate;
 use NeuroMomentum\Plexus\Exceptions\InvalidCases;
 use NeuroMomentum\Plexus\Graph\InvalidGraph;
@@ -33,6 +35,17 @@ class VersionsController
         return $version === null
             ? NotFound::answer()
             : response()->json(['version' => $resource->detail($version, $request)]);
+    }
+
+    /** What a press of "Run version N" would meet and what that version takes, for one who may press it. */
+    public function run(Request $request, string $id, RunNow $runNow): JsonResponse
+    {
+        $version = $this->find($id);
+        $flow = $version?->flow;
+
+        return $flow === null
+            ? NotFound::answer()
+            : response()->json($runNow->read($flow, Actor::shown($request), $version));
     }
 
     /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ADDRESS_WORDS, canvasLine, WATCHING_WORDS, entryWords, missedWords, NEVER_WORDS, leadWords, NO_TIME, NO_TOKEN, REVOKE_WORDS, earliestNext, rereadDelay, startedHeading, tokenWords } from './trigger'
-import { listensTo } from './graph/shape'
+import { listensTo } from './graph/listens'
 import { startOf } from './startFields'
 import { eventListenerOf, listenerOf } from './listener/fixture'
 import type { ListedToken } from './tokens'

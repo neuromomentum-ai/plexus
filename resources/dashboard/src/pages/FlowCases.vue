@@ -2,20 +2,19 @@
 import { computed, useId } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import FlowCrumbs from '../components/FlowCrumbs.vue'
-import CaseSetSummary from '../components/CaseSetSummary.vue'
 import CasesTable from '../components/CasesTable.vue'
 import CaseUnreadable from '../components/CaseUnreadable.vue'
-import FormSection from '../components/FormSection.vue'
+import LastCaseChanges from '../components/LastCaseChanges.vue'
 import PageState from '../components/PageState.vue'
-import { CASES, mayChange, readableSet, recentParts, takeCasesSaid } from '../cases/page'
+import SideLayout from '../components/SideLayout.vue'
+import TheSet from '../components/TheSet.vue'
+import { CASES, mayChange, readableSet, takeCasesSaid } from '../cases/page'
 import { casesIn, lead, NO_CASES, NO_READ } from '../cases/words'
-import { useModels } from '../cases/models'
 import { useFlowTitle } from '../flowTitle'
 import { useResource } from '../resource'
 import type { CasesAnswer, FlowShown } from '../types'
 import { plural } from '../format'
-import { isObject } from '../plain'
-import { headingClass, sectionClass, wrapClass, wayInClass, plainListOf, pageColumnClass } from '../style'
+import { headingClass, sectionClass, wayInClass, frameColumnClass } from '../style'
 
 /**
  * The cases of a flow, at `/flows/:slug/cases`, for one who may read them: the lead, which warns that a change makes
@@ -38,8 +37,6 @@ useFlowTitle('cases', name)
 const said = takeCasesSaid(props.slug)
 
 const set = computed(() => data.value?.set ?? null)
-// The models are said of the judge alone.
-const models = useModels(() => isObject(set.value?.judge))
 const readable = computed(() => readableSet(data.value))
 const changing = computed(() => mayChange(data.value))
 const groupNames = computed(() => Object.keys(set.value?.groups ?? {}))
@@ -50,6 +47,8 @@ const group = computed(() => {
 })
 const shown = computed(() => casesIn(set.value?.cases ?? [], group.value))
 const counted = computed(() => plural(shown.value.length, 'case'))
+// A flow with no set has no table: its last changes stand in the main part, and there is no side.
+const changesPlace = computed<'default' | 'side'>(() => (set.value === null ? 'default' : 'side'))
 // A flow with no set has no case to add one to: both ways in start the set, whose runs and groups come first.
 const addTo = computed(() => (set.value === null ? { name: 'case-set', params: { slug: props.slug } } : { name: 'case-new', params: { slug: props.slug } }))
 
@@ -61,7 +60,7 @@ function filter(event: Event): void {
 </script>
 
 <template>
-  <div :class="pageColumnClass">
+  <div :class="frameColumnClass">
     <div class="flex flex-col gap-1.5">
       <FlowCrumbs :slug="slug" :name="name" :current="CASES.breadcrumb" />
       <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -87,40 +86,34 @@ function filter(event: Event): void {
         <CaseUnreadable v-if="!readable" :problems="data.problems" />
 
         <p v-if="set === null" class="m-0">{{ NO_CASES }}</p>
-        <template v-else>
-          <FormSection :id="`${ids}-set`" :heading="CASES.theSet">
-            <CaseSetSummary :set="set" :stamp="data.stamp" :active="data.active" :models="models" />
-          </FormSection>
 
-          <section :aria-labelledby="`${ids}-cases`" :class="sectionClass">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <h2 :id="`${ids}-cases`" :class="headingClass">{{ counted }}</h2>
-              <div class="flex items-center gap-2">
-                <label :for="`${ids}-group`">{{ CASES.group }}</label>
-                <select :id="`${ids}-group`" :value="group" class="box-border h-9 min-w-0 rounded-lg border border-solid border-line-strong bg-surface px-2.5 text-ink" @change="filter">
-                  <option value="">{{ CASES.everyGroup }}</option>
-                  <option v-for="one in groupNames" :key="one" :value="one">{{ one }}</option>
-                  <option v-if="group !== '' && !groupNames.includes(group)" :value="group">{{ group }}</option>
-                </select>
+        <SideLayout shape="read" :side="set !== null">
+          <template v-if="set !== null" #before>
+            <TheSet :id="`${ids}-set`" :set="set" :stamp="data.stamp" :active="data.active" />
+          </template>
+
+          <template v-if="set !== null" #default>
+            <section :aria-labelledby="`${ids}-cases`" :class="sectionClass">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <h2 :id="`${ids}-cases`" :class="headingClass">{{ counted }}</h2>
+                <div class="flex items-center gap-2">
+                  <label :for="`${ids}-group`">{{ CASES.group }}</label>
+                  <select :id="`${ids}-group`" :value="group" class="box-border h-9 min-w-0 rounded-lg border border-solid border-line-strong bg-surface px-2.5 text-ink" @change="filter">
+                    <option value="">{{ CASES.everyGroup }}</option>
+                    <option v-for="one in groupNames" :key="one" :value="one">{{ one }}</option>
+                    <option v-if="group !== '' && !groupNames.includes(group)" :value="group">{{ group }}</option>
+                  </select>
+                </div>
               </div>
-            </div>
-            <p v-if="shown.length === 0" class="m-0 text-muted">{{ CASES.noneInGroup }}</p>
-            <CasesTable v-else :cases="shown" :labelledby="`${ids}-cases`" :slug="slug" />
-          </section>
-        </template>
+              <p v-if="shown.length === 0" class="m-0 text-muted">{{ CASES.noneInGroup }}</p>
+              <CasesTable v-else :cases="shown" :labelledby="`${ids}-cases`" :slug="slug" />
+            </section>
+          </template>
 
-        <section :aria-labelledby="`${ids}-last`" :class="sectionClass">
-          <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <h2 :id="`${ids}-last`" :class="[headingClass, 'flex-[1_1_240px]']">{{ CASES.last }}</h2>
-            <RouterLink :to="{ name: 'case-changes', params: { slug } }" class="text-ink underline">{{ CASES.all }}</RouterLink>
-          </div>
-          <p v-if="data.changes.length === 0" class="m-0 text-muted">{{ CASES.noChange }}</p>
-          <ul v-else :aria-labelledby="`${ids}-last`" role="list" :class="plainListOf('gap-1.5')">
-            <li v-for="change in data.changes" :key="change.id" :class="wrapClass">
-              <span class="text-muted">{{ recentParts(change).who }}</span> {{ recentParts(change).said }}
-            </li>
-          </ul>
-        </section>
+          <template #[changesPlace]>
+            <LastCaseChanges :id="`${ids}-last`" :slug="slug" :changes="data.changes" />
+          </template>
+        </SideLayout>
       </template>
     </PageState>
   </div>

@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
 import { alsoOf, cardOf, instructions, problemsOf, saveButton, stateOf } from './canvas'
 import { isCheck, isSave, MODEL, ORIGINAL, standing, withEfforts, writesOf } from './editable'
 import { VIEWER } from './demo'
-import { applied, hold, panelOf } from './page'
+import { applied, faultOf, hold, onlyRead, openAgentGroups, openGroup, panelOf } from './page'
 import { servedAs } from './kept'
 
 // Editing a node's settings and saving a version, against the demo's seeded flow `editable`
@@ -109,6 +109,7 @@ test('the form of the agent shows its fields, what a save would make, and that n
   const sent = writesOf(page)
   await opened(page)
   const panel = panelOf(page)
+  await openAgentGroups(page)
 
   for (const label of ['Instructions', 'Prompt', 'Model', 'Provider', 'Max tokens', 'Timeout, seconds', 'Max steps', 'Structured answer']) {
     await expect(panel.getByLabel(label, { exact: true }), label).toBeVisible()
@@ -124,7 +125,7 @@ test('the form of the agent shows its fields, what a save would make, and that n
   // The structured answer is rows of its fields, each a group named by the field, in the order required.
   await expect(panel.getByRole('group', { name: 'Structured answer', exact: true }).locator('legend')).toHaveText(['kind', 'text'])
   // The settings are a form, not the words as stored.
-  await expect(panel.getByText('Settings, as stored')).toHaveCount(0)
+  await expect(panel.getByRole('heading', { name: 'Settings', level: 3, exact: true })).toHaveCount(0)
 
   await expect(
     panel.getByText("Saving makes version 2 and leaves version 1 as it is. It keeps version 1's documents, but for the library's bases: one is copied in when a node first names it, and left out when none does. A version that calls a model can be activated once its evaluation has passed.", { exact: true }),
@@ -147,8 +148,10 @@ test('a registry that cannot be read leaves the settings as stored, says why, an
   await cardOf(page, 'answer').click()
   const panel = panelOf(page)
 
-  await expect(panel.getByText('Settings, as stored', { exact: true })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Settings', level: 3, exact: true })).toBeVisible()
+  await expect(onlyRead(page)).toHaveCount(0)
   await expect(panel.getByRole('status').filter({ hasText: 'The form for these settings could not be read' })).toHaveText('The form for these settings could not be read: they are shown as stored.')
+  await openGroup(page, 'Name and connections')
   await expect(panel.getByRole('textbox')).toHaveCount(0)
   await expect(saveButton(page, 2)).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByText('The form could not be read.', { exact: true })).toBeVisible()
@@ -206,8 +209,9 @@ test('a problem is named on the card, in the panel and under the graph, and the 
   await expect(stateOf(page)).toHaveText('1 problem')
 
   await expect(cardOf(page, 'answer').getByText('1 problem', { exact: true })).toBeVisible()
-  await expect(panelOf(page).getByRole('heading', { name: '1 problem', level: 3 })).toBeVisible()
-  await expect(panelOf(page).getByText(NO_INSTRUCTIONS, { exact: true })).toBeVisible()
+  await expect(panelOf(page).getByRole('heading', { name: '1 problem', level: 3, exact: true })).toBeVisible()
+  await expect(faultOf(page, NO_INSTRUCTIONS)).toBeVisible()
+  await expect(panelOf(page).getByRole('listitem').filter({ hasText: NO_INSTRUCTIONS })).toBeVisible()
   const button = problemsOf(page).getByRole('button', { name: `answer: ${NO_INSTRUCTIONS}`, exact: true })
   await expect(button).toBeVisible()
   await expect(panelOf(page).getByText(`Instructions is “${ORIGINAL}” in version 1.`, { exact: true })).toBeVisible()
@@ -216,9 +220,8 @@ test('a problem is named on the card, in the panel and under the graph, and the 
   await cardOf(page, 'start').click()
   await expect(panelOf(page).getByRole('heading', { name: 'start', level: 2 })).toBeVisible()
   await button.click()
-  const heading = panelOf(page).getByRole('heading', { name: 'answer', level: 2 })
-  await expect(heading).toBeVisible()
-  await expect(heading).toBeFocused()
+  await expect(panelOf(page).getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
+  await expect(instructions(page)).toBeFocused()
 
   const save = saveButton(page, 2)
   await expect(save).toHaveAttribute('aria-disabled', 'true')
@@ -293,6 +296,7 @@ test('where an edit could not be checked, the panel says its readings may be out
   let broken = true
   await page.route('**/plexus/api/graphs/check', (route) => (broken ? route.fulfill({ status: 500, json: { message: 'Broken.' } }) : route.continue()))
   await opened(page)
+  await openGroup(page, 'Name and connections')
   const reads = panelOf(page).getByRole('group', { name: 'Reads from the run' })
   await expect(reads.getByText('May be out of date: your edits could not be checked.')).toHaveCount(0)
 
@@ -405,7 +409,7 @@ test('a long text opens wide with its stored words and its length, and what is t
   const wide = wideOf(page, 'Instructions')
   await expect(wide).toBeVisible()
   await expect(wide.getByRole('heading', { name: 'answer: Instructions', level: 2 })).toBeVisible()
-  await expect(wide.getByText('The system instructions the model is given, to which the documents of the knowledge are appended. Required.', { exact: true })).toBeVisible()
+  await expect(wide.getByText('Who the model is and how it should answer. It reads this before every message. Required.', { exact: true })).toBeVisible()
   await expect(wideText(page, 'Instructions')).toHaveValue(ORIGINAL)
   await expect(wide.getByText(`${ORIGINAL.length} characters, 1 line`, { exact: true })).toBeVisible()
   await expect(wide.getByText('Edited, not saved.')).toHaveCount(0)
@@ -595,6 +599,7 @@ test('Effort stands in the settings of the model the catalog names efforts for; 
   await withEfforts(page)
   const bodies = await savesAnswered(page, 500, { message: 'Broken.' })
   await opened(page)
+  await openGroup(page, 'Model')
   await expect(effortOf(page)).toHaveCount(0)
 
   await panelOf(page).getByLabel('Model', { exact: true }).selectOption(MODEL)
@@ -631,6 +636,7 @@ test('an effort chosen, then a model with no choice of effort: the key is listed
   // Fails without: the keys of options that the model's settings do not draw listed by alsoStored() in values.ts.
   await withEfforts(page)
   await opened(page)
+  await openGroup(page, 'Model')
   await panelOf(page).getByLabel('Model', { exact: true }).selectOption(MODEL)
   await effortOf(page).selectOption('high')
 
@@ -836,7 +842,9 @@ test.describe('one who may only view', () => {
     const panel = panelOf(page)
 
     await expect(panel.getByRole('heading', { name: 'answer', level: 2 })).toBeVisible()
-    await expect(panel.getByText('Settings, as stored', { exact: true })).toBeVisible()
+    await expect(onlyRead(page)).toBeVisible()
+    await openAgentGroups(page)
+    await openGroup(page, 'Name and connections')
     await expect(panel.getByText(ORIGINAL, { exact: true })).toBeVisible()
     await expect(panel.getByRole('textbox')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^Save as version/ })).toHaveCount(0)

@@ -11,6 +11,9 @@ class JudgeNode extends Node
 {
     use CallsTheModel;
 
+    /** The failures that go to `fail` when the node says no number. */
+    public const int USUAL_RETRIES = 1;
+
     private const DEFAULT_SUBJECT = '{{ last.text }}';
 
     private const SCHEMA = [
@@ -63,16 +66,57 @@ class JudgeNode extends Node
         return [...$problems, ...$this->modelProblems($config)];
     }
 
-    /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string|array<int|string, string>, types?: list<string>, none?: string}> */
-    public function form(): array
+    public function says(): ?string
+    {
+        return 'Asks a model whether a reply meets your rubric. '
+            .'The run leaves by pass or by fail, and by exhausted when the reply failed too many times.';
+    }
+
+    public function sections(): array
     {
         return [
-            ['key' => 'rubric', 'label' => 'Rubric', 'kind' => 'long_text', 'help' => 'The judge\'s instructions, to which the documents of the knowledge are appended. Required.'],
-            ['key' => 'subject', 'label' => 'Subject', 'kind' => 'long_text', 'help' => 'The reply to check, a template that is {{ last.text }} when left empty.', 'template' => true, 'default' => self::DEFAULT_SUBJECT],
-            ['key' => 'retries', 'label' => 'Retries', 'kind' => 'number', 'help' => 'How many failures go to the fail port before exhausted, from 0 to 5; 1 when left empty.'],
-            ['key' => 'feedback_for', 'label' => 'Feedback for the agent', 'kind' => 'node', 'types' => ['agent'], 'none' => 'Nobody', 'help' => 'The agent that gets the reason of a failure as feedback on its next call.'],
-            ...ModelFields::form(),
-            ['key' => 'knowledge', 'label' => 'Knowledge', 'kind' => 'names', 'help' => 'Knowledge bases whose documents go after the rubric, whole, on every call, in the order they were ticked. Listed here: the bases this version holds, then the library\'s others. A base of the library is copied into the version when it is saved, and left out again when no node names it.', 'options' => 'knowledge'],
+            ['name' => 'checks', 'title' => 'What it checks',
+                'says' => 'The rubric a reply is checked by, and the reply itself.'],
+            ['name' => 'reply', 'title' => 'When the reply fails',
+                'says' => 'How many times a failed reply goes back, and who is told why.'],
+            ModelFields::section('Which model judges, how long its answer may be and how long it may take.'),
+            ModelFields::knowledgeSection('Documents the judge reads with its rubric.'),
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function form(): array
+    {
+        return [...self::checks(), ...self::reply(), ...ModelFields::form(), ModelFields::knowledgeField('knowledge')];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function checks(): array
+    {
+        return [
+            ['key' => 'rubric', 'label' => 'Rubric', 'kind' => 'long_text',
+                'help' => 'What a good reply looks like. '
+                    .'The judge reads the reply against this and answers pass or fail, with its reason. Required.',
+                'section' => 'checks'],
+            ['key' => 'subject', 'label' => 'Subject', 'kind' => 'long_text',
+                'help' => 'The reply the judge reads. Leave it empty to check the text of the step before. '
+                    .'Write a text of your own to check something else.',
+                'template' => true, 'default' => self::DEFAULT_SUBJECT, 'section' => 'checks'],
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function reply(): array
+    {
+        return [
+            ['key' => 'retries', 'label' => 'Retries', 'kind' => 'number',
+                'help' => 'How many times a failed reply leaves by the port fail, to be written again, '
+                    .'before the run leaves by exhausted. From 0 to 5. Left empty it is '.self::USUAL_RETRIES.'.',
+                'section' => 'reply', 'when_empty' => self::USUAL_RETRIES],
+            ['key' => 'feedback_for', 'label' => 'Feedback for the agent', 'kind' => 'node',
+                'help' => 'The agent that is told why its reply failed. '
+                    .'It reads the judge\'s reason on its next call and can mend the reply.',
+                'types' => ['agent'], 'none' => 'Nobody', 'section' => 'reply'],
         ];
     }
 
@@ -117,7 +161,7 @@ class JudgeNode extends Node
 
         if ($verdict === 'pass') {
             $port = 'pass';
-        } elseif ($attempt <= (int) ($config['retries'] ?? 1)) {
+        } elseif ($attempt <= (int) ($config['retries'] ?? self::USUAL_RETRIES)) {
             $port = 'fail';
             if (isset($config['feedback_for'])) {
                 $context->set('feedback.'.$config['feedback_for'], ['reply' => $subject, 'reason' => $reason]);

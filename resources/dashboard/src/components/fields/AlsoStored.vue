@@ -2,7 +2,7 @@
 import { ariaDescribedBy } from './ids'
 import { computed, nextTick, ref } from 'vue'
 import { pathWords } from '../../format'
-import { labelClass, noteClass, wideButtonClass } from './style'
+import { fieldHelpClass, labelClass, noteClass, wideButtonClass } from './style'
 import type { StoredEntry } from './values'
 import { wrapClass, plainListOf, pairLineClass } from '../../style'
 
@@ -41,7 +41,7 @@ function remove(entry: StoredEntry, event: MouseEvent): void {
     <span :id="headingId" :class="labelClass">{{ label }}</span>
     <div class="flex min-w-0 flex-col gap-3">
       <div v-for="(group, g) in groups" :key="g" class="flex min-w-0 flex-col gap-2">
-        <p v-if="group.help !== null" :id="`${id}--group-${g}-help`" :class="[noteClass, 'text-muted']">{{ group.help }}</p>
+        <p v-if="group.help !== null" :id="`${id}--group-${g}-help`" :class="fieldHelpClass">{{ group.help }}</p>
         <ul role="list" :class="plainListOf('gap-2')">
           <li v-for="(entry, at) in group.entries" :key="at" class="flex min-w-0 flex-col gap-1.5 rounded-lg border border-solid border-line bg-ground px-2.5 py-2">
             <span v-if="entry.typed?.text !== null" :class="pairLineClass">

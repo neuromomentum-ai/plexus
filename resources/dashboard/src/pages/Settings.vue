@@ -7,37 +7,35 @@ import AddressRows from '../components/AddressRows.vue'
 import FieldFaults from '../components/FieldFaults.vue'
 import KeptFoot from '../components/KeptFoot.vue'
 import KeptPage from '../components/KeptPage.vue'
-import ModelActions from '../components/ModelActions.vue'
-import ModelName from '../components/ModelName.vue'
+import SettingsLinks from '../components/SettingsLinks.vue'
+import SettingsModels from '../components/SettingsModels.vue'
+import SettingsProviders from '../components/SettingsProviders.vue'
 import SettingsSource from '../components/SettingsSource.vue'
-import { borderOf } from '../components/fields/style'
+import ShowMore from '../components/ShowMore.vue'
+import SideLayout from '../components/SideLayout.vue'
+import { fieldHelpClass, borderOf } from '../components/fields/style'
 import { useKeptForm } from '../drafts/form'
 import { spoken } from '../format'
-import { focusDrawn, focusDrawnId, focusFell, focusFirstInvalid, focusHeading } from '../navigation'
+import { focusDrawn, focusDrawnId, focusFell, focusFirstInvalid, focusHeading, showControl } from '../navigation'
 import { useResource } from '../resource'
 import { keepsFocus } from '../rows'
+import { HELD, modelHeld, parted, providerHeld } from '../settings/held'
 import {
   ADDRESS_HELP,
   backLabel,
   bytesWords,
   CEILING,
-  highestText,
   KEEPING,
   keptValues,
   LABELS,
   LIMITS,
   modelPath,
-  modelSource,
   offInConfig,
   outcomeOfCall,
-  priceText,
-  providerModelsWords,
   SETTINGS,
   SETTINGS_SHAPE,
   spentWords,
   toForm,
-  usedByLine,
-  usedByWords,
   valueSource,
   valuesToSend,
   valueText,
@@ -46,10 +44,11 @@ import {
   type Outcome,
   type ValuesForm,
 } from '../settings/page'
+import { useSectionInSight } from '../settings/sections'
 import type { CatalogEntry, PlexusSettings, SettingKey } from '../types'
 import { withoutSaidAt } from '../plain'
 import { ariaInvalid, faultAria, pathId } from '../components/fields/ids'
-import { accentButton38Class, chipClass, configChipClass, formLabelClass, headingClass, hereChipClass, settingsButtonClass } from '../style'
+import { accentButton38Class, formLabelClass, frameColumnClass, headingClass, secondaryButtonClass, settingsButtonClass } from '../style'
 
 /**
  * The application's settings, at `/settings`. The values are saved with the stamp the page read; each catalog action
@@ -307,7 +306,11 @@ const modelSaid = ref('')
 const modelBusy = ref(false)
 const modelAlert = ref<HTMLElement | null>(null)
 
-async function modelDone(words: string, stamp: string | undefined): Promise<void> {
+/** The models acted on since the page was opened: such a one stays listed, whatever it reads as now. */
+const actedOn = ref(new Set<string>())
+
+async function modelDone(model: string, words: string, stamp: string | undefined): Promise<void> {
+  actedOn.value.add(model)
   modelOutcome.value = null
   await readWritten(stamp)
   modelSaid.value = words
@@ -333,7 +336,7 @@ async function act(model: CatalogEntry, action: 'on' | 'back' | 'remove'): Promi
   modelBusy.value = false
 
   if (result.saved) {
-    await modelDone(action === 'remove' ? SETTINGS.modelRemoved(model.model) : action === 'back' ? SETTINGS.modelBack(model.model) : SETTINGS.modelSaved(model.model), result.stamp)
+    await modelDone(model.model, action === 'remove' ? SETTINGS.modelRemoved(model.model) : action === 'back' ? SETTINGS.modelBack(model.model) : SETTINGS.modelSaved(model.model), result.stamp)
   } else {
     await modelRefused(result)
   }
@@ -342,22 +345,53 @@ async function act(model: CatalogEntry, action: 'on' | 'back' | 'remove'): Promi
 const stale = (sentence: string) => modelRefused({ saved: false, stale: true, alert: sentence, fields: {} })
 
 const wiring = computed(() => (data.value === null ? null : wiringWords(data.value.wiring)))
-const priced = (model: CatalogEntry, key: 'input' | 'output' | 'cache_read') => (model.prices === null ? SETTINGS.noPrice : priceText(model.prices[key]))
-const priceLine = (model: CatalogEntry) => (model.prices === null ? SETTINGS.noPrice : `${priceText(model.prices.input)} in / ${priceText(model.prices.output)} out`)
+
+/** The rows nobody uses are held back until their list's button is pressed. */
+const allProviders = ref(false)
+const allModels = ref(false)
+const providers = computed(() => parted(data.value?.providers ?? [], providerHeld))
+const models = computed(() => parted(data.value?.models ?? [], (model) => !actedOn.value.has(model.model) && modelHeld(model)))
+const rowsOf = <T,>(rows: { listed: T[]; held: T[] }, all: boolean): T[] => (all ? [...rows.listed, ...rows.held] : rows.listed)
+const providerRows = computed(() => rowsOf(providers.value, allProviders.value))
+const modelRows = computed(() => rowsOf(models.value, allModels.value))
+
+/** The page's sections as the row under its heading links to them; each id is its heading's. */
+const sections = (
+  [
+    ['providers', SETTINGS.providers],
+    ['models', SETTINGS.models],
+    ['limits', SETTINGS.limits],
+    ['keeping', SETTINGS.keeping],
+    ['wiring', SETTINGS.wiring],
+  ] as const
+).map(([part, words]) => ({ id: `${ids}-${part}`, words }))
+/** A section is in sight from where a press of its link puts its heading. */
+const sightLine = (): number => {
+  const first = document.getElementById(sections[0]!.id)
+
+  if (first === null) {
+    return 0
+  }
+
+  const room = [getComputedStyle(document.documentElement).scrollPaddingTop, getComputedStyle(first).scrollMarginTop]
+
+  return room.reduce((sum, size) => sum + (Number.parseFloat(size) || 0), 1)
+}
+const inSight = useSectionInSight(() => sections.map((section) => section.id), sightLine)
 
 const sectionBase = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line px-6 py-5 max-sm:px-4 max-sm:py-4'
 const sectionClass = `${sectionBase} bg-surface`
 const leadClass = 'm-0 max-w-[80ch] text-muted'
-const plexusChip = `${chipClass} border border-dashed border-line-strong bg-badge text-muted`
-const modelChip = (model: CatalogEntry) => (model.added || model.from === 'here' ? hereChipClass : model.from === 'config' ? configChipClass : plexusChip)
-const cellClass = 'px-3 py-2 align-middle first:pl-0 last:pr-0'
-const headClass = `${cellClass} font-medium text-muted`
+/** A section's heading, with room over it for the section's own edge; the row of links has its room in styles.css. */
+const sectionHeadClass = `${headingClass} scroll-mt-[21px] max-sm:scroll-mt-[17px]`
+/** The button under a list that holds rows back; on a narrow window its words take two lines. */
+const heldButtonClass = `${secondaryButtonClass} text-left sm:self-start max-sm:h-auto max-sm:min-h-8 max-sm:py-1.5`
 const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid px-2.5 text-ink max-sm:h-10'
 const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink'
 </script>
 
 <template>
-  <div class="flex w-full max-w-[1120px] min-w-0 flex-col gap-5 max-sm:gap-4">
+  <div :class="[frameColumnClass, 'max-sm:gap-4']">
     <div class="flex flex-wrap items-end justify-between gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-2">
       <div class="flex min-w-0 flex-col gap-1.5">
         <h1 class="m-0 text-2xl font-bold leading-8 max-sm:text-[22px] max-sm:leading-[30px]">{{ SETTINGS.heading }}</h1>
@@ -378,194 +412,146 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
         <p v-if="!data.migrated" class="m-0 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">{{ SETTINGS.unmigrated }}</p>
         <p v-else-if="!data.can.configure" class="m-0 text-muted">{{ SETTINGS.readOnly }}</p>
 
-        <section :aria-labelledby="`${ids}-providers`" :class="sectionClass">
-          <div class="flex flex-col gap-1">
-            <h2 :id="`${ids}-providers`" :class="headingClass">{{ SETTINGS.providers }}</h2>
-            <p :class="[leadClass, 'max-sm:hidden']">
-              From <span class="font-mono text-[13px]">config/ai.php</span>. A key is read from the application's environment and never shown or kept here: only whether it is set, and its last four characters.
-            </p>
-          </div>
-          <p v-if="data.providers.length === 0" class="m-0 text-muted">{{ SETTINGS.noProvider }}</p>
-          <template v-else>
-            <!-- From md, a table; narrower, a line for each provider. -->
-            <table class="w-full border-collapse text-left max-md:hidden">
-              <thead>
-                <tr>
-                  <th scope="col" :class="headClass">{{ SETTINGS.providerHead }}</th>
-                  <th scope="col" :class="headClass">{{ SETTINGS.keyHead }}</th>
-                  <th scope="col" :class="headClass">{{ SETTINGS.modelsInCatalog }}</th>
-                  <th scope="col" :class="headClass"><span class="sr-only">{{ SETTINGS.defaultProvider }}</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="provider in data.providers" :key="provider.name" class="border-t border-line">
-                  <td :class="[cellClass, 'font-mono text-[13px] font-semibold [overflow-wrap:anywhere]']">{{ provider.name }}</td>
-                  <td :class="cellClass">
-                    <span class="font-semibold" :class="provider.set ? 'text-pass-ink' : 'text-fail-ink'">{{ provider.set ? SETTINGS.set : SETTINGS.notSet }}</span>
-                    <template v-if="provider.set && provider.last4 !== null">{{ ' ' }}<span class="font-mono text-[13px] text-muted">…{{ provider.last4 }}</span></template>
-                  </td>
-                  <td :class="cellClass">{{ providerModelsWords(provider, data.models) }}</td>
-                  <td :class="[cellClass, 'text-muted']">{{ provider.default ? SETTINGS.defaultProvider : '' }}</td>
-                </tr>
-              </tbody>
-            </table>
-            <ul role="list" class="m-0 flex list-none flex-col gap-1.5 p-0 md:hidden">
-              <li v-for="provider in data.providers" :key="provider.name" class="[overflow-wrap:anywhere]">
-                <span class="font-mono text-[13px] font-semibold">{{ provider.name }}</span> · key
-                <span class="font-semibold" :class="provider.set ? 'text-pass-ink' : 'text-fail-ink'">{{ provider.set ? 'set' : 'not set' }}</span>
-                <template v-if="provider.set && provider.last4 !== null">{{ ' ' }}<span class="font-mono text-[13px] text-muted">…{{ provider.last4 }}</span></template>
-                <template v-if="provider.default"><span class="text-muted"> · {{ SETTINGS.defaultProvider.toLowerCase() }}</span></template>
-              </li>
-            </ul>
-          </template>
-        </section>
+        <SettingsLinks class="sticky top-0 z-10" data-sticky-row :sections="sections" :current="inSight" @go="showControl($event, 'start')" />
 
-        <section :aria-labelledby="`${ids}-models`" :class="sectionClass">
-          <div class="flex flex-wrap items-end justify-between gap-3 max-sm:flex-col max-sm:items-start">
-            <div class="flex min-w-0 flex-col gap-1">
-              <h2 :id="`${ids}-models`" :class="headingClass">{{ SETTINGS.models }}</h2>
-              <p :class="[leadClass, 'max-sm:hidden']">{{ SETTINGS.modelsLead }}</p>
+        <SideLayout shape="wide">
+          <section :aria-labelledby="`${ids}-providers`" :class="sectionClass">
+            <div class="flex flex-col gap-1">
+              <h2 :id="`${ids}-providers`" :class="sectionHeadClass">{{ SETTINGS.providers }}</h2>
+              <p :class="[leadClass, 'max-sm:hidden']">
+                From <span class="font-mono text-[13px]">config/ai.php</span>. A key is read from the application's environment and never shown or kept here: only whether it is set, and its last four characters.
+              </p>
             </div>
-            <button
-              v-if="editable"
-              type="button"
-              class="box-border h-9 flex-none cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3.5 font-semibold text-surface max-sm:px-3"
-              @click="dialog?.open()"
-            >
-              {{ SETTINGS.addModel }}
-            </button>
-          </div>
-
-          <!-- What an action of the catalog came to: said, and a refusal with its sentence and "Read them again" when stale. -->
-          <p role="status" class="m-0 font-medium text-pass-ink [overflow-wrap:anywhere]" :class="modelSaid === '' ? 'sr-only' : ''">{{ modelSaid }}</p>
-          <div v-if="modelOutcome !== null" ref="modelAlert" role="alert" tabindex="-1" :class="refusalClass">
-            <p class="m-0 [overflow-wrap:anywhere]">{{ modelOutcome.alert }}</p>
-            <button v-if="modelOutcome.stale" type="button" :class="settingsButtonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
-          </div>
-
-          <p v-if="data.models.length === 0" class="m-0 text-muted">{{ SETTINGS.noModel }}</p>
-          <div v-else v-bind="keepsFocus" role="group" :aria-labelledby="`${ids}-models`">
-            <!-- From lg, a table; narrower, a list. -->
-            <table class="w-full border-collapse text-left max-lg:hidden">
-              <thead>
-                <tr>
-                  <th scope="col" :class="headClass">{{ SETTINGS.modelHead }}</th>
-                  <th scope="col" :class="headClass">{{ SETTINGS.providerHead }}</th>
-                  <th scope="col" :class="[headClass, 'text-right']">{{ SETTINGS.input }}</th>
-                  <th scope="col" :class="[headClass, 'text-right']">{{ SETTINGS.output }}</th>
-                  <th scope="col" :class="[headClass, 'text-right']">{{ SETTINGS.cacheRead }}</th>
-                  <th scope="col" :class="[headClass, 'text-right']">{{ SETTINGS.highestTemperature }}</th>
-                  <th scope="col" :class="headClass">{{ SETTINGS.fromHead }}</th>
-                  <th scope="col" :class="headClass">{{ SETTINGS.usedByHead }}</th>
-                  <th v-if="editable" scope="col" :class="headClass"><span class="sr-only">{{ SETTINGS.actions }}</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="model in data.models" :key="model.model" class="border-t border-line" :class="model.off ? 'text-muted' : ''">
-                  <td :class="[cellClass, '[overflow-wrap:anywhere]']">
-                    <ModelName :model="model" />
-                  </td>
-                  <td :class="[cellClass, 'font-mono text-[13px]']">{{ model.provider ?? SETTINGS.unknownProvider }}</td>
-                  <td :class="[cellClass, 'text-right tabular-nums']">{{ priced(model, 'input') }}</td>
-                  <td :class="[cellClass, 'text-right tabular-nums']">{{ priced(model, 'output') }}</td>
-                  <td :class="[cellClass, 'text-right tabular-nums']">{{ priced(model, 'cache_read') }}</td>
-                  <td :class="[cellClass, 'text-right tabular-nums']">{{ highestText(model) }}</td>
-                  <td :class="cellClass"><span :class="modelChip(model)">{{ modelSource(model) }}</span></td>
-                  <td :class="cellClass">{{ usedByWords(model.used_by) }}</td>
-                  <td v-if="editable" :class="[cellClass, 'text-right']">
-                    <span class="inline-flex flex-wrap justify-end gap-1.5">
-                      <ModelActions :model="model" @on="act(model, 'on')" @edit="dialog?.open(model)" @remove="act(model, 'remove')" @back="act(model, 'back')" />
-                    </span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <ul role="list" class="m-0 flex list-none flex-col p-0 lg:hidden">
-              <li v-for="model in data.models" :key="model.model" class="flex min-w-0 flex-col gap-1 border-t border-line py-2.5" :class="model.off ? 'text-muted' : ''">
-                <span class="[overflow-wrap:anywhere]">
-                  <ModelName :model="model" />
-                </span>
-                <span class="text-muted [overflow-wrap:anywhere]">{{ model.provider ?? SETTINGS.unknownProvider }} · {{ priceLine(model) }} · {{ SETTINGS.highestTemperature }} {{ highestText(model) }} · {{ usedByLine(model.used_by) }}</span>
-                <span class="flex flex-wrap items-center gap-2">
-                  <span :class="modelChip(model)">{{ modelSource(model) }}</span>
-                  <ModelActions v-if="editable" :model="model" @on="act(model, 'on')" @edit="dialog?.open(model)" @remove="act(model, 'remove')" @back="act(model, 'back')" />
-                </span>
-              </li>
-            </ul>
-          </div>
-          <p class="m-0 text-muted">{{ SETTINGS.modelsFoot }}</p>
-        </section>
-
-        <form ref="formBox" class="m-0 flex min-w-0 flex-col gap-5 max-sm:gap-4" novalidate @submit.prevent="save">
-          <section v-for="part in [{ title: SETTINGS.limits, keys: LIMITS, id: 'limits' }, { title: SETTINGS.keeping, keys: KEEPING, id: 'keeping' }]" :key="part.id" :aria-labelledby="`${ids}-${part.id}`" :class="sectionClass">
-            <h2 :id="`${ids}-${part.id}`" :class="headingClass">{{ part.title }}</h2>
-            <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-x-6 gap-y-4">
-              <div v-for="key in part.keys" :key="key" class="flex min-w-0 flex-col gap-1">
-                <span v-if="key in ADDRESS_HELP" class="flex flex-wrap items-center gap-2">
-                  <span :class="formLabelClass">{{ LABELS[key] }}</span>
-                  <SettingsSource :source="sourceOf(key)" :back="backWords(key)" @back="goBack(key)" />
-                </span>
-                <label v-else :for="idOf(key)" :class="formLabelClass">{{ LABELS[key] }}</label>
-                <div class="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
-                  <AddressRows
-                    v-if="key in ADDRESS_HELP"
-                    :key="kept.drawn.value"
-                    :id="idOf(key)"
-                    :label="LABELS[key]"
-                    :value="form[key]"
-                    :read-only="!editable"
-                    :put-back="back[key] === true"
-                    :aria-describedby="described(key)"
-                    class="w-full min-w-0"
-                    @update="form[key] = $event; typed(key)"
-                    @invalid="refusing[key] = $event"
-                  />
-                  <input
-                    v-else
-                    :id="idOf(key)"
-                    v-model="form[key]"
-                    type="text"
-                    :readonly="!editable"
-                    :inputmode="key === CEILING ? 'decimal' : 'numeric'"
-                    autocomplete="off"
-                    :aria-invalid="ariaInvalid(errorsOf(key))"
-                    :aria-describedby="described(key)"
-                    :class="[inputClass, borderOf(errorsOf(key).length > 0), 'sm:w-40', editable ? 'bg-surface' : 'bg-badge']"
-                    @input="typed(key)"
-                  />
-                  <SettingsSource v-if="!(key in ADDRESS_HELP)" :source="sourceOf(key)" :back="backWords(key)" @back="goBack(key)" />
-                </div>
-                <p v-if="helpOf(key) !== ''" :id="`${idOf(key)}-help`" class="m-0 max-w-[80ch] text-muted [overflow-wrap:anywhere]">{{ helpOf(key) }}</p>
-                <FieldFaults :id="`${idOf(key)}-error`" :lines="errorsOf(key)" />
+            <p v-if="data.providers.length === 0" class="m-0 text-muted">{{ SETTINGS.noProvider }}</p>
+            <template v-else>
+              <div :id="`${ids}-provider-rows`">
+                <SettingsProviders v-if="providerRows.length > 0" :providers="providerRows" :models="data.models" />
               </div>
-            </div>
+              <ShowMore
+                v-if="providers.held.length > 0"
+                :open="allProviders"
+                :more="HELD.providers(providers.held.length)"
+                :controls="`${ids}-provider-rows`"
+                :look="`${heldButtonClass} mt-2.5`"
+                @press="allProviders = !allProviders"
+              />
+            </template>
           </section>
 
-          <template v-if="editable">
-            <div v-if="outcome !== null" ref="alertBox" role="alert" tabindex="-1" :class="refusalClass">
-              <p class="m-0 [overflow-wrap:anywhere]">{{ outcome.alert }}</p>
-              <p v-for="(line, at) in unplaced" :key="at" class="m-0 [overflow-wrap:anywhere]">{{ line }}</p>
-              <button v-if="outcome.stale" type="button" :class="settingsButtonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
-            </div>
-            <div class="flex min-w-0 flex-wrap items-center gap-2.5">
+          <section :aria-labelledby="`${ids}-models`" :class="sectionClass">
+            <div class="flex flex-wrap items-end justify-between gap-3 max-sm:flex-col max-sm:items-start">
+              <div class="flex min-w-0 flex-col gap-1">
+                <h2 :id="`${ids}-models`" :class="sectionHeadClass">{{ SETTINGS.models }}</h2>
+                <p :class="[leadClass, 'max-sm:hidden']">{{ SETTINGS.modelsLead }}</p>
+              </div>
               <button
-                ref="saveButton"
-                type="submit"
-                :aria-disabled="busy || unsendable ? 'true' : undefined"
-                :class="accentButton38Class"
+                v-if="editable"
+                type="button"
+                class="box-border h-9 flex-none cursor-pointer rounded-lg border border-solid border-accent bg-accent px-3.5 font-semibold text-surface max-sm:px-3"
+                @click="dialog?.open()"
               >
-                {{ busy ? SETTINGS.saving : SETTINGS.save }}
+                {{ SETTINGS.addModel }}
               </button>
-              <span class="min-w-0 text-muted">{{ SETTINGS.saveNote }}</span>
             </div>
-            <KeptFoot :form="kept" />
+
+            <!-- What an action of the catalog came to: said, and a refusal with its sentence and "Read them again" when stale. -->
+            <p role="status" class="m-0 font-medium text-pass-ink [overflow-wrap:anywhere]" :class="modelSaid === '' ? 'sr-only' : ''">{{ modelSaid }}</p>
+            <div v-if="modelOutcome !== null" ref="modelAlert" role="alert" tabindex="-1" :class="refusalClass">
+              <p class="m-0 [overflow-wrap:anywhere]">{{ modelOutcome.alert }}</p>
+              <button v-if="modelOutcome.stale" type="button" :class="settingsButtonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
+            </div>
+
+            <p v-if="data.models.length === 0" class="m-0 text-muted">{{ SETTINGS.noModel }}</p>
+            <div v-else v-bind="keepsFocus" class="flex min-w-0 flex-col gap-3" role="group" :aria-labelledby="`${ids}-models`">
+              <div :id="`${ids}-model-rows`">
+                <SettingsModels v-if="modelRows.length > 0" :models="modelRows" :editable="editable" @on="act($event, 'on')" @edit="dialog?.open($event)" @remove="act($event, 'remove')" @back="act($event, 'back')" />
+              </div>
+              <ShowMore
+                v-if="models.held.length > 0"
+                :open="allModels"
+                :more="HELD.models(models.held.length)"
+                :controls="`${ids}-model-rows`"
+                :look="heldButtonClass"
+                @press="allModels = !allModels"
+              />
+            </div>
+            <p class="m-0 text-muted">{{ SETTINGS.modelsFoot }}</p>
+          </section>
+
+          <template #side>
+            <form ref="formBox" :id="`${ids}-form`" class="m-0 flex min-w-0 flex-col gap-5 max-sm:gap-4" novalidate @submit.prevent="save">
+              <section v-for="part in [{ title: SETTINGS.limits, keys: LIMITS, id: 'limits' }, { title: SETTINGS.keeping, keys: KEEPING, id: 'keeping' }]" :key="part.id" :aria-labelledby="`${ids}-${part.id}`" :class="sectionClass">
+                <h2 :id="`${ids}-${part.id}`" :class="sectionHeadClass">{{ part.title }}</h2>
+                <div class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-x-6 gap-y-4">
+                  <div v-for="key in part.keys" :key="key" class="flex min-w-0 flex-col gap-1">
+                    <span v-if="key in ADDRESS_HELP" class="flex flex-wrap items-center gap-2">
+                      <span :class="formLabelClass">{{ LABELS[key] }}</span>
+                      <SettingsSource :source="sourceOf(key)" :back="backWords(key)" @back="goBack(key)" />
+                    </span>
+                    <label v-else :for="idOf(key)" :class="formLabelClass">{{ LABELS[key] }}</label>
+                    <div class="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
+                      <AddressRows
+                        v-if="key in ADDRESS_HELP"
+                        :key="kept.drawn.value"
+                        :id="idOf(key)"
+                        :label="LABELS[key]"
+                        :value="form[key]"
+                        :read-only="!editable"
+                        :put-back="back[key] === true"
+                        :aria-describedby="described(key)"
+                        class="w-full min-w-0"
+                        @update="form[key] = $event; typed(key)"
+                        @invalid="refusing[key] = $event"
+                      />
+                      <input
+                        v-else
+                        :id="idOf(key)"
+                        v-model="form[key]"
+                        type="text"
+                        :readonly="!editable"
+                        :inputmode="key === CEILING ? 'decimal' : 'numeric'"
+                        autocomplete="off"
+                        :aria-invalid="ariaInvalid(errorsOf(key))"
+                        :aria-describedby="described(key)"
+                        :class="[inputClass, borderOf(errorsOf(key).length > 0), 'sm:w-40', editable ? 'bg-surface' : 'bg-badge']"
+                        @input="typed(key)"
+                      />
+                      <SettingsSource v-if="!(key in ADDRESS_HELP)" :source="sourceOf(key)" :back="backWords(key)" @back="goBack(key)" />
+                    </div>
+                    <p v-if="helpOf(key) !== ''" :id="`${idOf(key)}-help`" :class="[fieldHelpClass, 'max-w-[80ch]']">{{ helpOf(key) }}</p>
+                    <FieldFaults :id="`${idOf(key)}-error`" :lines="errorsOf(key)" />
+                  </div>
+                </div>
+              </section>
+            </form>
           </template>
-          <p role="status" class="m-0 font-medium text-pass-ink" :class="said === '' ? 'sr-only' : ''">{{ said }}</p>
-        </form>
+        </SideLayout>
+
+        <template v-if="editable">
+          <div v-if="outcome !== null" ref="alertBox" role="alert" tabindex="-1" :class="refusalClass">
+            <p class="m-0 [overflow-wrap:anywhere]">{{ outcome.alert }}</p>
+            <p v-for="(line, at) in unplaced" :key="at" class="m-0 [overflow-wrap:anywhere]">{{ line }}</p>
+            <button v-if="outcome.stale" type="button" :class="settingsButtonClass" @click="kept.readAgain(readAgain)">{{ SETTINGS.readAgain }}</button>
+          </div>
+          <div class="flex min-w-0 flex-wrap items-center gap-2.5">
+            <button
+              ref="saveButton"
+              type="submit"
+              :form="`${ids}-form`"
+              :aria-disabled="busy || unsendable ? 'true' : undefined"
+              :class="accentButton38Class"
+            >
+              {{ busy ? SETTINGS.saving : SETTINGS.save }}
+            </button>
+            <span class="min-w-0 text-muted">{{ SETTINGS.saveNote }}</span>
+          </div>
+          <KeptFoot :form="kept" />
+        </template>
+        <p role="status" class="m-0 font-medium text-pass-ink" :class="said === '' ? 'sr-only' : ''">{{ said }}</p>
 
         <section v-if="wiring" :aria-labelledby="`${ids}-wiring`" :class="[sectionBase, 'bg-ground']">
           <div class="flex flex-col gap-1">
-            <h2 :id="`${ids}-wiring`" :class="headingClass">{{ SETTINGS.wiring }}</h2>
+            <h2 :id="`${ids}-wiring`" :class="sectionHeadClass">{{ SETTINGS.wiring }}</h2>
             <p :class="leadClass">
               Read only: these are changed in <span class="font-mono text-[13px]">config/plexus.php</span> and its environment, and take effect at the next deploy.
             </p>
@@ -582,7 +568,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
           </dl>
         </section>
 
-        <AddModel v-if="mayChange" ref="dialog" :providers="data.providers" :stamp="data.stamp" @saved="(words, _model, _provider, stamp) => modelDone(words, stamp)" @stale="stale" />
+        <AddModel v-if="mayChange" ref="dialog" :providers="data.providers" :stamp="data.stamp" @saved="(words, model, _provider, stamp) => modelDone(model, words, stamp)" @stale="stale" />
       </template>
     </KeptPage>
   </div>

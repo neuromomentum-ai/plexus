@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import RefusedSummary from './RefusedSummary.vue'
 import { CASES, type PlacedFault, type Summary } from '../cases/page'
-import { scrollToControl } from '../navigation'
+import { showControl } from '../navigation'
 
 /** The refused summary above a case or set form: its faults as links to their fields. `ids`: the form's id; `idOf`: a field's id. */
 defineProps<{ ids: string; summary: Summary | null; items: PlacedFault[]; idOf: (path: string) => string }>()
@@ -28,7 +28,7 @@ defineExpose({ focus: (): void => box.value?.focus() })
   >
     <li v-for="(item, at) in items" :key="at" class="[overflow-wrap:anywhere]">
       <template v-if="item.target !== null">
-        <a :href="`#${idOf(item.target)}`" class="text-ink underline" @click.prevent="scrollToControl(idOf(item.target))">{{ item.label }}</a>: {{ item.text }}
+        <a :href="`#${idOf(item.target)}`" class="text-ink underline" @click.prevent="showControl(idOf(item.target), 'center')">{{ item.label }}</a>: {{ item.text }}
       </template>
       <template v-else>{{ item.text }}</template>
     </li>

@@ -163,6 +163,17 @@ class StartsEndpointTest extends TestCase
         ], $starts);
     }
 
+    // Fails without: a draft's run offered among the earlier starts of a flow started by hand.
+    public function test_a_flow_started_by_hand_answers_the_runs_of_a_draft(): void
+    {
+        $this->flowAt(['type' => 'trigger.manual'], null, 'by-hand');
+        $this->ran('draft', ['topic' => 'tried']);
+
+        $starts = $this->starts('by-hand');
+
+        $this->assertSame(['draft'], array_column($starts, 'by'));
+    }
+
     // Fails without: StartedBy::MCP among the kinds a flow started by hand lists
     public function test_a_flow_started_by_hand_answers_the_runs_of_an_outside_agent(): void
     {

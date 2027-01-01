@@ -5,7 +5,8 @@
 import type { GraphEdge, GraphNode } from '../types'
 import { sameConfig, type Graph } from './edit'
 import { rereadNode, type FormOf } from './readers'
-import { edgeKeys, nodeIds, type Positions } from './shape'
+import { edgeKeys, nodeIds } from './ids'
+import type { Positions } from './shape'
 
 type Config = Record<string, unknown>
 

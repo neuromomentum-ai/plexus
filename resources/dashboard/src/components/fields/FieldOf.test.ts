@@ -155,6 +155,16 @@ describe('FieldOf: a refusal said under the field', () => {
     expect(invalid).toEqual([])
   })
 
+  // Fails without: the sentence between the control and its help, and named before the help to assistive technology.
+  it('says it above the help', async () => {
+    const help = 'What stands in its place.'
+    const { root } = await drawn({ key: 'fallback', label: 'Fallback', kind: 'text', help }, undefined, { refusal: NO_FALLBACK })
+    const said = control(root, 'Fallback').getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!)
+
+    expect(said.map((one) => one.textContent!.trim())).toEqual([NO_FALLBACK, help])
+    expect(said[0]!.compareDocumentPosition(said[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   // Fails without: no fault state and no sentence where none is given.
   it('says nothing where none is given', async () => {
     const { root } = await drawn({ key: 'fallback', label: 'Fallback', kind: 'text' }, undefined)

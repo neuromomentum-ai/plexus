@@ -1,4 +1,4 @@
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, resolveComponent, type App, type Component } from 'vue'
 import type { Router } from 'vue-router'
 import { config, resetConfig } from './config'
@@ -22,6 +22,24 @@ export function configuredAt(path = '/plexus', person: string | null = null, bac
   document.body.innerHTML = `<script type="application/json" id="plexus-config">${JSON.stringify({ path, person, back })}</script>`
   // Read at once: a mount may take the block's place in the body.
   config()
+}
+
+/** A stub of the browser's observer of sizes, which tells of an element as it is watched, as a browser does; the function given back tells of every one watched that it changed. */
+export function stubResizes(): () => void {
+  const watched = new Set<() => void>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private told: () => void) {}
+      observe = () => {
+        watched.add(this.told)
+        queueMicrotask(this.told)
+      }
+      disconnect = () => watched.delete(this.told)
+    },
+  )
+
+  return () => watched.forEach((told) => told())
 }
 
 export const settle = async (): Promise<void> => {

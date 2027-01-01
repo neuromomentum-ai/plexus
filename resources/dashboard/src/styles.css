@@ -9,6 +9,7 @@
   --color-surface: #ffffff;
   --color-ink: #18181b;
   --color-muted: #52525b;
+  --color-help: #3f3f46;
   --color-line: #e4e4e7;
   --color-line-strong: #a1a1aa;
   --color-accent: #c8260a;
@@ -33,6 +34,8 @@
   --color-edge: #71717a;
   --color-edge-lit: #c8260a;
   --color-ring-tint: rgb(200 38 10 / 0.14);
+  /* The accent at less strength: the route a run played before it was sent on. */
+  --color-accent-pale: color-mix(in srgb, var(--color-accent) 45%, var(--color-surface));
   /* The halo of the dot a dragged line ends in: the accent, a little stronger than a ring's tint. */
   --color-end-halo: rgb(200 38 10 / 0.18);
   --color-grid: #d4d4d8;
@@ -132,6 +135,22 @@
   html:has(dialog:modal) {
     overflow: hidden;
   }
+
+  /* Where a row of links stands stuck to the top, what is brought into view stays under it: one line, two
+     below sm, and three on the narrowest phones. */
+  html:has([data-sticky-row]) {
+    scroll-padding-top: 45px;
+  }
+  @media (max-width: 639.98px) {
+    html:has([data-sticky-row]) {
+      scroll-padding-top: 69px;
+    }
+  }
+  @media (max-width: 339.98px) {
+    html:has([data-sticky-row]) {
+      scroll-padding-top: 93px;
+    }
+  }
 }
 
 /* The motion of the head's menu, under its fold and for a reader who has not asked for less of it: the panel grows
@@ -208,6 +227,10 @@
     stroke-width: 2;
   }
 
+  .plexus-graph .vue-flow__edge.is-lit.is-earlier .vue-flow__edge-path {
+    stroke: var(--color-accent-pale);
+  }
+
   /* A connection back carries its port's name on its run back, lit with the line when the run took it. */
   .plexus-graph .vue-flow__edge-text {
     fill: var(--color-muted);
@@ -222,8 +245,12 @@
     fill: var(--color-accent);
   }
 
+  .plexus-graph .vue-flow__edge.is-lit.is-earlier .vue-flow__edge-text {
+    fill: var(--color-muted);
+  }
+
   /* The connection into the node at work flows toward it; with reduced motion it stays a still dashed line. */
-  .plexus-map .vue-flow__edge.is-flowing .vue-flow__edge-path {
+  .plexus-graph .vue-flow__edge.is-flowing .vue-flow__edge-path {
     stroke-dasharray: 8 6;
     animation: plexus-flow 0.9s linear infinite;
   }
@@ -329,7 +356,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .plexus-map .vue-flow__edge.is-flowing .vue-flow__edge-path,
+    .plexus-graph .vue-flow__edge.is-flowing .vue-flow__edge-path,
     .plexus-at-work {
       animation: none;
     }

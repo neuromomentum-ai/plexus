@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import { keepsItsEdits, line, opensPage, save, typeIn } from '../drafts/testing'
-import { UNKNOWN_BASE } from '../knowledge/library'
+import { BASE_PAGE, NO_DOCUMENT, UNKNOWN_BASE } from '../knowledge/library'
 import { BASE_SHAPE, REFUSED, WRITE } from '../knowledge/write'
 import { describedLines, labelled } from '../testing'
 import KnowledgeBaseForm from './KnowledgeBaseForm.vue'
@@ -12,7 +12,7 @@ vi.mock('../api', async (original) => ({ ...(await original<typeof import('../ap
 vi.mock('vue-router', async () => (await import('../drafts/testing')).routerStub)
 
 const answer = (stamp: number, description: string, edit = true) => ({
-  base: { id: 2, name: 'harbour', description, stamp, contents: [] },
+  base: { id: 2, name: 'harbour', description, stamp, documents: 0, bytes: 0, contents: [], versions: [] as unknown[] },
   can: { edit },
   actor: 'Anna',
 })
@@ -108,5 +108,43 @@ describe('the form of a knowledge base refuses half of a character', () => {
     await typeIn(description(root), 'A line.')
     await save(root)
     expect(put).toHaveBeenCalledOnce()
+  })
+})
+
+describe('what stands beside the form of a knowledge base', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    localStorage.clear()
+  })
+
+  const panel = (root: ParentNode, heading: string): HTMLElement | null =>
+    [...root.querySelectorAll('h2')].find((one) => one.textContent === heading)?.closest('section') ?? null
+
+  // Fails without: how many documents an edited base holds and the versions that hold it, beside its form.
+  it('shows the documents of an edited base and the versions that hold it', async () => {
+    const holder = { id: 5, number: 2, hash: 'a'.repeat(64), state: 'draft', flow: { slug: 'news', name: 'News' }, library: 'same' }
+    base = { ...answer(1, 'Times.'), base: { ...answer(1, 'Times.').base, documents: 3, bytes: 12000, versions: [holder] } }
+    const root = await open()
+
+    expect(panel(root, BASE_PAGE.documents)!.textContent).toContain('3 documents, 12 KiB')
+    expect(panel(root, 'Versions that hold it')!.textContent).toContain('Holds the documents as the library has them.')
+  })
+
+  // Fails without: the sentence of a base with no document, where a count of none would stand.
+  it('says that a base has no document yet', async () => {
+    expect(panel(await open(), BASE_PAGE.documents)!.textContent).toContain(NO_DOCUMENT)
+  })
+
+  // Fails without: a new base, which holds nothing and is held by nothing, with its note alone.
+  it('draws no panel beside a new base', async () => {
+    const root = await openNew()
+
+    expect(root.querySelector('[role="note"]')).not.toBeNull()
+    expect(panel(root, BASE_PAGE.documents) ?? panel(root, 'Versions that hold it')).toBeNull()
   })
 })

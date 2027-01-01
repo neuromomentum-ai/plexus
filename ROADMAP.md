@@ -12,17 +12,6 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 This stage opens flows to agents outside your application, makes the dashboard easier to read, and gives the tools a flow can use a page of their own. A tool will also be able to give back a picture, a sound or another file, for a later step or your application to use.
 
-### v0.7.1: A dashboard that reads easier
-
-This part is planned to make a flow and its runs easier to follow in the dashboard. It changes nothing in the versions you have stored.
-
-- **A step's form in groups.** The form of a step is planned to be laid out in groups that open and close. A closed group says in one line what it holds. The help of a setting says what it does, when to change it and what holds when you leave it empty.
-- **Cards that say what a step does.** A card in the editor is planned to show up to three lines about its step, such as what an agent is asked, which tool a step calls or what a trigger takes.
-- **A run watched while it plays.** The page of a run is planned to show the steps one after another as they are played, and to mark the step at work. After a failed run goes on, the route played before is paler.
-- **A run from the editor.** You are planned to run the version open in the editor, a draft among them, and to watch it on the cards, if your application allows you to run flows. A draft's run is real: its tools act and its cost counts. It starts no flow that listens for this flow's end, does not count toward resting the flow, and raises no `RunEnded` event. Your application can tell it by its kind of start, `draft`.
-- **A value read as fields or as JSON.** What a run was asked, and what a step was given or returned, is planned to be shown by its fields, with the line breaks of its text and over the full width. You can switch it to JSON and back.
-- **Shorter pages.** The list of flows is planned to get a search and a few filters. The Settings page is planned to hide the providers and models that are not in use until you ask for them.
-
 ### v0.7.2: A page for tools
 
 One page of the dashboard is planned to list every tool a flow can use. Today a tool is registered by a line of your code, and Plexus ships one tool, `read_feed`.

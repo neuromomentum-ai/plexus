@@ -6254,7 +6254,8 @@ class DocumentationTest extends TestCase
         // from the latest release, and each release links its tag.
         $text = $this->page('CHANGELOG.md');
         $this->assertStringContainsString('it compares with those untagged versions: an application that starts at 0.3.0 has nothing to change.', $this->between('Versions before 0.3.0 were not tagged.', "\n## ", 'CHANGELOG.md'));
-        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.7.0...HEAD\n", $text);
+        $this->assertStringContainsString("\n[Unreleased]: https://github.com/neuromomentum-ai/plexus/compare/v0.7.1...HEAD\n", $text);
+        $this->assertStringContainsString("\n[0.7.1]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.7.1\n", $text);
         $this->assertStringContainsString("\n[0.7.0]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.7.0\n", $text);
         $this->assertStringContainsString("\n[0.6.5]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.6.5\n", $text);
         $this->assertStringContainsString("\n[0.6.4]: https://github.com/neuromomentum-ai/plexus/releases/tag/v0.6.4\n", $text);
@@ -6311,13 +6312,20 @@ class DocumentationTest extends TestCase
         }
     }
 
-    // Fails without: 0.7.0's own heading and its first sentence under it, and the stage v0.7 as the roadmap's first part, with v0.7.1 first in it.
-    public function test_the_changelog_dates_0_7_0_and_the_roadmap_goes_on_from_v0_7_1(): void
+    // Fails without: 0.7.1's own heading and its first sentence under it, and the stage v0.7 as the roadmap's first part, with v0.7.2 first in it.
+    public function test_the_changelog_dates_0_7_1_and_the_roadmap_goes_on_from_v0_7_2(): void
+    {
+        $this->assertStringContainsString("\n\n## [0.7.1] - 2027-01-01\n\nThe dashboard is easier to read, and a version can be run from the editor, a draft among them.\n", $this->page('CHANGELOG.md'));
+        $roadmap = $this->page('ROADMAP.md');
+        $this->assertStringNotContainsString('### v0.7.1: ', $roadmap);
+        $this->assertMatchesRegularExpression("/\A[^#]*# Roadmap\n[^#]+\n## v0\.7: Tools and MCP\n\n[^#]+### v0\.7\.2: /", $roadmap);
+    }
+
+    // Fails without: 0.7.0's own heading and its first sentence under it, and the roadmap's part of v0.7.0 taken away.
+    public function test_the_changelog_dates_0_7_0_and_the_roadmap_names_it_no_more(): void
     {
         $this->assertStringContainsString("\n\n## [0.7.0] - 2026-12-31\n\nA flow can be offered as a tool to an agent outside your application, which calls it over MCP.\n", $this->page('CHANGELOG.md'));
-        $roadmap = $this->page('ROADMAP.md');
-        $this->assertStringNotContainsString('### v0.7.0: ', $roadmap);
-        $this->assertMatchesRegularExpression("/\A[^#]*# Roadmap\n[^#]+\n## v0\.7: Tools and MCP\n\n[^#]+### v0\.7\.1: /", $roadmap);
+        $this->assertStringNotContainsString('### v0.7.0: ', $this->page('ROADMAP.md'));
     }
 
     // Fails without: 0.6.5's own heading and its first sentence under it, and the roadmap's part of v0.6.5 taken away.

@@ -16,6 +16,7 @@ use NeuroMomentum\Plexus\Models\Firing;
 use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
+use NeuroMomentum\Plexus\Models\ToolCall;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Offers\Answer;
@@ -105,10 +106,12 @@ class AdmissionOutsideATransactionTest extends TestCase
             'status' => 'done', 'input' => [], 'started_at' => now()->subDays(40),
         ]);
         $this->app->make(Calls::class)->record($token, $run);
+        $step = $run->steps()->create(['sequence' => 1, 'node_id' => 'reply', 'type' => 'agent', 'started_at' => now()]);
+        ToolCall::create(['run_id' => $run->getKey(), 'step_id' => $step->getKey(), 'tool' => 'look_up', 'position' => 1]);
 
         Schema::withoutForeignKeyConstraints(fn () => $this->artisan('plexus:prune')->assertExitCode(0)->run());
 
-        $this->assertSame([0, 0], [Run::count(), AgentCall::count()]);
+        $this->assertSame([0, 0, 0], [Run::count(), AgentCall::count(), ToolCall::count()]);
     }
 
     // Fails without: a second attempt at the delete of a token, tried only where no transaction is open around it

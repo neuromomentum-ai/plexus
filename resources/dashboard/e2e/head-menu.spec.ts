@@ -43,7 +43,7 @@ async function allInOneRow(page: Page): Promise<void> {
   await expect(sectionsOf(page).last()).toHaveCSS('opacity', '1')
 }
 
-for (const width of [375, 768, HEAD_FROM - 1]) {
+for (const width of [375, 768, 1024, HEAD_FROM - 1]) {
   // Fails without: the button, its press area 44 px high, and the sections as a column under the head's one row.
   test(`at ${width} px the head is one row, whose button unfolds the sections one under another and folds them back`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 })
@@ -58,7 +58,7 @@ for (const width of [375, 768, HEAD_FROM - 1]) {
     await expect(sectionsOf(page).last()).toBeVisible()
     await atRest(page)
     const boxes = await boxesOf(page)
-    expect(boxes.length).toBe(9)
+    expect(boxes.length).toBe(10)
     for (const [at, box] of boxes.entries()) {
       expect(box.x).toBe(boxes[0]!.x)
       expect(box.y).toBeGreaterThanOrEqual(at === 0 ? button.y + button.height : boxes[at - 1]!.y + boxes[at - 1]!.height)
@@ -83,8 +83,8 @@ for (const width of [HEAD_FROM, 1280]) {
 }
 
 // Fails without: the fold wide enough for the whole head, at the fold; the wider room between the sections kept for
-// 1280 px and up, at 1024 and 1040 px. At 1280 px it is a guard.
-for (const width of [HEAD_FROM, 1024, 1040, 1280]) {
+// 1280 px and up, at 1100 px. At 1280 px it is a guard.
+for (const width of [HEAD_FROM, 1100, 1280]) {
   test(`at ${width} px the head with a count of two digits and a way back is one line, beside a scrollbar too`, async ({ page }) => {
     await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Back': 'Admin panel|/admin' })
     await page.route('**/plexus/api/waits?kind=person', (route) =>
@@ -141,7 +141,7 @@ test('at 800 px the canvas has the head folded over its list of types, its drawi
   expect(drawn.width).toBeGreaterThan(700)
 
   await openSections(page)
-  await expect(sectionsOf(page)).toHaveCount(9)
+  await expect(sectionsOf(page)).toHaveCount(10)
   expect((await drawing.boundingBox())!.width).toBe(drawn.width)
 })
 

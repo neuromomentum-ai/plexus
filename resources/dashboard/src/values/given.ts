@@ -40,6 +40,9 @@ export interface GivenLevel {
   others: Record<string, unknown>
 }
 
+/** The editor's field of a value written as a text with values, named `name` under the setting at `key`. */
+export const textFieldOf = (key: string, name: string): Field => ({ key: `${key}.${name}`, label: name, kind: 'long_text', template: true })
+
 /** A text with values and no switch: a text that is no list and may be any. */
 export const isPlainText = (field: InputField): boolean => kindOf(field) === 'text'
 
@@ -48,11 +51,11 @@ const typed = (field: InputField): boolean => isPlainText(field) || kindOf(field
 /** The control's state of a field for a value; of an empty one for undefined. */
 const controlOf = (field: InputField, value: unknown): FieldState => stateFrom([field], { [field.name]: value })[field.name]!
 
-/** A field with nothing given, at its fixed side. */
+/** A field with nothing given, at its fixed side where it has one. */
 export function emptyRow(field: InputField): GivenRow {
   const group = kindOf(field) === 'group'
 
-  return { side: 'fixed', text: '', fixed: typed(field) || group ? null : controlOf(field, undefined), fields: group ? givenState(field.fields, {}) : {}, path: '' }
+  return { side: field.runAlone === true ? 'run' : 'fixed', text: '', fixed: typed(field) || group ? null : controlOf(field, undefined), fields: group ? givenState(field.fields, {}) : {}, path: '' }
 }
 
 /** Whether a value of a control is a text that reads as no number or no yes or no, or holds one, in a list or in an item. */
@@ -65,7 +68,8 @@ function unread(field: InputField, value: unknown): boolean {
     return field.fields.some((inner) => unread(inner, ownOf(value, inner.name)))
   }
 
-  return typeof value === 'string' && ['integer', 'number', 'boolean'].includes(field.type)
+  // A value a number may be is chosen as its text.
+  return typeof value === 'string' && ['integer', 'number', 'boolean'].includes(field.type) && !field.values.includes(value)
 }
 
 /** A value of a control without what is left blank in a list or in an item; undefined where nothing is left. */
@@ -127,6 +131,10 @@ export function pieceText(path: string): string | null {
   return piecesOf(text)[0]?.path === path ? text : null
 }
 
+/** Whether the editor of a text can hold it: a fixed text is not read for values, so one that would be is no text of the editor's. */
+const showsText = (field: InputField, form: 'text' | 'value', held: unknown): held is string =>
+  field.runAlone !== true && typeof held === 'string' && (form === 'text' || (held !== '' && piecesOf(held).length === 0))
+
 /** What the sides of the switch hold for a stored entry. */
 function rowOf(field: InputField, entry: unknown): GivenRow {
   const empty = emptyRow(field)
@@ -162,8 +170,7 @@ function rowOf(field: InputField, entry: unknown): GivenRow {
   }
 
   if (typed(field)) {
-    // A fixed text is not read for values, so one that would be is no text of the editor's.
-    return typeof held === 'string' && (form === 'text' || (held !== '' && piecesOf(held).length === 0)) ? { ...empty, text: held } : stored
+    return showsText(field, form, held) ? { ...empty, text: held } : stored
   }
 
   if (empty.fixed === null || (form === 'text' && piecesOf(held as string).length > 0) || (field.type === 'group' && !list(held).every(isObject)) || unshown([field], { [field.name]: held }).length > 0) {

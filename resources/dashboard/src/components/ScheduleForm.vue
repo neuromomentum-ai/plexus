@@ -42,7 +42,7 @@ const props = defineProps<{
   takes?: InputTakes | null
   runsNow?: number | null
 }>()
-const emit = defineEmits<{ saved: [name: string, slug: string, warnings: string[]]; stale: []; flow: [slug: string] }>()
+const emit = defineEmits<{ saved: [name: string, slug: string, warnings: string[]]; stale: [done: () => void]; flow: [slug: string] }>()
 
 type FlowChoice = { slug: string; name: string }
 
@@ -569,6 +569,12 @@ async function submit(): Promise<void> {
     (status, body) => saveOutcome(status, body, place),
   )
 
+  // The page reads the times again before the form can send: a save pressed meanwhile would be made from the old list
+  // and be refused again, under a sentence that says they have been read.
+  if (outcome.stale) {
+    await new Promise<void>((resolve) => emit('stale', resolve))
+  }
+
   busy.value = false
 
   if (outcome.saved) {
@@ -590,10 +596,6 @@ async function submit(): Promise<void> {
     applicationBox.value?.focus()
   } else {
     focusFirst()
-  }
-
-  if (outcome.stale) {
-    emit('stale')
   }
 }
 

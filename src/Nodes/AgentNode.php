@@ -305,7 +305,7 @@ class AgentNode extends Node
             ['key' => 'tools', 'label' => 'Tools', 'kind' => 'names',
                 'help' => 'What the model may do while it answers. '
                     .'Each ticked tool is an action of your application the model can call. '
-                    .'Tick only what this step needs.',
+                    .'Tick only what this step needs. The page Tools sets the limits of each.',
                 'options' => 'tools', 'section' => 'sources'],
             ['key' => 'skills', 'label' => 'Skills', 'kind' => 'names',
                 'help' => 'Instructions for one kind of task, which the model loads when it needs them. '

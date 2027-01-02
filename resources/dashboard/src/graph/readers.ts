@@ -100,7 +100,7 @@ function entryMoved(entry: unknown, ids: ReadonlyMap<string, string>): unknown {
   return given?.form === 'fields' ? mapped(entry as Config, (fields) => givenMoved(fields, ids)) : entry
 }
 
-/** A sub-flow's `input`, or a group's own entries, each moved; what is no map as it is. */
+/** A sub-flow's `input`, a tool's `arguments` or a group's own entries, each moved; what is no map as it is. */
 function givenMoved(entries: unknown, ids: ReadonlyMap<string, string>): unknown {
   return isObject(entries) ? mapped(entries, (entry) => entryMoved(entry, ids)) : entries
 }
@@ -154,8 +154,8 @@ export function reread(config: Record<string, unknown>, ids: ReadonlyMap<string,
 
     const field = form.find((found) => found.key === key)
 
-    // A fixed value is given to the called run as it is, and never read for placeholders.
-    if (field?.kind === 'given') {
+    // A fixed value is given to the called run or the tool as it is, and never read for placeholders.
+    if (field?.kind === 'given' || field?.kind === 'arguments') {
       return [key, givenMoved(value, ids)]
     }
 

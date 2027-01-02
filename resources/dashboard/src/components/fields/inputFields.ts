@@ -21,6 +21,12 @@ export interface InputField {
   fields: InputField[]
   /** A chat trigger's own text, which the run is given even when it is left empty. */
   chatText?: true
+  /** What the field is, said under its control. */
+  what?: string
+  /** Who takes the value, where it is no run. */
+  taker?: 'tool'
+  /** A value no form can hold, which a step before gives: no box stands for it. */
+  runAlone?: true
 }
 
 const TYPES: readonly InputType[] = ['string', 'number', 'integer', 'boolean', 'group']
@@ -160,8 +166,8 @@ export function typeInSentence(type: string, list = false): string {
 }
 
 /** The type in words, then that the field is required, then the values a text may be: `Text, one of warm, plain`. */
-export function typeWords(field: Pick<InputField, 'type' | 'list' | 'required' | 'values'>): string {
-  return [field.type === 'any' ? 'any value' : typeName(field.type, field.list), field.required ? 'required' : null, field.values.length > 0 ? `one of ${field.values.join(', ')}` : null]
+export function typeWords(field: Pick<InputField, 'type' | 'list' | 'required' | 'values' | 'runAlone'>): string {
+  return [field.runAlone === true ? 'a value from the run' : field.type === 'any' ? 'any value' : typeName(field.type, field.list), field.required ? 'required' : null, field.values.length > 0 ? `one of ${field.values.join(', ')}` : null]
     .filter((part) => part !== null)
     .join(', ')
 }

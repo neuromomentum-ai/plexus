@@ -95,6 +95,33 @@ describe('useWaitCount: the count', () => {
     expect(said).toEqual([[1, 1], [1, 2], [0, null], [null, null]])
   })
 
+  // Fails without: `shows`; a page first read with its run waiting would leave the head's count as it was for 30 seconds.
+  it("is read again for a wait a run's page shows that is newer than the last read, and not for one it holds", async () => {
+    const asked = served(open([wait(4)]), open([wait(4), wait(9)]))
+    const { count, refresh, shows } = useWaitCount()
+    await refresh()
+
+    shows(4)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked).toHaveBeenCalledTimes(1)
+
+    shows(9)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked).toHaveBeenCalledTimes(2)
+    expect(count.value).toBe(2)
+  })
+
+  // Fails without: the refusal kept; every page of a waiting run opened after it would send one more read to be refused.
+  it("is not read again for a wait a run's page shows once a read has been refused", async () => {
+    const asked = served(403)
+    const { refresh, shows } = useWaitCount()
+    await refresh()
+
+    shows(9)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked).toHaveBeenCalledTimes(1)
+  })
+
   it('joins the read in flight, unless a new one is asked for, whose answer alone is then kept', async () => {
     const answers: ((body: WaitsPage) => void)[] = []
     const asked = vi.fn((_url: string, _init?: RequestInit) => new Promise<Response>((resolve) => answers.push((body) => resolve(answerOf(body)))))

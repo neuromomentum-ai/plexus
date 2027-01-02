@@ -72,6 +72,9 @@ services:
       APP_BASE_PATH: /tmp/demo
       DB_CONNECTION: sqlite
       DB_DATABASE: /tmp/demo/database/demo.sqlite
+      # What the demo reports goes to the container's output, which `make ui-e2e` keeps when a test fails: a 500
+      # answered to a test is then found with its reason.
+      LOG_CHANNEL: stderr
       # Nothing of the dashboard writes outside plexus_ tables, and a database handed over has none of the others.
       CACHE_STORE: array
       PLEXUS_DEMO_DB: ${PLEXUS_DEMO_DB:-}

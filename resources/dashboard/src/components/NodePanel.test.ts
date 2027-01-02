@@ -182,7 +182,7 @@ describe("NodePanel: a step's stored named values", () => {
   it('draws stored arguments and data as names with their pieces where the form names them', async () => {
     const tool = await panel(stepNode('tool', { tool: 'read_feed', arguments: { feeds: '{{ input.text }}' } }), [ARGUMENTS])
 
-    expect(tool.querySelector('dl[aria-label="Arguments"] dt')!.textContent).toBe('feeds')
+    expect(tool.querySelector('dl[aria-label="Arguments"] dt')!.textContent!.trim()).toBe('feeds')
     expect(tool.querySelector('dl[aria-label="Arguments"] [data-path]')!.getAttribute('data-path')).toBe('input.text')
     unmount()
     document.body.innerHTML = ''

@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Dashboard\JsonBody;
 use NeuroMomentum\Plexus\Dashboard\PageStamp;
 use NeuroMomentum\Plexus\Dashboard\Resources\SettingsResource;
+use NeuroMomentum\Plexus\Dashboard\SettingsTransaction;
 use NeuroMomentum\Plexus\Dashboard\SettingsWriting;
 use NeuroMomentum\Plexus\Http\ListParameters;
 use NeuroMomentum\Plexus\Support\Options;
@@ -41,11 +42,9 @@ class SettingsController
         }
 
         $values = $body['values'] ?? null;
-        $problems = SettingsWriting::valueProblems($values) + self::stampProblems($body);
         // The body holds the stamp and the values, and nothing else, as the models' writes refuse what they do not take.
-        foreach (array_diff(array_keys($body), ['stamp', 'values']) as $key) {
-            $problems[(string) $key] = ["{$key} is not a known key."];
-        }
+        $problems = SettingsWriting::valueProblems($values) + self::stampProblems($body)
+            + SettingsTransaction::unknown($body, ['stamp', 'values']);
         if ($problems !== []) {
             return response()->json(['message' => SettingsWriting::UNSOUND, 'problems' => (object) $problems], 422);
         }
@@ -99,10 +98,7 @@ class SettingsController
             return $body;
         }
 
-        $problems = self::stampProblems($body);
-        foreach (array_diff(array_keys($body), ['stamp']) as $key) {
-            $problems[(string) $key] = ["{$key} is not a known key."];
-        }
+        $problems = self::stampProblems($body) + SettingsTransaction::unknown($body, ['stamp']);
         if ($problems !== []) {
             return response()->json(['message' => SettingsWriting::MODEL_UNSOUND, 'problems' => (object) $problems], 422);
         }

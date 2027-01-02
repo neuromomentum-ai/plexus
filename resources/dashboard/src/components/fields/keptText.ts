@@ -1,5 +1,6 @@
 import { pathWords } from '../../format'
 import { isObject } from '../../plain'
+import { fieldsOfArguments, namedBy } from '../../values/arguments'
 import { fieldsOfGiven } from '../../values/given'
 import type { Field, GraphNode, Registry } from '../../types'
 import type { InputField } from './inputFields'
@@ -42,9 +43,20 @@ export interface Part {
 
 const OPTIONS = 'guard-options--options'
 
+/** The fields of the arguments the tool of a node names; null where it is not known to name them. */
+function namedByTool({ config }: Node, registry: Registry | null): InputField[] | null {
+  const named = namedBy(registry, config.tool)
+
+  return named === null ? null : fieldsOfArguments(named)
+}
+
+const withFields = (field: Field, fields: readonly InputField[] | null): Field => (fields === null ? field : { ...field, fields: fieldsOfGiven(fields) })
+
 /** A node's form; `given` are the fields the version a sub-flow node calls takes, null where none is read. */
-export function partOfNode({ type, config }: Node, registry: Registry | null, given: readonly InputField[] | null = null): Part {
-  const form = fieldsOfNode(registry, type, config).map((field) => (field.kind === 'given' && given !== null ? { ...field, fields: fieldsOfGiven(given) } : field))
+export function partOfNode(node: Node, registry: Registry | null, given: readonly InputField[] | null = null): Part {
+  const { type, config } = node
+  const byKind: Partial<Record<Field['kind'], () => readonly InputField[] | null>> = { given: () => given, arguments: () => namedByTool(node, registry) }
+  const form = fieldsOfNode(registry, type, config).map((field) => withFields(field, byKind[field.kind]?.() ?? null))
 
   return {
     whose: 'This node',
@@ -75,6 +87,9 @@ export const partOfJudge = (form: readonly Field[], model: unknown, registry: Re
   options: false,
   others: null,
 })
+
+/** The kinds whose fields are not known while nothing says them. */
+const DRAWN_LATER: ReadonlySet<string | undefined> = new Set(['given', 'arguments'])
 
 /** The keys a path of a box leads by, and the place of its row where it is in one. */
 interface Place {
@@ -143,7 +158,7 @@ function named({ block, key, inner }: Place, part: Part): { names: string[]; sta
     names.push(last?.label || name)
   }
 
-  return { names, stands: last !== undefined || (field?.kind === 'given' && field.fields === undefined) }
+  return { names, stands: last !== undefined || (DRAWN_LATER.has(field?.kind) && field!.fields === undefined) }
 }
 
 /** What the page keeps beside what a person typed in a row. */

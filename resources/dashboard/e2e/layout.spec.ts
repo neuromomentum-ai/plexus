@@ -246,6 +246,13 @@ const PAGES: Shown[] = [
     },
   },
   {
+    name: 'Tools',
+    open: async (page) => {
+      await page.goto('/plexus/tools')
+      await expect(page.getByRole('heading', { name: 'send_message' })).toBeVisible()
+    },
+  },
+  {
     name: 'Components',
     plain: true,
     open: async (page) => {
@@ -1326,6 +1333,9 @@ async function canvasOpened(page: Page, path: string): Promise<void> {
   }
 
   await expect(page.locator('.vue-flow__node[data-id="start"]')).toBeVisible()
+  // The face of the hash is asked for once the hash is drawn, and the bar is laid out again when it comes: where that
+  // moves a word to the next row, what was measured before stands 30 px above what is measured after.
+  await page.evaluate(() => document.fonts.ready)
 }
 
 // 1920 px is not run: it is 2560 px (the panel is 440 px from 1692 px, and every drawing is over 640 px and every bar over its `@5xl` or `@3xl`). 1280 px is run for one who may edit only: beside the types column (232 px) and the panel (340 px) their drawing is 452 px at 1024 and 708 px at 1280 (the minimap and the view toolbar change at 640 px, styles.css:247), so 1280 is neither 1024 nor 2560. An arranger and a viewer have no types column, their drawing is the window less the panel (684, 940 and 2120 px at 1024, 1280 and 2560, all over 640 px), and the arranger's bar passes `@3xl` of 768 px at 940 and 2120 but not at 684, so their 1280 is 2560 and is not run.

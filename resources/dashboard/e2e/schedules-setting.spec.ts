@@ -184,6 +184,9 @@ test('in a narrower table a time is switched, edited and deleted from the menu o
   const question = page.getByRole('dialog', { name: 'Delete the time month-end of Daily news?', exact: true })
   await chooseByLetter('d')
   await question.getByRole('button', { name: 'Keep it' }).click()
+  // The browser gives the focus back as the dialog closes, and the page does so again at the closing's event, a moment
+  // later: a menu opened between the two would lose the focus to its button. The question's contents go at that event.
+  await expect(page.locator('dialog.ask-first form')).toHaveCount(0)
   await expect(dots).toBeFocused()
   await chooseByLetter('d')
   await question.getByRole('button', { name: 'Delete the time', exact: true }).click()

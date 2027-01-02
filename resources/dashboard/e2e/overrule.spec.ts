@@ -844,6 +844,8 @@ test.describe('who may not overrule, and a press refused or not read again', () 
 
     await overruleOf(page).click()
 
+    // A press reads what it would change before it sends, and says the same words meanwhile: the send is waited for.
+    await expect.poll(() => world.posts).toBe(1)
     // The POST was refused; the read that follows it is held.
     await expect(sectionOf(page).getByText('Reading what this would change…', { exact: true })).toBeVisible()
     await expect(overruleOf(page)).toHaveAttribute('aria-disabled', 'true')

@@ -334,6 +334,8 @@ test('@drag after a port\'s drag a click that no press came before chooses its c
   await expect(saidOf(page)).toHaveText(HINT)
   await letGo(page)
   await expect(saidOf(page)).toHaveText(NONE)
+  // The release's own click is past a timer after it (clickPast()): a timer set now runs after that one.
+  await page.evaluate(() => new Promise((past) => setTimeout(past, 0)))
 
   await cardOf(page, 'answer').dispatchEvent('click')
   await expect(saidOf(page)).toHaveText('answer chosen')

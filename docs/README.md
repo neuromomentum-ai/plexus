@@ -22,6 +22,7 @@ The pages of the documentation, by what you need: to start, to build, or to look
 - [Outside agents](guides/outside-agents.md): a flow offered as a tool over MCP to an agent outside your application, the address and its tokens, and what the agent is told.
 - [Settings](guides/settings.md): the dashboard's Settings page, its values and the catalog of models.
 - [Skills](guides/skills.md): named bodies of instructions an agent loads, the library they are kept in, what a version holds of them and how a load runs.
+- [Tools](guides/tools.md): a tool of your application from its class to a run: writing and registering it, the page Tools and its limits, a tool step, an agent, its calls, and renaming or removing it.
 - [Knowledge in the library](guides/knowledge.md): documents kept in Plexus and given whole to an agent, written in the dashboard.
 - [Fences](guides/fences.md): locks, rate limits, the day and month budget, the breaker, a host's check and the history of a flow's settings.
 

@@ -169,6 +169,7 @@ class NothingIsWrittenTest extends TestCase
             'plexus.api.knowledge.documents.show' => ['api/knowledge/nothing-written/documents/'.KnowledgeDocument::query()->where('name', 'a.txt')->value('id')],
             'plexus.api.settings' => ['api/settings'],
             'plexus.api.settings.changes' => ['api/settings/changes', 'api/settings/changes?page=2'],
+            'plexus.api.tools' => ['api/tools'],
             'plexus.api.missing' => ['api/nothing/here'],
             'plexus.shell' => ['flows', 'evaluations/'.$evaluation->getKey()],
         ];

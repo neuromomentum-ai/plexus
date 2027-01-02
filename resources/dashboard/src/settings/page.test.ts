@@ -420,11 +420,22 @@ describe('changeSubject', () => {
   it("parts a model's subject into its words and its id", () => {
     expect(changeSubject('Model claude-fable-5-2')).toEqual({ lead: 'Model', id: 'claude-fable-5-2' })
     expect(changeSubject('Price of claude-haiku-5-5')).toEqual({ lead: 'Price of', id: 'claude-haiku-5-5' })
+    expect(changeSubject('Tool look_up')).toEqual({ lead: 'Tool', id: 'look_up' })
     expect(changeSubject('Evaluations may spend a month')).toEqual({ lead: 'Evaluations may spend a month', id: null })
   })
 })
 
 describe('changeWords', () => {
+  // Fails without: a tool's limits said as the page Tools says them, with the text a step is given, and none said so.
+  it("says a tool's limits on each side", () => {
+    const limits = { most_calls: 1, call_usd: 0.002, evaluated: false, instead: 'The message was sent.' }
+    expect(changeWords(change({ subject: 'Tool look_up', before: null, after: limits }))).toEqual({
+      was: 'No limit of its own.',
+      became: 'At most 1 call a run · counted as 0.002 USD a call · not called in evaluations, given: The message was sent.',
+    })
+    expect(changeWords(change({ subject: 'Tool look_up', before: { ...limits, evaluated: true, instead: null }, after: null }))).toEqual({ was: 'At most 1 call a run · counted as 0.002 USD a call', became: 'No limit of its own.' })
+  })
+
   it('says a value set from the config, and the ceiling in USD', () => {
     expect(changeWords(change({ subject: 'Evaluations may spend a month', before: null, after: 12 }))).toEqual({ was: 'config', became: '12.00 USD' })
     expect(changeWords(change({ subject: 'The most steps a run may take', before: 50, after: null }))).toEqual({ was: '50', became: 'config' })

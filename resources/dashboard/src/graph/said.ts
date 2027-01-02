@@ -14,12 +14,12 @@ import {
 import { fieldsOf, FIXED_WORDS_CONTEXT, optionsOf } from '../registry'
 import type { Field, GraphEdge, GraphNode, Registry, Section } from '../types'
 import { caseFrom, COMPARE_WORDS, comparedValues, plainWords, type CaseRow } from '../values/cases'
+import { entryWords, inPaths } from '../values/entryWords'
 import { pathWords } from '../values/path'
 import { shapedNames } from '../values/shaped'
 import { ENDS_FAILED, FAILURE_PORT, FOR_EACH, TRANSFORM } from './builtIn'
 import { callLine, SUBFLOW } from './calls'
 import { listensTo } from './listens'
-import { PLACEHOLDER } from './reads'
 import { LEADS_NOWHERE, portRows } from './panelWords'
 
 type Config = Record<string, unknown>
@@ -157,8 +157,6 @@ export function modelOf(node: Pick<GraphNode, 'calls_model' | 'config'>): string
 /** A line that is there only where it has words. */
 const line = (words: string | null): CardLine | null => (words === null ? null : { words })
 
-/** A stored template with each value it reads from the run said as the form says it. */
-const inPaths = (words: string): string => words.replace(PLACEHOLDER, (_, path: string) => pathWords(path))
 const said = (value: unknown): string | null => {
   const words = setWords(value)
 
@@ -176,7 +174,7 @@ const toolLines = (config: Config): (CardLine | null)[] => [
   { words: setWords(config.tool) ?? 'No tool chosen' },
   ...Object.entries(isObject(config.arguments) ? config.arguments : {})
     .slice(0, 2)
-    .map(([name, value]) => ({ words: `${name}: ${inPaths(readWords(value))}` })),
+    .map(([name, value]) => ({ words: `${name}: ${entryWords(value)}` })),
 ]
 
 /** What a case compares with, after the words of how; nothing for "is there" and "is not there". */

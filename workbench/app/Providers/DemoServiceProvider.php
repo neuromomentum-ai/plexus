@@ -8,12 +8,14 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use NeuroMomentum\Plexus\Agents\Caller;
 use NeuroMomentum\Plexus\Plexus;
+use NeuroMomentum\Plexus\Tools\ReadFeed;
 use Workbench\App\DemoCaller;
 use Workbench\App\DemoNoteNode;
 use Workbench\App\DemoOrder;
 use Workbench\App\DemoOrderPaid;
 use Workbench\App\DemoPlainNode;
 use Workbench\App\DemoProduct;
+use Workbench\App\FindOrdersTool;
 use Workbench\App\LookUpTool;
 use Workbench\App\SendMessageTool;
 
@@ -122,6 +124,10 @@ class DemoServiceProvider extends ServiceProvider
         // The tool of the flow `rated`, whose two arguments its tool node's panel draws as rows, and of the called flow of
         // the demo that is given the flows that call flows.
         $this->app->make(Plexus::class)->tool('look_up', LookUpTool::class);
+        // No seeded flow calls it: its arguments are of every type a tool step's form draws.
+        $this->app->make(Plexus::class)->tool('find_orders', FindOrdersTool::class);
+        // The package's own tool, so that the page Tools lists one the application did not write. No seeded flow calls it.
+        $this->app->make(Plexus::class)->tool('read_feed', ReadFeed::class);
         // Two node types of an application: one whose form holds a JSON field, one with no form. No seeded flow holds them.
         $this->app->make(Plexus::class)->node(new DemoNoteNode);
         $this->app->make(Plexus::class)->node(new DemoPlainNode);

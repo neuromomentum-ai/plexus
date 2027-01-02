@@ -47,6 +47,8 @@ use NeuroMomentum\Plexus\Models\Flow;
 use NeuroMomentum\Plexus\Models\Halt;
 use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Tick;
+use NeuroMomentum\Plexus\Models\ToolCall;
+use NeuroMomentum\Plexus\Models\ToolLimit;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\AgentNode;
 use NeuroMomentum\Plexus\Nodes\ApprovalNode;
@@ -75,6 +77,8 @@ use NeuroMomentum\Plexus\Redaction\Redactor;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
+use NeuroMomentum\Plexus\Tools\ToolCalls;
+use NeuroMomentum\Plexus\Tools\ToolLimits;
 use NeuroMomentum\Plexus\Triggers\Firings;
 use NeuroMomentum\Plexus\Triggers\Listening;
 use NeuroMomentum\Plexus\Triggers\NamedFlows;
@@ -108,15 +112,21 @@ class PlexusServiceProvider extends ServiceProvider
         $this->app->scoped(ModelCatalog::class);
         // Scoped: a registered tool is made at most once a request to read its description, and again in the next.
         $this->app->scoped(ToolDescriptions::class);
+        // Scoped: the limits of the tools are read once a request and once a queued job.
+        $this->app->scoped(ToolLimits::class);
         // Scoped: a request and a queued job each begin with no run being played and with the triggers heard.
         $this->app->scoped(Playing::class);
+        $this->app->scoped(ToolCalls::class);
         $this->app->scoped(Firings::class);
         $this->app->scoped(NamedFlows::class);
         // Scoped: what the versions call is read once a request and once a queued job.
         $this->app->scoped(Pins::class);
         $this->app->scoped(Reach::class);
         // Scoped: whether the migration of each has run is asked at most once a request and once a queued job.
-        $later = [Wait::class, Halt::class, Tick::class, Listener::class, FailureMail::class, AgentToken::class];
+        $later = [
+            Wait::class, Halt::class, Tick::class, Listener::class, FailureMail::class, AgentToken::class,
+            ToolLimit::class, ToolCall::class,
+        ];
         foreach ($later as $model) {
             $this->app->scoped($model::MIGRATED, fn () => $model::tableThere());
         }

@@ -266,7 +266,7 @@ export function storedSkillLines(
   })
 }
 
-/** What Components says under a tool of the usable library skills that bring it; null when none does. */
+/** What the page Tools says under a tool of the usable library skills that bring it; null when none does. */
 export function broughtByWords(skills: readonly string[]): string | null {
   return skills.length === 0 ? null : `Brought by ${joined(skills)}.`
 }

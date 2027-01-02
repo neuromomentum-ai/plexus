@@ -64,4 +64,43 @@ final class Entry
 
         return $entry[self::VALUE] ?? $context->get($entry[self::PATH]);
     }
+
+    /**
+     * A problem for each entry that has none of the four forms, by its dot path under $at, in a group too.
+     *
+     * @return list<string>
+     */
+    public static function formless(array $entries, string $at): array
+    {
+        $problems = [];
+        foreach ($entries as $name => $entry) {
+            $form = self::form($entry);
+
+            if ($form === null) {
+                $problems[] = "{$at}{$name} must be a text, a path, a value or fields";
+            } elseif ($form === self::FIELDS) {
+                array_push($problems, ...self::formless($entry[self::FIELDS], "{$at}{$name}."));
+            }
+        }
+
+        return $problems;
+    }
+
+    /**
+     * What reads() answers of each entry, in a group too.
+     *
+     * @return list<string>
+     */
+    public static function readBy(mixed $entries): array
+    {
+        $paths = [];
+        foreach (is_array($entries) ? $entries : [] as $entry) {
+            array_push($paths, ...self::reads($entry));
+            if (is_array($entry)) {
+                array_push($paths, ...self::readBy($entry[self::FIELDS] ?? null));
+            }
+        }
+
+        return $paths;
+    }
 }

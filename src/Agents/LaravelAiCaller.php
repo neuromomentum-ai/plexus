@@ -15,6 +15,7 @@ use Laravel\Ai\Tools\ToolNameResolver;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tools\LimitedTool;
 
 /** The one real Caller: a model call through laravel/ai. What the SDK does is written down in docs/laravel-ai-notes.md. */
 final class LaravelAiCaller implements Caller
@@ -24,7 +25,11 @@ final class LaravelAiCaller implements Caller
     public function call(AgentSpec $spec): AgentResult
     {
         // Outside the try: a tool registered wrongly is the host's mistake, not the model's, and says so by name.
-        $tools = array_map(fn (string $name) => self::notTheLoader($name, ToolNode::resolve($this->registry, $this->container, $name)), $spec->tools);
+        $tools = array_map(function (string $name) {
+            $tool = self::notTheLoader($name, ToolNode::resolve($this->registry, $this->container, $name));
+
+            return LimitedTool::around($name, $tool, forAgent: true);
+        }, $spec->tools);
 
         $agent = new FlowAgent($spec, $tools);
 

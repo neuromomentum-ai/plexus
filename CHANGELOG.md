@@ -6,6 +6,31 @@ Versions before 0.3.0 were not tagged. Where a line of 0.3.0 says what changed, 
 
 ## [Unreleased]
 
+After the update run `php artisan migrate`, which adds two tables and changes no stored row, `php artisan plexus:install` to copy the dashboard's new files, and `php artisan queue:restart`, since a worker of the old code calls a tool without its limits and keeps none of its calls. If you cache your routes, run `php artisan route:cache` again too: with the old cache the page Tools cannot read or save. See [Going back to 0.7.1](docs/reference/installation.md#going-back-to-071) for the way back.
+
+### Before you update
+
+- A listener of the SDK's events `InvokingTool`, `ToolInvoked` or `ToolFailed` is given Plexus's wrapper as the `tool` of a flow's step, where it was given your tool. Its `inner()` answers your tool. See [Extending](docs/reference/extending.md#extending).
+- With `plexus.redact_steps` on, an argument that a tool step gives as a number is stored in the step's input unmasked, since only texts are masked. Every argument was a text in 0.7.1, so a phone number given by a value of the run was masked there. Where it must stay masked, keep the argument a text. See [What a run records](docs/reference/run-records.md).
+- If your application binds a `Caller` of its own, the limits of tools hold for an agent's calls only when it takes each tool through `LimitedTool::around()`. See [Extending](docs/reference/extending.md#extending).
+- In the answer of `GET api/registry` a tool that names no argument has `arguments` as an empty list, where it had null. Null is left for a tool that cannot be made or whose schema cannot be read. Each argument has `type` and `required` beside its name and description.
+- The dashboard's head has ten sections, and under 1048 px they are in the menu that "Menu" opens. It was 1000 px before. The list of tools is no longer on the page Components. It is on the page Tools.
+- A version whose tool step has a list or a group filled by hand cannot run on 0.7.1. See [Going back to 0.7.1](docs/reference/installation.md#going-back-to-071).
+
+### Added
+
+- The page Tools lists the tools your application registers, with what each takes. One whom `configurePlexus` allows sets there how often a run may call a tool, what a call counts as in the run's cost, and whether an evaluation calls it or gives the step a text instead. Each change is listed with the changes of the settings. See [The Tools page](docs/guides/dashboard.md#the-tools-page).
+- Where a tool's limits cannot be read from the database, the tool is not called: a tool step fails with a sentence that says so, an agent is told and goes on, and an evaluation calls no tool. Such a call is kept with `refused` as `unread`. A database without the limits' table is not this case: there every tool is called with no limit, as the page Tools says. See [The Tools page](docs/guides/dashboard.md#the-tools-page).
+- Each call of a tool in a run is kept in the new table `plexus_tool_calls`. The panel of an agent's step lists the tools it called, each with its arguments, its result, its time and its price, and says which call failed or was not made.
+- A tool step's arguments are filled by the types the tool declares: a number, a yes or no, a choice, a list value by value and a group field by field, each fixed or a value from the run. Under the choice of a tool, and under each tool an agent may be given, stand what it does and its limits. See [Building a flow](docs/guides/building-a-flow.md).
+- A new page of the documentation, [Tools](docs/guides/tools.md), takes a tool of your application from its class to a run.
+- The dashboard has two new routes, `GET api/tools` and `PUT api/tools/{tool}`. A step in a run's answer has `tools`, and a tool in the answer of `GET api/registry` has its `limits` and the type of each argument.
+
+### Fixed
+
+- The form of a time sent nothing useful right after a save was refused because another person had changed the flow's times. "Save the time" could be pressed before the page had read the times again. The save was then made from the old list and refused once more, under a sentence that said they had been read. The button now waits for that read.
+- The head did not count a run that waits for a person for up to 30 seconds when the run's page was first read with the run already waiting. The page showed the question and the head showed no wait. The count is now read at once.
+
 ## [0.7.1] - 2027-01-01
 
 The dashboard is easier to read, and a version can be run from the editor, a draft among them.

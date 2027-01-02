@@ -59,7 +59,7 @@ class SubflowNode extends Node implements Waits
         $problems = NewFlow::isSlug($config['flow'] ?? null) ? [] : ['a sub-flow needs a flow'];
         $input = $config['input'] ?? [];
 
-        return [...$problems, ...(InputFields::isGroup($input) ? self::formless($input) : ['input must be a map of names to values'])];
+        return [...$problems, ...(InputFields::isGroup($input) ? Entry::formless($input, 'input.') : ['input must be a map of names to values'])];
     }
 
     /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string}> */
@@ -79,7 +79,7 @@ class SubflowNode extends Node implements Waits
     /** The placeholders of each text and the path of each chosen value, in a group too; a fixed value is not read. */
     public function reads(array $config): array
     {
-        return self::readBy($config['input'] ?? null);
+        return Entry::readBy($config['input'] ?? null);
     }
 
     public function gives(array $config): ?array
@@ -223,36 +223,5 @@ class SubflowNode extends Node implements Waits
         $text = Template::text($value);
 
         return $text === '' && $path !== $kept ? null : $text;
-    }
-
-    /** @return list<string> a problem for each entry that has none of the four forms, by its dot path */
-    private static function formless(array $entries, string $at = 'input.'): array
-    {
-        $problems = [];
-        foreach ($entries as $name => $entry) {
-            $form = Entry::form($entry);
-
-            if ($form === null) {
-                $problems[] = "{$at}{$name} must be a text, a path, a value or fields";
-            } elseif ($form === Entry::FIELDS) {
-                array_push($problems, ...self::formless($entry[Entry::FIELDS], "{$at}{$name}."));
-            }
-        }
-
-        return $problems;
-    }
-
-    /** @return list<string> */
-    private static function readBy(mixed $entries): array
-    {
-        $paths = [];
-        foreach (is_array($entries) ? $entries : [] as $entry) {
-            array_push($paths, ...Entry::reads($entry));
-            if (is_array($entry)) {
-                array_push($paths, ...self::readBy($entry[Entry::FIELDS] ?? null));
-            }
-        }
-
-        return $paths;
     }
 }

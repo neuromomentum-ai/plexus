@@ -26,6 +26,12 @@ class Library
     /** @var list<LibrarySkill>|null every skill, sorted by name, once read */
     private ?array $skills = null;
 
+    /** @return list<LibrarySkill> the skills an agent may be given: neither one with a problem nor one a file hides */
+    public function usable(): array
+    {
+        return array_values(array_filter($this->all(), fn (LibrarySkill $skill) => $skill->problem === null && ! $skill->hidden));
+    }
+
     /** @return list<LibrarySkill> every skill of both places, sorted by name; a file's before a hidden row of its name */
     public function all(): array
     {

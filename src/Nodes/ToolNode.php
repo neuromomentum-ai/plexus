@@ -7,9 +7,9 @@ use Illuminate\Contracts\Container\Container;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use NeuroMomentum\Plexus\Engine\RunContext;
-use NeuroMomentum\Plexus\Engine\Template;
 use NeuroMomentum\Plexus\Registry;
 use NeuroMomentum\Plexus\ToolDescriptions;
+use NeuroMomentum\Plexus\Tools\LimitedTool;
 
 /** Runs a registered laravel/ai tool itself, outside any model call: "decide, then act". */
 class ToolNode extends Node
@@ -72,18 +72,10 @@ class ToolNode extends Node
         }
 
         $arguments = $config['arguments'] ?? [];
-        if (! is_array($arguments)) {
-            $problems[] = 'arguments must be a map of names to templates';
-        } else {
-            foreach ($arguments as $name => $template) {
-                if (! is_string($name) || ! is_string($template)) {
-                    $problems[] = 'arguments must be a map of names to templates';
-                    break;
-                }
-            }
-        }
+        // Stricter than a group of an input: a number is no name of an argument, beside a name either.
+        $named = is_array($arguments) && array_filter(array_keys($arguments), is_int(...)) === [];
 
-        return $problems;
+        return [...$problems, ...($named ? Entry::formless($arguments, 'arguments.') : ['arguments must be a map of names to values'])];
     }
 
     /** @return list<array{key: string, label: string, kind: string, help?: string, options?: string|array<int|string, string>}> */
@@ -94,20 +86,14 @@ class ToolNode extends Node
                 'help' => 'The tool this step calls. The list holds the tools your application registered. Required.',
                 'options' => 'tools'],
             ['key' => 'arguments', 'label' => 'Arguments', 'kind' => 'arguments',
-                'help' => 'The arguments the tool takes, as the tool names them. '
-                    .'Each is written as a text and reaches the tool as the type the tool declares.'],
+                'help' => 'The arguments the tool takes, as the tool names them. Each is filled by its type.'],
         ];
     }
 
-    /** Each argument is a template; the tool's name is not. */
+    /** Each argument is a template or an entry; the tool's name is neither. */
     public function reads(array $config): array
     {
-        $paths = [];
-        foreach (is_array($config['arguments'] ?? null) ? $config['arguments'] : [] as $template) {
-            array_push($paths, ...self::placeholders($template));
-        }
-
-        return $paths;
+        return Entry::readBy($config['arguments'] ?? null);
     }
 
     public function gives(array $config): ?array
@@ -118,14 +104,15 @@ class ToolNode extends Node
     public function run(array $config, RunContext $context): Outcome
     {
         $templates = $config['arguments'] ?? [];
-        $text = fn (string $template) => Template::render($template, $context);
-        $texts = array_map($text, $templates);
+        $texts = ToolArguments::rendered($templates, $context);
         // The step keeps the texts, which plexus.redact_steps masks; it masks no number.
         $context->given(['arguments' => $texts]);
 
         $tool = self::resolve($this->registry, $this->container, $config['tool']);
         $arguments = ToolArguments::typed(ToolDescriptions::declared($tool), $templates, $context, $texts);
 
-        return new Outcome('out', ['result' => (string) $tool->handle(new Request($arguments))]);
+        $limited = LimitedTool::around($config['tool'], $tool, forAgent: false);
+
+        return new Outcome('out', ['result' => (string) $limited->handle(new Request($arguments))]);
     }
 }

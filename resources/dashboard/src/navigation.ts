@@ -16,6 +16,7 @@ const PAGES: Record<string, string> = {
   evaluations: 'Evaluations',
   skills: 'Skills',
   knowledge: 'Knowledge',
+  tools: 'Tools',
   components: 'Components',
   settings: 'Settings',
   unsaved: 'Unsaved edits',

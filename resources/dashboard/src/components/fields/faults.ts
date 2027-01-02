@@ -93,7 +93,7 @@ export const NEEDS_OPTION = /^the (?<guard>.+) guard needs the option (?<row>.+)
 const OF_ROWS = {
   cases: [/^case (?<row>\d+)(?:: | )/],
   conditions: [CONDITION],
-  arguments: [/^The argument (?<row>.+?) must be /, / takes no argument named (?<row>.+)$/],
+  arguments: [/^(?:The argument |arguments\.)(?<row>.+?) (?:must be |is required)/, / takes no argument named (?<row>.+)$/],
   classes: [/^(?:the )?class "(?<row>.*?)"/, /^a class may not be named (?<row>\w+), /],
   guards: [NEEDS_OPTION, /^the \S+ (?<row>\S+) (?:must be a string|does not compile)$/],
 } satisfies Record<string, RegExp[]>

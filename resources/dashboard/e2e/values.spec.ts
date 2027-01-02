@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
-import { barOf, cardOf, CLIP_KEY, openConnections } from './canvas'
+import { barOf, cardOf, CLIP_KEY, openConnections, typesUnread } from './canvas'
 import { isCheck, isSave, PATH } from './editable'
 import { ARRANGER, VIEWER } from './demo'
 import { panelOf, scan, sidewaysOfPanel } from './page'
@@ -121,6 +121,8 @@ test('a piece of a node not every run passes says so once; the node removed, its
   await page.evaluate(([key, value]) => window.sessionStorage.setItem(key, value), [CLIP_KEY, JSON.stringify(clip)] as const)
   await page.reload()
   await expect(page.locator('.vue-flow__node')).toHaveCount(5)
+  // Nothing is pasted while the node types are being read: the page says so and leaves the drawing as it is.
+  await expect(typesUnread(page)).toHaveCount(0)
   await chosen(page, 'route')
   await page.keyboard.press('ControlOrMeta+v')
   await expect(page.locator('.vue-flow__node')).toHaveCount(6)

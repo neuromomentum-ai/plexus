@@ -1,11 +1,11 @@
 /** The classes the form's fields share, so that every control looks and sizes alike: as wide as its column, never wider. */
 
-import { plainListOf, sidePanelBandClass, wrapClass } from '../../style'
+import { leftRuleClass, plainListOf, sidePanelBandClass, wrapClass } from '../../style'
 
 /** The heading of a group of fields, the size of a field's label wherever it stands. */
 export const groupHeadingClass = 'text-[13px] font-medium leading-[18px] text-ink'
 /** The controls of a group of fields, set in under its label. */
-export const groupedClass = 'flex min-w-0 flex-col gap-3 border-0 border-l-2 border-solid border-line pl-3'
+export const groupedClass = `flex min-w-0 flex-col gap-3 ${leftRuleClass}`
 /** A field's label; inside a box marked `data-inner` (a class's, a guard's options, a model's settings), smaller and grey. */
 export const labelClass = `${groupHeadingClass} in-data-inner:text-[12px] in-data-inner:leading-4 in-data-inner:text-muted`
 /** The name of a field of an input, in code. */

@@ -38,7 +38,7 @@ const footer = computed(() => historyFooter(data.value !== null && data.value.ne
       </nav>
       <h1 class="m-0 text-2xl font-bold leading-8">{{ SETTINGS.historyHeading }}</h1>
       <p class="m-0 max-w-[80ch] text-muted">
-        Every save, newest first, from the Settings page. Each says who saved, and what each setting was and became. "config" means the value of <span class="font-mono text-[13px]">config/plexus.php</span> at the time.
+        Every save, newest first, from the pages Settings and Tools. Each says who saved, and what each setting was and became. "config" means the value of <span class="font-mono text-[13px]">config/plexus.php</span> at the time.
       </p>
     </div>
 

@@ -406,6 +406,28 @@ describe('Schedules: Edit', () => {
     expect(put.mock.calls[1]![1]).toEqual({ schedules: [stored('early'), stored('noon')], stamp: 's2' })
   })
 
+  // Fails without: the form kept busy until the page has read the times again; a save pressed meanwhile was made from the old list and refused again.
+  it('sends nothing more after a stale save until the times have been read again', async () => {
+    await opened(all())
+    await press('Edit the time morning of Request sorter')
+    await fill('Name', 'early')
+    put.mockRejectedValueOnce(new ApiError(409, null, {}))
+    let answer: (value: unknown) => void = () => {}
+    get.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await save()
+
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull()
+    expect(dialog()?.querySelector('button[type="submit"]')?.getAttribute('aria-disabled')).toBe('true')
+    await save()
+    expect(put).toHaveBeenCalledTimes(1)
+
+    answer(all({ flows: [NEWS, { ...SORTER, stamp: 's2', schedules: [...SORTER.schedules, entry('noon')] }] }))
+    await settled()
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('They have been read again')
+    await save()
+    expect(put.mock.calls[1]![1]).toEqual({ schedules: [stored('early'), stored('noon')], stamp: 's2' })
+  })
+
   // Fails without: the new read kept to the opening that went stale; a form opened meanwhile would write over another's change.
   it('gives the read after a stale save to no form that was opened since', async () => {
     await opened(all())

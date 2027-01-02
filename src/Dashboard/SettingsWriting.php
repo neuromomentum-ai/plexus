@@ -5,9 +5,7 @@ namespace NeuroMomentum\Plexus\Dashboard;
 use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Models\CatalogModel;
 use NeuroMomentum\Plexus\Models\Option;
-use NeuroMomentum\Plexus\Models\OptionChange;
 use NeuroMomentum\Plexus\Support\Json;
-use NeuroMomentum\Plexus\Support\Lock;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\SettingsAuthor;
 
@@ -56,9 +54,6 @@ final class SettingsWriting
     private const ADDING = ['stamp', 'model', 'provider', 'prices', 'temperature', 'default'];
 
     private const CHANGING = ['stamp', 'provider', 'prices', 'temperature', 'off', 'default', 'back'];
-
-    /** How many times a write is tried when the database refuses it for another's (a deadlock, SQLite's lock). */
-    private const ATTEMPTS = 3;
 
     public static function turnedOff(string $key): string
     {
@@ -188,12 +183,7 @@ final class SettingsWriting
      */
     public static function modelProblems(array $body, bool $adding): array
     {
-        $problems = [];
-        foreach (array_keys($body) as $key) {
-            if (! in_array($key, $adding ? self::ADDING : self::CHANGING, true)) {
-                $problems[(string) $key] = ["{$key} is not a known key."];
-            }
-        }
+        $problems = SettingsTransaction::unknown($body, $adding ? self::ADDING : self::CHANGING);
 
         if ($adding && (! is_string($body['model'] ?? null) || preg_match('/\A\S{1,191}\z/u', $body['model']) !== 1)) {
             $problems['model'] = ['model must be an id of 1 to 191 characters, with no blank.'];
@@ -302,7 +292,7 @@ final class SettingsWriting
                 if ($row->is_default) {
                     return self::refused(self::isDefault($model), 'back');
                 }
-                self::recorded("Model {$model}", self::state($row), null);
+                SettingsTransaction::recorded("Model {$model}", self::state($row), null);
                 $row->delete();
 
                 return null;
@@ -356,7 +346,7 @@ final class SettingsWriting
                 self::takeTheDefault($model);
             }
             if ($next['prices'] !== $state['prices']) {
-                self::recorded("Price of {$model}", $entry['prices'], $next['prices']);
+                SettingsTransaction::recorded("Price of {$model}", $entry['prices'], $next['prices']);
             }
             self::stored($model, $row, $next, record: array_diff_key($next, ['prices' => true]) !== array_diff_key($state, ['prices' => true]));
 
@@ -391,7 +381,7 @@ final class SettingsWriting
                 return [422, ['message' => $sentence, 'problems' => ['model' => [$sentence]], 'uses' => $uses]];
             }
 
-            self::recorded("Model {$model}", self::state($row), null);
+            SettingsTransaction::recorded("Model {$model}", self::state($row), null);
             $row->delete();
 
             return null;
@@ -424,7 +414,7 @@ final class SettingsWriting
                     // The row read for update, or a new one: never a read that does not lock.
                     ($row ?? new Option(['key' => $key]))->fill(['value' => $after, 'actor' => $actor, 'via' => $via])->save();
                 }
-                self::recorded(self::subject($key), $before, $after);
+                SettingsTransaction::recorded(self::subject($key), $before, $after);
             }
 
             return null;
@@ -432,28 +422,16 @@ final class SettingsWriting
     }
 
     /**
-     * The one transaction every write runs in: the stamp is read for update and compared, then $change writes, or
-     * refuses before it writes (a refusal does not roll back). The lock `settings` is held until after the commit, so
-     * writes queue even with no row to lock. A conflict is retried, save on PostgreSQL (nested there).
+     * {@see SettingsTransaction::write()} under the lock `settings`, from the stamp of both settings tables.
      *
      * @param  \Closure(): (array{0: int, 1: array<string, mixed>}|null)  $change
      * @return array{0: int, 1: array<string, mixed>}
      */
     private function write(string $stamp, \Closure $change): array
     {
-        try {
-            return app(Lock::class)->hold('settings', fn () => (new Option)->getConnection()->transaction(function () use ($stamp, $change) {
-                if (! hash_equals((new Options)->stamp(locked: true), $stamp)) {
-                    return [409, ['message' => self::STALE]];
-                }
+        $stampOf = fn () => (new Options)->stamp(locked: true);
 
-                return $change() ?? [200, ['saved' => true, 'stamp' => (new Options)->stamp(locked: true)]];
-            }, self::ATTEMPTS));
-        } finally {
-            // What the request holds is forgotten, so what it reads next is what was saved.
-            app()->forgetInstance(Options::class);
-            app()->forgetInstance(ModelCatalog::class);
-        }
+        return SettingsTransaction::write('settings', $stamp, $stampOf, self::STALE, $change, fn () => ['stamp' => $stampOf()], [Options::class, ModelCatalog::class]);
     }
 
     /** The catalog over its rows read for update, as a write decides from them. */
@@ -487,7 +465,7 @@ final class SettingsWriting
     {
         $empty = ! $after['added'] && $after['provider'] === null && $after['prices'] === null && ! $after['off'] && ! $after['default'] && $after['temperature'] === null;
         if ($record) {
-            self::recorded("Model {$model}", self::state($row), $empty ? null : $after);
+            SettingsTransaction::recorded("Model {$model}", self::state($row), $empty ? null : $after);
         }
         if ($empty) {
             $row?->delete();
@@ -586,13 +564,6 @@ final class SettingsWriting
         }
 
         return true;
-    }
-
-    /** One change row, inside the write's transaction: what it names, what it was and became, who made it and how. */
-    private static function recorded(string $subject, mixed $before, mixed $after): void
-    {
-        ['via' => $via, 'actor' => $actor] = SettingsAuthor::current();
-        OptionChange::query()->create(['subject' => $subject, 'before' => $before, 'after' => $after, 'actor' => $actor, 'via' => $via]);
     }
 
     /** @return list<string>|null the addresses parted by commas, trimmed; null when one is no e-mail address */

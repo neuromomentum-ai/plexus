@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test'
 // lists of flows, versions, runs, skills, bases, models, tokens or times show beside every other, so they stand in
 // fifteen projects, each with a demo of its own (`demo-<project>`: its own server, its own queue worker and its own
 // freshly seeded database), whose `baseURL` is BASE_URL with the host `demo` changed to `demo-<project>`: one file
-// each, but for the two of `documents`, the two of `forms`, the three of `journey`, the four of `triggers-writing` and the six of `values`, which write no row of
+// each, but for the two of `documents`, of `forms` and of `settings`, the three of `journey`, the four of `triggers-writing` and the six of `values`, which write no row of
 // each other's. No file
 // but untouched.spec.ts reads a list while another changes it; that one reads every flow of `values` and writes only
 // `shapable`, and a flow saved meanwhile does it no harm. So the projects have no `dependencies` and the order does
@@ -34,6 +34,8 @@ import { defineConfig } from '@playwright/test'
 // seeded with does not come back.
 // settings.spec.ts (settings) sets the application's settings and adds a model to the catalog, which every node's Model
 // list offers, and puts back every value and model it changed, also when a test fails.
+// tools-page.spec.ts (settings) sets the limits of two tools, which the page Tools and the changes of the settings show, and
+// takes the limits away again, also when a test fails; the changes stay.
 // going-on.spec.ts (journey) sends on a run of `weekly-report` and stops and sends back the run of `newsletter`.
 // save-as-case.spec.ts (journey) saves a case of `cased`, which the cases' page and the flow's box count.
 // skills-journey.spec.ts (journey) writes a skill, gives it to the agent of the flow `skilled`, saves versions of it,
@@ -103,7 +105,7 @@ export default defineConfig({
   // there to look.
   reporter: ci ? [['list'], ['html', { open: 'never' }]] : [['list']],
   projects: [
-    { name: 'dashboard', testIgnore: ['evaluate.spec.ts', 'overrule.spec.ts', 'documents.spec.ts', 'skills.spec.ts', 'skills-writing.spec.ts', 'knowledge.spec.ts', 'knowledge-writing.spec.ts', 'triggers-writing.spec.ts', 'schedules-setting.spec.ts', 'listener-setting.spec.ts', 'flow-trigger.spec.ts', 'settings.spec.ts', 'skills-journey.spec.ts', 'going-on.spec.ts', 'save-as-case.spec.ts', 'waiting.spec.ts', 'values.spec.ts', 'values-webkit.spec.ts', 'rows.spec.ts', 'untouched.spec.ts', 'transform.spec.ts', 'foreach.spec.ts', 'forms.spec.ts', 'form-groups.spec.ts', 'subflow.spec.ts', 'outside-agents.spec.ts', 'unsaved.spec.ts', 'docs-shots.spec.ts', 'forms-shots.spec.ts'] },
+    { name: 'dashboard', testIgnore: ['evaluate.spec.ts', 'overrule.spec.ts', 'documents.spec.ts', 'skills.spec.ts', 'skills-writing.spec.ts', 'knowledge.spec.ts', 'knowledge-writing.spec.ts', 'triggers-writing.spec.ts', 'schedules-setting.spec.ts', 'listener-setting.spec.ts', 'flow-trigger.spec.ts', 'settings.spec.ts', 'tools-page.spec.ts', 'skills-journey.spec.ts', 'going-on.spec.ts', 'save-as-case.spec.ts', 'waiting.spec.ts', 'values.spec.ts', 'values-webkit.spec.ts', 'rows.spec.ts', 'untouched.spec.ts', 'transform.spec.ts', 'foreach.spec.ts', 'forms.spec.ts', 'form-groups.spec.ts', 'subflow.spec.ts', 'outside-agents.spec.ts', 'unsaved.spec.ts', 'docs-shots.spec.ts', 'forms-shots.spec.ts'] },
     ownDemo('overruling', 'overrule.spec.ts'),
     ownDemo('evaluating', 'evaluate.spec.ts'),
     ownDemo('documents', ['documents.spec.ts', 'unsaved.spec.ts']),
@@ -112,7 +114,7 @@ export default defineConfig({
     ownDemo('knowledge', 'knowledge.spec.ts'),
     ownDemo('knowledge-writing', 'knowledge-writing.spec.ts'),
     ownDemo('triggers-writing', ['triggers-writing.spec.ts', 'schedules-setting.spec.ts', 'listener-setting.spec.ts', 'flow-trigger.spec.ts']),
-    ownDemo('settings', 'settings.spec.ts'),
+    ownDemo('settings', ['settings.spec.ts', 'tools-page.spec.ts']),
     ownDemo('journey', ['skills-journey.spec.ts', 'going-on.spec.ts', 'save-as-case.spec.ts']),
     ownDemo('waiting', 'waiting.spec.ts'),
     ownDemo('values', ['values.spec.ts', 'values-webkit.spec.ts', 'rows.spec.ts', 'untouched.spec.ts', 'transform.spec.ts', 'foreach.spec.ts']),

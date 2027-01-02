@@ -38,6 +38,8 @@ class RegistryEndpointTest extends TestCase
         $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
     }
 
+    private const Q = ['name' => 'q', 'description' => null, 'type' => 'string', 'required' => true];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -377,21 +379,21 @@ class RegistryEndpointTest extends TestCase
 
         $this->assertSame(['broken', 'lookup', 'missing', 'not_a_tool', 'send_message'], $response->json('tools'));
         $this->assertSame([
-            ['name' => 'broken', 'description' => null, 'brought_by' => [], 'arguments' => null],
-            ['name' => 'lookup', 'description' => 'Looks a word up.', 'brought_by' => ['plain-words'], 'arguments' => [['name' => 'q', 'description' => null]]],
-            ['name' => 'missing', 'description' => null, 'brought_by' => [], 'arguments' => null],
-            ['name' => 'not_a_tool', 'description' => null, 'brought_by' => [], 'arguments' => null],
-            ['name' => 'send_message', 'description' => 'Looks a word up.', 'brought_by' => ['draft-message', 'plain-words'], 'arguments' => [['name' => 'q', 'description' => null]]],
+            ['name' => 'broken', 'description' => null, 'brought_by' => [], 'arguments' => null, 'limits' => null],
+            ['name' => 'lookup', 'description' => 'Looks a word up.', 'brought_by' => ['plain-words'], 'arguments' => [self::Q], 'limits' => null],
+            ['name' => 'missing', 'description' => null, 'brought_by' => [], 'arguments' => null, 'limits' => null],
+            ['name' => 'not_a_tool', 'description' => null, 'brought_by' => [], 'arguments' => null, 'limits' => null],
+            ['name' => 'send_message', 'description' => 'Looks a word up.', 'brought_by' => ['draft-message', 'plain-words'], 'arguments' => [self::Q], 'limits' => null],
         ], $response->json('tool_details'));
     }
 
-    // Fails without: ToolDescriptions::read() taking a schema that names no argument as not said.
-    public function test_a_tool_whose_schema_names_no_argument_does_not_say_its_arguments(): void
+    // Fails without: a schema that names no argument told from one that cannot be read.
+    public function test_a_tool_whose_schema_names_no_argument_says_that_it_takes_none(): void
     {
         $this->app->make(Registry::class)->tool('quiet', QuietTool::class);
 
         $this->getJson('/plexus/api/registry')->assertOk()
-            ->assertJsonPath('tool_details', [['name' => 'quiet', 'description' => 'Looks a word up.', 'brought_by' => [], 'arguments' => null]]);
+            ->assertJsonPath('tool_details', [['name' => 'quiet', 'description' => 'Looks a word up.', 'brought_by' => [], 'arguments' => [], 'limits' => null]]);
     }
 
     public function test_a_tool_that_cannot_be_made_or_whose_description_throws_has_none_and_nothing_is_reported(): void
@@ -411,9 +413,9 @@ class RegistryEndpointTest extends TestCase
 
         $this->getJson('/plexus/api/registry')->assertOk()
             ->assertJsonPath('tool_details', [
-                ['name' => 'broken', 'description' => null, 'brought_by' => [], 'arguments' => null],
-                ['name' => 'missing', 'description' => null, 'brought_by' => [], 'arguments' => null],
-                ['name' => 'odd', 'description' => null, 'brought_by' => [], 'arguments' => [['name' => 'q', 'description' => null]]],
+                ['name' => 'broken', 'description' => null, 'brought_by' => [], 'arguments' => null, 'limits' => null],
+                ['name' => 'missing', 'description' => null, 'brought_by' => [], 'arguments' => null, 'limits' => null],
+                ['name' => 'odd', 'description' => null, 'brought_by' => [], 'arguments' => [self::Q], 'limits' => null],
             ]);
         Exceptions::assertNothingReported();
     }
@@ -429,7 +431,7 @@ class RegistryEndpointTest extends TestCase
         });
 
         $this->getJson('/plexus/api/registry')->assertOk()
-            ->assertJsonPath('tool_details', [['name' => 'latin', 'description' => 'Looks a caf? up.', 'brought_by' => [], 'arguments' => [['name' => 'q', 'description' => null]]]]);
+            ->assertJsonPath('tool_details', [['name' => 'latin', 'description' => 'Looks a caf? up.', 'brought_by' => [], 'arguments' => [self::Q], 'limits' => null]]);
     }
 
     public function test_the_registry_makes_each_tool_once_a_request_and_again_in_the_next(): void

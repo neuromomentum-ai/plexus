@@ -1120,10 +1120,10 @@ describe("an agent's structured answer", () => {
 describe("a tool's arguments and an output's data", () => {
   const TOOL_FORM: Field[] = [
     { key: 'tool', label: 'Tool', kind: 'choice', help: 'A help of the field.', options: 'tools' },
-    { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each is written as a text and reaches the tool as the type the tool declares.' },
+    { key: 'arguments', label: 'Arguments', kind: 'arguments', help: 'The arguments the tool takes, as the tool names them. Each is filled by its type.' },
   ]
   const DATA_FORM: Field[] = [{ key: 'data', label: 'Data', kind: 'values', help: "Extra named values of the answer. The names text, fixed, ended_at and route are the output's own and may not be used." }]
-  const tools = registry({ tools: ['read_feed'], tool_details: [{ name: 'read_feed', description: null, brought_by: [], arguments: [{ name: 'feeds', description: 'The feeds to read.' }] }] })
+  const tools = registry({ tools: ['read_feed'], tool_details: [{ name: 'read_feed', description: null, brought_by: [], arguments: [{ name: 'feeds', description: 'The feeds to read.', type: 'string', required: true }], limits: null }] })
 
   // Fails without: the arguments kind drawn by the JSON box, with the server's help said beside the field's own.
   it("draws the chosen tool's arguments, its help once, and no JSON box for them", async () => {
@@ -1134,6 +1134,40 @@ describe("a tool's arguments and an output's data", () => {
     expect(document.getElementById(group.querySelector('[role=textbox]')!.getAttribute('aria-labelledby')!)!.textContent).toBe('feeds')
     expect(root.textContent).toContain('The arguments read_feed takes, as the tool names them.')
     expect(root.textContent).not.toContain('The arguments the tool takes')
+  })
+
+  // Fails without: what the chosen tool does and its limits under the choice of it, and nothing of a tool that is not chosen.
+  it('says under the choice of the tool what it does and its limits', async () => {
+    const detail = { ...tools.tool_details[0]!, description: 'Reads the newest posts.', limits: { most_calls: 2, call_usd: null, evaluated: false, instead: 'x', set_at: null } }
+    const set = registry({ tools: ['read_feed'], tool_details: [detail] })
+    const { root } = await shown(stepNode('tool', { tool: 'read_feed' }), TOOL_FORM, set)
+    const none = await shown(stepNode('tool', {}), TOOL_FORM, set)
+
+    expect(root.textContent).toContain('Reads the newest posts.')
+    expect(root.textContent).toContain('At most 2 calls a run · not called in evaluations')
+    expect(none.root.textContent).not.toContain('Reads the newest posts.')
+  })
+
+  // Fails without: the field's own help first under the choice of a tool, then what the chosen tool does, then its limits.
+  it('says what the field is before what the chosen tool does', async () => {
+    const detail = { ...tools.tool_details[0]!, description: 'Reads the newest posts.', limits: { most_calls: 2, call_usd: null, evaluated: true, instead: null, set_at: null } }
+    const { root } = await shown(stepNode('tool', { tool: 'read_feed' }), TOOL_FORM, registry({ tools: ['read_feed'], tool_details: [detail] }))
+    const said = root.textContent!
+    const help = said.indexOf(TOOL_FORM[0]!.help!)
+
+    expect(help).toBeGreaterThan(-1)
+    expect(said.indexOf('Reads the newest posts.')).toBeGreaterThan(help)
+    expect(said.indexOf('At most 2 calls a run')).toBeGreaterThan(said.indexOf('Reads the newest posts.'))
+  })
+
+  // Fails without: what each tool an agent may be given does and its limits under its tick, ticked or not.
+  it('says under each tool of an agent what it does and its limits', async () => {
+    const one = { ...tools.tool_details[0]!, description: 'Reads the newest posts.', limits: { most_calls: 2, call_usd: null, evaluated: true, instead: null, set_at: null } }
+    const set = registry({ tools: ['read_feed', 'look_up'], tool_details: [one, { ...one, name: 'look_up', description: 'Looks a topic up.', limits: null }] })
+    const { root } = await shown(stepNode('agent', { tools: ['look_up'] }), [{ key: 'tools', label: 'Tools', kind: 'names', options: 'tools' }], set)
+    const said = [...root.querySelectorAll('input[type=checkbox]')].map((box) => (box.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim()))
+
+    expect(said).toEqual([['Reads the newest posts.', 'At most 2 calls a run'], ['Looks a topic up.']])
   })
 
   // Fails without: the data kind drawn by the JSON box, with its help said twice.

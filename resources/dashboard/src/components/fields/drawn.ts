@@ -15,7 +15,7 @@ const DRAWS: Partial<Record<Field['kind'], (value: unknown) => boolean>> = {
   fields: (value) => fieldsFrom(value) !== null,
   cases: (value) => value === undefined || casesFrom(value) !== null,
   conditions: (value) => value === undefined || conditionsFrom(value) !== null,
-  arguments: named,
+  arguments: (value) => groupFrom(value) !== null,
   values: named,
   shaped: (value) => shapedRows(value) !== null,
   value: (value) => value === undefined || typeof value === 'string',
@@ -65,7 +65,7 @@ export function problemsUnder(field: Field, value: unknown, problems: readonly s
 
   const names = namesIn(field.kind, value)
 
-  return problemsOf(problems, field.key, true).filter((problem) => rowOfProblem(problem, field.key, names) === '')
+  return problemsOf(problems, field.key, true).filter((problem) => rowOfProblem(problem, field.key, names) === '' && rowSaid(field.kind, problem) === null)
 }
 
 /** Whether a stored value reads the path: it is the bare path, or a text in it takes the path's value. */

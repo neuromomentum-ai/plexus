@@ -1,5 +1,6 @@
 import { sdkRule } from '../components/fields/model'
 import type { CatalogEntry, ModelPrices, PlexusSettingChange, ProviderStatus, SettingKey, SettingShown, Wiring } from '../types'
+import { toolChangeWords } from '../tools/words'
 import { isObject, sentencesByKey, typedNumber } from '../plain'
 import { endedWords, messageOf, outcomeOfSend, stampOf, writeRefusal } from '../api'
 import { leastSpent, MONTHS } from '../format'
@@ -69,7 +70,7 @@ export const SETTINGS = {
   problems: 'The settings have problems.',
   notAllowed: 'You may not change the settings.',
   sessionEnded: endedWords('save the settings'),
-  noSuchModel: 'There is no such model in the catalog.',
+  gone: 'There is no such model in the catalog.',
   failed: 'The settings could not be saved.',
   unanswered: 'No answer came: the settings may have been saved. Reload the page before saving them again.',
   rereadFailed: 'The settings could not be read again: try once more, or reload the page.',
@@ -142,7 +143,8 @@ function dayMonth(iso: string | null): string {
   return at === null || Number.isNaN(at.getTime()) ? '' : `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}`
 }
 
-const withDay = (words: string, iso: string | null): string => {
+/** The words with the day of an instant after them, where it can be read. */
+export const withDay = (words: string, iso: string | null): string => {
   const day = dayMonth(iso)
 
   return day === '' ? words : `${words} · ${day}`
@@ -267,8 +269,20 @@ export interface Outcome {
   stamp?: string
 }
 
-/** What a save of the values or of a model came to, by its status and its answer. */
-export function outcomeOf(status: number, body: unknown): Outcome {
+/** The sentences of a save's refusals; those of the settings where a page gives none of its own. */
+export interface OutcomeWords {
+  problems: string
+  unmigrated: string
+  notAllowed: string
+  sessionEnded: string
+  gone: string
+  stale: string
+  failed: string
+  unanswered: string
+}
+
+/** What a save of the values, of a model or of a tool's limits came to, by its status and its answer. */
+export function outcomeOf(status: number, body: unknown, say: OutcomeWords = SETTINGS): Outcome {
   if (status === 200 || status === 201) {
     const stamp = stampOf(body)
 
@@ -279,28 +293,28 @@ export function outcomeOf(status: number, body: unknown): Outcome {
   const refused = (alert: string, extra: Partial<Outcome> = {}): Outcome => ({ saved: false, stale: false, alert, fields: {}, ...extra })
 
   if (status === 422) {
-    return refused(message ?? SETTINGS.problems, { fields: problemsOf(body) })
+    return refused(message ?? say.problems, { fields: problemsOf(body) })
   }
 
   // A 503 of a host or a proxy has a message too, so the route's own is known by its sentence.
-  if (status === 503 && message === SETTINGS.unmigrated) {
+  if (status === 503 && message === say.unmigrated) {
     return refused(message)
   }
 
   const alert = writeRefusal(status, {
-    forbidden: SETTINGS.notAllowed,
-    ended: SETTINGS.sessionEnded,
-    gone: message ?? SETTINGS.noSuchModel,
-    stale: message ?? SETTINGS.stale,
-    failed: SETTINGS.failed,
-    lost: SETTINGS.unanswered,
+    forbidden: say.notAllowed,
+    ended: say.sessionEnded,
+    gone: message ?? say.gone,
+    stale: message ?? say.stale,
+    failed: say.failed,
+    lost: say.unanswered,
   })
 
   return refused(alert, { stale: status === 409 })
 }
 
 /** What a save came to, from the call that made it: saved when it resolves, else the outcome of what it was refused with. */
-export const outcomeOfCall = (call: () => Promise<unknown>): Promise<Outcome> => outcomeOfSend(call, outcomeOf)
+export const outcomeOfCall = (call: () => Promise<unknown>, say: OutcomeWords = SETTINGS): Promise<Outcome> => outcomeOfSend(call, (status, body) => outcomeOf(status, body, say))
 
 const MODEL_LABELS: Record<string, string> = {
   model: SETTINGS.modelId,
@@ -495,9 +509,9 @@ export function changeBody(model: CatalogEntry, form: ModelForm): Record<string,
   return body
 }
 
-/** A change's subject, its model's id apart so the page sets it in the code's type. */
+/** A change's subject, the id of its model or the name of its tool apart so the page sets it in the code's type. */
 export function changeSubject(subject: string): { lead: string; id: string | null } {
-  const found = /^(Model|Price of) (.+)$/.exec(subject)
+  const found = /^(Model|Price of|Tool) (.+)$/.exec(subject)
 
   return found === null ? { lead: subject, id: null } : { lead: found[1]!, id: found[2]! }
 }
@@ -601,6 +615,10 @@ export function changeWords(change: PlexusSettingChange): { was: string; became:
 
   if (id !== null && lead === 'Model') {
     return modelChangeWords(stateOf(change.before), stateOf(change.after))
+  }
+
+  if (id !== null && lead === 'Tool') {
+    return toolChangeWords(change.before, change.after)
   }
 
   if (id !== null && lead === 'Price of') {

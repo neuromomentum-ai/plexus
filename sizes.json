@@ -296,7 +296,7 @@
     },
     "resources/dashboard/src/types.ts": {
         "file": [
-            1141
+            1132
         ]
     },
     "resources/dashboard/src/values/editor.ts": {
@@ -306,7 +306,7 @@
     },
     "resources/dashboard/src/values/given.ts": {
         "complexity": [
-            29
+            26
         ]
     },
     "resources/dashboard/src/versions/activate.ts": {
@@ -433,8 +433,8 @@
     },
     "src/Dashboard/SettingsWriting.php": {
         "complexity": [
-            49,
-            47
+            47,
+            45
         ],
         "lines": [
             67
@@ -451,7 +451,7 @@
             74
         ],
         "file": [
-            746
+            724
         ]
     },
     "src/Engine/ModelSettings.php": {

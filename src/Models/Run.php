@@ -524,6 +524,12 @@ class Run extends Model
         return $this->hasMany(Wait::class)->orderBy('id');
     }
 
+    /** The calls of tools the run made or was refused, the first first. Asked only where ToolCall::migrated(). */
+    public function toolCalls(): HasMany
+    {
+        return $this->hasMany(ToolCall::class)->orderBy('id');
+    }
+
     /** The states kept at the run's endings, the first first. */
     public function halts(): HasMany
     {

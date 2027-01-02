@@ -190,7 +190,7 @@ With `stops` the node gains a port for each stop it lists, so a flow can answer 
 | `model` | string | the provider's default | The model id. The form offers the models of Settings (see [Settings](../guides/settings.md)), grouped by provider. A stored id that Settings lacks stays chosen until another is. |
 | `knowledge` | list of names | `[]` | Documents the model reads whole on every call, after its instructions. Tick a base when the answer must rest on your own texts. Each ticked base makes every call longer and dearer. A base of the library is copied into this version when you save. The bases are the version's own and the library's (see [Knowledge in the library](../guides/knowledge.md)). |
 | `history` | string | `thread` | `thread` for every message of the run's thread, `none` for no history, or the name of a registered history builder. |
-| `tools` | list of names | `[]` | What the model may do while it answers. Each ticked tool is an action of your application the model can call. Tick only what this step needs. A tool is named as it is registered. |
+| `tools` | list of names | `[]` | What the model may do while it answers. Each ticked tool is an action of your application the model can call. Tick only what this step needs. The page Tools sets the limits of each. A tool is named as it is registered. |
 | `skills` | list of names | `[]` | Instructions for one kind of task, which the model loads when it needs them. The tools a skill brings can be called from the start. Loading takes one turn, so count one more in Max steps for each skill it may load. The skills are the library's, and the version holds its own copy of each (see [Skills](../guides/skills.md)). `max_steps` must be at least 2 unless every skill is given at once. |
 | `preload` | list of names | `[]` | Of the node's `skills`, those the agent is given at once: their instructions go after the node's own and the documents of its knowledge on every call, and the model is not offered them to load (see [A skill given at once](../guides/skills.md#running)). |
 | `output` | JSON Schema | none | A structured answer. It must be an object schema with at least one property. The dashboard builds it as rows three levels deep, with groups and lists of groups (see [Editing a node's settings](../guides/building-a-flow.md)); a later node can read a value inside a group. |
@@ -212,6 +212,8 @@ A model writes the fields of a structured answer in the order the request lists 
 With `max_steps` at 1, the default, a tool the model calls is not executed. The node reports it in `tool_calls`, as its name and arguments with a null result, and finishes with `tool_calls`. A `tool` node, or a condition, can then act on it. From 2 up, the SDK runs the tool and sends the result back to the model, and `tool_calls` lists each call with its result, or with a null result when the tool failed. A call made on the last turn the node is allowed is not run either: the node finishes with `tool_calls`, its `turns` equal to its `max_steps`, and the run's page says so in the warning ink (see [A version's skills](../guides/dashboard.md)), which means `max_steps` is too low for what the model set out to do.
 
 The name the model sees is the tool's own, its `name()` method or else its class name, and not the name it was registered under. `tool_calls` carries the model's name.
+
+The page Tools sets how often a run may call a tool (see [The Tools page](../guides/dashboard.md#the-tools-page)). A call past the limit is not made, and the model reads in its place `Not called: this tool may be called at most 2 times in a run, and the limit is reached. Go on without it.` Such an answer takes a turn of `max_steps` as any other does.
 
 The tools the model is given are the node's own `tools`, followed by those its skills bring, each once. Two registered tools are refused for every agent, with skills or without, since the tool that loads a skill is Plexus's to give: see [Running](../guides/skills.md#running) under [Skills](../guides/skills.md).
 
@@ -371,7 +373,17 @@ Runs a registered tool itself, with no model call. This is the "act" of "decide,
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `tool` | string, required | | The name of a registered tool. |
-| `arguments` | object | `{}` | The tool's arguments, each a template. Each reaches the tool as the type the tool's `schema()` declares (below). |
+| `arguments` | object | `{}` | The tool's arguments by name, each a template or an entry (below). Each reaches the tool as the type the tool's `schema()` declares (below). |
+
+**How an argument is written.** A text is a template. A list and a group can also be written as an entry, a map of one key:
+
+| Entry | What it gives |
+| --- | --- |
+| `{"path": "nodes.sort.structured.tags"}` | The value at the path, as it is. |
+| `{"value": ["gift", "return"]}` | The fixed value. |
+| `{"fields": {"from": "2026-12-01", "to": "{{ input.to }}"}}` | A group, each of its fields a template or an entry. |
+
+The form on the dashboard writes an argument of any other type as a text, which an older version of Plexus reads too.
 
 **An argument's type.** Each template is rendered to a text, and the text is turned into the declared type before the call:
 
@@ -395,6 +407,8 @@ An argument that does not fit fails the step, with one of these sentences:
 - `The argument limit must be one of small, large.`
 - `The argument limit must be a list.`
 - `The argument limit must be a group of fields.`
+
+**The limits of a tool.** The page Tools sets how often a run may call a tool, what a call counts as and whether an evaluation calls it (see [The Tools page](../guides/dashboard.md#the-tools-page)). Past the limit the tool is not called, and the step fails with `The tool send_message may be called at most 1 time in a run, and this run has called it. The page Tools sets the limit.` An agent is told of its limit and goes on.
 
 A fixed value, one that holds no placeholder, is also checked when a graph is imported, saved or drafted, and refuses the graph there. It is never asked when a stored version is read or run: such a version runs, and only the tool step fails.
 

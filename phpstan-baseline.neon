@@ -1165,12 +1165,6 @@ parameters:
 			path: src/Engine/Interpreter.php
 
 		-
-			message: '#^Parameter \#2 \$step of method NeuroMomentum\\Plexus\\Engine\\Interpreter\:\:failStep\(\) expects NeuroMomentum\\Plexus\\Models\\Step, Illuminate\\Database\\Eloquent\\Model given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Engine/Interpreter.php
-
-		-
 			message: '#^Parameter \#2 \$version of static method NeuroMomentum\\Plexus\\Engine\\Interpreter\:\:restored\(\) expects NeuroMomentum\\Plexus\\Models\\Version, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
 			identifier: argument.type
 			count: 2

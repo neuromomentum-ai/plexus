@@ -11,6 +11,7 @@ import importFlow from './ImportFlow.vue?raw'
 import newFlow from './NewFlow.vue?raw'
 import uploadFiles from './UploadFiles.vue?raw'
 import addModel from './AddModel.vue?raw'
+import settingsDialog from './SettingsDialog.vue?raw'
 import tokenDialog from './TokenDialog.vue?raw'
 import scheduleForm from './ScheduleForm.vue?raw'
 import runNow from './RunNow.vue?raw'
@@ -261,9 +262,10 @@ describe('useModal', () => {
   it('has AddModel open and close by useModal(), with its own width and the backdrop of the others', () => {
     // Fails without: AddModel's lifecycle written once and ModalDialog in place of its own class and backdrop.
     expect(addModel).toContain('useModal(')
-    expect(addModel).toContain('<ModalDialog')
+    expect(addModel).toContain('<SettingsDialog')
+    expect(settingsDialog).toContain('<ModalDialog')
     expect(addModel).not.toContain('let opener')
-    expect(addModel).toContain('w-[min(calc(100vw-2rem),512px)]')
+    expect(settingsDialog).toContain('w-[min(calc(100vw-2rem),512px)]')
     expect(addModel).not.toContain('0.45')
   })
 

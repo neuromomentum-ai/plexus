@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Tests\Feature;
 use App\Plexus\StampNode;
 use App\Plexus\TallyNode;
 use App\Providers\PlexusServiceProvider;
+use App\Tools\OrderStatus;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Console\Scheduling\ScheduleRunCommand;
@@ -49,6 +50,7 @@ use NeuroMomentum\Plexus\Dashboard\Resources\WaitResource;
 use NeuroMomentum\Plexus\Dashboard\RunNow;
 use NeuroMomentum\Plexus\Dashboard\ScheduleWriting;
 use NeuroMomentum\Plexus\Dashboard\SettingsWriting;
+use NeuroMomentum\Plexus\Dashboard\ToolLimitsWriting;
 use NeuroMomentum\Plexus\Dashboard\TriggerModeWriting;
 use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Engine\ModelSettings;
@@ -106,6 +108,7 @@ use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
 use NeuroMomentum\Plexus\Models\Tick;
+use NeuroMomentum\Plexus\Models\ToolCall;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Entry;
@@ -149,6 +152,7 @@ use NeuroMomentum\Plexus\Tests\Support\ReadsTheMark;
 use NeuroMomentum\Plexus\Tests\Support\ScheduledFlow;
 use NeuroMomentum\Plexus\Tests\Support\TakesInput;
 use NeuroMomentum\Plexus\Tests\TestCase;
+use NeuroMomentum\Plexus\Tools\LimitedTool;
 use NeuroMomentum\Plexus\Tools\ReadFeed;
 use NeuroMomentum\Plexus\Triggers\Conditions;
 use NeuroMomentum\Plexus\Triggers\Fired;
@@ -2498,8 +2502,8 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('A number given over a stored number of the same value in the other type (`10` over `10.0`, or the reverse) is a change: the row is written, one change is recorded and the host\'s check is asked.', $page);
         $this->assertStringContainsString('A flow\'s cases and the history of their changes, an evaluation\'s gate, comparison and results, the catalog\'s prices, and the options and the history of their changes are kept the same way.', $page);
         $this->assertStringContainsString('A version keeps its empty maps the same way, and a whole float\'s fraction only in its layout and in its mark (see [The flow file](../reference/flow-file.md)).', $page);
-        $this->assertStringContainsString('Runs, steps, messages, threads and entries are kept the same way (see [What a run records](../reference/run-records.md#what-a-run-records)).', $page);
-        // Eighteen models keep their JSON, and no other: the flow, a settings change, a case change, an option, an option's change, a catalog model, an evaluation, its result, the version, a run, a step, a message, a thread, a thread's entry, a skill, a wait, a firing and a kept state.
+        $this->assertStringContainsString('Runs, steps, the calls of tools, messages, threads and entries are kept the same way (see [What a run records](../reference/run-records.md#what-a-run-records)).', $page);
+        // Nineteen models keep their JSON, and no other: the flow, a settings change, a case change, an option, an option's change, a catalog model, an evaluation, its result, the version, a run, a step, a tool's call, a message, a thread, a thread's entry, a skill, a wait, a firing and a kept state.
         $users = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(__DIR__.'/../../src', \FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file->getExtension() === 'php' && preg_match('/^[ \t]+use\s[^;]*\bKeepsJson\b/m', (string) file_get_contents($file->getPathname())) === 1) {
@@ -2507,7 +2511,7 @@ class DocumentationTest extends TestCase
             }
         }
         sort($users);
-        $this->assertSame(['CaseChange', 'CatalogModel', 'Evaluation', 'EvaluationResult', 'Firing', 'Flow', 'Halt', 'Message', 'Option', 'OptionChange', 'Run', 'SettingsChange', 'Skill', 'Step', 'Thread', 'ThreadEntry', 'Version', 'Wait'], $users);
+        $this->assertSame(['CaseChange', 'CatalogModel', 'Evaluation', 'EvaluationResult', 'Firing', 'Flow', 'Halt', 'Message', 'Option', 'OptionChange', 'Run', 'SettingsChange', 'Skill', 'Step', 'Thread', 'ThreadEntry', 'ToolCall', 'Version', 'Wait'], $users);
 
         // The maps the page names are the ones the model declares but `trigger`, and the lists are not among them.
         $this->assertSame(['$', 'budget', 'breaker', 'refused', 'trigger', 'limits.*', 'schedules.*', 'schedules.*.input'], Flow::JSON_MAPS['settings']);
@@ -2622,7 +2626,7 @@ class DocumentationTest extends TestCase
         $this->assertFalse(defined(Skill::class.'::JSON_MAPS'));
 
         $records = $this->page('docs/reference/run-records.md');
-        $this->assertStringContainsString('**What a run stores.** A run\'s `input` and `output`, a step\'s `input` and `output`, a message\'s `tool_calls`, a thread\'s `meta` and an entry\'s `data` are stored as JSON that keeps what was given: an empty `input` of a run, an empty `output` of a run or of a step and an empty `meta` and an empty `data` that a host writes into an entry are stored `{}` (an entry written through `Plexus::entry()` with no data stores null), a step that was given nothing stores no input (null), a tool call\'s empty `arguments` and a tool step\'s empty `arguments` are stored `{}`, and a whole float (`1.0`) is stored with its fraction.', $records);
+        $this->assertStringContainsString('**What a run stores.** A run\'s `input` and `output`, a step\'s `input` and `output`, a message\'s `tool_calls`, a call\'s `arguments` in `plexus_tool_calls`, a thread\'s `meta` and an entry\'s `data` are stored as JSON that keeps what was given: an empty `input` of a run, an empty `output` of a run or of a step and an empty `meta` and an empty `data` that a host writes into an entry are stored `{}` (an entry written through `Plexus::entry()` with no data stores null), a step that was given nothing stores no input (null), a tool call\'s empty `arguments` and a tool step\'s empty `arguments` are stored `{}`, and a whole float (`1.0`) is stored with its fraction.', $records);
         $this->assertStringContainsString('A message\'s `tool_calls` is a list, and an empty one is stored `[]`. Nothing else is declared (only the column itself where it is one object, a tool call\'s `arguments` and the `arguments` of a step\'s input are objects), so an empty array nested in a run\'s input, in a model\'s structured answer, in a tool\'s arguments, in a `meta` or in a `data` is stored `[]`, and that is what a nested `{}` of a request\'s body is by then.', $records);
         $this->assertStringContainsString('PHP reads them as it did, save that a whole float is read back as a float (`$run->output[\'structured\'][\'score\']` is `1.0` where it was `1`); an integer stays an integer.', $records);
         $this->assertStringContainsString('A row stored before is not rewritten: the package writes each of these columns once, so a table holds both forms. The dashboard\'s JSON of a run prints the same bytes as before.', $records);
@@ -3000,9 +3004,9 @@ class DocumentationTest extends TestCase
     public function test_the_documentation_counts_the_tables_and_names_every_migration_with_what_it_makes()
     {
         $tables = array_values(array_filter(array_column(Schema::getTables(), 'name'), fn (string $name) => str_starts_with($name, 'plexus_')));
-        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four', 25 => 'twenty-five', 26 => 'twenty-six', 27 => 'twenty-seven', 28 => 'twenty-eight'];
-        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three'];
-        $this->assertCount(28, $tables);
+        $words = [9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four', 25 => 'twenty-five', 26 => 'twenty-six', 27 => 'twenty-seven', 28 => 'twenty-eight', 29 => 'twenty-nine', 30 => 'thirty'];
+        $count = [5 => 'five', 6 => 'six', 7 => 'seven', 8 => 'eight', 9 => 'nine', 10 => 'ten', 11 => 'eleven', 12 => 'twelve', 13 => 'thirteen', 14 => 'fourteen', 15 => 'fifteen', 16 => 'sixteen', 17 => 'seventeen', 18 => 'eighteen', 19 => 'nineteen', 20 => 'twenty', 21 => 'twenty-one', 22 => 'twenty-two', 23 => 'twenty-three', 24 => 'twenty-four', 25 => 'twenty-five'];
+        $this->assertCount(30, $tables);
         $this->assertContains('plexus_hook_tokens', $tables);
         $this->assertContains('plexus_settings_changes', $tables);
         $this->assertContains('plexus_case_changes', $tables);
@@ -3020,6 +3024,8 @@ class DocumentationTest extends TestCase
         $this->assertContains('plexus_failure_mails', $tables);
         $this->assertContains('plexus_agent_tokens', $tables);
         $this->assertContains('plexus_agent_calls', $tables);
+        $this->assertContains('plexus_tool_limits', $tables);
+        $this->assertContains('plexus_tool_calls', $tables);
 
         $install = $this->page('docs/reference/installation.md');
         $this->assertStringContainsString("The migrations create {$words[count($tables)]} tables, all prefixed `plexus_`.", $install);
@@ -3031,7 +3037,7 @@ class DocumentationTest extends TestCase
         }
 
         $migrations = glob(__DIR__.'/../../database/migrations/*.php');
-        $this->assertCount(23, $migrations);
+        $this->assertCount(25, $migrations);
         $this->assertStringContainsString("They are {$count[count($migrations)]}, and `php artisan migrate`", $install);
         foreach ($migrations as $file) {
             $this->assertStringContainsString('`'.basename($file, '.php').'`', $install, basename($file).' is not named in the install part.');
@@ -3053,6 +3059,8 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('the table `plexus_failure_mails`', $install);
         $this->assertStringContainsString('the table `plexus_agent_tokens`', $install);
         $this->assertStringContainsString('the table `plexus_agent_calls`', $install);
+        $this->assertStringContainsString('the table `plexus_tool_limits`', $install);
+        $this->assertStringContainsString('the table `plexus_tool_calls`', $install);
 
         // The sentences the code answers with where a migration has not run, quoted as the code holds them.
         $this->assertStringContainsString('"'.Overruling::UNMIGRATED.'"', $install);
@@ -3952,8 +3960,8 @@ class DocumentationTest extends TestCase
     {
         $page = $this->page('docs/guides/dashboard.md');
 
-        $this->assertStringContainsString("the mode of a trigger at a record, an event, the end of a flow's run or a mail", $this->between('and for twenty-two things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
-        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event, the end of a flow's run or a mail", $this->between('The dashboard stores twenty-two things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a trigger at a record, an event, the end of a flow's run or a mail", $this->between('and for twenty-three things more', 'The dashboard has these pages:', 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString("the mode of a flow's trigger at a record, an event, the end of a flow's run or a mail", $this->between('The dashboard stores twenty-three things', "\n", 'docs/guides/dashboard.md'));
         $this->assertStringContainsString("and setting the mode of its trigger at a record, an event, the end of a flow's run or a mail", $this->between('`triggerPlexus` allows setting how a flow is started', '`fencePlexus` allows', 'docs/guides/dashboard.md'));
 
         $keys = (new \ReflectionClassConstant(FenceResource::class, 'KEYS'))->getValue();
@@ -4880,13 +4888,13 @@ class DocumentationTest extends TestCase
             $this->assertStringContainsString($words, $dashboard);
         }
 
-        $this->assertStringContainsString('stores twenty-two things', $dashboard);
+        $this->assertStringContainsString('stores twenty-three things', $dashboard);
         $this->assertStringNotContainsString('stores twenty things', $text);
 
-        // The overview names the fences among what the dashboard does, counted as the twenty-two it stores, and the flow's
+        // The overview names the fences among what the dashboard does, counted as the twenty-three it stores, and the flow's
         // page names their box and the page of the settings' changes.
         $overview = $this->between('The dashboard is for reading and for taking', 'The dashboard has these pages:', 'docs/guides/dashboard.md');
-        $this->assertStringContainsString('and for twenty-two things more', $overview);
+        $this->assertStringContainsString('and for twenty-three things more', $overview);
         $this->assertStringContainsString("the setting of a flow's fences", $overview);
         $this->assertStringContainsString('`fencePlexus`', $overview);
         $flows = $this->between('- **Flows** lists each flow', "\n", 'docs/guides/dashboard.md');
@@ -5051,12 +5059,61 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString("'plexus:waits-table'", file_get_contents(__DIR__.'/../../src/Models/Wait.php'));
 
         // The overview and the head name the page, and the stores count it under its gate.
-        $this->assertStringContainsString('nine sections, Flows, Runs, Schedules, Triggers, Evaluations, Skills, Knowledge, Components and Settings', $dashboard);
+        $this->assertStringContainsString('ten sections, Flows, Runs, Schedules, Triggers, Evaluations, Skills, Knowledge, Tools, Components and Settings', $dashboard);
         $this->assertStringContainsString('- **Settings**', $dashboard);
         $this->assertStringContainsString('(`configurePlexus`, see [Settings](settings.md))', $dashboard);
         $this->assertDoesNotMatchRegularExpression('/\b(six|seven) sections/', $this->documentation());
         $this->assertStringNotContainsString('eight sections', $dashboard);
         $this->assertStringContainsString("{ to: '/settings', label: 'Settings' }", file_get_contents(__DIR__.'/../../resources/dashboard/src/App.vue'));
+    }
+
+    // Fails without: the guide's part on the page Tools, each word the page's own and each bound of a save the code's
+    public function test_the_guide_says_what_the_page_tools_sets_and_what_is_counted(): void
+    {
+        $src = __DIR__.'/../../resources/dashboard/src/tools/';
+        $code = file_get_contents($src.'words.ts').file_get_contents($src.'limits.ts').file_get_contents(__DIR__.'/../../resources/dashboard/src/components/ToolLimits.vue');
+        $part = $this->between("### The Tools page\n", "\n### ", 'docs/guides/dashboard.md');
+        foreach ([
+            'The most calls in one run', 'A call counts as, USD', 'Call it in evaluations', 'The text its step is given instead', 'Save the limits', 'No limit of its own.',
+        ] as $words) {
+            $this->assertStringContainsString($words, $code, $words);
+            $this->assertStringContainsString("\"{$words}\"", $part, $words);
+            $this->assertStringContainsString('the save is answered 422 with "'.ToolLimitsWriting::LONG_NAME.'"', $this->page('docs/guides/dashboard.md'));
+        }
+        $this->assertStringContainsString('"'.ToolLimitsWriting::STALE.'"', $part);
+        $this->assertStringContainsString('"'.ToolLimitsWriting::UNMIGRATED.'"', $part);
+
+        $wrong = ToolLimitsWriting::problems(['most_calls' => 0, 'call_usd' => -1, 'evaluated' => false, 'instead' => '', 'stamp' => 'a']);
+        $this->assertStringContainsString('from 1 to 1000000,', $wrong['most_calls'][0]);
+        $this->assertStringContainsString('from 1 to 1,000,000 or null', $part);
+        $this->assertStringContainsString('from 0 to 1000 with at most six decimals', $wrong['call_usd'][0]);
+        $this->assertStringContainsString('from 0 to 1000 with at most six decimals', $part);
+        $this->assertStringContainsString('at most 20000 characters', $wrong['instead'][0]);
+        $this->assertStringContainsString('at most 20,000 characters', $part);
+
+        $calls = $this->between('**The tools a step called.**', "\n", 'docs/guides/dashboard.md');
+        foreach (['Tools it called', 'The tool failed. The model was told so and went on.', 'Not called in this evaluation. The step was given this text instead:', 'Not called in this evaluation. The step was given the text set for the tool on the page Tools.'] as $words) {
+            $this->assertStringContainsString("'{$words}'", $code, $words);
+            $this->assertStringContainsString("\"{$words}\"", $calls, $words);
+        }
+    }
+
+    // Fails without: the reference on the calls kept, how long a result is kept, the wrapper the SDK's events carry and the way back
+    public function test_the_reference_says_what_is_kept_of_a_call_and_how_a_caller_keeps_the_limits(): void
+    {
+        $part = $this->between('**The calls of tools.**', "\nA step holds", 'docs/reference/run-records.md');
+        foreach (array_diff(Schema::getColumnListing('plexus_tool_calls'), ['id', 'created_at']) as $column) {
+            $this->assertStringContainsString("`{$column}`", $part, $column);
+        }
+        $this->assertStringContainsString('cut at '.Lengths::TOOL_RESULT.' characters', $part);
+
+        $extending = $this->between('**The limits over your tools.**', "\nA node type is a class", 'docs/reference/extending.md');
+        $this->assertStringContainsString('`'.LimitedTool::class.'`', $extending);
+        $this->assertStringContainsString('`inner()`', $extending);
+        $this->assertStringContainsString('`LimitedTool::around($name, $tool, forAgent: true)`', $extending);
+        $this->assertSame(['name', 'tool', 'forAgent'], array_map(fn ($given) => $given->getName(), (new \ReflectionMethod(LimitedTool::class, 'around'))->getParameters()));
+
+        $this->assertStringContainsString('`plexus_tool_limits` and `plexus_tool_calls` may stay', $this->between('## Going back to 0.7.1', "\n## ", 'docs/reference/installation.md'));
     }
 
     // Fails without: the guide's sentences on the head's menu, each with the width the stylesheet folds the head under.
@@ -5729,7 +5786,7 @@ class DocumentationTest extends TestCase
             'Guides' => [
                 'The dashboard' => 'docs/guides/dashboard.md', 'Building a flow' => 'docs/guides/building-a-flow.md', 'Evaluating a flow' => 'docs/guides/evaluating.md',
                 'Running in the background' => 'docs/guides/background-runs.md', 'Waiting' => 'docs/guides/waiting.md', 'Schedules' => 'docs/guides/schedules.md', 'Webhooks' => 'docs/guides/webhooks.md', 'Triggers' => 'docs/guides/triggers.md', 'Outside agents' => 'docs/guides/outside-agents.md',
-                'Skills' => 'docs/guides/skills.md', 'Knowledge' => 'docs/guides/knowledge.md', 'Fences' => 'docs/guides/fences.md', 'Settings' => 'docs/guides/settings.md',
+                'Skills' => 'docs/guides/skills.md', 'Tools' => 'docs/guides/tools.md', 'Knowledge' => 'docs/guides/knowledge.md', 'Fences' => 'docs/guides/fences.md', 'Settings' => 'docs/guides/settings.md',
             ],
             'Reference' => [
                 'Node types' => 'docs/reference/node-types.md', 'The flow file format' => 'docs/reference/flow-file.md', 'Extending' => 'docs/reference/extending.md',
@@ -6085,7 +6142,7 @@ class DocumentationTest extends TestCase
         $this->assertStringContainsString('(`delete_base`, `delete_document` or `rename_base`)', $page);
         $this->assertStringContainsString('the new name is not kept in the row', $page);
         $this->assertStringContainsString('`{id, name, description, documents, bytes, author, saved_at, openable, held, stamp, latest}`', $page);
-        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores twenty-two things', "\n", 'docs/guides/dashboard.md'));
+        $this->assertStringContainsString('renamed (a base whose name breaks the rule)', $this->between('The dashboard stores twenty-three things', "\n", 'docs/guides/dashboard.md'));
     }
 
     public function test_the_knowledge_page_says_a_base_whose_name_breaks_the_rule_is_renamed_or_deleted_from_its_card()
@@ -6108,6 +6165,79 @@ class DocumentationTest extends TestCase
         $this->assertSame(1, preg_match('/export const endedWords = \(does: string\): string => `([^`]*)\$\{does\}([^`]*)`/', $api, $template), 'api.ts has no endedWords template.');
 
         return $template[1].$does.$template[2];
+    }
+
+    public function test_the_tools_guide_takes_a_tool_from_its_class_to_a_run(): void
+    {
+        // Fails without: docs/guides/tools.md, whose class, registration, flow file and agent step are code that runs,
+        // and whose quoted sentences are the ones the code and the dashboard write.
+        $page = $this->page('docs/guides/tools.md');
+        $samples = $this->marked('sample');
+        $plexus = $this->app->make(Plexus::class);
+        $file = json_decode($samples['tools-guide-flow'][1], true, flags: JSON_THROW_ON_ERROR);
+
+        try {
+            $plexus->import($file);
+            $this->fail('A file that names a tool nobody registered was imported.');
+        } catch (\Throwable $refused) {
+            $this->assertStringContainsString('look: no tool is registered as "order_status"', $refused->getMessage());
+        }
+        $this->assertStringContainsString('with `look: no tool is registered as "order_status"`', $page);
+
+        eval($this->sample('tools-guide-class'));
+        eval($this->sample('tools-guide-register'));
+        $this->assertTrue($this->app->make(Registry::class)->hasTool('order_status'));
+        $this->assertSame('order_status', (new OrderStatus)->name());
+
+        $version = $plexus->import($file);
+        $version->activate();
+        $this->assertSame(['php artisan plexus:import flows/order-status.json', 'php artisan plexus:activate order-status 1', 'php artisan plexus:run order-status --input="1042"'], explode("\n", $samples['tools-guide-run'][1]));
+        $run = $plexus->run('order-status', ['text' => '1042']);
+        $this->assertSame('done', $run->status);
+        $this->assertSame('Order 1042 is paid.', $run->output['text']);
+        $this->assertStringContainsString('The last command prints "Order 1042 is paid."', $page);
+
+        // The agent's step of the page, in the place of the tool step: the graph holds, and the step's call is listed.
+        $agent = json_decode($samples['tools-guide-agent'][1], true, flags: JSON_THROW_ON_ERROR);
+        $file['flow'] = ['slug' => 'order-answer', 'name' => 'Order answer'];
+        $file['version']['graph']['nodes'] = [['id' => 'start', 'type' => 'trigger.manual'], $agent, ['id' => 'reply', 'type' => 'output', 'config' => ['text' => '{{ nodes.answer.text }}']]];
+        $file['version']['graph']['edges'] = [['from' => 'start', 'port' => 'out', 'to' => 'answer'], ['from' => 'answer', 'port' => 'out', 'to' => 'reply']];
+        $this->assertSame('draft', $plexus->import($file)->state);
+        $this->assertGreaterThan(1, $agent['config']['max_steps']);
+
+        foreach (['2027_01_01_000001_create_plexus_tool_limits', '2027_01_01_000002_create_plexus_tool_calls'] as $migration) {
+            $this->assertFileExists(__DIR__."/../../database/migrations/{$migration}.php");
+            $this->assertStringContainsString("`{$migration}`", $page);
+        }
+        $this->assertStringContainsString('"'.trim(strip_tags($this->between('<p class="m-0 font-semibold text-warn-ink">', '</p>', 'resources/dashboard/src/components/Unreadable.vue'))).'"', $page);
+        $this->assertStringContainsString('"Tools it called"', $page);
+        $this->assertStringContainsString('"Tools it called"', $this->page('docs/guides/dashboard.md'));
+        $this->assertStringContainsString('"No limit of its own."', $page);
+        $this->assertStringContainsString("NO_LIMIT = 'No limit of its own.'", $this->page('resources/dashboard/src/tools/words.ts'));
+        // The time of a call is said as the page says it, in milliseconds under a second.
+        $this->assertStringContainsString('("310 ms · counted as 0.002 USD")', $this->page('docs/guides/dashboard.md'));
+        foreach (['docs/reference/extending.md' => '](../guides/tools.md)', 'docs/guides/dashboard.md' => '](tools.md)'] as $from => $link) {
+            $this->assertStringContainsString($link, $this->page($from), "{$from} does not lead to the page.");
+        }
+    }
+
+    public function test_the_pages_say_what_a_tool_does_when_its_limits_cannot_be_read_and_which_arguments_are_not_masked(): void
+    {
+        // Fails without: the sentences of LimitedTool quoted as it writes them, the third value of `refused`, and the
+        // note that a number argument of a tool step is stored unmasked.
+        $limited = $this->page('src/Tools/LimitedTool.php');
+        $dashboard = $this->page('docs/guides/dashboard.md');
+        $this->assertStringContainsString('"The limits of the tool {$tool} could not be read, so it was not called. The error is in the application\'s log."', $limited);
+        $this->assertStringContainsString('"The limits of the tool send could not be read, so it was not called. The error is in the application\'s log."', $dashboard);
+        $model = 'Not called: the limits of this tool could not be read. Go on without it.';
+        $this->assertStringContainsString("'{$model}'", $limited);
+        $this->assertStringContainsString("\"{$model}\"", $dashboard);
+        $this->assertSame('unread', ToolCall::UNREAD);
+        $records = $this->page('docs/reference/run-records.md');
+        $this->assertStringContainsString('`unread` when the tool\'s limits could not be read', $records);
+        $this->assertStringContainsString('is stored in the step\'s input as a number and is not masked', $records);
+        $this->assertStringContainsString('A number is never masked', $this->page('docs/reference/configuration.md'));
+        $this->assertStringContainsString('an argument that a tool step gives as a number is stored in the step\'s input unmasked', $this->page('CHANGELOG.md'));
     }
 
     private function between(string $from, string $to, string $page = 'README.md'): string
@@ -7740,10 +7870,10 @@ class DocumentationTest extends TestCase
         // Fails without: the section in the head's list, in the place App.vue gives it, and the page in the list of the pages.
         preg_match_all("/\{ to: '[^']+', label: '([^']+)' \}/", file_get_contents($sources.'App.vue'), $sections);
         $named = $sections[1];
-        $this->assertCount(9, $named);
+        $this->assertCount(10, $named);
         $last = array_pop($named);
-        $this->assertStringContainsString('nine sections, '.implode(', ', $named)." and {$last}", $dashboard);
-        $this->assertStringContainsString('its nine sections ('.implode(', ', $sections[1]).';', $dashboard);
+        $this->assertStringContainsString('ten sections, '.implode(', ', $named)." and {$last}", $dashboard);
+        $this->assertStringContainsString('its ten sections ('.implode(', ', $sections[1]).';', $dashboard);
         $this->assertStringContainsString('(see [The Schedules page](#the-schedules-page))', $this->between('- **Schedules** ', "\n", 'docs/guides/dashboard.md'));
 
         $part = $this->between('### The Schedules page', "\n### ", 'docs/guides/dashboard.md');
@@ -8644,11 +8774,10 @@ class DocumentationTest extends TestCase
     {
         $parts = preg_split('/(?=\n### )/', $this->between("\n## [0.5.2]", "\n## [0.5.1]", 'CHANGELOG.md'));
         $part = fn (string $heading) => implode('', preg_grep('/\A'.preg_quote($heading, '/').'/', $parts));
-        $this->assertSame(1, preg_match('/^  --breakpoint-head: ([\d.]+)rem;/m', file_get_contents(__DIR__.'/../../resources/dashboard/src/styles.css'), $head));
         $said = [
             "\n## [" => ['Triggers', 'There is no migration.', '`php artisan plexus:install`', '`php artisan route:cache`'],
             "\n### Added\n" => ['Triggers page', '`GET api/triggers`', '`viewPlexus`', '`triggerPlexus`', '(docs/guides/dashboard.md#the-triggers-page)'],
-            "\n### Changed\n" => ['"Menu"', 'under '.((float) $head[1] * 16).' px', 'under 768 px'],
+            "\n### Changed\n" => ['"Menu"', 'under 1000 px', 'under 768 px'],
         ];
         foreach ($said as $heading => $words) {
             foreach ($words as $one) {
@@ -9730,7 +9859,7 @@ class DocumentationTest extends TestCase
     {
         $src = __DIR__.'/../../resources/dashboard/src/components/fields/';
         $code = implode('', array_map(fn (string $file) => file_get_contents($src.$file), [
-            'ArgumentsField.vue', 'DataField.vue', 'NamedRows.vue', 'CasesField.vue', 'ConditionsField.vue', 'ComparedValue.vue', 'ComparedRows.vue', 'StoredOnly.vue', '../../values/cases.ts',
+            'ArgumentsField.vue', 'UntypedArguments.vue', 'DataField.vue', 'NamedRows.vue', 'CasesField.vue', 'ConditionsField.vue', 'ComparedValue.vue', 'ComparedRows.vue', 'StoredOnly.vue', '../../values/cases.ts',
         ]));
         $part = $this->between('**Settings filled as rows.**', "\n\n", 'docs/guides/building-a-flow.md');
         foreach ([

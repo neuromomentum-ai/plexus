@@ -289,7 +289,7 @@ class NodeFormsTest extends TestCase
         $registry = $this->app->make(Registry::class);
         $when = 'At most ten, all of which must hold. With none, every event counts.';
         $expected = [
-            'tool.arguments' => 'The arguments the tool takes, as the tool names them. Each is written as a text and reaches the tool as the type the tool declares.',
+            'tool.arguments' => 'The arguments the tool takes, as the tool names them. Each is filled by its type.',
             'output.data' => 'Named values the run answers beside its text, for the application that started it. The names text, fixed, ended_at and route are the output\'s own and may not be used.',
             'condition.cases' => 'Each case compares a value of the run with what you write and names a port. They are tried from the top, and the first that holds decides. When none holds, the run leaves by the port else. Required.',
             'trigger.record.when' => $when,

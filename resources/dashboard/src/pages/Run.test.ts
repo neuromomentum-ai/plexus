@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { sevenRuns } from '../chain/fixture'
 import { FAILED_AT_SEVEN, itemRows, lastAtWork, loopDone, numbered, SKIPPED_ONE } from '../runs/fixture'
 import { mountsApps, setVisible } from '../testing'
+import { resetWaitCount } from '../runs/waitCount'
 import { ApiError, UnreadAnswer } from '../api'
 import { STEP_MS } from '../runs/inOrder'
 import { FAST_FOR_MS, FAST_POLL_MS } from '../runs'
@@ -556,6 +557,19 @@ describe('Go on, on the page of a run that failed', () => {
 
     expect(root.textContent).toContain('2 s so far')
     expect(root.textContent).not.toContain('10 min')
+  })
+
+  // Fails without: the count asked for by a page whose first read finds the run waiting; the head would not count the wait for up to 30 seconds.
+  it.each([
+    ['is first read as waiting for a person', { status: 'waiting', finished_at: null }, {}, 1],
+    ['waits for a time', { status: 'waiting', finished_at: null }, { kind: 'time' }, 0],
+    ['was answered before the page was opened', { status: 'done' }, { answer: 'yes' }, 0],
+  ] as const)('asks for the count of waits again only when the run %s', async (_name, over, change, times) => {
+    const wait = { id: 7, node_id: 'review', kind: 'person', round: 1, rounds: 3, question: 'Send it?', shown: null, due_at: null, answer: null, note: null, answered_by: null, answered_at: null, resumed_at: null, step: 2, waiting_since: '2026-12-13T14:20:00Z', run: null }
+    resetWaitCount()
+    await opened(null, { ...over, waits: [{ ...wait, ...change }] }, { approve: true })
+
+    expect(get.mock.calls.filter(([path]) => path === 'waits?kind=person')).toHaveLength(times)
   })
 
   // Fails without: the first minute started anew by the answer of a wait.

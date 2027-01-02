@@ -78,6 +78,10 @@ class ToolNodeTest extends TestCase
         $this->assertNotSame([], $node->problems(['tool' => 'lookup', 'arguments' => 'q']));
         $this->assertNotSame([], $node->problems(['tool' => 'lookup', 'arguments' => ['q' => 1]]));
         $this->assertNotSame([], $node->problems(['tool' => 'lookup', 'arguments' => ['a', 'b']]));
+        // A name that is a number is none, alone or beside a name, as before 0.7.2.
+        foreach ([[5 => 'x'], ['q' => 'x', 0 => 'y']] as $numbered) {
+            $this->assertSame(['arguments must be a map of names to values'], $node->problems(['tool' => 'lookup', 'arguments' => $numbered]));
+        }
     }
 
     // Fails without: run() handing the tool what ToolArguments makes of the templates, the step keeping their texts.
@@ -159,5 +163,33 @@ class ToolNodeTest extends TestCase
 
         $this->node()->run($config, new RunContext([]));
         $this->assertSame($sent + ['items' => ''], $got->getArrayCopy());
+    }
+
+    // Fails without: the entries of a list and a group read, judged and kept by the step beside the texts.
+    public function test_a_list_and_a_group_are_read_judged_and_kept_as_entries(): void
+    {
+        $this->registry->tool('typed', fn () => new TypedTool);
+        $arguments = [
+            'n' => '{{ input.n }}',
+            'tags' => ['value' => ['a', 'b']],
+            'extra' => ['fields' => ['from' => '{{ input.day }}', 'to' => ['path' => 'input.n']]],
+        ];
+        $config = ['tool' => 'typed', 'arguments' => $arguments];
+        $node = $this->node();
+        $context = new RunContext(['n' => 4, 'day' => 'Monday']);
+
+        $this->assertSame([], $node->problems($config));
+        $this->assertSame(['input.n', 'input.day', 'input.n'], $node->reads($config));
+        $outcome = $node->run($config, $context);
+
+        $extra = ['from' => 'Monday', 'to' => 4];
+        $this->assertSame(json_encode(['n' => 4, 'tags' => ['a', 'b'], 'extra' => $extra]), $outcome->output['result']);
+        $this->assertSame(['arguments' => ['n' => '4', 'tags' => ['a', 'b'], 'extra' => $extra]], $context->taken());
+
+        $bad = ['q' => 1, 'extra' => ['fields' => ['from' => ['other' => 1]]]];
+        $this->assertSame([
+            'arguments.q must be a text, a path, a value or fields',
+            'arguments.extra.from must be a text, a path, a value or fields',
+        ], $node->problems(['tool' => 'typed', 'arguments' => $bad]));
     }
 }

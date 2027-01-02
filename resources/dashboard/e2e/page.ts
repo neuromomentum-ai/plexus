@@ -145,6 +145,8 @@ export const said = (page: Page, sentence: string) => page.getByRole('status').f
 export type Box = { x: number; y: number; width: number; height: number }
 
 export async function box(locator: Locator): Promise<Box> {
+  // Waited for: a box asked for in the moment before the element is laid out (a map's line, drawn after its cards) is null.
+  await expect(locator, 'the element is drawn').toBeVisible()
   const found = await locator.boundingBox()
   expect(found, 'the element is drawn').not.toBeNull()
 

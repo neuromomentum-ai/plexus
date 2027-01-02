@@ -28,6 +28,7 @@ use NeuroMomentum\Plexus\Http\Controllers\ShellController;
 use NeuroMomentum\Plexus\Http\Controllers\SkillsController;
 use NeuroMomentum\Plexus\Http\Controllers\StartsController;
 use NeuroMomentum\Plexus\Http\Controllers\ThreadsController;
+use NeuroMomentum\Plexus\Http\Controllers\ToolsController;
 use NeuroMomentum\Plexus\Http\Controllers\TriggersController;
 use NeuroMomentum\Plexus\Http\Controllers\VersionsController;
 use NeuroMomentum\Plexus\Http\Controllers\WaitsController;
@@ -295,6 +296,13 @@ Route::middleware('plexus.can:viewPlexus')->group(function () {
         ->where('model', '.+')
         ->middleware(['plexus.can:configurePlexus', 'plexus.credits'])
         ->name('plexus.api.settings.models.destroy');
+
+    // Every registered tool with its limits, read by everyone who may view, and the save of one tool's.
+    Route::get('api/tools', [ToolsController::class, 'index'])->name('plexus.api.tools');
+    Route::put('api/tools/{tool}', [ToolsController::class, 'update'])
+        ->where('tool', '.+')
+        ->middleware(['plexus.can:configurePlexus', 'plexus.credits'])
+        ->name('plexus.api.tools.update');
 
     Route::get('api/{any?}', NotFoundController::class)
         ->where('any', '.*')

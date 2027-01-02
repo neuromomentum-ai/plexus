@@ -37,6 +37,13 @@ describe('reread', () => {
     })
   })
 
+  it("rewrites the values a tool's arguments choose, in a group too, and no fixed value", () => {
+    // Fails without: a tool's arguments read as the entries they may be.
+    const at = (id: string) => ({ tool: 'search', arguments: { query: `{{ nodes.${id}.text }}`, tags: { path: `nodes.${id}.tags` }, placed: { fields: { from: { path: `nodes.${id}.from` }, to: `{{ nodes.${id}.to }}` } }, names: { value: ['{{ nodes.sort.text }}'] } } })
+
+    expect(reread(at('sort'), sortToRank, [{ key: 'arguments', label: 'Arguments', kind: 'arguments' }])).toEqual({ config: at('rank'), changed: 1 })
+  })
+
   it("rewrites a condition's bare case path, in a list and in a keyed map, and leaves the map a map", () => {
     // Fails without: a case's `path` read as a path.
     const listed = { cases: [{ port: 'calm', path: 'nodes.sort.structured.tone', equals: 'calm' }, { port: 'x', path: 'input.tone', equals: 'x' }] }

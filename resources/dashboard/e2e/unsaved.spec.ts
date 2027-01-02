@@ -416,16 +416,18 @@ for (const { place, path, label, typed, ...form } of FORMS) {
 const UNDER = [
   { at: FORMS[5], under: (page: Page) => page.getByRole('heading', { name: 'What a node is sent', exact: true }) },
   { at: FORMS[6], under: (page: Page) => page.getByRole('heading', { name: "The application's wiring", exact: true }) },
-  { at: FORMS[7], under: (page: Page) => page.getByRole('button', { name: 'Save the time', exact: true }) },
+  { at: FORMS[7], under: (page: Page) => page.getByRole('button', { name: 'Save the time', exact: true }), drawn: (page: Page) => expect(page.getByText(/^Its next three: /)).toBeVisible() },
 ]
 
-for (const { at, under } of UNDER) {
+for (const { at, under, drawn } of UNDER as readonly { at: (typeof FORMS)[number]; under: (page: Page) => Locator; drawn?: (page: Page) => Promise<void> }[]) {
   // Fails without: the place of "Kept in this browser at …" held from the first edit, so the line moves what is under it as it comes.
   test(`the ${at.place}: what stands under the line stays where it is as the edits are kept`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.clock.install()
     await page.goto(at.path)
     await expect(box(page, at.label)).toBeEditable()
+    // What a form reads as it opens is drawn first: it would move what stands under it, whenever it comes.
+    await drawn?.(page)
     await staysAsKept(page, under(page), () => box(page, at.label).fill(at.typed))
   })
 }

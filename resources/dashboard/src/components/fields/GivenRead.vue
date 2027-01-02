@@ -2,7 +2,7 @@
 import { computed, useId } from 'vue'
 import { has, isObject } from '../../plain'
 import { ownOf, YES_OR_NO } from '../../runInputForm'
-import { wrapClass, plainListOf } from '../../style'
+import { leftRuleClass, wrapClass, plainListOf } from '../../style'
 import type { GraphNode } from '../../types'
 import { entryForm } from '../../values/entry'
 import { givenState, notTaken } from '../../values/given'
@@ -13,7 +13,7 @@ import { fieldNameClass, noteClass } from './style'
 import { EMPTY_LIST } from './values'
 
 /**
- * A sub-flow's `input` read only, one level: each entry under its name and type, those the fields name first and in their
+ * A sub-flow's `input` or a tool's `arguments` read only, one level: each entry under its name and type, those the fields name first and in their
  * order. A group and each item of a list of groups are these lines again; `raw` says they hold values and no entries.
  */
 const props = defineProps<{
@@ -24,6 +24,8 @@ const props = defineProps<{
   /** What is said of an entry no field names; null where no version says its fields. */
   refusal: string | null
   raw?: boolean
+  /** What the whole of it is called, where no heading over it says so. */
+  label?: string
 }>()
 
 /** The ids by which a name labels the list under it. */
@@ -106,7 +108,7 @@ const lines = computed(() => {
 </script>
 
 <template>
-  <dl class="m-0 flex min-w-0 flex-col gap-2 border-0 border-l-2 border-solid border-line pl-3">
+  <dl :aria-label="label" :class="['m-0 flex min-w-0 flex-col gap-2', leftRuleClass]">
     <div v-for="(line, i) in lines" :key="line.name" class="flex min-w-0 flex-col gap-0.5">
       <dt :id="`${ids}-name-${i}`" class="min-w-0 leading-5" :class="wrapClass">
         <FieldName v-if="line.field !== undefined" :field="line.field" />

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import PageState from '../components/PageState.vue'
 import { useResource } from '../resource'
-import { broughtByWords, toolDescription } from '../skills/words'
 import type { Registry } from '../types'
 import { monoClass } from '../style'
 import { plainWords } from '../values/cases'
@@ -14,15 +13,6 @@ const lists = (r: Registry) => [
   { title: 'Sources', names: r.sources },
   { title: 'Priced models', names: r.models },
 ]
-
-/**
- * Each registered tool with its description as the model is given it and the usable library skills that bring it. An
- * answer without the details (one not made by this package's server) lists each tool by its name alone.
- */
-const tools = (r: Registry) =>
-  Array.isArray(r.tool_details)
-    ? r.tool_details.map((tool) => ({ name: tool.name, description: toolDescription(tool.description), brought: broughtByWords(tool.brought_by) }))
-    : r.tools.map((name) => ({ name, description: null, brought: null }))
 
 const cell = 'px-4 py-3 sm:px-6'
 </script>
@@ -58,22 +48,6 @@ const cell = 'px-4 py-3 sm:px-6'
             </tbody>
           </table>
         </div>
-      </section>
-
-      <section aria-labelledby="tools-heading" class="flex flex-col gap-3">
-        <h2 id="tools-heading" class="m-0 text-xl font-bold leading-7">Tools</h2>
-        <p v-if="tools(registry).length === 0" class="m-0 text-muted">None registered.</p>
-        <ul v-else role="list" class="m-0 flex list-none flex-col rounded-xl border border-line bg-surface p-0">
-          <li v-for="tool in tools(registry)" :key="tool.name" class="flex min-w-0 flex-col gap-1 border-b border-line px-6 py-3 last:border-b-0">
-            <span class="font-mono text-[13px] font-medium [overflow-wrap:anywhere]">{{ tool.name }}</span>
-            <p
-              v-if="tool.description !== null"
-              class="m-0 max-w-[80ch] whitespace-pre-wrap [overflow-wrap:anywhere]"
-              :class="tool.description.missing ? 'text-muted' : ''"
-            >{{ tool.description.text }}</p>
-            <p v-if="tool.brought !== null" class="m-0 text-muted [overflow-wrap:anywhere]">{{ tool.brought }}</p>
-          </li>
-        </ul>
       </section>
 
       <section v-for="list in lists(registry)" :key="list.title" class="flex flex-col gap-3">

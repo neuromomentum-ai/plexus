@@ -52,12 +52,12 @@ async function tops(page: Page, locators: Locator[]): Promise<number[]> {
 }
 
 test.describe('the head', () => {
-  test('at 1280 px the nine sections share one row with the brand, and Skills is marked on its pages', async ({ page }) => {
+  test('at 1280 px the ten sections share one row with the brand, and Skills is marked on its pages', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await library(page)
 
     const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-    await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+    await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Tools', 'Components', 'Settings'])
     await expect(sections.filter({ hasText: 'Skills' })).toHaveAttribute('aria-current', 'page')
     const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus' }).boundingBox())!
     for (const link of await sections.all()) {
@@ -1173,46 +1173,5 @@ test.describe("a run's step", () => {
     await page.goto(`/plexus/runs/${await firstRun(page)}`)
     await expect(page.getByRole('region', { name: /^Step \d+/ }).getByRole('heading', { name: 'What the node was given' })).toBeVisible()
     await expect(page.getByText(/^Took /)).toHaveCount(0)
-  })
-})
-
-test.describe('Components', () => {
-  const toolOf = (page: Page, name: string) =>
-    page.getByRole('region', { name: 'Tools', exact: true }).getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
-
-  test('says of each tool its description as the model is given it, and the skills that bring it; its other parts are as they were', async ({ page }) => {
-    await page.goto('/plexus/components')
-    const tool = toolOf(page, 'send_message')
-    await expect(tool.getByText('Sends a message the reader has agreed to.', { exact: true })).toBeVisible()
-    await expect(tool.getByText('Brought by draft-message and office-hours.', { exact: true })).toBeVisible()
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Node types', 'Tools', 'Guards', 'History builders', 'Sources', 'Priced models'])
-  })
-
-  test('a tool that cannot be made says so, and one no skill brings says nothing of skills', async ({ page }) => {
-    await page.route('**/plexus/api/registry', async (route) => {
-      const real = await route.fetch()
-      const body = (await real.json()) as { tools: string[]; tool_details: unknown[] }
-      body.tools = ['broken', ...body.tools]
-      body.tool_details = [{ name: 'broken', description: null, brought_by: [] }, ...body.tool_details]
-      await route.fulfill({ response: real, json: body })
-    })
-    await page.goto('/plexus/components')
-    const tool = toolOf(page, 'broken')
-    await expect(tool.getByText('Its description cannot be read here.', { exact: true })).toBeVisible()
-    await expect(tool.getByText(/^Brought by/)).toHaveCount(0)
-  })
-
-  test('an answer without the tools\' details lists each tool by its name alone, and the page holds', async ({ page }) => {
-    await page.route('**/plexus/api/registry', async (route) => {
-      const real = await route.fetch()
-      const body = (await real.json()) as { tools: string[]; tool_details?: unknown }
-      body.tools = ['lookup', ...body.tools]
-      delete body.tool_details
-      await route.fulfill({ response: real, json: body })
-    })
-    await page.goto('/plexus/components')
-    const tools = page.getByRole('region', { name: 'Tools', exact: true }).getByRole('listitem')
-    await expect(tools).toHaveText(['lookup', 'look_up', 'send_message'])
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Node types', 'Tools', 'Guards', 'History builders', 'Sources', 'Priced models'])
   })
 })

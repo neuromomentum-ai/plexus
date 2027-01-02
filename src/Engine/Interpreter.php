@@ -39,6 +39,8 @@ use NeuroMomentum\Plexus\Support\OpenTransactions;
 use NeuroMomentum\Plexus\Support\Options;
 use NeuroMomentum\Plexus\Support\PlexusConfig;
 use NeuroMomentum\Plexus\Support\Reporting;
+use NeuroMomentum\Plexus\Tools\CallRefused;
+use NeuroMomentum\Plexus\Tools\ToolCalls;
 
 class Interpreter
 {
@@ -162,7 +164,9 @@ class Interpreter
 
             try {
                 // The open step, which the answer completes.
+                /** @var Step $step */
                 $step = $run->steps()->where('sequence', $wait->step)->firstOrFail();
+                app(ToolCalls::class)->opened($run, $step);
 
                 // The snapshot is cleared whatever comes of the going on.
                 $this->clearSnapshot($wait);
@@ -234,6 +238,7 @@ class Interpreter
                 $stepStarted = hrtime(true);
                 $step = $run->openStep($halt->after_step + 1, $halt->node_id, $node['type'], ['input' => $given]);
                 $open = $step->sequence;
+                app(ToolCalls::class)->opened($run, $step);
 
                 return $this->takeAnswer($run, $step, $wait, $at, $costs, $started, $stepStarted, $thread, $deadline, $budgeted);
             } catch (\Throwable $error) {
@@ -305,7 +310,7 @@ class Interpreter
      */
     private function failStep(Run $run, Step $step, #[\SensitiveParameter] ?array $at, array &$costs, int $started, int $stepStarted, string $message, string $failure = RunFailure::NODE, ?Usage $usage = null): bool
     {
-        $step->update(['error' => $this->stored([], $message)['error']] + Step::failedEnding($failure, self::since($stepStarted)) + $this->spentAgain($step, $usage, $costs));
+        $step->update(['error' => $this->stored([], $message)['error']] + Step::failedEnding($failure, Step::since($stepStarted)) + Spent::again($step, $usage, $costs));
 
         return $this->fail($run, $message, $costs, $started, $failure, true, $at === null ? null : $at + ['after_step' => $step->sequence]);
     }
@@ -320,7 +325,7 @@ class Interpreter
     {
         $message = $error::class.': '.$error->getMessage();
         if ($sequence !== null) {
-            $this->closeStep($run->getKey(), $sequence, $message, RunFailure::NODE, self::since($stepStarted));
+            $this->closeStep($run->getKey(), $sequence, $message, RunFailure::NODE, Step::since($stepStarted));
         }
 
         return $this->fail($run, $message, $costs, $started, RunFailure::NODE, true);
@@ -404,7 +409,7 @@ class Interpreter
 
             $node = $graph->node($current);
             $type = $this->registry->nodeType($node['type']);
-            $step = $run->openStep(++$sequence, $current, $node['type']);
+            $step = app(ToolCalls::class)->opened($run, $run->openStep(++$sequence, $current, $node['type']));
 
             Loops::arrive($context, $current, $sequence);
             $context->taken();
@@ -429,7 +434,7 @@ class Interpreter
                 $again = $goesOn && $tried < FailureSettings::tries($type, $node['config']) && self::mayPass($type, $thrown);
 
                 if ($again || ! $goesOn || ! Loops::passes($context, $type, $node['config'])) {
-                    $step->update($this->stored($context->taken(), $message) + Step::failedEnding($failure, self::since($stepStarted)) + $this->spent($usage, $costs));
+                    $step->update($this->stored($context->taken(), $message) + Step::failedEnding($failure, Step::since($stepStarted)) + Spent::of($step, $usage, $costs));
                     if (! $again) {
                         return $this->fail($run, $message, $costs, $started, $failure, $stored, $here + ['after_step' => $sequence]);
                     }
@@ -439,13 +444,13 @@ class Interpreter
                     continue;
                 }
                 $failedBefore = $run->failedSteps();
-                $outcome = $this->handled($run, $stored, $step, $context, $data, $thrown, $message, $failure, $context->taken(), ['duration_ms' => self::since($stepStarted)] + $this->spent($usage, $costs));
+                $outcome = $this->handled($run, $stored, $step, $context, $data, $thrown, $message, $failure, $context->taken(), ['duration_ms' => Step::since($stepStarted)] + Spent::of($step, $usage, $costs));
                 if ($holds) {
                     $handled = HandledFailures::with($here, $failedBefore);
                 }
             } elseif ($budgeted && self::unpriced($outcome->usage)) {
                 $message = self::notPriced($outcome->usage);
-                $step->update($this->stored($context->taken(), $message) + Step::failedEnding(RunFailure::NODE, self::since($stepStarted)) + $this->spent($outcome->usage, $costs));
+                $step->update($this->stored($context->taken(), $message) + Step::failedEnding(RunFailure::NODE, Step::since($stepStarted)) + Spent::of($step, $outcome->usage, $costs));
 
                 return $this->fail($run, $message, $costs, $started, RunFailure::NODE, $stored, $here + ['after_step' => $sequence]);
             } elseif ($outcome->wait !== null) {
@@ -459,8 +464,8 @@ class Interpreter
                     'port' => $outcome->port,
                     'output' => $outcome->output,
                     'finished_at' => now(),
-                    'duration_ms' => self::since($stepStarted),
-                ] + $this->spent($outcome->usage, $costs));
+                    'duration_ms' => Step::since($stepStarted),
+                ] + Spent::of($step, $outcome->usage, $costs));
             }
 
             if ($type instanceof FailNode) {
@@ -492,7 +497,7 @@ class Interpreter
                     'output' => $output,
                     'cost_usd' => Step::costOf($costs),
                     'finished_at' => now(),
-                    'duration_ms' => self::since($started),
+                    'duration_ms' => Step::since($started),
                 ], $stored);
 
                 if ($written && $thread !== null) {
@@ -557,22 +562,22 @@ class Interpreter
         if ($refused !== null) {
             $this->stopCalled($run, $outcome->wait);
             [$failure, $message] = $refused;
-            $step->update($this->stored($context->taken(), $message) + Step::failedEnding($failure, self::since($stepStarted)) + $this->spent($outcome->usage, $costs));
+            $step->update($this->stored($context->taken(), $message) + Step::failedEnding($failure, Step::since($stepStarted)) + Spent::of($step, $outcome->usage, $costs));
 
             return $this->fail($run, $message, $costs, $started, $failure, $stored, $here + ['after_step' => $step->sequence]);
         }
 
         $given = $context->taken();
-        $spent = $this->spent($outcome->usage, $costs);
+        $spent = Spent::of($step, $outcome->usage, $costs);
         $round = $context->waited($step->node_id);
-        $played = self::since($started);
+        $played = Step::since($started);
         $snapshot = [
             'data' => $context->all(),
             'route' => $route,
             'sequence' => $step->sequence,
             'costs' => $costs,
             'played_ms' => $played,
-            'step_ms' => self::since($stepStarted),
+            'step_ms' => Step::since($stepStarted),
         ] + array_intersect_key($here, ['handled' => true]);
 
         $connection = DB::connection($run->getConnectionName());
@@ -615,7 +620,7 @@ class Interpreter
             $run->setRawAttributes($runBefore, true);
             $step->setRawAttributes($stepBefore, true);
             $message = $error::class.': '.$error->getMessage();
-            $step->update($this->stored($given, $message) + Step::failedEnding(RunFailure::NODE, self::since($stepStarted)) + $spent);
+            $step->update($this->stored($given, $message) + Step::failedEnding(RunFailure::NODE, Step::since($stepStarted)) + $spent);
 
             return $this->fail($run, $message, $costs, $started, RunFailure::NODE, $stored, $here + ['after_step' => $step->sequence]);
         }
@@ -625,7 +630,7 @@ class Interpreter
             // The step is closed all the same, as each step of a play that finds its row closed is: what its node was
             // given and spent, and no port. Outside the transaction, which is rolled back already: a write that fails
             // is let out as any step's is, and nothing rolls back twice.
-            $step->update($this->stored($given) + ['finished_at' => now(), 'duration_ms' => self::since($stepStarted)] + $spent);
+            $step->update($this->stored($given) + ['finished_at' => now(), 'duration_ms' => Step::since($stepStarted)] + $spent);
 
             return false;
         }
@@ -678,9 +683,9 @@ class Interpreter
     {
         $given = $context->taken();
         // What the node spent before its wait, counted once and held on the step, so the going on adds to it.
-        $step->fill($this->spent($outcome->usage, $costs));
+        $step->fill(Spent::of($step, $outcome->usage, $costs));
         $failed = function (string $message, string $failure = RunFailure::NODE, ?Usage $usage = null) use ($run, $step, $given, $started, $stepStarted, $stored, &$costs): bool {
-            $step->update($this->stored($given, $message) + Step::failedEnding($failure, self::since($stepStarted)) + $this->spentAgain($step, $usage, $costs));
+            $step->update($this->stored($given, $message) + Step::failedEnding($failure, Step::since($stepStarted)) + Spent::again($step, $usage, $costs));
 
             return $this->fail($run, $message, $costs, $started, $failure, $stored);
         };
@@ -728,7 +733,7 @@ class Interpreter
                 return [$message, $failure, $usage];
             }
 
-            return $this->handled($run, $whileRunning, $step, $context, $data, $error, $message, $failure, $given, ['duration_ms' => self::since($stepStarted)] + $this->spentAgain($step, $usage, $costs));
+            return $this->handled($run, $whileRunning, $step, $context, $data, $error, $message, $failure, $given, ['duration_ms' => Step::since($stepStarted)] + Spent::again($step, $usage, $costs));
         }
 
         if ($budgeted && self::unpriced($outcome->usage)) {
@@ -742,8 +747,8 @@ class Interpreter
             'port' => $outcome->port,
             'output' => $outcome->output,
             'finished_at' => now(),
-            'duration_ms' => self::since($stepStarted),
-        ] + $this->spentAgain($step, $outcome->usage, $costs));
+            'duration_ms' => Step::since($stepStarted),
+        ] + Spent::again($step, $outcome->usage, $costs));
 
         return $outcome;
     }
@@ -774,7 +779,7 @@ class Interpreter
      */
     private static function thrown(\Throwable $error): array
     {
-        $message = $error::class.': '.$error->getMessage();
+        $message = $error instanceof CallRefused ? $error->getMessage() : $error::class.': '.$error->getMessage();
 
         return $error instanceof AgentFailed ? [$message, $error->kind, $error->usage] : [$message, RunFailure::NODE, null];
     }
@@ -790,9 +795,13 @@ class Interpreter
         return "A model call could not be priced: {$usage->model}.";
     }
 
-    /** Whether another try may pass: a model's provider or structure failure, or anything a type that calls no model threw. */
+    /** Whether another try may pass: a model's provider or structure failure, or what a type that calls no model threw, but a tool's limit. */
     private static function mayPass(NodeType $type, \Throwable $error): bool
     {
+        if ($error instanceof CallRefused) {
+            return false;
+        }
+
         return ! $type->callsModel() || ($error instanceof AgentFailed && $error->kind !== 'size');
     }
 
@@ -804,7 +813,7 @@ class Interpreter
      */
     private function fail(Run $run, string $error, array $costs, int $started, string $failure, bool $stored, #[\SensitiveParameter] ?array $state = null): bool
     {
-        $played = self::since($started);
+        $played = Step::since($started);
         $ending = Run::failedEnding($failure, $error) + [
             'cost_usd' => Step::costOf($costs),
             'duration_ms' => $played,
@@ -1077,51 +1086,6 @@ class Interpreter
         }
 
         return $value;
-    }
-
-    /** Milliseconds since an hrtime(true) reading. */
-    private static function since(int $started): int
-    {
-        return intdiv(hrtime(true) - $started, 1_000_000);
-    }
-
-    /**
-     * @param  list<float>  $costs
-     */
-    private function spent(?Usage $usage, array &$costs): array
-    {
-        $columns = Prices::columns($usage);
-        if ($columns['cost_usd'] !== null) {
-            $costs[] = $columns['cost_usd'];
-        }
-
-        return $columns;
-    }
-
-    /**
-     * What a step completed after its wait stores of what Waits::resume() spent: nothing when it spent nothing; else
-     * this call's tokens and cost added to the step's, and its cost added to the run's.
-     *
-     * @param  list<float>  $costs
-     */
-    private function spentAgain(Step $step, ?Usage $usage, array &$costs): array
-    {
-        if ($usage === null) {
-            return [];
-        }
-
-        $spent = $this->spent($usage, $costs);
-        foreach (['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'] as $column) {
-            $spent[$column] += (int) $step->{$column};
-        }
-        $unpriced = fn (?string $model, mixed $cost) => $model !== null && $cost === null;
-        if ($unpriced($step->model, $step->cost_usd) || $unpriced($spent['model'], $spent['cost_usd'])) {
-            $spent['cost_usd'] = null;
-        } elseif ($step->cost_usd !== null) {
-            $spent['cost_usd'] = (float) $step->cost_usd + ($spent['cost_usd'] ?? 0.0);
-        }
-
-        return $spent;
     }
 
     /**

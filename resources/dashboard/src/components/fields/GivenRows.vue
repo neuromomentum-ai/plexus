@@ -2,9 +2,8 @@
 import type { Graph } from '../../graph/edit'
 import type { GraphNode, TypedName } from '../../types'
 
-/** What the rows of a sub-flow's `input` share at every depth. */
+/** What the rows of a node's given values share at every depth. */
 export interface GivenPlace {
-  /** The sub-flow node. */
   node: GraphNode
   graph: Graph
   /** The key of the node's setting, before the names of the fields in the key of a text. */
@@ -14,8 +13,10 @@ export interface GivenPlace {
   kept?: TypedName[]
   /** The id of the heading, which takes the focus once an entry is removed. */
   heading: string
-  /** What is said of an entry no field names; null where no version says its fields. */
-  refusal: string | null
+  /** What is said of an entry no field names, by its dot path; null where nothing says the fields. */
+  refusal: (path: string) => string | null
+  /** The sentences said of a field or of a place in it, by its dot path. */
+  faults?: Record<string, string[]>
 }
 </script>
 
@@ -23,25 +24,26 @@ export interface GivenPlace {
 import { computed } from 'vue'
 import { focusAfter, focusControlAfter } from '../../navigation'
 import { without } from '../../plain'
-import { kindOf, ownOf, type FieldState } from '../../runInputForm'
+import { kindOf, ownOf, problemsAt, problemsUnder, type FieldState } from '../../runInputForm'
 import { wrapClass, pairLineClass } from '../../style'
-import { changedRow, emptyRow, isPlainText, type GivenLevel, type GivenRow, type GivenState } from '../../values/given'
+import { changedRow, emptyRow, isPlainText, textFieldOf, type GivenLevel, type GivenRow, type GivenState } from '../../values/given'
 import { goneLines } from '../../values/path'
 import ErrorLine from '../ErrorLine.vue'
 import GivenControl from '../GivenControl.vue'
 import type { Change } from './changes'
 import FieldLabel from './FieldLabel.vue'
+import { ariaDescribedBy } from './ids'
 import FieldName from './FieldName.vue'
 import GivenEntryRead from './GivenEntryRead.vue'
 import { typeWords, type InputField } from './inputFields'
 import SideSwitch from './SideSwitch.vue'
 import StoredOnly, { FIELD_STORED } from './StoredOnly.vue'
-import { groupBoxClass, noteClass, wideButtonClass } from './style'
+import { fieldHelpClass, groupBoxClass, noteClass, wideButtonClass } from './style'
 import ValueChoice from './ValueChoice.vue'
 import ValueText from './ValueText.vue'
 
 /**
- * The fields a called run is given, one level: each written here or chosen from the run, a group's own by these rows again,
+ * The fields a called run or a tool is given, one level: each written here or chosen from the run, a group's own by these rows again,
  * then the entries no field names, read only. It holds nothing: every edit is sent as a change of the level's newest rows and entries.
  */
 const props = defineProps<{
@@ -76,6 +78,8 @@ interface Drawn {
   kind: 'typed' | 'group' | 'items' | 'control'
   /** Said while it is required and given nothing. */
   required: string[]
+  /** That, then what the place says of it: for a value shown whole, of a place in it too. */
+  said: string[]
   /** What is said of a chosen value whose source is gone. */
   gone: string[]
 }
@@ -83,7 +87,11 @@ interface Drawn {
 function drawnOf(field: InputField): Drawn {
   const row = ownOf(props.rows, field.name) ?? emptyRow(field)
   const path = [...props.path, field.name]
+  const at = path.join('.')
   const kind = kindOf(field)
+  const faults = props.place.faults ?? {}
+  const required = props.missing.includes(at) ? [`${field.name} is required`] : []
+  const whole = row.side === 'run' || row.stored !== undefined
 
   return {
     field,
@@ -92,7 +100,8 @@ function drawnOf(field: InputField): Drawn {
     key: JSON.stringify(field),
     path,
     kind: kind === 'group' || kind === 'items' ? kind : isPlainText(field) || (kind === 'any' && row.side === 'fixed') ? 'typed' : 'control',
-    required: props.missing.includes(path.join('.')) ? [`${field.name} is required`] : [],
+    required,
+    said: [...required, ...(whole ? problemsUnder(faults, at) : problemsAt(faults, path, field))],
     gone: row.side === 'run' ? goneLines(field.name, [row.path], props.place.problems) : [],
   }
 }
@@ -103,9 +112,16 @@ const drawn = computed(() =>
 )
 
 const boxed = (one: Drawn): boolean => one.kind === 'group' || one.kind === 'items'
-/** What stands under a chosen value: a box says that it is required above its switch. */
-const underChoice = (one: Drawn): string[] => (boxed(one) ? one.gone : [...one.required, ...one.gone])
+/** What a box says above its switch; where the value chosen for it is gone, all of it stands under the choice. */
+const overSwitch = (one: Drawn): string[] => (boxed(one) && one.gone.length === 0 ? one.said : [])
+const underChoice = (one: Drawn): string[] => (boxed(one) && one.gone.length === 0 ? [] : [...one.said, ...one.gone])
 const problemId = (one: Drawn): string => `${one.id}--problem`
+const whatId = (one: Drawn): string => `${one.id}--what`
+const describedOf = (one: Drawn): string | undefined =>
+  ariaDescribedBy(one.said.length + one.gone.length > 0 ? problemId(one) : null, one.field.what === undefined ? null : whatId(one))
+/** What the control of a fixed value says under itself: a box says its own above its switch, and those of its items there. */
+const controlProblems = (one: Drawn): Record<string, string[]> =>
+  boxed(one) ? { ...props.place.faults, [one.path.join('.')]: [] } : { [one.path.join('.')]: one.said }
 
 const changeRow = ({ field }: Drawn, change: Change<GivenRow>): void =>
   emit('update', (now) => ({ ...now, rows: { ...now.rows, [field.name]: change(ownOf(now.rows, field.name) ?? emptyRow(field)) } }))
@@ -127,6 +143,7 @@ const setInner = (one: Drawn, change: Change<GivenLevel>): void =>
 
     return changedRow(one.field, row, { fields: rows, kept: Object.keys(others).length === 0 ? undefined : others })
   })
+const refusalOf = (name: string): string | null => props.place.refusal([...props.path, name].join('.'))
 const setFixed = (one: Drawn, fixed: FieldState): void => set(one, { fixed })
 </script>
 
@@ -138,7 +155,7 @@ const setFixed = (one: Drawn, fixed: FieldState): void => set(one, { fixed })
         :id="one.id"
         :label="one.field.name"
         :value="one.row.stored"
-        :problems="[]"
+        :problems="one.said"
         v-bind="FIELD_STORED"
         @restart="restart(one)"
       >
@@ -149,7 +166,7 @@ const setFixed = (one: Drawn, fixed: FieldState): void => set(one, { fixed })
         :is="boxed(one) ? 'fieldset' : 'div'"
         v-else
         :id="`${one.id}--row`"
-        :aria-describedby="boxed(one) && one.required.length > 0 ? problemId(one) : undefined"
+        :aria-describedby="boxed(one) ? describedOf(one) : undefined"
         :class="boxed(one) ? groupBoxClass : 'min-w-0'"
       >
         <legend v-if="boxed(one)" class="max-w-full px-1 [overflow-wrap:anywhere]">
@@ -159,18 +176,18 @@ const setFixed = (one: Drawn, fixed: FieldState): void => set(one, { fixed })
         <ValueText
           v-if="one.kind === 'typed'"
           :id="one.id"
-          :field="{ key: [place.key, ...one.path].join('.'), label: one.field.name, kind: 'long_text', template: true }"
+          :field="textFieldOf([place.key, ...one.path.slice(0, -1)].join('.'), one.field.name)"
           :value="one.row.text"
           described-by=""
           :node-id="place.node.id"
-          :help="null"
+          :help="one.field.what ?? null"
           :type="typeWords(one.field)"
           :changed="null"
           :graph="place.graph"
           :problems="place.problems"
           :kept="place.kept"
           :rows="1"
-          :fault="one.required[0]"
+          :fault="one.said"
           strong
           in-row
           @update="set(one, { text: typeof $event === 'string' ? $event : '' })"
@@ -181,13 +198,14 @@ const setFixed = (one: Drawn, fixed: FieldState): void => set(one, { fixed })
         </ValueText>
 
         <div v-else class="flex min-w-0 flex-col" :class="boxed(one) ? 'gap-2' : 'gap-1'">
-          <ErrorLine v-if="boxed(one) && one.required.length > 0" :id="problemId(one)" role="alert" bare>{{ one.required[0] }}</ErrorLine>
+          <p v-if="boxed(one) && one.field.what !== undefined" :id="whatId(one)" :class="fieldHelpClass">{{ one.field.what }}</p>
+          <ErrorLine v-if="overSwitch(one).length > 0" :id="problemId(one)" role="alert" bare>{{ overSwitch(one).join(' ') }}</ErrorLine>
           <template v-if="!boxed(one)">
             <span v-if="one.row.side === 'run'" :id="`${one.id}-label`" :class="wrapClass"><FieldName :field="one.field" /></span>
             <FieldLabel v-else :id="one.id" :field="one.field" />
           </template>
 
-          <SideSwitch :id="one.id" :name="one.field.name" :side="one.row.side" :group="one.kind === 'group'" @turn="set(one, { side: $event })" />
+          <SideSwitch v-if="one.field.runAlone !== true" :id="one.id" :name="one.field.name" :side="one.row.side" :group="one.kind === 'group'" @turn="set(one, { side: $event })" />
 
           <template v-if="one.row.side === 'run'">
             <ValueChoice
@@ -195,13 +213,14 @@ const setFixed = (one: Drawn, fixed: FieldState): void => set(one, { fixed })
               :path="one.row.path"
               :graph="place.graph"
               :node="place.node.id"
-              :described-by="one.required.length + one.gone.length > 0 ? problemId(one) : ''"
+              :described-by="describedOf(one) ?? ''"
               :kept="place.kept"
-              :refused="one.required.length + one.gone.length > 0"
+              :refused="one.said.length + one.gone.length > 0"
               :field="one.field"
               @update="set(one, { path: $event })"
             />
             <ErrorLine v-if="underChoice(one).length > 0" :id="problemId(one)" role="alert">{{ underChoice(one).join(' ') }}</ErrorLine>
+            <p v-if="!boxed(one) && one.field.what !== undefined" :id="whatId(one)" :class="fieldHelpClass">{{ one.field.what }}</p>
           </template>
           <GivenRows
             v-else-if="one.kind === 'group'"
@@ -222,7 +241,7 @@ const setFixed = (one: Drawn, fixed: FieldState): void => set(one, { fixed })
             :id="one.id"
             :field="one.field"
             :model-value="one.row.fixed"
-            :problems="boxed(one) || one.required.length === 0 ? {} : { [one.path.join('.')]: one.required }"
+            :problems="controlProblems(one)"
             :path="one.path"
             :unsent="one.id"
             :said-required="one.required.length > 0"
@@ -237,7 +256,7 @@ const setFixed = (one: Drawn, fixed: FieldState): void => set(one, { fixed })
       <span :class="pairLineClass">
         <code class="font-mono text-[13px] leading-5" :class="wrapClass">{{ name }}</code>{{ ' ' }}<GivenEntryRead :entry="entry" :node="place.node" />
       </span>
-      <p v-if="place.refusal !== null" :class="[noteClass, 'text-muted']">{{ place.refusal }}</p>
+      <p v-if="refusalOf(String(name)) !== null" :class="[noteClass, 'text-muted']">{{ refusalOf(String(name)) }}</p>
       <button type="button" :aria-label="`Remove ${name}`" :class="[wideButtonClass, 'self-start']" @click="remove(String(name))">Remove</button>
     </div>
   </div>

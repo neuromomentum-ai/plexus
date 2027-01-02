@@ -74,10 +74,18 @@ final class Playing
         }
     }
 
+    /** The innermost run being played, or null when none is. */
+    public function run(): ?Run
+    {
+        return $this->runs === [] ? null : $this->runs[array_key_last($this->runs)];
+    }
+
     /** The innermost run being played as an origin, or null when none is. */
     public function origin(): ?Origin
     {
-        return $this->runs === [] ? null : Origin::of($this->runs[array_key_last($this->runs)]);
+        $run = $this->run();
+
+        return $run === null ? null : Origin::of($run);
     }
 
     /** Whether any run being played is an evaluation's, or a check is being called. */

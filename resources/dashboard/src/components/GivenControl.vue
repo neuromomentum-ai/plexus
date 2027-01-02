@@ -30,7 +30,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [state: FieldState]; invalid: [invalid: boolean] }>()
 
-const NOT_GIVEN_HELP = 'Left at "Not given", the run is not given it.'
+/** What is said of a choice left open, by who takes the value. */
+const NOT_GIVEN_HELP = { run: 'Left at "Not given", the run is not given it.', tool: 'Left at "Not given", the tool is not given it.' }
+const NO_ITEM = { run: 'No item. The run is given none.', tool: 'No item. The tool is given none.' }
+const taker = computed(() => props.field.taker ?? 'run')
 const ANY_HELP = 'Its type is not named, so it is given as a number where it reads as one, else as a text.'
 
 /** What a kept text gives back, until the holder of the state has it. */
@@ -58,8 +61,10 @@ const itemId = (at: number): string => `${props.id}.${at}`
 const ownProblems = computed(() => problemsAt(said.value, props.path, props.field))
 const itemProblems = (at: number): string[] => said.value[`${props.path.join('.')}.${at}`] ?? []
 
-const help = computed(() => (kind.value === 'any' ? ANY_HELP : kind.value === 'choice' && !props.field.required ? NOT_GIVEN_HELP : null))
-const described = computed(() => ariaDescribedBy(help.value !== null ? `${props.id}--help` : null, ownProblems.value.length > 0 ? `${props.id}--problem` : null))
+const help = computed(() => (kind.value === 'any' ? ANY_HELP : kind.value === 'choice' && !props.field.required ? NOT_GIVEN_HELP[taker.value] : null))
+/** What the one who takes the value says of it, under what is said of its kind. */
+const what = computed(() => props.field.what ?? null)
+const described = computed(() => ariaDescribedBy(help.value !== null ? `${props.id}--help` : null, what.value !== null ? `${props.id}--said` : null, ownProblems.value.length > 0 ? `${props.id}--problem` : null))
 
 const text = computed(() => ('text' in state.value ? state.value.text : ''))
 const choice = computed(() => ('choice' in state.value ? state.value.choice : NOT_GIVEN))
@@ -171,7 +176,7 @@ const vGrow: Directive<HTMLTextAreaElement> = {
   </div>
 
   <div v-else-if="kind === 'items'" class="flex min-w-0 flex-col gap-2">
-    <p v-if="list.items.length === 0 && !saidRequired" :class="[noteClass, 'text-muted']">No item. The run is given none.</p>
+    <p v-if="list.items.length === 0 && !saidRequired" :class="[noteClass, 'text-muted']">{{ NO_ITEM[taker] }}</p>
     <fieldset v-for="(item, at) in list.items" :key="at" :class="groupBoxClass">
       <legend :class="rowLegendClass">Item {{ at + 1 }}</legend>
       <div class="flex min-w-0 flex-col gap-2">
@@ -279,6 +284,7 @@ const vGrow: Directive<HTMLTextAreaElement> = {
     </div>
 
     <p v-if="help !== null" :id="`${id}--help`" :class="fieldHelpClass">{{ help }}</p>
+    <p v-if="what !== null" :id="`${id}--said`" :class="fieldHelpClass">{{ what }}</p>
     <ErrorLine v-if="ownProblems.length > 0" :id="`${id}--problem`" role="alert">{{ ownProblems.join(' ') }}</ErrorLine>
   </template>
 </template>

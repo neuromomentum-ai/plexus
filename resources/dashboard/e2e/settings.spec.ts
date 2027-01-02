@@ -246,12 +246,13 @@ test.describe('the values', () => {
     await expect(page).toHaveURL(new RegExp(`${HISTORY}$`))
     await expect(page.getByRole('heading', { name: 'Changes of the settings', level: 1 })).toBeVisible()
     await expect(page).toHaveTitle('Changes of the settings · Plexus')
-    // No command writes these settings yet: the lead names the page alone.
+    // No command writes these settings yet: the lead names the two pages alone.
     const lead = page.getByRole('main').getByRole('paragraph').filter({ hasText: 'Every save, newest first' })
-    await expect(lead).toContainText('Every save, newest first, from the Settings page.')
+    await expect(lead).toContainText('Every save, newest first, from the pages Settings and Tools.')
     await expect(lead).not.toContainText('console')
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', PAGE)
-    const saves = page.getByRole('main').getByRole('listitem')
+    // The page Tools writes changes meanwhile, by another name.
+    const saves = page.getByRole('main').getByRole('listitem').filter({ hasText: 'by e2e@example.com' })
     await expect(saves.nth(0)).toContainText('by e2e@example.com, in the dashboard')
     await expect(saves.nth(0).getByRole('row').nth(1).getByRole('cell')).toHaveText(['Runs are kept', '120', 'config'])
     await expect(saves.nth(1)).toContainText('by e2e@example.com, in the dashboard')

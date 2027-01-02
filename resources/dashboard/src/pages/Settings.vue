@@ -7,6 +7,7 @@ import AddressRows from '../components/AddressRows.vue'
 import FieldFaults from '../components/FieldFaults.vue'
 import KeptFoot from '../components/KeptFoot.vue'
 import KeptPage from '../components/KeptPage.vue'
+import SettingsHead from '../components/SettingsHead.vue'
 import SettingsLinks from '../components/SettingsLinks.vue'
 import SettingsModels from '../components/SettingsModels.vue'
 import SettingsProviders from '../components/SettingsProviders.vue'
@@ -48,7 +49,7 @@ import { useSectionInSight } from '../settings/sections'
 import type { CatalogEntry, PlexusSettings, SettingKey } from '../types'
 import { withoutSaidAt } from '../plain'
 import { ariaInvalid, faultAria, pathId } from '../components/fields/ids'
-import { accentButton38Class, formLabelClass, frameColumnClass, headingClass, secondaryButtonClass, settingsButtonClass } from '../style'
+import { accentButton38Class, formLabelClass, frameColumnClass, headingClass, refusalClass, secondaryButtonClass, sectionCardClass, settingsButtonClass, unmigratedClass } from '../style'
 
 /**
  * The application's settings, at `/settings`. The values are saved with the stamp the page read; each catalog action
@@ -379,37 +380,26 @@ const sightLine = (): number => {
 }
 const inSight = useSectionInSight(() => sections.map((section) => section.id), sightLine)
 
-const sectionBase = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line px-6 py-5 max-sm:px-4 max-sm:py-4'
-const sectionClass = `${sectionBase} bg-surface`
+const sectionClass = `${sectionCardClass} bg-surface`
 const leadClass = 'm-0 max-w-[80ch] text-muted'
 /** A section's heading, with room over it for the section's own edge; the row of links has its room in styles.css. */
 const sectionHeadClass = `${headingClass} scroll-mt-[21px] max-sm:scroll-mt-[17px]`
 /** The button under a list that holds rows back; on a narrow window its words take two lines. */
 const heldButtonClass = `${secondaryButtonClass} text-left sm:self-start max-sm:h-auto max-sm:min-h-8 max-sm:py-1.5`
 const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid px-2.5 text-ink max-sm:h-10'
-const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink'
 </script>
 
 <template>
   <div :class="[frameColumnClass, 'max-sm:gap-4']">
-    <div class="flex flex-wrap items-end justify-between gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-2">
-      <div class="flex min-w-0 flex-col gap-1.5">
-        <h1 class="m-0 text-2xl font-bold leading-8 max-sm:text-[22px] max-sm:leading-[30px]">{{ SETTINGS.heading }}</h1>
-        <p class="m-0 max-w-[80ch] text-muted max-sm:hidden">
-          What this application runs with. A value set here is used instead of the one in <span class="font-mono text-[13px]">config/plexus.php</span> from the next run on, with no new version; "Back to config" uses the file's again. Keys and the application's own wiring stay in its files.
-        </p>
-      </div>
-      <RouterLink
-        :to="{ name: 'settings-history' }"
-        class="box-border flex h-9 flex-none items-center rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink no-underline max-sm:px-3"
-      >
-        {{ SETTINGS.changes }}
-      </RouterLink>
-    </div>
+    <SettingsHead :heading="SETTINGS.heading" :changes="SETTINGS.changes">
+      <p class="m-0 max-w-[80ch] text-muted max-sm:hidden">
+        What this application runs with. A value set here is used instead of the one in <span class="font-mono text-[13px]">config/plexus.php</span> from the next run on, with no new version; "Back to config" uses the file's again. Keys and the application's own wiring stay in its files.
+      </p>
+    </SettingsHead>
 
     <KeptPage :form="kept" :state="state">
       <template v-if="data">
-        <p v-if="!data.migrated" class="m-0 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">{{ SETTINGS.unmigrated }}</p>
+        <p v-if="!data.migrated" :class="unmigratedClass">{{ SETTINGS.unmigrated }}</p>
         <p v-else-if="!data.can.configure" class="m-0 text-muted">{{ SETTINGS.readOnly }}</p>
 
         <SettingsLinks class="sticky top-0 z-10" data-sticky-row :sections="sections" :current="inSight" @go="showControl($event, 'start')" />
@@ -549,7 +539,7 @@ const refusalClass = 'flex min-w-0 flex-col items-start gap-2 rounded-lg bg-fail
         </template>
         <p role="status" class="m-0 font-medium text-pass-ink" :class="said === '' ? 'sr-only' : ''">{{ said }}</p>
 
-        <section v-if="wiring" :aria-labelledby="`${ids}-wiring`" :class="[sectionBase, 'bg-ground']">
+        <section v-if="wiring" :aria-labelledby="`${ids}-wiring`" :class="[sectionCardClass, 'bg-ground']">
           <div class="flex flex-col gap-1">
             <h2 :id="`${ids}-wiring`" :class="sectionHeadClass">{{ SETTINGS.wiring }}</h2>
             <p :class="leadClass">

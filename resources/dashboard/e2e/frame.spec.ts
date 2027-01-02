@@ -311,6 +311,7 @@ const CHANGED: { name: string; open: (page: Page) => Promise<unknown> }[] = [
     { name: 'the form of a knowledge base', address: HARBOUR_OFFICE_EDIT, seen: (page: Page) => regionOf(page, 'Documents') },
     { name: 'the form of a document', address: NEW_DOCUMENT, seen: (page: Page) => page.getByRole('note') },
     { name: 'Skills', address: SKILLS_PAGE, seen: (page: Page) => page.getByRole('heading', { name: 'price-list', level: 2 }) },
+    { name: 'Tools', address: '/plexus/tools', seen: (page: Page) => page.getByRole('heading', { name: 'send_message', level: 3 }) },
     { name: 'Knowledge', address: KNOWLEDGE_PAGE, seen: (page: Page) => page.getByRole('heading', { name: 'returns', level: 2 }) },
     { name: 'a flow\'s conversations', address: '/plexus/flows/assistant/conversations', seen: (page: Page) => page.getByRole('link', { name: 'user-42', exact: true }).filter({ visible: true }) },
     { name: 'the changes of a flow\'s cases', address: '/plexus/flows/cased/case-changes', seen: (page: Page) => page.getByRole('main').getByRole('listitem').first() },

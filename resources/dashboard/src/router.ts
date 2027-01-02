@@ -28,6 +28,7 @@ import SettingsHistory from './pages/SettingsHistory.vue'
 import Skill from './pages/Skill.vue'
 import SkillForm from './pages/SkillForm.vue'
 import Skills from './pages/Skills.vue'
+import Tools from './pages/Tools.vue'
 import Triggers from './pages/Triggers.vue'
 import Unsaved from './pages/Unsaved.vue'
 import Versions from './pages/Versions.vue'
@@ -77,6 +78,7 @@ export const router = createRouter({
     // A document's form: a new one under its base, and an edit by the document's id, never by its name, which may be anything.
     { path: '/knowledge/:name/documents/new', name: 'knowledge-document-new', component: KnowledgeDocumentForm, props: true },
     { path: '/knowledge/:name/documents/:id/edit', name: 'knowledge-document-edit', component: KnowledgeDocumentForm, props: true },
+    { path: '/tools', name: 'tools', component: Tools },
     { path: '/components', name: 'components', component: Components },
     // The application's settings and their changes (a flow's own settings' changes are `settings-changes`, under the flow).
     { path: '/settings', name: 'settings', component: Settings },

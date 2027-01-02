@@ -7,7 +7,9 @@ import { READ_THE_SKILL, skillOptionLines } from '../skills/words'
 import { skillPageOf } from '../skills/write'
 import { OWN_FLOW, type ReturnsRead } from '../returns'
 import type { Graph } from '../graph/edit'
+import { toolDetail } from '../values/arguments'
 import type { Field, GraphNode, HeldBase, HeldSkill, Registry, TypedName } from '../types'
+import { toolOptionLines } from '../tools/words'
 import AddModelHere from './AddModelHere.vue'
 import ChoiceField from './fields/ChoiceField.vue'
 import ArgumentsField from './fields/ArgumentsField.vue'
@@ -45,6 +47,7 @@ import { givenAtOnce, givenOffer } from './fields/values'
 import { has, isObject, strings } from '../plain'
 import { noteCodeClass } from '../style'
 import FieldFaults from './FieldFaults.vue'
+import ToolSaid from './ToolSaid.vue'
 import WarnLine from './WarnLine.vue'
 
 /** One field of a step's form: the control of its kind, then its problems, its help and its changed line. */
@@ -151,6 +154,10 @@ const knowledgeLines = (name: string, ticked: boolean) =>
     ticked,
     namedElsewhere: knowledgeNamedByAnother(props.graph.nodes, props.node.id, name),
   })
+
+const chosenTool = computed(() => toolDetail(props.registry, value.value))
+/** What stands under a tool's tick, ticked or not. */
+const toolLines = (name: string) => toolOptionLines(toolDetail(props.registry, name))
 
 const skillsField = computed(() => props.form.find((field) => field.key === 'skills' && field.kind === 'names' && field.options === 'skills'))
 const ticked = computed(() =>
@@ -263,6 +270,17 @@ const onlyClass = (field: Field): string | null => {
       @update="emit('update', $event)"
     />
     <NamesField
+      v-else-if="field.kind === 'names' && field.options === 'tools'"
+      :field="field"
+      :value="value"
+      :id="part.id"
+      :described-by="part.described"
+      :context="context"
+      :lines="toolLines"
+      code
+      @update="emit('update', $event)"
+    />
+    <NamesField
       v-else-if="field.kind === 'names' && field.options === 'skills'"
       :field="field"
       :value="value"
@@ -345,6 +363,7 @@ const onlyClass = (field: Field): string | null => {
       :tool="typeof config.tool === 'string' ? config.tool : null"
       :kept="kept"
       @update="emit('update', $event)"
+      @invalid="emit('invalid', $event)"
       @history="emit('history', $event)"
       @seal="emit('seal')"
     />
@@ -491,6 +510,7 @@ const onlyClass = (field: Field): string | null => {
       <template v-if="part.none !== null">{{ part.none!.before }}<code :class="noteCodeClass">{{ part.none!.code }}</code>.</template>
       <template v-else>{{ helpOf(field) }}</template>
     </p>
+    <ToolSaid v-if="field.kind === 'choice' && field.options === 'tools' && chosenTool !== null" :tool="chosenTool" />
     <WarnLine v-if="part.line !== null" warn :id="part.changed!">{{ part.line }}</WarnLine>
   </div>
 </template>

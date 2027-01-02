@@ -19,13 +19,12 @@ import {
   type Outcome,
 } from '../settings/page'
 import type { CatalogEntry, ProviderStatus } from '../types'
-import { fieldHelpClass, borderOf, checkClass, shortClass } from './fields/style'
+import { fieldHelpClass, borderOf, checkClass } from './fields/style'
 import { useModal } from './modal'
-import ModalDialog from './ModalDialog.vue'
-import { ariaInvalid } from './fields/ids'
+import SettingsDialog from './SettingsDialog.vue'
 import { withoutSaidAt } from '../plain'
-import { accentButton38Class, formLabelClass, bareSetOf } from '../style'
-import ErrorLine from './ErrorLine.vue'
+import { formLabelClass, bareSetOf, inputClass } from '../style'
+import DialogField from './DialogField.vue'
 
 /**
  * The dialog of a model of the catalog: "Add a model", or a model's fields to change, whether it is turned off and its
@@ -39,8 +38,8 @@ const emit = defineEmits<{ saved: [words: string, model: string, provider: strin
 const ids = useId()
 const modal = useModal()
 // The dialog's contents exist only while it is open, so each opening starts from the model's fields and no sentences.
-const { busy, dismiss } = modal
-const alertBox = ref<HTMLElement | null>(null)
+const { busy } = modal
+const shell = ref<InstanceType<typeof SettingsDialog> | null>(null)
 const editing = ref<CatalogEntry | null>(null)
 const form = ref<ModelForm>(modelForm(null))
 const outcome = ref<Outcome | null>(null)
@@ -129,7 +128,7 @@ async function submit(): Promise<void> {
 
   await nextTick()
   // A refusal said only under the temperature's field takes the focus there.
-  const refusal = alertBox.value ?? temperatureBox()
+  const refusal = shell.value?.alertBox ?? temperatureBox()
   refusal?.focus()
 }
 
@@ -137,136 +136,106 @@ const temperatureBox = (): HTMLElement | null => document.getElementById(`${ids}
 
 defineExpose({ open })
 
-const inputOf = (width: string): string => `box-border h-9 ${width} min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink`
-const inputClass = inputOf('w-full')
 const priceLabel = (key: (typeof PRICE_KEYS)[number]) =>
   key === 'input' ? SETTINGS.input : key === 'output' ? SETTINGS.output : key === 'cache_read' ? SETTINGS.cacheRead : SETTINGS.cacheWrite
 </script>
 
 <template>
-  <ModalDialog
+  <!-- A refusal is said with each sentence after its field's label. -->
+  <SettingsDialog
+    :id="ids"
+    ref="shell"
     :modal="modal"
-    :labelled-by="`${ids}-heading`"
-    width="w-[min(calc(100vw-2rem),512px)]"
+    :heading="editing === null ? SETTINGS.addModel : SETTINGS.editHeading(editing.model)"
+    :lead="editing === null ? SETTINGS.addLead : SETTINGS.editLead"
+    :said="said"
+    :cancel="SETTINGS.cancel"
+    :save="editing === null ? SETTINGS.addTheModel : SETTINGS.saveTheModel"
+    @submit="submit"
   >
-    <form class="flex min-w-0 flex-col gap-4 p-6 max-sm:p-4" novalidate @submit.prevent="submit">
-      <div class="flex flex-col gap-1">
-        <h2 :id="`${ids}-heading`" class="m-0 text-lg font-bold leading-[26px] [overflow-wrap:anywhere]">{{ editing === null ? SETTINGS.addModel : SETTINGS.editHeading(editing.model) }}</h2>
-        <p class="m-0 text-muted">{{ editing === null ? SETTINGS.addLead : SETTINGS.editLead }}</p>
-      </div>
+    <div v-if="editing === null" class="flex min-w-0 flex-col gap-1">
+      <label :for="`${ids}-model`" :class="formLabelClass">{{ SETTINGS.modelId }}</label>
+      <input
+        :id="`${ids}-model`"
+        v-model="form.model"
+        type="text"
+        spellcheck="false"
+        autocomplete="off"
+        autocapitalize="off"
+        :aria-invalid="invalid('model')"
+        :class="[inputClass, borderOf(invalid('model') === 'true'), 'font-mono text-[13px]']"
+        @input="typed('model')"
+      />
+    </div>
 
-      <div v-if="editing === null" class="flex min-w-0 flex-col gap-1">
-        <label :for="`${ids}-model`" :class="formLabelClass">{{ SETTINGS.modelId }}</label>
-        <input
-          :id="`${ids}-model`"
-          v-model="form.model"
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          autocapitalize="off"
-          :aria-invalid="invalid('model')"
-          :class="[inputClass, borderOf(invalid('model') === 'true'), 'font-mono text-[13px]']"
-          @input="typed('model')"
-        />
-      </div>
+    <div class="flex min-w-0 flex-col gap-1">
+      <label :for="`${ids}-provider`" :class="formLabelClass">Provider</label>
+      <select
+        v-if="providers.length > 0"
+        :id="`${ids}-provider`"
+        v-model="form.provider"
+        :aria-invalid="invalid('provider')"
+        :class="[inputClass, borderOf(invalid('provider') === 'true')]"
+        @change="typed('provider')"
+      >
+        <option v-for="choice in choices" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+      </select>
+      <!-- No provider is named in config/ai.php: the name is typed. -->
+      <input
+        v-else
+        :id="`${ids}-provider`"
+        v-model="form.provider"
+        type="text"
+        spellcheck="false"
+        autocomplete="off"
+        :aria-invalid="invalid('provider')"
+        :class="[inputClass, borderOf(invalid('provider') === 'true'), 'font-mono text-[13px]']"
+        @input="typed('provider')"
+      />
+    </div>
 
-      <div class="flex min-w-0 flex-col gap-1">
-        <label :for="`${ids}-provider`" :class="formLabelClass">Provider</label>
-        <select
-          v-if="providers.length > 0"
-          :id="`${ids}-provider`"
-          v-model="form.provider"
-          :aria-invalid="invalid('provider')"
-          :class="[inputClass, borderOf(invalid('provider') === 'true')]"
-          @change="typed('provider')"
-        >
-          <option v-for="choice in choices" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
-        </select>
-        <!-- No provider is named in config/ai.php: the name is typed. -->
-        <input
-          v-else
-          :id="`${ids}-provider`"
-          v-model="form.provider"
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          :aria-invalid="invalid('provider')"
-          :class="[inputClass, borderOf(invalid('provider') === 'true'), 'font-mono text-[13px]']"
-          @input="typed('provider')"
-        />
-      </div>
-
-      <fieldset :class="bareSetOf('gap-2')" :aria-describedby="`${ids}-prices-help`">
-        <legend class="mb-1 p-0 font-semibold">{{ SETTINGS.pricesLegend }}</legend>
-        <div class="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2.5">
-          <div v-for="key in PRICE_KEYS" :key="key" class="flex min-w-0 flex-col gap-1">
-            <label :for="`${ids}-${key}`" class="font-medium">{{ priceLabel(key) }}</label>
-            <input
-              :id="`${ids}-${key}`"
-              v-model="form[key]"
-              type="text"
-              inputmode="decimal"
-              autocomplete="off"
-              :aria-invalid="invalid(`prices.${key}`)"
-              :class="[inputClass, borderOf(invalid(`prices.${key}`) === 'true')]"
-              @input="typed(`prices.${key}`)"
-            />
-          </div>
-        </div>
-        <p :id="`${ids}-prices-help`" :class="fieldHelpClass">{{ SETTINGS.pricesHelp }}</p>
-      </fieldset>
-
-      <div v-if="temperatureDrawn" class="flex min-w-0 flex-col gap-1">
-        <label :for="`${ids}-temperature`" :class="formLabelClass">{{ SETTINGS.highestTemperature }}</label>
-        <input
-          :id="`${ids}-temperature`"
-          v-model="form.temperature"
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          :aria-invalid="ariaInvalid(temperatureFaults)"
-          :aria-describedby="`${ids}-temperature-help`"
-          :class="[inputOf(shortClass), borderOf(temperatureFaults.length > 0)]"
-          @input="typed('temperature')"
-        />
-        <p v-if="temperatureFaults.length === 0" :id="`${ids}-temperature-help`" :class="fieldHelpClass">{{ SETTINGS.temperatureHelp }}</p>
-        <!-- The help said as the fault of a text that is no number from 0 to 2, or the server's refusal in its place. -->
-        <div v-else :id="`${ids}-temperature-help`" class="flex min-w-0 flex-col gap-1">
-          <ErrorLine v-for="(line, at) in temperatureFaults" :key="at">{{ line }}</ErrorLine>
+    <fieldset :class="bareSetOf('gap-2')" :aria-describedby="`${ids}-prices-help`">
+      <legend class="mb-1 p-0 font-semibold">{{ SETTINGS.pricesLegend }}</legend>
+      <div class="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2.5">
+        <div v-for="key in PRICE_KEYS" :key="key" class="flex min-w-0 flex-col gap-1">
+          <label :for="`${ids}-${key}`" class="font-medium">{{ priceLabel(key) }}</label>
+          <input
+            :id="`${ids}-${key}`"
+            v-model="form[key]"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            :aria-invalid="invalid(`prices.${key}`)"
+            :class="[inputClass, borderOf(invalid(`prices.${key}`) === 'true')]"
+            @input="typed(`prices.${key}`)"
+          />
         </div>
       </div>
-      <div v-else class="flex min-w-0 flex-col gap-1">
-        <p class="m-0 text-muted">{{ sdkWords(rule) }}</p>
-        <p v-if="goes !== null" class="m-0 text-muted">{{ goes }}</p>
-      </div>
+      <p :id="`${ids}-prices-help`" :class="fieldHelpClass">{{ SETTINGS.pricesHelp }}</p>
+    </fieldset>
 
-      <label class="flex min-h-7 cursor-pointer items-start gap-2">
-        <input v-model="form.default" type="checkbox" :class="[checkClass, 'mt-0.5']" @change="typed('default')" />
-        <span>{{ SETTINGS.makeDefault }}</span>
-      </label>
-      <label v-if="editing !== null" class="flex min-h-7 cursor-pointer items-start gap-2">
-        <input v-model="form.off" type="checkbox" :class="[checkClass, 'mt-0.5']" @change="typed('off')" />
-        <span>{{ SETTINGS.turnItOff }}</span>
-      </label>
+    <!-- The help is said as the fault of a text that is no number from 0 to 2. -->
+    <DialogField
+      v-if="temperatureDrawn"
+      :id="`${ids}-temperature`"
+      v-model="form.temperature"
+      :label="SETTINGS.highestTemperature"
+      :help="SETTINGS.temperatureHelp"
+      :faults="temperatureFaults"
+      @update:model-value="typed('temperature')"
+    />
+    <div v-else class="flex min-w-0 flex-col gap-1">
+      <p class="m-0 text-muted">{{ sdkWords(rule) }}</p>
+      <p v-if="goes !== null" class="m-0 text-muted">{{ goes }}</p>
+    </div>
 
-      <!-- The refusal, each sentence after its field's label; focus is moved to it. -->
-      <div v-if="said.length > 0" ref="alertBox" role="alert" tabindex="-1" class="flex min-w-0 flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink">
-        <p v-for="(line, at) in said" :key="at" class="m-0 [overflow-wrap:anywhere]">{{ line }}</p>
-      </div>
-
-      <div class="flex flex-wrap justify-end gap-2.5">
-        <button
-          type="button"
-          :aria-disabled="busy ? 'true' : undefined"
-          class="h-[38px] cursor-pointer rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink"
-          @click="dismiss"
-        >
-          {{ SETTINGS.cancel }}
-        </button>
-        <button type="submit" :aria-disabled="busy ? 'true' : undefined" :class="accentButton38Class">
-          {{ editing === null ? SETTINGS.addTheModel : SETTINGS.saveTheModel }}
-        </button>
-      </div>
-    </form>
-  </ModalDialog>
+    <label class="flex min-h-7 cursor-pointer items-start gap-2">
+      <input v-model="form.default" type="checkbox" :class="[checkClass, 'mt-0.5']" @change="typed('default')" />
+      <span>{{ SETTINGS.makeDefault }}</span>
+    </label>
+    <label v-if="editing !== null" class="flex min-h-7 cursor-pointer items-start gap-2">
+      <input v-model="form.off" type="checkbox" :class="[checkClass, 'mt-0.5']" @change="typed('off')" />
+      <span>{{ SETTINGS.turnItOff }}</span>
+    </label>
+  </SettingsDialog>
 </template>

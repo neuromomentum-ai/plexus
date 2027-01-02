@@ -51,7 +51,7 @@ test.afterEach(async ({ page }) => {
 test('the head leads to the page, after Runs', async ({ page }) => {
   await page.goto('/plexus/runs')
   const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-  await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+  await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Tools', 'Components', 'Settings'])
   await sections.filter({ hasText: 'Schedules' }).click()
 
   await expect(page).toHaveURL(/\/plexus\/schedules$/)
@@ -214,7 +214,7 @@ for (const width of LIST_WIDTHS) {
     await expect(page.getByText(/^6 times in 5 flows/)).toBeVisible()
 
     await fits(page, width >= LIST_TABLE_FROM)
-    // The head's brand keeps its height where the nine sections stand under it.
+    // The head's brand keeps its height where the ten sections stand under it.
     expect((await page.getByRole('banner').getByRole('link', { name: 'Plexus', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
     // The button stands beside the heading, and under it at the width of a phone, where it is as wide as the page.
     const heading = (await page.getByRole('heading', { name: 'Schedules', level: 1 }).boundingBox())!

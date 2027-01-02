@@ -28,6 +28,7 @@ use NeuroMomentum\Plexus\Models\Listener;
 use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
+use NeuroMomentum\Plexus\Models\ToolCall;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Nodes\Outcome;
@@ -707,6 +708,7 @@ class RunsEndpointTest extends TestCase
         Wait::migrated();
         Listener::migrated();
         Halt::migrated();
+        ToolCall::migrated();
 
         foreach ([1, 30] as $length) {
             $thread = $this->thread($version);
@@ -721,9 +723,9 @@ class RunsEndpointTest extends TestCase
             $this->assertCount($length, $read->json('run.thread.runs'));
         }
 
-        // The run with its flow, version and steps; its waits; its kept states; the result naming it; the thread's meta;
+        // The run with its flow, version and steps; the calls of its tools; its waits; its kept states; the result naming it; the thread's meta;
         // the thread's runs; the sums of its chain, which say that it is in none.
-        $this->assertSame([11, 11], $counts);
+        $this->assertSame([12, 12], $counts);
     }
 
     public function test_runs_are_filtered_by_thread_and_by_evaluation(): void
@@ -936,7 +938,7 @@ class RunsEndpointTest extends TestCase
 
         $this->assertSame($steps->pluck('sequence')->all(), array_column($detail['steps'], 'sequence'));
         $this->assertSame($steps->pluck('node_id')->all(), array_column($detail['steps'], 'node_id'));
-        $keys = ['sequence', 'node_id', 'type', 'port', 'duration_ms', 'cost_usd', 'provider', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'input', 'output', 'error', 'failure', 'loaded_skills', 'turns', 'kept_skills', 'running_ms', 'called', 'said', 'tried_again', 'undone'];
+        $keys = ['sequence', 'node_id', 'type', 'port', 'duration_ms', 'cost_usd', 'provider', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'input', 'output', 'error', 'failure', 'loaded_skills', 'turns', 'kept_skills', 'running_ms', 'called', 'said', 'tried_again', 'undone', 'tools'];
         foreach ($detail['steps'] as $step) {
             $this->assertSame($keys, array_keys($step));
         }
@@ -991,7 +993,7 @@ class RunsEndpointTest extends TestCase
         $this->assertSame(
             ['sequence' => 1, 'node_id' => 'start', 'type' => 'trigger.manual', 'port' => null, 'duration_ms' => null, 'cost_usd' => null, 'provider' => null, 'model' => null,
                 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'input' => null, 'output' => null, 'error' => null, 'failure' => null,
-                'loaded_skills' => [], 'turns' => null, 'kept_skills' => [], 'running_ms' => 5000, 'called' => null, 'said' => false, 'tried_again' => null, 'undone' => false],
+                'loaded_skills' => [], 'turns' => null, 'kept_skills' => [], 'running_ms' => 5000, 'called' => null, 'said' => false, 'tried_again' => null, 'undone' => false, 'tools' => null],
             $detail['steps'][0],
         );
     }

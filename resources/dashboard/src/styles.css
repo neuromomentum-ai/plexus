@@ -54,7 +54,7 @@
 
   /* The window from which the head's sections stand in one line (head:); narrower, "Menu" folds them (max-head:). In rem, as
      Tailwind's own breakpoints: it sorts those of two units wrongly. */
-  --breakpoint-head: 62.5rem;
+  --breakpoint-head: 65.5rem;
 
   --font-sans: 'Instrument Sans Variable', 'Helvetica Neue', Arial, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;

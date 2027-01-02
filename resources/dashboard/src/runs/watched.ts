@@ -5,6 +5,7 @@ import { FAST_FOR_MS, pollMs, readsAgain } from '../runs'
 import type { RunAnswer, RunDetail } from '../types'
 import { useInOrder } from './inOrder'
 import { RUN_STATUS } from './names'
+import { useShownWait } from './waitCount'
 
 /** Whether a run is still played or waits, or a run of its chain does. */
 const goesOn = ({ run, chain }: RunAnswer): boolean => readsAgain(run) || (chain?.unended ?? null) !== null
@@ -67,6 +68,7 @@ export function useWatchedRun(
   })
 
   const played = computed(() => data.value !== null && readsAgain(data.value.run))
+  useShownWait(() => data.value?.run ?? null)
   usePoll(
     () => data.value !== null && (goesOn(data.value) || lastLook.value),
     () => reload(true),

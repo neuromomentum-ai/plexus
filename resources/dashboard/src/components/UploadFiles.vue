@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { focusDrawn } from '../navigation'
-import { secondaryButton36Class, helpClass, wrapClass } from '../style'
+import { framedListClass, framedRowClass, secondaryButton36Class, helpClass, wrapClass } from '../style'
 import { borderedOffClass, primaryOnClass } from './fields/style'
 import { computed, nextTick, ref, useId } from 'vue'
 import { outcomeOfSend, post } from '../api'
@@ -205,8 +205,8 @@ defineExpose({ open })
       <!-- Kept out of sight: "Choose files" presses it, so the page's own button is the one that is seen and named. -->
       <input ref="picker" type="file" hidden multiple :accept="ACCEPT" :aria-label="UPLOAD.choose" @change="chosen" />
 
-      <ul v-if="files.length > 0" ref="list" role="list" class="m-0 flex list-none flex-col rounded-lg border border-solid border-line p-0">
-        <li v-for="(file, at) in files" :key="file.key" class="flex min-w-0 flex-col gap-0.5 border-t border-line px-3 py-2.5 first:border-t-0">
+      <ul v-if="files.length > 0" ref="list" role="list" :class="framedListClass">
+        <li v-for="(file, at) in files" :key="file.key" :class="framedRowClass">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span class="flex-[1_1_160px] font-mono text-[13px]" :class="wrapClass">{{ file.name }}</span>
             <span class="flex-none text-muted">{{ size(file.text === null ? file.size : storedBytes(file.text)) }}</span>

@@ -234,6 +234,12 @@ test('the boxes of the outside agents, at every width', async ({ page }) => {
   }
 })
 
+test('Tools', async ({ page }) => {
+  await page.goto('/plexus/tools')
+  await expect(page.getByRole('heading', { name: 'send_message' })).toBeVisible()
+  await scan(page)
+})
+
 test('Components', async ({ page }) => {
   await page.goto('/plexus/components')
   await expect(page.getByRole('heading', { name: 'Node types' })).toBeVisible()

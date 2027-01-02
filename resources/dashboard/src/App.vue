@@ -36,6 +36,7 @@ const sections = [
   { to: '/evaluations', label: 'Evaluations' },
   { to: '/skills', label: 'Skills' },
   { to: '/knowledge', label: 'Knowledge' },
+  { to: '/tools', label: 'Tools' },
   { to: '/components', label: 'Components' },
   { to: '/settings', label: 'Settings' },
 ]

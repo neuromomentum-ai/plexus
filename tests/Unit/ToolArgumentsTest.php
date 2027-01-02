@@ -9,6 +9,7 @@ use NeuroMomentum\Plexus\Tests\Support\LookupTool;
 use NeuroMomentum\Plexus\Tests\TestCase;
 use NeuroMomentum\Plexus\ToolDescriptions;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Workbench\App\FindOrdersTool;
 
 class ToolArgumentsTest extends TestCase
 {
@@ -199,5 +200,106 @@ class ToolArgumentsTest extends TestCase
 
         $this->assertSame(['a' => 5], ToolArguments::typed($declared, ['a' => '5'], new RunContext([])));
         $this->assertSame([], ToolArguments::typed($declared, ['a' => ''], new RunContext([])));
+    }
+
+    /** What the arguments reach the tool `find_orders` as, or a tool with the schema given. */
+    private function given(array $arguments, array $input = [], ?\Closure $schema = null): array
+    {
+        $tool = $schema === null ? new FindOrdersTool : new class($schema) extends LookupTool
+        {
+            public function __construct(private readonly \Closure $says) {}
+
+            public function schema(JsonSchema $schema): array
+            {
+                return ($this->says)($schema);
+            }
+        };
+
+        return ToolArguments::typed(ToolDescriptions::declared($tool), $arguments, new RunContext($input));
+    }
+
+    // Fails without: an entry of a list and of a group read as a sub-flow's input is, in a call and not as a text.
+    public function test_a_list_typed_by_hand_and_a_group_reach_the_tool_as_such(): void
+    {
+        $arguments = [
+            'customer' => 'Ann',
+            'tags' => ['value' => ['gift', 'late']],
+            'placed' => ['fields' => ['from' => '{{ input.day }}', 'to' => ['path' => 'input.day']]],
+        ];
+
+        $this->assertSame([
+            'customer' => 'Ann',
+            'tags' => ['gift', 'late'],
+            'placed' => ['from' => '2027-01-01', 'to' => '2027-01-01'],
+        ], $this->given($arguments, ['day' => '2027-01-01']));
+        $this->assertSame(['tags' => ['a']], $this->given(['tags' => ['path' => 'input.tags']], ['tags' => ['a']]));
+    }
+
+    // Fails without: each text in a group turned into its field's type by the rules an argument has.
+    public function test_a_text_in_a_group_becomes_its_fields_type(): void
+    {
+        $schema = fn (JsonSchema $schema) => ['size' => $schema->object([
+            'wide' => $schema->integer(), 'high' => $schema->number(), 'bold' => $schema->boolean(), 'note' => $schema->string(),
+        ])];
+
+        $fields = ['wide' => ' 4 ', 'high' => ['path' => 'input.high'], 'bold' => '', 'note' => '7', 'other' => '8'];
+
+        $this->assertSame(
+            ['size' => ['wide' => 4, 'high' => 2.5, 'note' => '7', 'other' => '8']],
+            $this->given(['size' => ['fields' => $fields]], ['high' => '2.5'], $schema),
+        );
+        $this->expectExceptionObject(new \UnexpectedValueException('The argument size.wide must be a whole number.'));
+        $this->given(['size' => ['fields' => ['wide' => 'four']]], schema: $schema);
+    }
+
+    public static function wrongEntries(): array
+    {
+        return [
+            'a text among numbers' => [['sizes' => ['value' => [1, 'two']]], 'The argument sizes must be a list of numbers.'],
+            'a text for a list' => [['sizes' => ['value' => 'two']], 'The argument sizes must be a list of numbers.'],
+            'an item no group of rows' => [['rows' => ['value' => [['n' => 1], 2]]], 'The argument rows must be a list of groups.'],
+            'a field of an item' => [['rows' => ['value' => [['n' => 'one']]]], 'The argument rows.0.n must be a whole number.'],
+            'a group without what it must have' => [['one' => ['fields' => ['m' => 'x']]], 'The argument one.n is required.'],
+            'a list for a deep group' => [['deep' => ['value' => [1]]], 'The argument deep must be a group of fields.'],
+        ];
+    }
+
+    // Fails without: the whole of an entry asked against the schema, in a call and, for one that reads nothing, at a save.
+    #[DataProvider('wrongEntries')]
+    public function test_an_entry_that_does_not_fit_is_refused_in_a_call_and_at_a_save(array $arguments, string $sentence): void
+    {
+        $schema = function (JsonSchema $schema): array {
+            $row = fn () => $schema->object(['n' => $schema->integer()->required(), 'm' => $schema->string()]);
+
+            return [
+                'sizes' => $schema->array()->items($schema->number()),
+                'rows' => $schema->array()->items($row()),
+                'one' => $row(),
+                'deep' => $schema->object(['row' => $row()]),
+            ];
+        };
+        $tool = new class($schema) extends LookupTool
+        {
+            public function __construct(private readonly \Closure $says) {}
+
+            public function schema(JsonSchema $schema): array
+            {
+                return ($this->says)($schema);
+            }
+        };
+
+        $this->assertSame([$sentence], ToolArguments::problems(ToolDescriptions::declared($tool), $arguments));
+        $this->expectExceptionObject(new \UnexpectedValueException($sentence));
+        $this->given($arguments, schema: $schema);
+    }
+
+    // Fails without: the rules of an empty argument kept for one that is an entry.
+    public function test_an_entry_that_gives_nothing_is_left_out(): void
+    {
+        $arguments = ['tags' => ['path' => 'input.gone'], 'placed' => ['fields' => []], 'limit' => ['value' => 5]];
+
+        $this->assertSame(['limit' => 5], $this->given($arguments));
+        $this->assertSame([], ToolArguments::fixed(['a' => ['path' => 'x.y'], 'b' => ['fields' => ['c' => '{{ x.y }}']]]));
+        $this->assertSame(['placed', 'limit'], array_keys(ToolArguments::fixed($arguments)));
     }
 }

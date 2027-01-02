@@ -117,7 +117,7 @@ test.afterEach(async ({ page }) => {
 test('the head leads to the page, after Schedules', async ({ page }) => {
   await page.goto('/plexus/schedules')
   const sections = page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-  await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+  await expect(sections).toHaveText(['Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Tools', 'Components', 'Settings'])
   await sections.filter({ hasText: 'Triggers' }).click()
 
   await expect(page).toHaveURL(/\/plexus\/triggers$/)

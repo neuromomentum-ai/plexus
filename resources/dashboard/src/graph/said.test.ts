@@ -341,6 +341,15 @@ describe('cardLines', () => {
     expect(words(step('tool', SET.tool))).toEqual(['send_message', 'text: summarize › text', 'to: ops'])
   })
 
+  // Fails without: a list and a group filled by hand said in words on a tool's card.
+  it('says a list and a group a tool is given', () => {
+    expect(words(step('tool', { tool: 'find_orders', arguments: { tags: { value: ['late', 'paid'] }, placed: { fields: { from: '{{ input.from }}', days: '7' } } } }))).toEqual([
+      'find_orders',
+      'tags: late, paid',
+      'placed: from input › from, days 7',
+    ])
+  })
+
   // Fails without: a condition's first three cases, each by how it compares.
   it('says a condition by its first three cases', () => {
     expect(words(step('condition'))).toEqual([])

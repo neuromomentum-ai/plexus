@@ -138,6 +138,7 @@ A third example, `examples/news.json`, is a flow that a schedule starts: it read
 [Triggers](docs/guides/triggers.md)<br>
 [Outside&nbsp;agents](docs/guides/outside-agents.md)<br>
 [Skills](docs/guides/skills.md)<br>
+[Tools](docs/guides/tools.md)<br>
 [Knowledge](docs/guides/knowledge.md)<br>
 [Fences](docs/guides/fences.md)<br>
 [Settings](docs/guides/settings.md)

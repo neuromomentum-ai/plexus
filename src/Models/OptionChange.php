@@ -18,6 +18,9 @@ class OptionChange extends Model
 
     public const UPDATED_AT = null;
 
+    /** What the subject of a change of a tool's limits begins with, before the tool's name. */
+    public const TOOL = 'Tool ';
+
     protected $table = 'plexus_option_changes';
 
     protected $guarded = [];

@@ -41,7 +41,7 @@ describe('SettingsHistory: the saves of the settings', () => {
       <span class="text-ink">Changes</span>
       </nav>
       <h1 class="m-0 text-2xl font-bold leading-8">Changes of the settings</h1>
-      <p class="m-0 max-w-[80ch] text-muted"> Every save, newest first, from the Settings page. Each says who saved, and what each setting was and became. "config" means the value of <span class="font-mono text-[13px]">config/plexus.php</span> at the time. </p>
+      <p class="m-0 max-w-[80ch] text-muted"> Every save, newest first, from the pages Settings and Tools. Each says who saved, and what each setting was and became. "config" means the value of <span class="font-mono text-[13px]">config/plexus.php</span> at the time. </p>
       </div>
       <p role="status" class="sr-only">
       </p>

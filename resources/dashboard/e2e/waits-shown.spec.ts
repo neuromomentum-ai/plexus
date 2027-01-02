@@ -701,7 +701,7 @@ test('the head counts the runs that wait for a person and leads to them', async 
   await expect(page.getByText(/^Status: /)).toHaveCount(0)
 
   await sectionsOf(page).filter({ hasText: 'Flows' }).click()
-  await expect(sectionsOf(page)).toHaveCount(9)
+  await expect(sectionsOf(page)).toHaveCount(10)
 })
 
 for (const width of [375, HEAD_FROM - 1]) {
@@ -757,7 +757,8 @@ for (const total of [3, 12]) {
     await page.goto('/plexus/flows')
     await expect(page.getByRole('link', { name: `${total} runs wait for a person`, exact: true })).toBeVisible()
 
-    await expect(sectionsOf(page)).toHaveCount(10)
+    // The ten sections and the count.
+    await expect(sectionsOf(page)).toHaveCount(11)
     const tops = await sectionsOf(page).evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)))
     expect(new Set(tops).size, tops.join(', ')).toBe(1)
     const brand = (await page.getByRole('banner').getByRole('link', { name: 'Plexus', exact: true }).boundingBox())!
@@ -841,7 +842,7 @@ test('the run\'s page asks the count again when the run starts to wait, and afte
     }
   })
   await expect(page.getByText('Running', { exact: true }).first()).toBeVisible()
-  await expect(sectionsOf(page)).toHaveCount(9)
+  await expect(sectionsOf(page)).toHaveCount(10)
 
   playing = false
   total = 1
@@ -850,7 +851,7 @@ test('the run\'s page asks the count again when the run starts to wait, and afte
 
   await page.clock.runFor(1_000)
   await page.getByRole('button', { name: 'Yes', exact: true }).click()
-  await expect(sectionsOf(page)).toHaveCount(9)
+  await expect(sectionsOf(page)).toHaveCount(10)
 })
 
 const listed = (id: number, run: number, change: Row = {}): Row => wait(id, 1, { step: 3, waiting_since: null, run_id: run, flow: { slug: 'daily-news', name: 'Daily news' }, ...change })
@@ -993,7 +994,7 @@ test('the Runs link takes the focus of the count when nothing waits any more', a
   const next = await withWaits(page, '/plexus/flows')
   await page.getByRole('link', { name: '1 run waits for a person', exact: true }).focus()
   await next([])
-  await expect(sectionsOf(page)).toHaveCount(9)
+  await expect(sectionsOf(page)).toHaveCount(10)
   await expect(sectionsOf(page).filter({ hasText: 'Runs' })).toBeFocused()
 })
 

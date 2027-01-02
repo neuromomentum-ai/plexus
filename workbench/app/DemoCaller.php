@@ -11,6 +11,7 @@ use NeuroMomentum\Plexus\Agents\FlowAgent;
 use NeuroMomentum\Plexus\Engine\Usage;
 use NeuroMomentum\Plexus\Nodes\ToolNode;
 use NeuroMomentum\Plexus\Registry;
+use NeuroMomentum\Plexus\Tools\LimitedTool;
 
 /**
  * For the demo and the browser tests only: a Caller that answers every spec from the spec alone, without model or key.
@@ -80,7 +81,7 @@ final class DemoCaller implements Caller
         foreach ($spec->tools as $name) {
             if ($room()) {
                 $arguments = ['text' => self::MESSAGE];
-                $calls[] = ['name' => $name, 'arguments' => $arguments, 'result' => (string) ToolNode::resolve($registry, $container, $name)->handle(new Request($arguments))];
+                $calls[] = ['name' => $name, 'arguments' => $arguments, 'result' => (string) LimitedTool::around($name, ToolNode::resolve($registry, $container, $name), true)->handle(new Request($arguments))];
             }
         }
 

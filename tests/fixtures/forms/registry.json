@@ -63,7 +63,7 @@
                     "key": "tools",
                     "label": "Tools",
                     "kind": "names",
-                    "help": "What the model may do while it answers. Each ticked tool is an action of your application the model can call. Tick only what this step needs.",
+                    "help": "What the model may do while it answers. Each ticked tool is an action of your application the model can call. Tick only what this step needs. The page Tools sets the limits of each.",
                     "options": "tools",
                     "section": "sources"
                 },
@@ -730,7 +730,7 @@
                     "key": "arguments",
                     "label": "Arguments",
                     "kind": "arguments",
-                    "help": "The arguments the tool takes, as the tool names them. Each is written as a text and reaches the tool as the type the tool declares."
+                    "help": "The arguments the tool takes, as the tool names them. Each is filled by its type."
                 }
             ],
             "says": "Calls one tool of your application with the arguments you fill here, and gives what the tool returned to the next step. No model is asked.",
@@ -1032,13 +1032,18 @@
             "arguments": [
                 {
                     "name": "topic",
-                    "description": "What to look up."
+                    "description": "What to look up.",
+                    "type": "string",
+                    "required": true
                 },
                 {
                     "name": "language",
-                    "description": "The language of the notes to read."
+                    "description": "The language of the notes to read.",
+                    "type": "string",
+                    "required": false
                 }
-            ]
+            ],
+            "limits": null
         },
         {
             "name": "read_feed",
@@ -1047,21 +1052,30 @@
             "arguments": [
                 {
                     "name": "feeds",
-                    "description": "The names of the feeds to read, separated by commas."
+                    "description": "The names of the feeds to read, separated by commas.",
+                    "type": "string",
+                    "required": false
                 },
                 {
                     "name": "limit",
-                    "description": "The most items to give from each feed, 1 to 50; 20 when not given."
+                    "description": "The most items to give from each feed, 1 to 50; 20 when not given.",
+                    "type": "string",
+                    "required": false
                 },
                 {
                     "name": "since_hours",
-                    "description": "Leave out items published more than this many hours ago, 1 to 8760; 36 when not given."
+                    "description": "Leave out items published more than this many hours ago, 1 to 8760; 36 when not given.",
+                    "type": "string",
+                    "required": false
                 },
                 {
                     "name": "items",
-                    "description": "A JSON list of items to use instead of fetching feeds: [{\"feed\", \"title\", \"link\", \"published\", \"summary\"}]."
+                    "description": "A JSON list of items to use instead of fetching feeds: [{\"feed\", \"title\", \"link\", \"published\", \"summary\"}].",
+                    "type": "string",
+                    "required": false
                 }
-            ]
+            ],
+            "limits": null
         }
     ],
     "knowledge": [],

@@ -8,6 +8,7 @@ import type { GoOn, GoOnDetail } from './runs/goingOn'
 import type { RunItem, RunLoop } from './runs/items'
 import type { Is } from './values/conditions'
 import type { PieceState } from './values/offered'
+import type { StepCalls, ToolDetail } from './tools/types'
 
 export type { Field, OptionSource, RegistryNode, Section } from './formTypes'
 
@@ -460,7 +461,7 @@ export interface RunsPage {
   total: number
 }
 
-export interface RunStep {
+export interface RunStep extends StepCalls {
   sequence: number
   node_id: string
   type: string
@@ -924,23 +925,6 @@ export interface InputTakes {
   on: string[]
   named: TypedName[]
   fields: unknown[] | null
-}
-
-/** An argument a tool names, with the description its schema gives it. */
-export interface ToolArgument {
-  name: string
-  description: string | null
-}
-
-export interface ToolDetail {
-  name: string
-  description: string | null
-  brought_by: string[]
-  /**
-   * The arguments the tool names, in its order; null when it cannot be made here, its schema cannot be read or names
-   * none.
-   */
-  arguments: ToolArgument[] | null
 }
 
 /** A base of the library that holds a document, as the registry lists it: counted, never read out. */

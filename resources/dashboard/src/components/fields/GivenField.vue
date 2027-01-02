@@ -1,29 +1,21 @@
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, watch } from 'vue'
-import { sameConfig, type Graph } from '../../graph/edit'
+import { computed } from 'vue'
+import type { Graph } from '../../graph/edit'
 import { sourceKey } from '../../graph/listens'
 import { focusControlAfter } from '../../navigation'
 import { GIVEN, unshownWords } from '../../startFields'
 import { wrapClass } from '../../style'
 import type { Field, GraphNode, TypedName } from '../../types'
-import { givenFrom, missing, notTaken, recast, withoutUnread, type GivenLevel, type GivenState } from '../../values/given'
 import NothingNamed from '../NothingNamed.vue'
 import { notTakenWords, type CalledForm } from './calledForm'
-import { changesOf, type Change } from './changes'
+import { useGivenForm } from './givenForm'
 import GivenRows, { type GivenPlace } from './GivenRows.vue'
 import { problemsOf, useFaults } from './faults'
 import { ariaDescribedBy } from './ids'
-import type { InputField } from './inputFields'
 import StoredOnly, { FIELD_STORED } from './StoredOnly.vue'
 import { fieldHelpClass, fieldNameClass, labelClass, noteClass } from './style'
-import { provideLeaving } from './unsent'
-import { groupFrom } from './values'
 
-/**
- * What a sub-flow node gives the run it calls, by the fields the called version takes. Nothing is drawn with no version,
- * and what is held stays for the next one: a field that is the same keeps both sides of its switch, any other is read from
- * `value`. Every edit sends the whole setting, undefined for one with no entry.
- */
+/** What a sub-flow node gives the run it calls, by the fields the called version takes. Nothing is drawn with no version. */
 const props = defineProps<{
   field: Field
   value: unknown
@@ -41,62 +33,11 @@ const emit = defineEmits<{ update: [value: unknown]; invalid: [invalid: boolean]
 
 const { mark } = useFaults((invalid) => emit('invalid', invalid))
 
-/** Null for what is stored as no map of names. */
-const read = computed(() => groupFrom(props.value))
-const stored = computed(() => read.value ?? {})
-
-const fields = computed(() => props.called?.fields ?? null)
-const rows = shallowRef<GivenState>({})
-let before: readonly InputField[] = []
-/** While the boxes of another version's fields take the place of these: a text that cannot be sent waits for its box. */
-let changing = false
-
-provideLeaving(() => changing)
-watch(
-  () => props.called,
-  () => {
-    changing = true
-    void nextTick(() => (changing = false))
-  },
+const { read, rows, others, ungiven, write } = useGivenForm(
+  () => props.value,
+  () => props.called?.fields ?? null,
+  (next) => emit('update', next),
 )
-
-watch(
-  fields,
-  (now) => {
-    if (now !== null) {
-      rows.value = recast(now, before, rows.value, stored.value)
-      before = now
-    } else {
-      // Its text is kept by its key, and may be removed there meanwhile.
-      rows.value = withoutUnread(before, rows.value)
-    }
-  },
-  { immediate: true },
-)
-
-/** The entries no field of the version names. */
-const others = computed(() => notTaken(fields.value ?? [], stored.value))
-const ungiven = computed(() => missing(fields.value ?? [], rows.value))
-
-const made = changesOf(() => props.value)
-
-function write(change: Change<GivenLevel>): void {
-  let changed = false
-  const next = made((now) => {
-    const held = groupFrom(now) ?? {}
-    const { rows: given, others: left } = change({ rows: rows.value, others: notTaken(fields.value ?? [], held) })
-    const input = givenFrom(fields.value ?? [], given, left, held)
-
-    rows.value = given
-    changed = !sameConfig(input, held)
-
-    return !changed ? now : Object.keys(input).length === 0 ? undefined : input
-  })
-
-  if (changed) {
-    emit('update', next)
-  }
-}
 
 function restart(): void {
   emit('update', undefined)
@@ -106,6 +47,7 @@ function restart(): void {
 const labelId = `${props.id}-label`
 const helpId = `${props.id}-help`
 
+const refusal = computed(() => notTakenWords(props.called))
 const place = computed(
   (): GivenPlace => ({
     node: props.node,
@@ -114,7 +56,7 @@ const place = computed(
     problems: props.problems,
     kept: props.kept,
     heading: labelId,
-    refusal: notTakenWords(props.called),
+    refusal: () => refusal.value,
   }),
 )
 

@@ -42,7 +42,11 @@ class LookupTool implements Tool
 }
 ```
 
-The tool's `schema()` names its arguments. A `tool` node that gives it an argument the schema does not name is refused by the dashboard's save and noted by an import. A tool that cannot be made there, or whose schema cannot be read or names no argument, has its arguments taken as they are. The schema also says the type of each argument, and a `tool` node turns its text into that type before it calls your tool, so `handle()` gets a number where the schema declares one, as it does from a model (see [`tool`](node-types.md#tool)).
+[Tools](../guides/tools.md) takes one tool from this class to a run. The tool's `schema()` names its arguments. A `tool` node that gives it an argument the schema does not name is refused by the dashboard's save and noted by an import. A tool that cannot be made there, or whose schema cannot be read or names no argument, has its arguments taken as they are. The schema also says the type of each argument, and a `tool` node turns its text into that type before it calls your tool, so `handle()` gets a number where the schema declares one, as it does from a model (see [`tool`](node-types.md#tool)).
+
+**The limits over your tools.** The page Tools sets how often a run may call a tool, what a call counts as and whether an evaluation calls it (see [The Tools page](../guides/dashboard.md#the-tools-page)). For this Plexus hands the SDK a wrapper in the place of your tool, a `NeuroMomentum\Plexus\Tools\LimitedTool`. To the model it is your tool: it has its name, description and schema, and it asks for an approval where yours does. The SDK's events `InvokingTool`, `ToolInvoked` and `ToolFailed` carry the wrapper as their `tool`, and its `inner()` answers your tool. A listener that looks at the class of `$event->tool` has to ask `inner()` first.
+
+If you bind a `Caller` of your own, it makes the tools it gives its model itself, so the limits hold for them only if it takes each through `LimitedTool::around($name, $tool, forAgent: true)`, with the name the tool is registered under. Otherwise an agent's calls are neither counted nor written down, and an evaluation calls every tool.
 
 A node type is a class that extends `Node`. Extend it rather than implementing the `NodeType` interface directly: the interface may gain methods, and `Node` gives each a default. A node type names its type, its ports for a config, and runs:
 

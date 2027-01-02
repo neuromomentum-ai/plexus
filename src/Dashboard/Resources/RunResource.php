@@ -129,7 +129,7 @@ final class RunResource
     }
 
     /**
-     * The summary and what the page of one run shows. Its steps are one query, its waits one, the runs these
+     * The summary and what the page of one run shows. Its steps are one query, their tools' calls one, its waits one, the runs these
      * called or wait for at most two, the evaluation link at most two, and then its kept states, with a failed or queued
      * run's verdict and a stopped run's wait and called run; an unmigrated database is asked for neither waits nor states.
      *
@@ -150,6 +150,7 @@ final class RunResource
         $halts = $sentOn['halts'];
         /** @var EloquentCollection<int, Step> $steps */
         $steps = $run->steps;
+        $tools = StepTools::of($run, $steps);
         $again = self::triedAgain($steps, $graph, $halts->pluck('after_step')->all());
         [$items, $loops] = LoopItems::read($steps, $halts, $graph);
         $abandoned = self::abandoned($run);
@@ -173,7 +174,7 @@ final class RunResource
             'evaluation' => $this->evaluation($run),
             'steps' => $steps->map(fn (Step $step) => $this
                 ->step($step, $allowed, $played, $called[$calls[$step->getKey()] ?? 0] ?? null)
-                + ['tried_again' => $again[$step->getKey()] ?? null, 'undone' => Halt::undid($halts, $step)]
+                + ['tried_again' => $again[$step->getKey()] ?? null, 'undone' => Halt::undid($halts, $step), 'tools' => $tools[$step->getKey()] ?? null]
                 + self::inLoop($step, $items[$step->sequence] ?? null, $graph))->all(),
             // An object also where there is none: a page reads it by the loop's id.
             'loops' => (object) $loops,

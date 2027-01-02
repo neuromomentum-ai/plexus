@@ -7,7 +7,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use NeuroMomentum\Plexus\Agents\ProviderKeys;
 use NeuroMomentum\Plexus\Dashboard\Abilities;
-use NeuroMomentum\Plexus\Dashboard\Resources\SkillResource;
+use NeuroMomentum\Plexus\Dashboard\ToolDetails;
 use NeuroMomentum\Plexus\Engine\ModelCatalog;
 use NeuroMomentum\Plexus\Engine\ModelSettings;
 use NeuroMomentum\Plexus\Knowledge\KnowledgeLibrary;
@@ -59,7 +59,7 @@ class RegistryController
             'default_model' => $catalog->default(),
             'model_efforts' => $catalog->efforts(),
             'skills' => self::skills($library),
-            'tool_details' => self::toolDetails($registry, $container, $library),
+            'tool_details' => ToolDetails::all($registry, $container, $library),
             'knowledge' => self::knowledge(new KnowledgeLibrary),
             'records' => array_map(function (string $name) use ($registry) {
                 $source = $registry->recordSource($name);
@@ -110,43 +110,6 @@ class RegistryController
     }
 
     /**
-     * Each registered tool, sorted by name, with the description the model is given (null when the tool cannot be made
-     * here or its description throws: making it runs the host's code), the usable skills of the library that bring it,
-     * sorted, and the arguments it names (null when it cannot be made here, its schema cannot be read or names none).
-     *
-     * @return list<array{name: string, description: ?string, brought_by: list<string>, arguments: ?list<array{name: string, description: ?string}>}>
-     */
-    private static function toolDetails(Registry $registry, Container $container, Library $library): array
-    {
-        $bringers = [];
-        foreach (self::usable($library) as $skill) {
-            foreach (array_unique($skill->tools) as $tool) {
-                $bringers[$tool][] = $skill->name;
-            }
-        }
-
-        $descriptions = SkillResource::toolDescriptions($registry, $container);
-
-        return array_map(function (string $tool) use ($descriptions, $bringers) {
-            $brought = $bringers[$tool] ?? [];
-            usort($brought, 'strcmp');
-
-            return [
-                'name' => $tool,
-                'description' => $descriptions->of($tool),
-                'brought_by' => $brought,
-                'arguments' => $descriptions->arguments($tool),
-            ];
-        }, $registry->tools());
-    }
-
-    /** @return list<LibrarySkill> the skills an agent may be given: neither one with a problem nor one a file hides */
-    private static function usable(Library $library): array
-    {
-        return array_values(array_filter($library->all(), fn (LibrarySkill $skill) => $skill->problem === null && ! $skill->hidden));
-    }
-
-    /**
      * The skills an agent may be given, sorted by name: neither one with a problem nor one a file of its name hides.
      * Their instructions are not sent: the form ticks names.
      *
@@ -158,7 +121,7 @@ class RegistryController
             'name' => $skill->name,
             'description' => $skill->description,
             'tools' => $skill->tools,
-        ], self::usable($library));
+        ], $library->usable());
     }
 
     /**

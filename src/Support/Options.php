@@ -123,7 +123,8 @@ final class Options
             $read(Option::query()->orderBy('id'))->get()->all(),
             $read(CatalogModel::query()->orderBy('id'))->get()->all(),
             // The greatest id as the last row read, not as max(): PostgreSQL refuses FOR UPDATE with an aggregate.
-            $read(OptionChange::query()->orderByDesc('id')->limit(1))->value('id'),
+            // A tool's limits are the page Tools' own, each under a stamp of its own.
+            $read(OptionChange::query()->where('subject', 'not like', OptionChange::TOOL.'%')->orderByDesc('id')->limit(1))->value('id'),
         ] : [[], [], null];
 
         return hash('sha256', Canonical::json([

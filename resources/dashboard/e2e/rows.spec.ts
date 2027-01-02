@@ -134,6 +134,42 @@ test('the keyed cases are rows; one moved up is saved as a list in the new order
   expect(nodes.route).toEqual({ cases: [{ port: 'one', path: STARS, equals: 1 }, { port: 'five', path: STARS, equals: '5' }] })
 })
 
+// Fails without: each type a tool names filled by its control, saved as a text or an entry, and drawn the same once opened again.
+test('a tool step is given an argument of every type, saved and opened again', async ({ page }) => {
+  const from = await newest(page)
+  await opened(page, `/plexus/flows/rated/versions/${from.number}`, 'look')
+  await panelOf(page).getByRole('combobox', { name: 'Tool', exact: true }).selectOption('find_orders')
+  const given = panelGroupOf(page, 'Arguments')
+
+  // What another tool was given stays until it is removed.
+  for (const name of ['topic', 'language']) {
+    await given.getByRole('button', { name: `Remove ${name}`, exact: true }).click()
+  }
+
+  await typeInto(given.getByRole('textbox', { name: 'customer', exact: true }), 'Jonas')
+  await given.getByRole('combobox', { name: /^status / }).selectOption('paid')
+  await given.getByRole('textbox', { name: /^limit / }).fill('5')
+  await given.getByRole('combobox', { name: /^gift / }).selectOption('true')
+  await given.locator('[id$="--field-tags-add-value"]').click()
+  await given.locator('[id*="--field-tags"]').getByRole('textbox').first().fill('late')
+  await typeInto(given.getByRole('group', { name: /^placed / }).getByRole('textbox', { name: 'from', exact: true }), '2026-01-01')
+
+  const saved = page.waitForResponse((response) => response.request().method() === 'POST' && isRatedSaveUrl(response.url()))
+  await saveOf(page).click()
+  expect((await saved).status()).toBe(201)
+
+  const now = await newest(page)
+  const written = { customer: 'Jonas', status: 'paid', limit: '5', gift: 'true', tags: { value: ['late'] }, placed: { fields: { from: '2026-01-01' } } }
+  expect((await storedNodes(page, now.id)).look).toEqual({ tool: 'find_orders', arguments: written })
+
+  await opened(page, `/plexus/flows/rated/versions/${now.number}`, 'look')
+  await expect(given.getByRole('combobox', { name: /^status / })).toHaveValue('paid')
+  await expect(given.getByRole('textbox', { name: /^limit / })).toHaveValue('5')
+  await expect(given.getByRole('combobox', { name: /^gift / })).toHaveValue('true')
+  await expect(given.locator('[id*="--field-tags"]').getByRole('textbox').first()).toHaveValue('late')
+  await expect(saveOf(page)).toHaveAttribute('aria-disabled', 'true')
+})
+
 // Fails without: a condition of a record trigger made by choosing its field and how it is compared, with nothing typed.
 test("a record trigger's condition is added by choices alone", async ({ page }) => {
   await opened(page, '/plexus/flows/paid-order-thanks/versions/1', 'trigger')
@@ -151,6 +187,16 @@ test("a record trigger's condition is added by choices alone", async ({ page }) 
 })
 
 for (const width of WIDTHS) {
+  // Fails without: an argument of every type kept within the panel, and its controls named and in contrast.
+  test(`at ${width} px an argument of every type does not scroll sideways and passes the axe check`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await opened(page, `/plexus/flows/rated/versions/${(await newest(page)).number}`, 'look')
+    await expect(panelGroupOf(page, 'Arguments').getByRole('combobox', { name: /^gift / })).toBeVisible()
+    expect(await sidewaysOfPanel(page)).toEqual({ panel: 0, page: 0 })
+    await scan(page, 'aside')
+    await panelGroupOf(page, 'Arguments').screenshot({ path: `test-results/rows/typed-${width}.png`, animations: 'disabled' })
+  })
+
   // Fails without: the rows of the four kept within the panel, and their controls named and in contrast.
   test(`at ${width} px the four row forms do not scroll sideways and pass the axe check`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })

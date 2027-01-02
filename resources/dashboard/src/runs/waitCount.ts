@@ -1,7 +1,8 @@
-import { computed, onScopeDispose, readonly, ref, shallowRef, type Ref } from 'vue'
+import { computed, onScopeDispose, readonly, ref, shallowRef, watch, type Ref } from 'vue'
 import { ApiError, get, UnreadAnswer } from '../api'
 import { READ_LIMIT_MS } from '../poll'
-import type { WaitListed, WaitsPage } from '../types'
+import type { RunDetail, WaitListed, WaitsPage } from '../types'
+import { latestWait } from './waits'
 
 /** How old the last read may grow in a tab that is seen before the count is read again. */
 export const WAIT_POLL_MS = 30_000
@@ -112,6 +113,36 @@ function lookAt(run: number | null): void {
   meet()
 }
 
+/**
+ * A run's page shows this open wait for a person. Where the last read is older than the wait, the count is read again:
+ * a page first read with its run already waiting would else say a wait that the head does not count until its time.
+ */
+function shows(wait: number): void {
+  // Not after a refused read: it would be refused again, once for every such page opened.
+  if (!refused && (newest.value === null || wait > newest.value)) {
+    void refresh(true)
+  }
+}
+
+/**
+ * For what watches a run: a run first read as waiting is told as no change, so the open wait for a person it is first
+ * shown with is given to `shows` here.
+ */
+export function useShownWait(run: () => RunDetail | null): void {
+  watch(
+    () => run()?.id ?? null,
+    () => {
+      const shown = run()
+      const last = shown === null ? null : latestWait(shown)
+
+      if (last !== null && last.kind === 'person' && last.answer === null) {
+        shows(last.id)
+      }
+    },
+    { immediate: true },
+  )
+}
+
 /** Every wait read so far is seen. */
 function seen(): void {
   mark.value = Math.max(mark.value ?? 0, open.value[0]?.id ?? 0)
@@ -160,8 +191,9 @@ export function useWaitCount(): {
   refresh: (anew?: boolean) => Promise<void>
   seen: () => void
   lookAt: (run: number | null) => void
+  shows: (wait: number) => void
 } {
-  return { count: readonly(count), newest: readonly(newest), fresh, refresh, seen, lookAt }
+  return { count: readonly(count), newest: readonly(newest), fresh, refresh, seen, lookAt, shows }
 }
 
 /** For tests only: nothing has been read or seen. */

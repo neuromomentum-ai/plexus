@@ -18,4 +18,7 @@ final class Lengths
 
     /** The most characters of a text a mail holds where no setting says more: 2000. */
     public const int MAILED = 2000;
+
+    /** The most characters of a tool's answer a call of an agent's keeps in its own row: 2000. */
+    public const int TOOL_RESULT = 2000;
 }

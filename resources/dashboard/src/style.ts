@@ -46,7 +46,9 @@ export const nameLink = 'font-medium text-ink underline'
 export const runLink = `whitespace-nowrap ${nameLink}`
 
 /** A one-line box of a form page, 36 px high, and the same 40 px high. */
-export const inputClass = 'box-border h-9 w-full min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink'
+/** The box of a control of a form page, its height and width the caller's. */
+export const inputBoxClass = 'box-border min-w-0 rounded-lg border border-solid bg-surface px-2.5 text-ink'
+export const inputClass = `${inputBoxClass} h-9 w-full`
 export const tallInputClass = 'box-border h-10 w-full min-w-0 rounded-lg border border-solid bg-surface px-3 text-ink'
 /** The tall box of a name, set in the monospace face. */
 export const tallNameInputClass = `${tallInputClass} ${monoClass}`
@@ -146,6 +148,22 @@ export const canvasToolClass = 'h-[30px] cursor-pointer border-0 border-l border
 
 /** The column of a page that takes the frame. */
 export const frameColumnClass = 'flex w-full min-w-0 flex-col gap-5'
+/** The link at the right of the head of Settings and of Tools. */
+export const pageLinkClass = 'box-border flex h-9 flex-none items-center rounded-lg border border-solid border-line-strong bg-surface px-3.5 font-semibold text-ink no-underline max-sm:px-3'
+/** The tinted box of what failed or was refused, its layout the caller's. */
+const failTintClass = 'rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink'
+/** A rule down the left of what belongs together, set in from it. */
+export const leftRuleClass = 'border-0 border-l-2 border-solid border-line pl-3'
+/** A list in a frame of its own, with no marks; its rows are `framedRowClass`. */
+export const framedListClass = 'm-0 flex list-none flex-col rounded-lg border border-solid border-line p-0'
+/** A row of a framed list, a line between it and the one before. */
+export const framedRowClass = 'flex min-w-0 flex-col gap-0.5 border-t border-line px-3 py-2.5 first:border-t-0'
+/** A section of Settings or of Tools in an edge of its own, its fill the caller's. */
+export const sectionCardClass = 'flex min-w-0 flex-col gap-3 rounded-xl border border-line px-6 py-5 max-sm:px-4 max-sm:py-4'
+/** The box of a save refused, with what mends it under its sentence. */
+export const refusalClass = `flex min-w-0 flex-col items-start gap-2 ${failTintClass}`
+/** The line in place of a page's changes while the tables they are kept in are missing. */
+export const unmigratedClass = `m-0 ${failTintClass}`
 /** The grid of a list of cards: as many to a row as are 720 px wide, and one alone spans the row. */
 export const cardGridClass = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,720px),1fr))] gap-5'
 /** The same grid for a list drawn as `ul`. */
@@ -196,7 +214,7 @@ export const boxRowClass = 'flex min-w-0 flex-col gap-0.5 border-t border-line p
 /** An address others call, or a token made, in the mono face, whole on as many lines as it takes. */
 export const addressCodeClass = 'block max-w-full whitespace-pre-wrap rounded-lg border border-line bg-badge px-2.5 py-1.5 font-mono text-[13px] [overflow-wrap:anywhere]'
 /** The box that says what failed. */
-export const failBoxClass = 'flex flex-col gap-1 rounded-lg bg-fail-tint px-3 py-2.5 text-fail-ink'
+export const failBoxClass = `flex flex-col gap-1 ${failTintClass}`
 /** A box of an evaluation's page. */
 export const evaluationBoxClass = 'flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-[18px] pb-4 pt-3.5'
 /** A card that keeps its width in a row; where it may shrink, panelClass is the one to use. */

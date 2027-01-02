@@ -5,6 +5,7 @@ namespace NeuroMomentum\Plexus\Models;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use NeuroMomentum\Plexus\Models\Concerns\KeepsJson;
 use NeuroMomentum\Plexus\Models\Concerns\UsesPlexusConnection;
 
@@ -34,6 +35,12 @@ class Step extends Model
         return $this->belongsTo(Run::class);
     }
 
+    /** The calls of tools the step made or was refused, the first first. Asked only where ToolCall::migrated(). */
+    public function toolCalls(): HasMany
+    {
+        return $this->hasMany(ToolCall::class)->orderBy('id');
+    }
+
     /** The run this sub-flow step called: the one its output names, or else the one its $wait is for. */
     public function calledRun(?Wait $wait): ?int
     {
@@ -41,6 +48,12 @@ class Step extends Model
         $called = (is_array($output) ? ($output['run'] ?? null) : null) ?? $wait?->awaited();
 
         return is_int($called) ? $called : null;
+    }
+
+    /** Milliseconds since an hrtime(true) reading, as a `duration_ms` holds them. */
+    public static function since(int $started): int
+    {
+        return intdiv(hrtime(true) - $started, 1_000_000);
     }
 
     /**

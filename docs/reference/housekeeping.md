@@ -54,6 +54,8 @@ How long a run that waits or waited is kept:
 - A run taken on after a wait or sent on is deleted only once its `resumed_at` too is older than `retention_days`.
 - A run stopped after a wait (failure `stopped`) is deleted only once its stop, its `finished_at`, is older than that too, however long it waited.
 
+**The calls of tools.** The rows of `plexus_tool_calls` go with their runs, also on a database that does not enforce foreign keys. They hold what an agent gave its tools and what it got back, unmasked. What is set on the page Tools stays.
+
 **The kept states.** The rows of `plexus_halts` go with their runs, also on a database that does not enforce foreign keys. What a row keeps of a run, its `context` and `shown`, is not masked, as a waiting run's is not: with `plexus.redact_steps` on it still holds the failure sentences of handled steps and the text a stopped approval showed. It is cleared when the run is taken on. A run that is never sent on keeps it until the run is deleted, so if you must not keep these, prune sooner. If your application erases a run's data itself and keeps the run, delete the run's rows in `plexus_halts` as well. A row whose `context` was only emptied still counts as a kept state, so the run could be sent on without what it held.
 
 Prune deletes no version of a flow, whatever its age. A version that an active or a passed version of another flow calls cannot be deleted by your code either (see [`subflow`](node-types.md#subflow)).

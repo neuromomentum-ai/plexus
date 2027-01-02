@@ -24,8 +24,8 @@ import { casesFrom } from '../values/cases'
 import { conditionsFrom } from '../values/conditions'
 import JsonBlock from './JsonBlock.vue'
 import WarnLine from './WarnLine.vue'
-import { isStrings, strings } from '../plain'
-import { noteCodeClass, plainListOf, wrapClass } from '../style'
+import { isObject, isStrings, strings } from '../plain'
+import { leftRuleClass, noteCodeClass, plainListOf, wrapClass } from '../style'
 import { groupHeadingClass } from './fields/style'
 
 /** One stored setting of a version only read, its key and its value drawn by the read-only piece of its kind. */
@@ -82,12 +82,13 @@ const returnsField = (key: string): Field | null => {
   return field !== undefined && isStrings(props.shown.config[key]) && props.shown.config[key].length > 0 ? field : null
 }
 
-/** The field of a stored setting drawn as names and their texts: arguments or data whose value is a map of texts that holds one. */
+/** The field of a stored setting drawn as names and what stands under each: a map of arguments, or data that is a map of texts, that holds one. */
 const namedField = (key: string): Field | null => {
   const field = (props.form ?? []).find((one) => one.key === key && (one.kind === 'arguments' || one.kind === 'values'))
-  const rows = namedTexts(props.shown.config[key])
+  const stored = props.shown.config[key]
+  const held = field?.kind === 'arguments' ? Object.keys(isObject(stored) ? stored : {}) : (namedTexts(stored) ?? [])
 
-  return field !== undefined && rows !== null && rows.length > 0 ? field : null
+  return field !== undefined && held.length > 0 ? field : null
 }
 
 /** A stored Transform's values with the label of their setting; null where rows cannot draw them, or there are none. */
@@ -162,7 +163,7 @@ const storedUnder = (key: string) =>
         <li v-for="(item, n) in setting.items" :key="n" class="min-w-0">
           <!-- An item that is no object is shown as stored; a key no field names is its own row, written as a key is. -->
           <JsonBlock v-if="item.words === null" :value="item.value" />
-          <dl v-else class="m-0 flex flex-col gap-1 border-0 border-l-2 border-solid border-line pl-3">
+          <dl v-else :class="['m-0 flex flex-col gap-1', leftRuleClass]">
             <div v-for="(word, w) in item.words" :key="w" class="flex min-w-0 flex-col gap-0.5">
               <dt :class="word.named ? 'text-[13px] font-medium leading-[18px] text-muted' : 'break-all font-mono text-[13px] font-medium leading-[18px] text-muted'">{{ word.label }}</dt>
               <dd v-if="word.as === 'text'" class="m-0 whitespace-pre-wrap break-words">{{ word.text }}</dd>

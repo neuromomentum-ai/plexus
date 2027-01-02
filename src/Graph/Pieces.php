@@ -45,7 +45,7 @@ final class Pieces
      * `$arguments` answers the arguments a tool names, by the tool's name; with none, no argument is judged. `$returns`
      * answers what the flow a sub-flow node calls returns, by the flow's slug; with none, the node's `output` is `any`.
      *
-     * @param  ?\Closure(string): ?list<array{name: string, description: ?string}>  $arguments
+     * @param  ?\Closure(string): ?list<array<string, mixed>>  $arguments
      * @param  ?\Closure(string): ?list<Row>  $returns
      */
     public function __construct(private readonly Registry $registry, private readonly ?\Closure $arguments = null, private readonly ?\Closure $returns = null) {}
@@ -579,7 +579,8 @@ final class Pieces
         }
 
         $named = self::answered($this->arguments, $tool, $this->named);
-        if (! is_array($named)) {
+        // A run hands a tool every argument its node gives, so a schema that names none says nothing of them.
+        if (! is_array($named) || $named === []) {
             return [];
         }
 

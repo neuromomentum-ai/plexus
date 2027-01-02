@@ -36,7 +36,10 @@ async function opened(what: Opening, more: { takes?: InputTakes | null; runsNow?
         h(ScheduleForm, {
           ref: form, ...given,
           onSaved: (...of: unknown[]) => sent.push(['saved', ...of]),
-          onStale: () => sent.push(['stale']),
+          onStale: (done: () => void) => {
+            sent.push(['stale'])
+            done()
+          },
           onFlow: (slug: string) => {
             sent.push(['flow', slug])
             Object.assign(given, { entries: [], stamp: `of-${slug}` })

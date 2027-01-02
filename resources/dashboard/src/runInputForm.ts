@@ -43,6 +43,10 @@ export function kindOf(field: InputField): FieldKind {
   return field.type === 'string' ? 'text' : field.type === 'any' ? 'any' : 'number'
 }
 
+/** The problems said of `key` or of any place under it, in a map by dot path. */
+export const problemsUnder = (problems: Record<string, string[]>, key: string): string[] =>
+  Object.entries(problems).flatMap(([at, lines]) => (`${at}.`.startsWith(`${key}.`) ? lines : []))
+
 /** The problems of the field at `path`: its own, and for a list of values those of each value. */
 export function problemsAt(problems: Record<string, string[]>, path: readonly string[], field: InputField): string[] {
   const key = path.join('.')

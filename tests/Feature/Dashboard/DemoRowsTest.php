@@ -49,8 +49,8 @@ class DemoRowsTest extends TestCase
         $tool = collect($this->getJson('/plexus/api/registry')->assertOk()->json('tool_details'))->firstWhere('name', 'look_up');
 
         $this->assertSame([
-            ['name' => 'topic', 'description' => 'What to look up.'],
-            ['name' => 'language', 'description' => 'The language of the notes to read.'],
+            ['name' => 'topic', 'description' => 'What to look up.', 'type' => 'string', 'required' => true],
+            ['name' => 'language', 'description' => 'The language of the notes to read.', 'type' => 'string', 'required' => false],
         ], $tool['arguments']);
     }
 

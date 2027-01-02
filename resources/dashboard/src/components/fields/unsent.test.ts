@@ -616,7 +616,7 @@ describe('a row added and left empty', () => {
 const components = import.meta.glob<string>('../**/*.vue', { query: '?raw', import: 'default', eager: true })
 
 /** Emit `invalid` for a child's box and hold no text of their own. */
-const PASSES_ON = ['CaseFields', 'FieldOf', 'GivenField', 'GivenRows', 'GroupField', 'GuardOptions', 'JudgeModel', 'ModelSettings', 'NodeForm', 'OtherSettings', 'OutputParts', 'ShapedActions', 'StepField']
+const PASSES_ON = ['ArgumentsField', 'CaseFields', 'FieldOf', 'GivenField', 'GivenRows', 'GroupField', 'GuardOptions', 'JudgeModel', 'ModelSettings', 'NodeForm', 'OtherSettings', 'OutputParts', 'ShapedActions', 'StepField', 'TypedArguments']
 /** Work their `invalid` out from the model, which the page holds. */
 const FROM_THE_MODEL = ['CheckOptions', 'HeldRows', 'JudgeRules', 'StepRows']
 /** Lists what the page's map holds, where a text is kept already. */

@@ -25,6 +25,7 @@ use NeuroMomentum\Plexus\Models\Run;
 use NeuroMomentum\Plexus\Models\Step;
 use NeuroMomentum\Plexus\Models\Thread;
 use NeuroMomentum\Plexus\Models\ThreadEntry;
+use NeuroMomentum\Plexus\Models\ToolCall;
 use NeuroMomentum\Plexus\Models\Version;
 use NeuroMomentum\Plexus\Models\Wait;
 use NeuroMomentum\Plexus\Registry;
@@ -193,8 +194,8 @@ class Prune extends Command
         // Only a database that has run the waits' migration holds a run that waits, a wait, or a run taken on after one.
         $waits = Wait::migrated();
         $halts = Halt::migrated();
-        $calls = AgentToken::migrated();
-        // Steps, waits, kept states, messages and agents' calls go first, a chunk of runs at a time, because a database
+        $calls = array_keys(array_filter([AgentCall::class => AgentToken::migrated(), ToolCall::class => ToolCall::migrated()]));
+        // Steps, waits, kept states, messages and the calls of agents and of tools go first, a chunk of runs at a time, because a database
         // may have no cascading foreign key. A run's messages go by the run, not by their own time, so its question and
         // its answer go together.
         $runs = 0;
@@ -260,17 +261,19 @@ class Prune extends Command
     }
 
     /**
-     * Deletes these runs' steps, messages and, where their table is there, outside agents' calls.
+     * Deletes these runs' steps, messages and the calls kept in the tables that are there.
      *
      * @param  Collection<int, int>  $runs
+     * @param  list<class-string<AgentCall|ToolCall>>  $calls
      * @return int how many messages
      */
-    private function deleteWhatRunsLeft(Collection $runs, bool $calls): int
+    private function deleteWhatRunsLeft(Collection $runs, array $calls): int
     {
-        Step::query()->whereIn('run_id', $runs)->delete();
-        if ($calls) {
-            $this->deleteByOwnIds(AgentCall::query(), $runs);
+        // Before the steps, which a tool's call names.
+        foreach ($calls as $kept) {
+            $this->deleteByOwnIds($kept::query(), $runs);
         }
+        Step::query()->whereIn('run_id', $runs)->delete();
 
         return Message::query()->whereIn('run_id', $runs)->delete();
     }

@@ -38,10 +38,10 @@ async function withBack(page: Page, back: { label: string; url: string }): Promi
   await page.setExtraHTTPHeaders({ 'X-Plexus-Demo-Back': `${back.label}|${back.url}` })
 }
 
-test('a host that names no way back gets none: the head holds the brand and the nine sections', async ({ page }) => {
+test('a host that names no way back gets none: the head holds the brand and the ten sections', async ({ page }) => {
   await page.goto('/plexus/flows')
   await expect(page.getByRole('heading', { name: 'Flows', level: 1 })).toBeVisible()
-  await expect(page.getByRole('banner').getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings'])
+  await expect(page.getByRole('banner').getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Tools', 'Components', 'Settings'])
 })
 
 test('the way back a host names is one link at the head\'s far end, after the sections, and leaves the dashboard', async ({ page }) => {
@@ -53,9 +53,9 @@ test('the way back a host names is one link at the head\'s far end, after the se
   const back = head.getByRole('link', { name: 'Admin panel', exact: true })
   await expect(back).toHaveCount(1)
   await expect(back).toHaveAttribute('href', '/admin')
-  await expect(head.getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Components', 'Settings', 'Admin panel'])
+  await expect(head.getByRole('link')).toHaveText(['Plexus', 'Flows', 'Runs', 'Schedules', 'Triggers', 'Evaluations', 'Skills', 'Knowledge', 'Tools', 'Components', 'Settings', 'Admin panel'])
   // It is no section of the dashboard, and stands at the far end of the head's row.
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link')).toHaveCount(9)
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link')).toHaveCount(10)
   const last = (await head.getByRole('link', { name: 'Settings', exact: true }).boundingBox())!
   const at = (await back.boundingBox())!
   expect(at.x).toBeGreaterThan(last.x + last.width)
@@ -204,6 +204,7 @@ test('the section a page is under is marked: as the page on its own page, as the
     [`/plexus/evaluations/1/plays/${play}`, 'Evaluations', 'true'],
     [SKILLS_PAGE, 'Skills', 'page'],
     [DRAFT_MESSAGE, 'Skills', 'true'],
+    ['/plexus/tools', 'Tools', 'page'],
     ['/plexus/components', 'Components', 'page'],
     ['/plexus/settings', 'Settings', 'page'],
     ['/plexus/settings/changes', 'Settings', 'true'],

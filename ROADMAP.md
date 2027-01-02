@@ -12,15 +12,6 @@ Plexus is an engine for agent flows that must be trusted. Every new piece goes t
 
 This stage opens flows to agents outside your application, makes the dashboard easier to read, and gives the tools a flow can use a page of their own. A tool will also be able to give back a picture, a sound or another file, for a later step or your application to use.
 
-### v0.7.2: A page for tools
-
-One page of the dashboard is planned to list every tool a flow can use. Today a tool is registered by a line of your code, and Plexus ships one tool, `read_feed`.
-
-- **Your application's tools.** The tools your application registers are planned to stand on that page. The code that registers a tool today is planned to keep working unchanged. The ready-made tools and the tools of MCP servers join the page in the two versions that follow.
-- **Limits for each tool.** You are planned to set the most calls a tool may get in one run, and what a call counts as in the run's cost, so that a flow's budget holds for spending Plexus cannot see. You also choose whether an evaluation calls the tool.
-- **A tool step's arguments by their type.** The form of a tool step is planned to fill each argument by the type the tool declares: a number, a yes or no, a choice, a list value by value and a group field by field.
-- **An agent's calls on the run's page.** The page of a run is planned to list the tools an agent called, with what each was given and what it answered.
-
 ### v0.7.3: Ready-made tools
 
 - **Ready-made tools.** Four tools are planned to ship with Plexus, beside `read_feed`. Each is planned to be off until you turn it on, and to act only within what its settings name:
